@@ -34,6 +34,10 @@
  *    the same, so we send one only.  The receiver finds the order the
  *    far end uses from the FEC messages of packets it has all of.
  *
+ *    TPKT (RFC 1006) on TCP: 3, 0, the length with the header in two
+ *    octets, then the IFP packet.  RTP (RFC 3550): the header of 12
+ *    octets (no CSRC of ours), then the IFP packet.
+ *
  */
 
 #include <cstring>
@@ -617,6 +621,148 @@ s16 UdptlRx::packet(const unsigned char *buf, s32 len,
 		}
 	}
 	fn(ctx, prim, prim_len, seq);
+	expected = (seq + 1) & 0xffff;
+	return 0;
+}
+
+
+/*
+ *    TPKT
+ */
+
+/* see t38.h */
+s32 t38_tpkt_encode(const unsigned char *ifp, s32 len, unsigned char *buf,
+		    s32 max)
+{
+	s32 n = TPKT_HEADER + len;
+	if (len <= 0 || n > max || n > 0xffff)
+		return -1;
+	buf[0] = 3;
+	buf[1] = 0;
+	buf[2] = static_cast<unsigned char>(n >> 8);
+	buf[3] = static_cast<unsigned char>(n);
+	memcpy(buf + TPKT_HEADER, ifp, len);
+	return n;
+}
+
+/* see t38.h */
+void TpktRx::init()
+{
+	have = 0;
+	bad = 0;
+	seq = 0;
+}
+
+/* see t38.h */
+s16 TpktRx::data(const unsigned char *in, s32 len,
+		 void (*fn)(void *ctx, const unsigned char *ifp, s16 len,
+			    u16 seq),
+		 void *ctx)
+{
+	if (bad)
+		return -1;
+	while (len > 0) {
+		s32 want = TPKT_HEADER, n;
+		if (have >= TPKT_HEADER) {
+			want = buf[2] << 8 | buf[3];
+		}
+		n = want - have < len ? want - have : len;
+		memcpy(buf + have, in, n);
+		have += n;
+		in += n;
+		len -= n;
+		if (have == TPKT_HEADER) {
+			s32 total = buf[2] << 8 | buf[3];
+			if (buf[0] != 3 || total <= TPKT_HEADER ||
+			    total > TPKT_HEADER + UDPTL_IFP_MAX) {
+				bad = 1;
+				return -1;
+			}
+		}
+		if (have > TPKT_HEADER && have == (buf[2] << 8 | buf[3])) {
+			fn(ctx, buf + TPKT_HEADER,
+			   static_cast<s16>(have - TPKT_HEADER), seq++);
+			have = 0;
+		}
+	}
+	return 0;
+}
+
+
+/*
+ *    RTP
+ */
+
+/* see t38.h */
+void RtpT38Tx::init(s16 pt_, u32 ssrc_, u16 seq_, u32 ts_)
+{
+	pt = pt_;
+	ssrc = ssrc_;
+	seq = seq_;
+	ts = ts_;
+}
+
+/* see t38.h */
+s32 RtpT38Tx::packet(const unsigned char *ifp, s32 len, unsigned char *buf,
+		     s32 max)
+{
+	if (len <= 0 || RTP_HEADER + len > max)
+		return -1;
+	buf[0] = 0x80;                          /* version 2 */
+	buf[1] = static_cast<unsigned char>(pt & 0x7f);   /* marker 0 */
+	buf[2] = static_cast<unsigned char>(seq >> 8);
+	buf[3] = static_cast<unsigned char>(seq);
+	for (s16 k = 0; k < 4; k++) {
+		buf[4 + k] = static_cast<unsigned char>(ts >> (24 - 8 * k));
+		buf[8 + k] = static_cast<unsigned char>(ssrc >> (24 - 8 * k));
+	}
+	memcpy(buf + RTP_HEADER, ifp, len);
+	seq = (seq + 1) & 0xffff;
+	return RTP_HEADER + len;
+}
+
+/* see t38.h */
+void RtpT38Rx::init(s16 pt_)
+{
+	pt = pt_;
+	expected = -1;
+}
+
+/* see t38.h */
+s16 RtpT38Rx::packet(const unsigned char *buf, s32 len,
+		     void (*fn)(void *ctx, const unsigned char *ifp, s16 len,
+				u16 seq),
+		     void *ctx)
+{
+	s32 at = RTP_HEADER, end = len;
+	u16 seq, d;
+
+	if (len < RTP_HEADER || (buf[0] >> 6) != 2)
+		return -1;
+	at += 4 * (buf[0] & 0x0f);              /* the CSRCs */
+	if (buf[0] & 0x10) {                    /* an extension */
+		if (at + 4 > len)
+			return -1;
+		at += 4 + 4 * (buf[at + 2] << 8 | buf[at + 3]);
+	}
+	if (buf[0] & 0x20) {                    /* padding */
+		if (buf[len - 1] == 0 || buf[len - 1] > len)
+			return -1;
+		end -= buf[len - 1];
+	}
+	if (at >= end || end - at > UDPTL_IFP_MAX)
+		return -1;
+	if (pt >= 0 && (buf[1] & 0x7f) != pt)
+		return 1;
+	seq = static_cast<u16>(buf[2] << 8 | buf[3]);
+	if (expected >= 0) {
+		d = (seq - static_cast<u16>(expected)) & 0xffff;
+		if (d >= 0x8000)
+			return 0;               /* had it, or too late */
+		for (u16 k = d; k >= 1; k--)
+			fn(ctx, nullptr, 0, (seq - k) & 0xffff);   /* lost */
+	}
+	fn(ctx, buf + at, static_cast<s16>(end - at), seq);
 	expected = (seq + 1) & 0xffff;
 	return 0;
 }

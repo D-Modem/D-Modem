@@ -6,7 +6,8 @@
  *            encoding of the 1998 version (T38FaxVersion 0) and of the
  *            2002 one (1 to 3), and their UDPTL transport (sequence
  *            numbers, and the packets before again for redundancy, or
- *            the parity FEC of Annex C)
+ *            the parity FEC of Annex C); the other transports of
+ *            7.1.3 and 9.2: TPKT on TCP, and RTP
  *
  *    The octets of HDLC and T.4 data are the line's bits with the first
  *    one in the most significant bit (T.38 7.1.2), not in the lowest as
@@ -144,6 +145,79 @@ struct UdptlRx {
 	void init();
 	/* len octets of a UDPTL packet: each IFP packet not had before to
 	   fn, oldest first; -1 if it is no UDPTL packet */
+	s16 packet(const unsigned char *buf, s32 len,
+		   void (*fn)(void *ctx, const unsigned char *ifp, s16 len,
+			      u16 seq),
+		   void *ctx);
+};
+
+/*
+ *    TPKT on TCP (7.1.3, RFC 1006): each IFP packet after a header of 4
+ *    octets: 3, 0, then the length with the header in 2 octets.  Not for
+ *    version 0.
+ */
+
+#define TPKT_HEADER     4
+
+/* len octets of ifp after a TPKT header into buf (max octets); its
+   length, -1 if it does not fit */
+s32 t38_tpkt_encode(const unsigned char *ifp, s32 len, unsigned char *buf,
+		    s32 max);
+
+/* TPKT, receiving: the octets of the TCP stream, as they come, to IFP
+   packets */
+struct TpktRx {
+	unsigned char buf[TPKT_HEADER + UDPTL_IFP_MAX];
+	s32 have;                       /* the octets of the packet had */
+	s16 bad;                        /* the stream is not TPKT */
+
+	/* nothing had */
+	void init();
+	/* len octets of the stream: each IFP packet complete to fn (seq
+	   counts them from 0); -1 if the stream is not TPKT (a header of
+	   an other version, or a packet longer than UDPTL_IFP_MAX) */
+	s16 data(const unsigned char *in, s32 len,
+		 void (*fn)(void *ctx, const unsigned char *ifp, s16 len,
+			    u16 seq),
+		 void *ctx);
+	u16 seq;
+};
+
+/*
+ *    RTP (9.2, RFC 3550, RFC 4612): an IFP packet as the payload, of a
+ *    dynamic payload type (t38/8000), the marker bit 0
+ */
+
+#define RTP_HEADER      12
+
+/* RTP, sending */
+struct RtpT38Tx {
+	s16 pt;                         /* the payload type */
+	u16 seq;
+	u32 ssrc;
+	u32 ts;                         /* the timestamp, 8000 Hz */
+
+	/* payload type pt_, synchronisation source ssrc_, the sequence
+	   number and the timestamp from seq_ and ts_ */
+	void init(s16 pt_, u32 ssrc_, u16 seq_ = 0, u32 ts_ = 0);
+	/* the RTP packet for len octets of ifp into buf (max octets), at
+	   timestamp ts; its length, -1 if it does not fit */
+	s32 packet(const unsigned char *ifp, s32 len, unsigned char *buf,
+		   s32 max);
+};
+
+/* RTP, receiving: the IFP packets once each, in their order; a gap
+   in the sequence numbers to fn as lost (len 0, ifp NULL) */
+struct RtpT38Rx {
+	s16 pt;                         /* the payload type; -1: any */
+	s32 expected;                   /* the next sequence number, -1:
+					   none yet */
+
+	/* payload type pt_ (-1: any), no packet yet */
+	void init(s16 pt_);
+	/* len octets of an RTP packet: its IFP packet to fn, after the
+	   lost ones before it; 1 if it is of an other payload type (not
+	   used), -1 if it is no RTP packet */
 	s16 packet(const unsigned char *buf, s32 len,
 		   void (*fn)(void *ctx, const unsigned char *ifp, s16 len,
 			      u16 seq),
