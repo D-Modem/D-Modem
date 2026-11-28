@@ -1163,6 +1163,59 @@ TEST(T44, Mode4HandWritten)
 	}
 }
 
+/* MRCbw (T.4 H.5.5), modes 1 to 4: the mask alone (layer 2, no image
+   coders in the SOP), each pel darker than the middle grey black and
+   the rest white, exact; a page with image layers read as MRCbw: the
+   image layers ignored, its text black on white */
+TEST(T44, MrcBw)
+{
+	std::vector<unsigned char> text;
+	T44Image img = page(1, 1728, 300, true, &text);
+	for (s16 mode = 1; mode <= 4; mode++) {
+		T44Options o;
+		o.bw = 1;
+		o.mode = mode;
+		o.stripe = 128;
+		Bytes out;
+		t44_encode(img, o, &out);
+		EXPECT_EQ(out[13], 0) << mode;          /* (no image coders) */
+		EXPECT_NE(out[12], 0) << mode;
+		if (mode >= 2) {
+			for (int n : slc_numbers(out))
+				EXPECT_EQ(n, 2) << mode;
+			EXPECT_EQ(slc_numbers(out).size(), 3u) << mode;
+		}
+		for (bool bw : {false, true}) {
+			T44Image d;
+			ASSERT_EQ(t44_decode(out.data(), out.size(), 10000, &d, bw), 0) << mode;
+			ASSERT_EQ(d.comps, 1);
+			ASSERT_EQ(d.height, img.height);
+			for (size_t i = 0; i < text.size(); i++)
+				ASSERT_EQ(d.pix[i], img.pix[i] < 128 ? 0 : 255) << mode << " " << i;
+		}
+		printf("MRCbw mode %d: %zu octets\n", mode, out.size());
+	}
+	/* colour MRC read as MRCbw */
+	T44Image c = page(3, 1728, 300, true, &text);
+	for (s16 mode : {1, 2}) {
+		T44Options o;
+		o.mode = mode;
+		Bytes out;
+		t44_encode(c, o, &out);
+		T44Image d;
+		ASSERT_EQ(t44_decode(out.data(), out.size(), 10000, &d, true), 0);
+		ASSERT_EQ(d.comps, 1);
+		size_t black = 0, wrong = 0;
+		for (size_t i = 0; i < text.size(); i++) {
+			ASSERT_TRUE(d.pix[i] == 0 || d.pix[i] == 255);
+			black += d.pix[i] == 0;
+			wrong += (d.pix[i] == 0) != (text[i] != 0);
+		}
+		EXPECT_GT(black, 1000u);
+		EXPECT_LT(wrong, black / 20) << mode;
+	}
+}
+
 /* damaged mode 4 pages: cut short (the stripes so far), changed at
    random; never more than max_rows */
 TEST(T44, Mode4Damaged)

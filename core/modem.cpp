@@ -5026,6 +5026,7 @@ s16 Modem::fax_start()
 		s.br = f2_is_[1];
 		s.ec = f2_is_[5];
 		s.wd = f2_is_[2];
+	s.ln = f2_is_[3];
 		fax2_ffc(s.ffc);
 		s.ie = fax2_other("FIE");
 		s.pp = pp_on() ? 1 : 0;
@@ -5331,6 +5332,7 @@ s16 Modem::fax2_command(unsigned cmd, unsigned param)
 	s.br = f2_is_[1];
 	s.ec = f2_is_[5];
 	s.wd = f2_is_[2];
+	s.ln = f2_is_[3];
 	fax2_ffc(s.ffc);
 	s.ie = fax2_other("FIE");
 	s.pp = pp_on() ? 1 : 0;

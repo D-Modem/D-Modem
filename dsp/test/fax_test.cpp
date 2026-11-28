@@ -1698,6 +1698,117 @@ TEST(T30Colour, SendsMrcPages)
 	}
 }
 
+/* black and white pages in T.44 (MRCbw, T.4 H.5.5: the mask alone) to
+   a receiver with DIS bit 115, the sender's mrcbw set: exact, a
+   standard page with each row two times (200 by 200 pels an inch); in
+   the highest mode of the DIS (4: JBIG2, also without colour; 1: the
+   mask in MH); in MMR without mrcbw */
+TEST(T30Colour, SendsMrcBwPages)
+{
+	std::string in = fax_file("mrcbw_in.tif"), out = fax_file("mrcbw_out.tif");
+	T4Page pg[2];
+	std::mt19937 rng(5);
+	for (int k = 0; k < 2; k++) {
+		const int rows = k ? 300 : 500, s = T4_STRIDE(T4_WIDTH);
+		std::vector<unsigned char> row(s);
+		pg[k].init(T4_WIDTH, (s16)!k);
+		for (int y = 0; y < rows; y++) {
+			std::fill(row.begin(), row.end(), 0);
+			if (y % 40 > 10 && y % 40 < 30)
+				for (int x = 30; x < T4_WIDTH - 30; x++)
+					if ((x / 7 + y / 40) % 3 && rng() % 4)
+						row[x / 8] |= (unsigned char)(0x80 >> (x % 8));
+			pg[k].add_row(row.data());
+		}
+	}
+	{
+		TiffOut t;
+		ASSERT_EQ(t.open(in.c_str()), 0);
+		for (auto &p : pg)
+			t.write_page(&p);
+		t.close();
+	}
+	debug_level();
+	for (int variant = 0; variant < 4; variant++) {
+		/* 0: mode 4; 1: the receiver offers mode 1 and no T.85 (an
+		   MH mask); 2: the sender without mrcbw; 3: the receiver
+		   without colour */
+		static const s16 want_mode[4] = { 4, 1, 0, 4 };
+		Doc tx, rx;
+		struct t30_config c = {};
+		struct t30_status sa = {}, sb = {};
+		short ab[160] = { 0 }, ba[160] = { 0 }, oa[160], ob[160];
+		int mrc_seen[2] = {-1, -1}, mode_seen = 0;
+		long n;
+		ASSERT_EQ(tx.in.open(in.c_str()), 0);
+		ASSERT_EQ(rx.out.open(out.c_str()), 0);
+		c.srate = 8000;
+		c.max_bps = 14400;
+		c.ecm = 1;
+		c.sending = 1;
+		c.mrcbw = (s16)(variant != 2);
+		c.ident = "+1 555 0100";
+		c.next_page = next_page;
+		c.ctx = &tx;
+		T30 *a = t30_create(&c);
+		c.sending = 0;
+		c.mrcbw = 0;
+		c.no_t85 = (s16)(variant == 1);
+		c.mrc_max = variant == 1 ? 1 : 0;
+		c.no_colour = (s16)(variant == 3);
+		c.next_page = NULL;
+		c.page_received = page_received;
+		c.ctx = &rx;
+		T30 *b = t30_create(&c);
+		for (n = 0; n < 8000L * 900; n += 160) {
+			t30_process(a, ba, oa, 160);
+			t30_process(b, ab, ob, 160);
+			for (int i = 0; i < 160; i++) {
+				ab[i] = g711_ulaw(oa[i]);
+				ba[i] = g711_ulaw(ob[i]);
+			}
+			t30_get_status(a, &sa);
+			t30_get_status(b, &sb);
+			if (sa.pages < 2 && sa.phase && !strcmp(sa.phase, "send ECM block")) {
+				mrc_seen[sa.pages] = sa.mrc;
+				mode_seen = sa.mrc_mode;
+			}
+			if (sa.result != T30_RUNNING && sb.result != T30_RUNNING)
+				break;
+		}
+		rx.out.close();
+		tx.in.close();
+		t30_free(a);
+		t30_free(b);
+		printf("the call: %.1f s\n", (double)n / 8000);
+		EXPECT_EQ(sa.result, T30_OK) << t30_result_text(sa.result);
+		EXPECT_EQ(sb.result, T30_OK) << t30_result_text(sb.result);
+		ASSERT_EQ(sb.pages, 2);
+		EXPECT_EQ(mrc_seen[0], variant == 2 ? 0 : 3) << "variant " << variant;
+		EXPECT_EQ(mrc_seen[1], variant == 2 ? 0 : 3) << "variant " << variant;
+		EXPECT_EQ(mode_seen, want_mode[variant]) << "variant " << variant;
+
+		TiffIn ti, to;
+		ASSERT_EQ(ti.open(in.c_str()), 0);
+		ASSERT_EQ(to.open(out.c_str()), 0);
+		for (int k = 0; k < 2; k++) {
+			T4Page pi, po;
+			ASSERT_EQ(ti.read_page(&pi), 1);
+			ASSERT_EQ(to.read_page(&po), 1);
+			ASSERT_EQ(po.comps, 0) << "page " << k;
+			/* (MRCbw: at 200 by 200; else as it was) */
+			const int f = variant != 2 && !pi.fine ? 2 : 1;
+			ASSERT_EQ(po.rows, pi.rows * f) << "variant " << variant << " page " << k;
+			const int s = T4_STRIDE(T4_WIDTH);
+			for (int y = 0; y < po.rows; y++)
+				ASSERT_EQ(memcmp(&po.bits[(size_t)y * s], &pi.bits[(size_t)(y / f) * s], s), 0)
+					<< "variant " << variant << " page " << k << " row " << y;
+		}
+		ti.close();
+		to.close();
+	}
+}
+
 /*
  *    binary files (T.434)
  *

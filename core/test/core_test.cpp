@@ -2663,6 +2663,43 @@ TEST(Core, Fax2WidthsAndFormatConversion)
 	}
 }
 
+/* T.32 7.6 and Table 28's lnc, B's +FIS ln 0 (its DIS: A4 only; the
+   session's +FCS: ln 0): A's page of 3000 fine rows with lnc 2 goes as
+   partial pages, B's first one of 2286 rows (297 mm) and MPS (+FET:0);
+   with lnc 0 the page goes whole (EOP); with lnc 1 and <DLE>e
+   (unlimited) the session ends (+FHS:46) */
+TEST(Core, Fax2PageLengthConversion)
+{
+	auto has = [](const std::string &s, const std::string &x) {
+		return s.find(x) != std::string::npos;
+	};
+	dsp::T4Page pg = fax2_page(3000, 7);
+	const std::string d = fax2_dte_data(pg, false);
+	{
+		Fax2One r;
+		fax2_one("AT+FFC=0,0,2,0", "AT+FIS=1,5,0,0", d, T4_WIDTH, &r);
+		EXPECT_EQ(r.fhs, "");
+		EXPECT_TRUE(has(r.got_a, "+FCS:1,5,0,0,")) << r.got_a;
+		EXPECT_TRUE(has(r.got_b, "+FET:0")) << r.got_b;
+		ASSERT_EQ(r.rx.rows, 2286);
+		const size_t n = 2286 * T4_STRIDE(T4_WIDTH);
+		ASSERT_GE(r.rx.bits.size(), n);
+		EXPECT_TRUE(std::equal(r.rx.bits.begin(), r.rx.bits.begin() + n, pg.bits.begin()));
+	}
+	{
+		Fax2One r;
+		fax2_one("AT+FFC=0,0,0,0", "AT+FIS=1,5,0,0", d, T4_WIDTH, &r);
+		EXPECT_EQ(r.fhs, "");
+		EXPECT_TRUE(has(r.got_b, "+FET:2")) << r.got_b;
+		EXPECT_EQ(r.rx.rows, pg.rows);
+	}
+	{
+		Fax2One r;
+		fax2_one("AT+FFC=0,0,1,0", "AT+FIS=1,5,0,0", "\x10" "e" + d, T4_WIDTH, &r);
+		EXPECT_EQ(r.fhs, "+FHS:46") << r.got_a;
+	}
+}
+
 /* T.32 7.10, 8.3.3.8, 8.4.4: A's <DLE><pri> in page 1 asks for a
    procedure interrupt (PRI-MPS).  B with +FIE=1 reports +FET:3 and
    sets +FPS to 5; its +FDR then sends PIP and both give +FVO; ATA (B)
@@ -5175,9 +5212,9 @@ TEST(Core, Fax2Parameters)
 	EXPECT_EQ(cmd(m, l, "AT+FPW=?\r"), "\r\n(20)(32-127)\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FAP=0,0,0\r"), "\r\nOK\r\n");
 	/* +FFC (8.5.3.6) and the widths of +FCC (wd 0 to 2) */
-	EXPECT_EQ(cmd(m, l, "AT+FFC=?\r"), "\r\n(0-3),(0-2),(0,1),(0-2)\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FFC=?\r"), "\r\n(0-3),(0-2),(0-3),(0-2)\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FFC=3,2,1,2;+FFC?\r"), "\r\n3,2,1,2\r\n\r\nOK\r\n");
-	EXPECT_EQ(cmd(m, l, "AT+FFC=0,0,2,0\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FFC=0,0,4,0\r"), "\r\nERROR\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FFC=0,0,0,0\r"), "\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FCC=?\r"),
 		  "\r\n(0,1),(0-13),(0-2),(0-2),(0),(0-2),(0),(0-7)\r\n\r\nOK\r\n");
