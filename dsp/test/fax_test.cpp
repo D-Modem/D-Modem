@@ -1588,7 +1588,8 @@ static void text_page(T4Page *p, s16 comps, s32 rows, std::vector<unsigned char>
    in the mask, sharp, the picture in JPEG), in the highest mode that
    the receiver's DIS offers (4: the masks in JBIG2; 3; 1: the mask in
    T.85 or, to a receiver without it, MH); to one without T.44 in
-   JPEG */
+   JPEG.  With mrc_ycc, the image layers in YCC (DIS bit 119), in
+   modes 4 and 1 */
 TEST(T30Colour, SendsMrcPages)
 {
 	std::string in = fax_file("mrc_in.tif"), out = fax_file("mrc_out.tif");
@@ -1604,12 +1605,15 @@ TEST(T30Colour, SendsMrcPages)
 		t.close();
 	}
 	debug_level();
-	for (int variant = 0; variant < 6; variant++) {
+	for (int variant = 0; variant < 8; variant++) {
 		/* 0: T.44 mode 4 (the masks in JBIG2); 1: the receiver
 		   without T.85; 2: no T.44; 3: the receiver offers mode 1
 		   only (the mask in T.85); 4: ... and no T.85 (the mask in
-		   MH); 5: the receiver offers mode 3 */
-		static const s16 want_mode[6] = { 4, 4, 0, 1, 1, 3 };
+		   MH); 5: the receiver offers mode 3; 6: mode 4 in YCC;
+		   7: mode 1 in YCC */
+		static const s16 want_mode[8] = { 4, 4, 0, 1, 1, 3, 4, 1 };
+		const int ycc = variant >= 6;
+		int ycc_seen[2] = {0, 0};
 		Doc tx, rx;
 		struct t30_config c = {};
 		struct t30_status sa = {}, sb = {};
@@ -1625,11 +1629,13 @@ TEST(T30Colour, SendsMrcPages)
 		c.ident = "+1 555 0100";
 		c.next_page = next_page;
 		c.ctx = &tx;
+		c.mrc_ycc = (s16)ycc;
 		T30 *a = t30_create(&c);
 		c.sending = 0;
+		c.mrc_ycc = 0;
 		c.no_t85 = (s16)(variant == 1 || variant == 4);
 		c.no_mrc = (s16)(variant == 2);
-		c.mrc_max = variant == 3 || variant == 4 ? 1 : variant == 5 ? 3 : 0;
+		c.mrc_max = variant == 3 || variant == 4 || variant == 7 ? 1 : variant == 5 ? 3 : 0;
 		c.next_page = NULL;
 		c.page_received = page_received;
 		c.ctx = &rx;
@@ -1647,7 +1653,10 @@ TEST(T30Colour, SendsMrcPages)
 				mrc_seen[sa.pages] = sa.mrc;
 				jpeg_seen[sa.pages] = sa.jpeg;
 				mode_seen = sa.mrc_mode;
+				ycc_seen[0] |= sa.mrc_ycc;
 			}
+			if (sb.mrc)
+				ycc_seen[1] |= sb.mrc_ycc;
 			if (sa.result != T30_RUNNING && sb.result != T30_RUNNING)
 				break;
 		}
@@ -1663,6 +1672,8 @@ TEST(T30Colour, SendsMrcPages)
 		EXPECT_EQ(mrc_seen[1], variant == 2 ? 0 : 1);
 		EXPECT_EQ(jpeg_seen[0], variant == 2 ? 2 : 0);
 		EXPECT_EQ(mode_seen, want_mode[variant]) << "variant " << variant;
+		EXPECT_EQ(ycc_seen[0], ycc) << "variant " << variant;
+		EXPECT_EQ(ycc_seen[1], ycc) << "variant " << variant;
 
 		TiffIn ti, to;
 		ASSERT_EQ(ti.open(in.c_str()), 0);
@@ -1695,11 +1706,12 @@ TEST(T30Colour, SendsMrcPages)
 			printf("%s: page %d: %.1f dB, %zu of %zu text pels dark, %.1f off at its edges\n",
 			       variant == 2 ? "JPEG" : variant == 3 ? "T.44 mode 1 (T.85 mask)" :
 			       variant == 4 ? "T.44 mode 1 (MH mask)" : variant == 5 ? "T.44 mode 3" :
+			       variant == 6 ? "T.44 mode 4 (YCC)" : variant == 7 ? "T.44 mode 1 (YCC)" :
 			       "T.44 mode 4",
 			       k + 1, q, dark, letters, edge_err);
 			EXPECT_GE(dark * 1000, letters * 995) << "page " << k;
-			EXPECT_GT(q, variant < 2 ? 38 : 25) << "page " << k;
-			if (variant < 2) {
+			EXPECT_GT(q, variant < 2 || variant == 6 ? 38 : 25) << "page " << k;
+			if (variant < 2 || variant == 6) {
 				EXPECT_LT(edge_err, 5) << "page " << k;
 			}
 		}

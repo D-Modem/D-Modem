@@ -29,10 +29,13 @@ namespace dsp {
 #define T44_MASK_MMR    0x04
 #define T44_MASK_JBIG   0x08    /* T.85 */
 #define T44_MASK_JBIG2  0x10    /* T.88 (mode 4) */
-/* the image layers' (Table 2: CIELAB) */
+/* the image layers' (Table 2: bits 0 to 2 CIELAB, 3 to 5 YCC) */
 #define T44_IMAGE_JPEG  0x01    /* T.42 */
 #define T44_IMAGE_T43   0x02
 #define T44_IMAGE_T45   0x04    /* T.45 run-length colour (mode 4) */
+#define T44_IMAGE_JPEG_YCC 0x08 /* T.42 in ITU-YCC (sYCC) */
+#define T44_IMAGE_T43_YCC  0x10
+#define T44_IMAGE_T45_YCC  0x20
 
 /* an image: comps (3 sRGB, 1 grey) 8 bit samples a pel, a row after
    another */
@@ -68,6 +71,10 @@ struct T44Options {
 	u32 shared_id = 1;              /* mode 4: the ID of the shared
 					   dictionary (B.6.4.1); a document
 					   gives each page its own */
+	bool ycc = false;               /* the image layers and their base
+					   colours in ITU-YCC (Table 2 bits
+					   3 and 5, T.30 DIS bit 119), else
+					   in CIELAB (bits 0 and 2) */
 };
 
 /* the page whose stripes have a mask: text or lines over the rest */
@@ -77,11 +84,13 @@ bool t44_worth(const T44Image &img);
    its stripes (mode 1: SOSt, the mask, background, foreground; modes
    2 and up: SOSt, then an SLC, EOH and the coded data for each layer;
    mode 4: an SDMc before the stripes, and an SDMd, JB2e or CLIe
-   between a layer's SLC and EOH), EOP */
+   between a layer's SLC and EOH), EOP.  With opt.ycc, the image
+   layers are in YCC; mode 1 with no coded image layer is in CIELAB
+   (the SOP then has no image coder that tells YCC) */
 void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned char> *out);
 
-/* an MRC page (modes 1 to 4; the coders of Tables 1 and 2 but T.42
-   with YCC) to an image of at most max_rows lines: grey if all of it is,
+/* an MRC page (modes 1 to 4; the coders of Tables 1 and 2, the image
+   layers in CIELAB or YCC) to an image of at most max_rows lines: grey if all of it is,
    else sRGB.  0 when whole, 1 when it ended early (the stripes so far),
    -1 when it is none; bw (MRCbw, T.4 H.5.5): the odd (image) layers
    ignored, the masks' pels black and the rest white */

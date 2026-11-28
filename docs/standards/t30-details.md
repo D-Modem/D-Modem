@@ -69,6 +69,7 @@ D-Modem uses, the timers and the error correction mode of T.30
 | 115 | MRCbw (T.4 H.5.5): black and white pages in T.44. The DIS sets it with the T.44 mode bits, also with `no_colour`. A DCS with the T.44 mode bits and without bit 68 selects MRCbw. The DCS does not set bit 115. |
 | 116 | T.45 (run-length colour), with T.44 mode 4 |
 | 117, 118 | The SharedDataMemory level. The DIS offers level 1 (0, 1: 1 Mbyte). The DCS of mode 4 sets level 1. |
+| 119 | T.44 with the image layers in YCC (T.44 Table 2 bits 3 to 5). The DIS sets it when it offers T.44. The DCS sets it if `mrc_ycc` is set and the DIS has it. |
 | 124–126 | The T.89 profiles of JBIG2 (bit 126 is the LSB). The DIS offers profiles 2 and 3 (1, 0, 0). The DCS of mode 4 sets profile 2 (0, 1, 0). |
 | 127 | sYCC JPEG (Annex K, T.4 Annex I). The DCS sets it (and not bits 68 to 75) if `jpeg_ycc` is set. |
 
@@ -119,8 +120,8 @@ machine disconnects (5.4.2).
 | Long messages | A message that is still on the line when T2 or T4 ends gets its time: the preamble and 3.45 s (3 s + 15 %) of frames (5.3.1). |
 | Procedure interrupts | The host asks for one: the sender sends PRI-MPS, PRI-EOM or PRI-EOP, and the receiver sends PIP or PIN. With `interrupts`, the machine accepts the remote's request. A receiver waits for its host for T3 after a PRI-Q, then sends MCF or RTN. A sender that receives PIP or PIN for its own request sends PRI-Q. When both agree, the machines stop, and the host starts phase B again (`t30_restart()`). With ECM (A.6), the request is the PPS of the last block of the page (PPS-PRI-MPS, PPS-PRI-EOM or PPS-PRI-EOP), never a partial page. The receiver sends PIP or PIN when all the frames of the block are correct, else PPR. A sender that receives PIP or PIN for its own request sends the PPS again as PPS-PRI-Q. A receiver whose host asks for an interrupt sends PIN for an EOR at the end of a page. |
 | MRCbw | With `mrcbw`, the sender sends black and white pages in T.44 when the DIS has bit 115. The page has only the mask (layer 2). Mode 4 does not need T.45. A standard page goes at 200 by 200 pels an inch: each row goes two times. The receiver does not use the image layers, and makes a black and white page. |
-| T.44 mode | The sender uses the highest mode that the DIS and `mrc_max` permit. It uses mode 4 only if the DIS also has bit 116, a SharedDataMemory level and T.89 profile 2. Else it uses mode 3 at most. |
-| Not implemented | T.44 in YCC (bit 119). Double-sided printing (bits 113, 114). |
+| T.44 mode | The sender uses the highest mode that the DIS and `mrc_max` permit. It uses mode 4 only if the DIS also has bit 116, a SharedDataMemory level and T.89 profile 2. Else it uses mode 3 at most. With `mrc_ycc`, it sends the image layers in YCC if the DIS has bit 119 (not for MRCbw). The receiver reads CIELAB and YCC layers. |
+| Not implemented | Double-sided printing (bits 113, 114). |
 
 The tests `T30*` (`dsp/test/fax_test.cpp` and
 `dsp/test/t30_v34_test.cpp`) send fax calls between two D-Modem fax
