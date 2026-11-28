@@ -270,6 +270,16 @@ void find_mask(const T44Image &img, std::vector<unsigned char> *mask)
 	}
 }
 
+/* the MRCbw mask: each pel darker than the middle grey */
+void bw_mask(const T44Image &img, std::vector<unsigned char> *mask)
+{
+	std::vector<unsigned char> y;
+	lightness(img, &y);
+	mask->resize(y.size());
+	for (size_t i = 0; i < y.size(); i++)
+		(*mask)[i] = y[i] < 128;
+}
+
 /* sRGB or grey samples to CIELAB octets (grey: L*, a* b* 0) */
 void to_lab(const unsigned char *s, s16 comps, unsigned char *lab, size_t n)
 {
@@ -1216,10 +1226,12 @@ const unsigned char *slc_image_at(const SlcLayer &l, u32 x, u32 y, s16 res)
 }
 
 /* the layers of a stripe drawn into lab (its rows, width pels each),
-   from layer 1 up (A.7.4) */
-void draw_slc(const std::vector<SlcLayer> &ls, u32 width, u32 sh, s16 res, unsigned char *lab)
+   from layer 1 up (A.7.4); bw (MRCbw, T.4 H.5.5): the odd layers
+   ignored, the background white and each mask's pels black */
+void draw_slc(const std::vector<SlcLayer> &ls, u32 width, u32 sh, s16 res, bool bw, unsigned char *lab)
 {
-	const SlcLayer &l1 = ls[1];
+	static const SlcLayer none;
+	const SlcLayer &l1 = bw ? none : ls[1];
 	const unsigned char *bg = l1.there ? l1.base : lab_white;
 	for (u32 y = 0; y < sh; y++)
 		for (u32 x = 0; x < width; x++) {
@@ -1227,11 +1239,13 @@ void draw_slc(const std::vector<SlcLayer> &ls, u32 width, u32 sh, s16 res, unsig
 			memcpy(&lab[((size_t)y * width + x) * 3], c ? c : bg, 3);
 		}
 	for (size_t k = 3; k < ls.size(); k += 2) {
-		const SlcLayer &m = ls[k - 1], &im = ls[k];
+		const SlcLayer &m = ls[k - 1], &im = bw ? none : ls[k];
 		if (!m.there && !im.there)
 			continue;
 		const unsigned char *base = im.there ? im.base : lab_black;
 		const bool mask = m.there && m.coded;
+		if (bw && !mask)
+			continue;
 		for (u32 y = 0; y < sh; y++)
 			for (u32 x = 0; x < width; x++) {
 				const unsigned char *c = slc_image_at(im, x, y, res);
@@ -1247,9 +1261,9 @@ void draw_slc(const std::vector<SlcLayer> &ls, u32 width, u32 sh, s16 res, unsig
 
 /* modes 2 and up: the stripes from pos (after the SOP) into lab, at
    most max_rows lines; *rows the lines drawn, *early whether the page
-   ended before EOP */
+   ended before EOP; bw: MRCbw (draw_slc) */
 void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s16 res, u32 max_rows,
-		std::vector<unsigned char> *lab, u32 *rows, bool *early)
+		bool bw, std::vector<unsigned char> *lab, u32 *rows, bool *early)
 {
 	std::vector<SlcLayer> ls;       /* the stripe's, by number */
 	Shared shared;                  /* mode 4's shared data */
@@ -1260,7 +1274,7 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 	auto finish = [&]() {
 		if (in_stripe && sh) {
 			lab->resize((size_t)width * (*rows + sh) * 3);
-			draw_slc(ls, width, sh, res, lab->data() + (size_t)width * *rows * 3);
+			draw_slc(ls, width, sh, res, bw, lab->data() + (size_t)width * *rows * 3);
 			*rows += sh;
 		}
 		in_stripe = false;
@@ -1410,11 +1424,11 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 /* mode 1: the stripes from pos (after the SOP) into lab, at most
    max_rows lines, the mask in the first of mask_coders that we have
    (JBIG, MMR, MR, MH), the image layers in YCC if image_coders tells
-   it; *rows the lines drawn, *early whether the page
-   ended before EOP */
+   it; *rows the lines drawn, *early whether the page ended before
+   EOP; bw: MRCbw (the mask's pels black, the rest white) */
 void decode_mode1(const unsigned char *data, size_t len, size_t pos, u32 width, s16 res,
-		  u32 mask_coders, u32 image_coders, u32 max_rows, std::vector<unsigned char> *lab,
-		  u32 *rows, bool *early)
+		  u32 mask_coders, u32 image_coders, u32 max_rows, bool bw,
+		  std::vector<unsigned char> *lab, u32 *rows, bool *early)
 {
 	/* the image layers (and the SOSt's colours) in YCC when the SOP
 	   gives YCC coders only */
@@ -1507,8 +1521,8 @@ void decode_mode1(const unsigned char *data, size_t len, size_t pos, u32 width, 
 				unsigned char m = mask.empty() ? fixed : mask[(size_t)y * width + x];
 				const unsigned char *c = m ? layer_at(fg, x, y, fgo, res) :
 					layer_at(bg, x, y, bgo, res);
-				if (!c)
-					c = m ? fgc : bgc;
+				if (!c || bw)
+					c = bw ? (m ? lab_black : lab_white) : m ? fgc : bgc;
 				memcpy(&(*lab)[((size_t)(*rows + y) * width + x) * 3], c, 3);
 			}
 		*rows += sh;
@@ -1537,6 +1551,7 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 {
 	const u32 w = img.width, h = img.height;
 	const s16 nc = img.comps == 3 ? 3 : 1;
+	const bool bw = opt.bw != 0;
 	const s16 mode = opt.mode >= 1 && opt.mode <= 4 ? opt.mode : 1;
 	const s16 coder = mode == 4 ? T44_MASK_JBIG2 :
 		opt.mask_coder == T44_MASK_MH ? T44_MASK_MH : T44_MASK_JBIG;
@@ -1550,7 +1565,10 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 		opt.image_dpi : res;
 	const u32 f = (u32)(res / idpi);
 	std::vector<unsigned char> mask;
-	find_mask(img, &mask);
+	if (bw)
+		bw_mask(img, &mask);
+	else
+		find_mask(img, &mask);
 
 	out->clear();
 	put_sop(out, mode, coder, res, w);
@@ -1584,6 +1602,34 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 	}
 	for (u32 y0 = 0; y0 < h; y0 += sh) {
 		const u32 rows = std::min(sh, h - y0);
+		if (bw) {
+			/* MRCbw: the mask (layer 2) alone, its pels black on
+			   white (T.4 H.5.5) */
+			EncLayer l2;
+			l2.number = 2;
+			l2.coded = true;
+			l2.bit = bit;
+			l2.res = res;
+			l2.w = w;
+			l2.h = rows;
+			if (mode == 4) {
+				Jbig2Bitmap bm;
+				std::vector<Jbig2Instance> ins;
+				mask_bitmap(mask, w, y0, rows, &bm);
+				jbig2_encode(bm, jo, &l2.data, &ins);
+				if (jo.dict)
+					put_sdmd(&l2.extra, 1, opt.shared_id);
+				put_jb2e(&l2.extra, 0x03);
+			} else {
+				code_bitmap(mask.data(), w, 0, y0, w, rows, bit, &l2.data);
+			}
+			if (mode == 1)
+				put_stripe_mode1(out, {l2}, rows, false);
+			else
+				put_stripe_slc(out, {l2});
+			any_mask = true;
+			continue;
+		}
 		unsigned char fgm[3] = {0, 0, 0}, bgm[3] = {255, 255, 255};
 		bool fg_flat = true, bg_flat = true;
 		bool any_fg = layer_colour(img, mask, y0, rows, 1, FG_FLAT, false, fgm, &fg_flat);
@@ -1738,7 +1784,7 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 
 /* (t44.h) the SOP, then the stripes (mode 1's, or the SLC layers of
    modes 2 and 3) drawn into CIELAB, the rest skipped, until EOP */
-s16 t44_decode(const unsigned char *data, size_t len, u32 max_rows, T44Image *img)
+s16 t44_decode(const unsigned char *data, size_t len, u32 max_rows, T44Image *img, bool bw)
 {
 	*img = T44Image();
 	if (len < 4 || data[0] != 0xff || data[1] != M_SOI || data[2] != 0xff || data[3] != APP13)
@@ -1769,10 +1815,10 @@ s16 t44_decode(const unsigned char *data, size_t len, u32 max_rows, T44Image *im
 	bool early = true;
 	u32 rows = 0;
 	if (mode == 1)
-		decode_mode1(data, len, end, width, res, mask_coders, image_coders, max_rows, &lab,
+		decode_mode1(data, len, end, width, res, mask_coders, image_coders, max_rows, bw, &lab,
 			     &rows, &early);
 	else
-		decode_slc(data, len, end, width, res, max_rows, &lab, &rows, &early);
+		decode_slc(data, len, end, width, res, max_rows, bw, &lab, &rows, &early);
 	if (!rows)
 		return early ? -1 : 0;
 	img->height = rows;

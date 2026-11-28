@@ -67,7 +67,7 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | `+FSA`, `+FPA`, `+FPW` | Empty | 20 characters | The subaddress (SUB), the selective polling address (SEP) and the password (SID, PWD) to send |
 | `+FAP` | 0,0,0 | 0, 1 each | Accept and report SUB, SEP and PWD |
 | `+FNS` | Empty | 90 octets | The FIF of the NSF, NSC or NSS to send, in hexadecimal. Each command adds to it. `""` empties it. |
-| `+FFC` | 0,0,0,0 | 0–3, 0–2, 0–1, 0–2 | Check or convert the page data format codes (Table 28) |
+| `+FFC` | 0,0,0,0 | 0–3, 0–2, 0–3, 0–2 | Check or convert the page data format codes (Table 28) |
 | `+FBU`, `+FND`, `+FRQ` | 0 | See Appendix I | Other optional services |
 
 ## T.32 in D-Modem
@@ -77,7 +77,8 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | Classes | `+FCLASS=2.0`, and `+FCLASS=2` with the Class 2 names (`+FCON`, `+FDIS`, `+FPTS`, `+FHNG` and others) |
 | Page data | MH with EOLs, in the bit order of `+FBO`. The engine codes the pages again for the line (MR, ECM). |
 | Page widths | A4, B4 and A3 (wd 0 to 2 of `+FCC`). The DIS offers the `+FIS` width. `+FIS:` gives the remote's widest page, and `+FCS:` the session's width. |
-| Format codes | With `+FFC`, the modem reads `<DLE>a` to `<DLE>n` in the `+FDT` data. It checks them (`+FHS:41`, `45`, `47`) or converts the page: the resolution, the width (centred or smaller) and MR or MMR data. The page length is not checked, because the session's length is unlimited. |
+| Page lengths | The DIS offers the `+FIS` length (ln 0 A4, 1 B4, 2 unlimited, DIS bits 19 and 20). `+FIS:` gives the remote's longest page, and `+FCS:` the session's length. |
+| Format codes | With `+FFC`, the modem reads `<DLE>a` to `<DLE>n` in the `+FDT` data. It checks them (`+FHS:41`, `45`, `47`) or converts the page: the resolution, the width (centred or smaller) and MR or MMR data. lnc 1 checks the length code (`<DLE>c` to `<DLE>e`): a length that is longer than the session's gives `+FHS:46`. lnc 2 and 3 divide a page that is longer than the session's length (297 or 364 mm, T.4 2.2) into partial pages (7.6). MPS goes between the partial pages, and the DTE sees one page. |
 | End of page | `<DLE><ppm>` in Class 2.0. Also `<DLE><ETX>` and then `+FET=<n>`, as in Class 2. |
 | Reports | Class 2.0: as `+FNR` enables. Class 2: all. |
 | `+FIP` | All the Class 2 parameters to their start values |
@@ -89,7 +90,7 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | Non-standard frames | `+FNS` goes in the NSF with the DIS, the NSC with the DTC and the NSS with the DCS. With nsr of `+FNR`, the modem reports `+FNF:`, `+FNC:` and `+FNS:` first (Tables 12 and 13). Class 2.0 only. |
 | Procedure interrupts | `<DLE><pri>` in the `+FDT` data asks for one. A receiver with `+FIE=1` reports `+FET:3` to `5` and sets `+FPS` to 5. Its next `+FDR` sends PIP or PIN for a `+FPS` of 5 or 4, else MCF. Both modems then give `+FVO` and OK (ERROR after PIN). `ATA` or `ATD` starts phase B again. A DCN after our PIP or PIN gives `+FHS:A3`. |
 | Packet protocol | With `+FPP=1` (Class 2 and 2.0), the result codes and the received page go to the DTE in packets (clause 9): the length octet, the DTE's `<ACK>`, the body (254 octets at most) and `<ETB>`, then the DTE's `<ACK>` or `<NAK>` (the body again). After 3 s with no answer, the modem sends the length octet or `<ETB>` again. A single `<DC1>`, `<DC3>` or `<CAN>` goes as it is. No packet has a length of 11h, 13h or 18h. The page's `<SOH>` and `<ETB>` octets go as `<DLE>A` and `<DLE>W`. The modem does not echo the command lines. A change of `+FCLASS` sets `+FPP` to 0. |
-| Not implemented | Page length conversion (`+FFC` lnc 2 and 3). The packet protocol's `<SOH>` end of packet (each packet ends with `<ETB>`) and the DTE's `<ENQ>` (the modem sends each body whole, so it ignores `<ENQ>`). A receiver's own procedure interrupt (`+FPS=4` or `5` before `+FDR`, 8.3.4.8) goes after the next page, because the modem answers each page at once. |
+| Not implemented | The packet protocol's `<SOH>` end of packet (each packet ends with `<ETB>`) and the DTE's `<ENQ>` (the modem sends each body whole, so it ignores `<ENQ>`). A receiver's own procedure interrupt (`+FPS=4` or `5` before `+FDR`, 8.3.4.8) goes after the next page, because the modem answers each page at once. |
 
 The tests `Classes/CoreFax2.*`, `Core.Fax2Abort`, `Core.Fax2Poll`,
 `Core.Fax2PollV34`, `Core.Fax2SelectivePollAndSubaddress`,

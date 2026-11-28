@@ -218,6 +218,8 @@ struct t30_config {
 				   0 1), 2: B4 only (1 0); and send pages
 				   of those widths (TiffIn's wide) at their
 				   width if the remote takes it */
+	s16 rec_length;         /* the length offered (DIS bits 19, 20):
+				   0 unlimited, 1 A4, 2 A4 and B4 */
 	s16 no_colour;          /* with ECM, offer and send no colour or
 				   grey-scale pages in T.42 (JPEG) */
 	s16 jpeg_bits;          /* the JPEG pages' bits a component: 12
@@ -230,6 +232,9 @@ struct t30_config {
 				   in T.42 */
 	s16 no_mrc;             /* ... nor in T.44 (mixed raster content:
 				   text sharp over a JPEG) */
+	s16 mrcbw;              /* send black and white pages in T.44 too
+				   (MRCbw, T.4 H.5.5: the mask alone) when
+				   the remote takes them (DIS bit 115) */
 	s16 mrc_max;            /* the highest T.44 mode to offer and send
 				   in: 1 to 4 (0: 4) */
 	s16 mrc_ycc;            /* send the T.44 pages with their image
@@ -258,13 +263,16 @@ struct t30_status {
 				   (T.4 Table 5) where shorter */
 	s16 width;              /* ... their width: T4_WIDTH, or B4 or A3
 				   (T4_WIDTH_B4, T4_WIDTH_A3) */
+	s16 length;             /* ... their length: 0 A4 (297 mm), 1 B4
+				   (364 mm), 2 unlimited */
 	s16 mmr;                /* ... in MMR (T.6), with ECM */
 	s16 t85;                /* its pages in T.85 (JBIG) */
 	s16 jpeg;               /* in T.42 (JPEG): 1 grey, 2 colour */
 	s16 jpeg_bits;          /* ... 8 or 12 bits a component */
 	s16 jpeg_ycc;           /* ... in sYCC (T.30 Annex K) */
 	s16 t43;                /* in T.43 (JBIG): 1 grey, 2 colour */
-	s16 mrc;                /* in T.44 (MRC): 1 grey, 2 colour */
+	s16 mrc;                /* in T.44 (MRC): 1 grey, 2 colour, 3
+				   black and white (MRCbw) */
 	s16 mrc_mode;           /* ... its T.44 mode (1 to 4) */
 	s16 mrc_ycc;            /* ... its image layers in YCC (bit 119) */
 	s16 bft;                /* the page is a binary file (T.434) */
@@ -280,6 +288,8 @@ struct t30_status {
 	s32 remote_bps;
 	s16 remote_fine, remote_ecm;
 	s16 remote_width;       /* the widest page it takes (pels) */
+	s16 remote_length;      /* ... the longest: 0 A4, 1 B4, 2
+				   unlimited (DIS bits 19, 20) */
 	s16 remote_poll;        /* it has a document to be polled */
 	/* received (if we take them, t30_config's take_*): SUB, SEP, and
 	   PWD or SID, in reading order ("": none) */

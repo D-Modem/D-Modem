@@ -557,6 +557,14 @@ resolution.
   layer, and more pairs of a mask and an image; Annex B: JBIG2 masks,
   shared data and T.45 colour tags), although the DIS offers only
   mode 1.
+- **Black and white pages (MRCbw, T.4 H.5.5):** the DIS also offers bit
+  115, also without colour (T.30 Note 50: the mode bits are valid with 68
+  or 115). With `mrcbw`, a sender sends black and white pages in T.44
+  when the DIS has bit 115: each stripe is only the mask, in T.85 or MH
+  (mode 4: JBIG2). The DCS has the mode bits without 68, and bit 115 is
+  0. A standard page goes at 200 by 200 pels an inch (each row two
+  times). For such a DCS, the receiver does not use the image layers,
+  and makes a black and white page from the masks.
 
 `t44.cpp` is the format (T.44 clause 9):
 

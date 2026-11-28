@@ -159,6 +159,10 @@ struct Fax2 {
 	int ps_set = -1;                /* +FPS for FAX2_info(), -1 none */
 	T4Page ready;                   /* decoded, for next_page() */
 	bool have_ready = false;
+	/* +FFC lnc 2 and 3 (T.32 7.6): the rest of a page longer than the
+	   session's, in partial pages after ready, each one after MPS;
+	   the DTE sees one page */
+	std::deque<T4Page> parts;
 
 	/* receiving */
 	std::deque<RxItem> rx;
@@ -348,13 +352,13 @@ static s16 wd_width(unsigned wd)
 	return wd < 5 ? w[wd] : T4_WIDTH;
 }
 
-/* the session as +FCS has it (MH, any length, the rows' fill ours) */
+/* the session as +FCS has it (MH, the rows' fill ours) */
 void Fax2::snapshot(unsigned *v, const struct t30_status &st) const
 {
 	v[0] = st.fine ? 1 : 0;
 	v[1] = br_code(st.bps);
 	v[2] = width_wd(st.width);
-	v[3] = 2;
+	v[3] = static_cast<unsigned>(st.length);
 	v[4] = 0;
 	v[5] = st.ecm ? 2 : 0;
 	v[6] = 0;
@@ -508,8 +512,10 @@ void Fax2::dte_page()
    8.5.3.6): 0 ignored, 1 checked (a mismatch gives the hangup status
    to end with: 41 resolution, 45 width, 47 coding), 2 or 3 converted
    (fine rows dropped or standard ones doubled, the width scaled or
-   centred, MR and MMR decoded).  The page length is not checked: the
-   session's is unlimited.  0, or the hangup status */
+   centred, MR and MMR decoded).  The length (ln: 0 A4, 1 B4, 2
+   unlimited) against the session's: lnc 1 checks it (a longer one
+   gives 46), lnc 2 and 3 divide a page longer than the session's
+   (its rows) into partial pages (parts).  0, or the hangup status */
 int Fax2::dte_decode(const struct t30_status &st)
 {
 	s16 sw = st.width ? st.width : T4_WIDTH, pw = sw;
@@ -527,6 +533,8 @@ int Fax2::dte_decode(const struct t30_status &st)
 		if (set.ffc[3] >= 2)
 			pw = wd_width(static_cast<unsigned>(fmt[2]));
 	}
+	if (fmt[1] >= 0 && fmt[1] > st.length && set.ffc[2] == 1)
+		return 46;
 	if (fmt[3] > 0) {
 		if (set.ffc[1] == 1)
 			return 47;
@@ -555,6 +563,25 @@ int Fax2::dte_decode(const struct t30_status &st)
 			ready.add_row(q.bits.data() +
 				      static_cast<size_t>(y) * stride);
 			ready.add_row(nullptr);
+		}
+	}
+	parts.clear();
+	if (set.ffc[2] >= 2 && st.length < 2) {
+		/* T.4 2.2: 297 or 364 mm, 3.85 or 7.7 rows a mm */
+		const s32 mm = st.length ? 364 : 297;
+		const s32 most = fine ? mm * 77 / 10 : mm * 385 / 100;
+		if (ready.rows > most) {
+			const s16 stride = T4_STRIDE(sw);
+			T4Page all = std::move(ready);
+			for (s32 y0 = 0; y0 < all.rows; y0 += most) {
+				T4Page q;
+				q.init(sw, fine);
+				for (s32 y = y0; y < all.rows && y < y0 + most; y++)
+					q.add_row(all.bits.data() + static_cast<size_t>(y) * stride);
+				parts.push_back(std::move(q));
+			}
+			ready = std::move(parts.front());
+			parts.pop_front();
 		}
 	}
 	return 0;
@@ -595,7 +622,8 @@ void Fax2::step(const struct t30_status &st)
 			/* the DIS, or (polled) the DTC */
 			unsigned v[8] = { static_cast<unsigned>(st.remote_fine),
 					  br_code(st.remote_bps),
-					  width_wd(st.remote_width), 2, 0,
+					  width_wd(st.remote_width),
+					  static_cast<unsigned>(st.remote_length), 0,
 					  st.remote_ecm ? 2u : 0u, 0, 0 };
 			text(std::string("+") + name("FCO", "FCON"));
 			if (caller) {
@@ -964,10 +992,12 @@ s16 next_page(void *ctx, T4Page *page)
 	return 1;
 }
 
-/* T.30's command after the page: +FET's, or not yet */
+/* T.30's command after the page: MPS after a partial page that more
+   follow (parts), else +FET's, or not yet */
 s16 post_page(void *ctx)
 {
-	return static_cast<s16>(static_cast<Fax2 *>(ctx)->fet);
+	Fax2 *f = static_cast<Fax2 *>(ctx);
+	return static_cast<s16>(!f->parts.empty() ? 0 : f->fet);
 }
 
 /* T.30 receiving: a page came */
@@ -1029,6 +1059,14 @@ void event(void *ctx, s16 ev, s16 arg)
 		f->vo = arg;
 		break;
 	case T30_EV_PAGE_SENT:
+		if (!f->parts.empty() && arg == 0) {
+			/* a partial page: the next one, the DTE told
+			   nothing */
+			f->ready = std::move(f->parts.front());
+			f->parts.pop_front();
+			f->have_ready = true;
+			break;
+		}
 		f->page_sent = true;
 		f->page_post = arg;
 		f->fet = -1;
@@ -1094,6 +1132,8 @@ void *FAX2_create(struct modem *m, unsigned caller, unsigned srate,
 				     s->ns_len);
 	/* +FIS's wd: the widths offered (DIS bits 17 and 18) */
 	c.wide = static_cast<s16>(s->wd >= 2 ? 1 : s->wd == 1 ? 2 : 0);
+	/* ... its ln: the lengths (bits 19 and 20) */
+	c.rec_length = static_cast<s16>(s->ln == 0 ? 1 : s->ln == 1 ? 2 : 0);
 	c.interrupts = static_cast<s16>(s->ie != 0 && s->cls == 20);
 	/* +FIS's br above 5 (and ECM): V.34 half-duplex offered (T.30
 	   Annex F); V.8 then says whether we send or poll (+FSP) */
