@@ -926,3 +926,117 @@ TEST(Jbig2, RefinementTpgrContext)
 			  Bytes({0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0})) << tmpl;
 	}
 }
+
+/* a generic region segment of page 1 (number 1) for a w by h bitmap,
+   arithmetic, template 0, coded with the template 0 pels at their
+   nominal places. ext 1: with the flag EXTTEMPLATE and the 12 AT pels
+   of the 2018 edition at their nominal places (Figure 3(b)), which are
+   the same pels. */
+static Bytes generic_t0(const Jbig2Bitmap &bm, s16 ext)
+{
+	/* the template 0 pels, the most significant context bit first */
+	static const int t0[16][2] = {
+		{-2, -2}, {-1, -2}, {0, -2}, {1, -2}, {2, -2}, {-3, -1}, {-2, -1},
+		{-1, -1}, {0, -1}, {1, -1}, {2, -1}, {3, -1}, {-4, 0}, {-3, 0},
+		{-2, 0}, {-1, 0}
+	};
+	/* Table 5 and Figure 3(b): A1 to A12 */
+	static const signed char at12[24] = {
+		-2, 0, 0, -2, -2, -1, -1, -2, 1, -2, 2, -1, -3, 0, -4, 0, 2, -2,
+		3, -1, -2, -2, -3, -1
+	};
+	static const signed char at4[8] = {3, -1, -3, -1, 2, -2, -2, -2};
+	std::vector<u32> cx;
+	Bytes mq, d = {0, 0, 0, (unsigned char)bm.w, 0, 0, 0, (unsigned char)bm.h,
+		       0, 0, 0, 0, 0, 0, 0, 0, 0};
+	for (s32 y = 0; y < bm.h; y++)
+		for (s32 x = 0; x < bm.w; x++) {
+			u32 c = 0;
+			for (auto &p : t0)
+				c = c << 1 | bm.at(x + p[0], y + p[1]);
+			cx.push_back(c);
+		}
+	jbig2_mq_encode(bm.px.data(), cx.data(), cx.size(), 65536, &mq);
+	d.push_back(ext ? 0x10 : 0x00);
+	if (ext)
+		d.insert(d.end(), at12, at12 + 24);
+	else
+		d.insert(d.end(), at4, at4 + 8);
+	d.insert(d.end(), mq.begin(), mq.end());
+	return d;
+}
+
+/* the extended generic template (EXTTEMPLATE, 2018 edition): with its
+   AT pels at their nominal places it is the same as template 0, and
+   its AT flags field has 24 octets */
+TEST(Jbig2, ExtendedTemplate)
+{
+	Jbig2Bitmap bm = stroke_page(60, 40, 3, 1);
+	for (s16 ext = 0; ext <= 1; ext++) {
+		Bytes s, none, page = {0, 0, 0, 60, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0,
+				       0, 0, 0x01, 0, 0};
+		add_segment(&s, 0, 48, page);
+		add_segment(&s, 1, 38, generic_t0(bm, ext));
+		add_segment(&s, 2, 49, none);
+		Jbig2Decoder d;
+		ASSERT_EQ(d.decode(s.data(), s.size()), 0) << ext;
+		ASSERT_EQ(d.pages.size(), 1u);
+		EXPECT_TRUE(d.pages[0].bitmap.px == bm.px) << ext;
+	}
+}
+
+/* streams of encoders that do not follow T.88 (the sample software of
+   Annex K): export flags that do not add up to the symbols, and a text
+   region that does not refer to its symbol dictionary. The decoder
+   exports all the symbols and uses the dictionaries before the
+   region. */
+TEST(Jbig2, SampleSoftwareFaults)
+{
+	Jbig2Bitmap bm = text_page(120, 60, 8);
+	for (s16 huff = 0; huff <= 1; huff++) {
+		Jbig2EncOptions o;
+		Bytes seq, bad;
+		o.huffman = huff;
+		o.file = 0;
+		o.stripe = 60;
+		ASSERT_EQ(jbig2_encode(bm, o, &seq), 0);
+		auto segs = segments_of(seq);
+		ASSERT_EQ(segs[1].first[4], 0);         /* the dictionary */
+		ASSERT_EQ(segs[2].first[4], 6);         /* the text region */
+		for (auto &sg : segs) {
+			Bytes h = sg.first, data = sg.second;
+			if (h[4] == 0 && huff) {
+				/* the export runs (B.1) at the end: 0, 0 */
+				u32 n = (u32)data[6] << 24 | data[7] << 16 |
+					data[8] << 8 | data[9];
+				std::string bits = jbig2_std_code(1, 0, 0) +
+						   jbig2_std_code(1, (s32)n, 0);
+				std::string zero = jbig2_std_code(1, 0, 0) +
+						   jbig2_std_code(1, 0, 0);
+				data.resize(data.size() - (bits.size() + 7) / 8);
+				zero.resize((zero.size() + 7) / 8 * 8, '0');
+				for (size_t i = 0; i < zero.size(); i += 8)
+					data.push_back((unsigned char)std::stoi(
+						zero.substr(i, 8), nullptr, 2));
+			}
+			if (h[4] == 6) {
+				/* no referred-to segments: the number, the
+				   type, a count of 0, the page */
+				unsigned char page = h[h.size() - 5];
+				h.resize(5);
+				h.push_back(0);
+				h.push_back(page);
+			} else {
+				h.resize(h.size() - 4);
+			}
+			for (int k = 3; k >= 0; k--)
+				h.push_back((unsigned char)(data.size() >> (8 * k)));
+			bad.insert(bad.end(), h.begin(), h.end());
+			bad.insert(bad.end(), data.begin(), data.end());
+		}
+		Jbig2Decoder d;
+		ASSERT_EQ(d.decode(bad.data(), bad.size()), 0) << huff;
+		ASSERT_EQ(d.pages.size(), 1u);
+		EXPECT_TRUE(d.pages[0].bitmap.px == bm.px) << huff;
+	}
+}

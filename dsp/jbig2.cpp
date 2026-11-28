@@ -961,19 +961,30 @@ static void fixed_codes(u32 n, u32 len, HuffTable *t)
 
 /* the template pels in the order of the context bits (the first one is
    the most significant), with the AT pels (marked 127) taken from atx and
-   aty in the order A1 to A4 */
+   aty in the order A1 to A4 (A1 to A12 for the extended template) */
 struct Template {
 	s16 dx[16], dy[16];
 	s16 n;
 };
 
-/* the generic region template gbtemplate with its AT pels */
-static void gen_template(s16 tmpl, const s16 *atx, const s16 *aty, Template *t)
+/* the generic region template gbtemplate with its AT pels; with ext 1
+   and template 0, the extended template of the 2018 edition (Figure
+   3(b): 4 fixed pels and 12 AT pels) */
+static void gen_template(s16 tmpl, s16 ext, const s16 *atx, const s16 *aty,
+			 Template *t)
 {
 	static const s8 t0[16][2] = {
 		{127, 3}, {-1, -2}, {0, -2}, {1, -2}, {127, 2}, {127, 1},
 		{-2, -1}, {-1, -1}, {0, -1}, {1, -1}, {2, -1}, {127, 0},
 		{-4, 0}, {-3, 0}, {-2, 0}, {-1, 0}
+	};
+	/* the extended template: each AT pel at the place of the pel of
+	   t0 that is at its nominal location, so that the SLTP context of
+	   TPGD is the same */
+	static const s8 t0x[16][2] = {
+		{127, 10}, {127, 3}, {127, 1}, {127, 4}, {127, 8}, {127, 11},
+		{127, 2}, {-1, -1}, {0, -1}, {1, -1}, {127, 5}, {127, 9},
+		{127, 7}, {127, 6}, {127, 0}, {-1, 0}
 	};
 	static const s8 t1[13][2] = {
 		{-1, -2}, {0, -2}, {1, -2}, {2, -2}, {-2, -1}, {-1, -1},
@@ -987,7 +998,8 @@ static void gen_template(s16 tmpl, const s16 *atx, const s16 *aty, Template *t)
 		{-3, -1}, {-2, -1}, {-1, -1}, {0, -1}, {1, -1}, {127, 0},
 		{-4, 0}, {-3, 0}, {-2, 0}, {-1, 0}
 	};
-	const s8 (*src)[2] = tmpl == 0 ? t0 : tmpl == 1 ? t1 : tmpl == 2 ? t2 : t3;
+	const s8 (*src)[2] = tmpl == 0 ? (ext ? t0x : t0) : tmpl == 1 ? t1
+			     : tmpl == 2 ? t2 : t3;
 	s16 i;
 	t->n = tmpl == 0 ? 16 : tmpl == 1 ? 13 : 10;
 	for (i = 0; i < t->n; i++) {
@@ -1016,9 +1028,9 @@ static const u32 sltp_cx[4] = { 0x9b25, 0x0795, 0x00e5, 0x0195 };
 
 /* the parameters of a generic region (Table 2) */
 struct GenParams {
-	s16 mmr = 0, tmpl = 0, tpgd = 0;
+	s16 mmr = 0, tmpl = 0, tpgd = 0, ext = 0;
 	s32 w = 0, h = 0;
-	s16 atx[4] = {0}, aty[4] = {0};
+	s16 atx[12] = {0}, aty[12] = {0};
 	const Jbig2Bitmap *skip = nullptr;
 };
 
@@ -1040,7 +1052,7 @@ static s16 generic_decode(MqDec *m, std::vector<MqCx> *cx, const GenParams &p,
 		return -1;
 	if (cx->size() < gen_ncx(p.tmpl))
 		cx->assign(gen_ncx(p.tmpl), 0);
-	gen_template(p.tmpl, p.atx, p.aty, &t);
+	gen_template(p.tmpl, p.ext, p.atx, p.aty, &t);
 	for (y = 0; y < p.h; y++) {
 		unsigned char *row = out->px.data() + (size_t)y * p.w;
 		if (p.tpgd) {
@@ -1069,7 +1081,7 @@ static void generic_encode(MqEnc *e, std::vector<MqCx> *cx, const GenParams &p,
 	s32 x, y;
 	if (cx->size() < gen_ncx(p.tmpl))
 		cx->assign(gen_ncx(p.tmpl), 0);
-	gen_template(p.tmpl, p.atx, p.aty, &t);
+	gen_template(p.tmpl, p.ext, p.atx, p.aty, &t);
 	for (y = 0; y < b.h; y++)
 		for (x = 0; x < b.w; x++)
 			e->encode(b.px[(size_t)y * b.w + x],
@@ -1590,8 +1602,8 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 					gp.tmpl = p.tmpl;
 					gp.w = (s32)symwidth;
 					gp.h = (s32)hcheight;
-					memcpy(gp.atx, p.atx, sizeof(gp.atx));
-					memcpy(gp.aty, p.aty, sizeof(gp.aty));
+					memcpy(gp.atx, p.atx, sizeof(p.atx));
+					memcpy(gp.aty, p.aty, sizeof(p.aty));
 					if (generic_decode(&m, gb, gp, bs.get()) < 0)
 						return -1;
 				} else {
@@ -1686,18 +1698,22 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 		}
 	}
 
-	/* the exported symbols (6.5.10) */
+	/* the exported symbols (6.5.10). The runs must add up to all the
+	   symbols. Some encoders (the T.88 sample software of Annex K)
+	   write two runs of 0 only. If the runs are not valid, all the
+	   symbols are exported, as those decoders do. */
 	{
 		u32 idx = 0, steps = 0;
 		s16 cur = 0;
 		std::vector<unsigned char> flags(total, 0);
 		while (idx < total) {
-			if (p.huff ? std_table(1)->decode(&in, &v)
-				   : ia_decode(&m, &iaex, &v))
-				return -1;
-			if (v < 0 || (u64)idx + (u32)v > total ||
-			    ++steps > 2 * (u64)total + 2)
-				return -1;
+			if ((p.huff ? std_table(1)->decode(&in, &v)
+				    : ia_decode(&m, &iaex, &v)) ||
+			    v < 0 || (u64)idx + (u32)v > total ||
+			    ++steps > 2 * (u64)total + 2) {
+				std::fill(flags.begin(), flags.end(), 1);
+				break;
+			}
 			if (cur && v > 0)
 				memset(flags.data() + idx, 1, v);
 			idx += v;
@@ -2068,6 +2084,21 @@ static s16 seg_dict(Jbig2State *st, Segment &s, const unsigned char *d,
 	return 0;
 }
 
+/* the symbols of the symbol dictionaries that came before segment s,
+   of its page or of no page, in the order of their segment numbers.
+   Returns 0 if there are none. */
+static s16 earlier_dicts(Jbig2State *st, const Segment &s,
+			 std::vector<Sym> *syms)
+{
+	syms->clear();
+	for (auto &kv : st->segs)
+		if (kv.first < s.number && kv.second.type == SEG_SYMBOL_DICT &&
+		    (kv.second.page == 0 || kv.second.page == s.page))
+			syms->insert(syms->end(), kv.second.syms.begin(),
+				     kv.second.syms.end());
+	return !syms->empty() && syms->size() <= MAX_SYMBOLS;
+}
+
 /* decode a text region segment (7.4.3) */
 static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		    Segment &s, const unsigned char *d, size_t len, s64 *budget)
@@ -2126,40 +2157,55 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	p.syms = &syms;
 	p.w = ri.w;
 	p.h = ri.h;
-	cx.gr = &gr;
-	if (p.huff) {
-		static const s16 fs_t[4] = {6, 7, 0, -1}, ds_t[4] = {8, 9, 10, -1};
-		static const s16 dt_t[4] = {11, 12, 13, -1}, r_t[4] = {14, 15, 0, -1};
-		const HuffTable **rt[4] = {&p.rdw, &p.rdh, &p.rdx, &p.rdy};
-		s16 sel, j;
-		sel = fs_t[hf & 3];
-		p.fs = sel > 0 ? std_table(sel) : sel < 0 ? next_table(tabs, &k) : nullptr;
-		sel = ds_t[(hf >> 2) & 3];
-		p.ds = sel > 0 ? std_table(sel) : next_table(tabs, &k);
-		sel = dt_t[(hf >> 4) & 3];
-		p.dt = sel > 0 ? std_table(sel) : next_table(tabs, &k);
-		for (j = 0; j < 4; j++) {
-			sel = r_t[(hf >> (6 + 2 * j)) & 3];
-			*rt[j] = sel > 0 ? std_table(sel)
-				: sel < 0 ? next_table(tabs, &k) : nullptr;
+	for (s16 pass = 0;; pass++) {
+		s16 bad = 0;
+		k = 0;
+		cx = TextCx();
+		gr.clear();
+		inst.clear();
+		cx.gr = &gr;
+		if (p.huff) {
+			static const s16 fs_t[4] = {6, 7, 0, -1}, ds_t[4] = {8, 9, 10, -1};
+			static const s16 dt_t[4] = {11, 12, 13, -1}, r_t[4] = {14, 15, 0, -1};
+			const HuffTable **rt[4] = {&p.rdw, &p.rdh, &p.rdx, &p.rdy};
+			s16 sel, j;
+			sel = fs_t[hf & 3];
+			p.fs = sel > 0 ? std_table(sel) : sel < 0 ? next_table(tabs, &k) : nullptr;
+			sel = ds_t[(hf >> 2) & 3];
+			p.ds = sel > 0 ? std_table(sel) : next_table(tabs, &k);
+			sel = dt_t[(hf >> 4) & 3];
+			p.dt = sel > 0 ? std_table(sel) : next_table(tabs, &k);
+			for (j = 0; j < 4; j++) {
+				sel = r_t[(hf >> (6 + 2 * j)) & 3];
+				*rt[j] = sel > 0 ? std_table(sel)
+					: sel < 0 ? next_table(tabs, &k) : nullptr;
+			}
+			p.rsize = (hf >> 14) & 1 ? next_table(tabs, &k) : std_table(1);
+			if (!p.fs || !p.ds || !p.dt || !p.rsize ||
+			    (p.refine && (!p.rdw || !p.rdh || !p.rdx || !p.rdy)))
+				return -1;
+			in = BitIn();
+			in.d = d + pos;
+			in.len = len - pos;
+			if (symcodes_parse(&in, (u32)syms.size(), &symcodes) < 0)
+				bad = 1;
+			p.symcodes = &symcodes;
+		} else {
+			p.codelen = log2up(syms.size());
+			if (p.codelen > MAX_SYMCODELEN)
+				return -1;
+			m.init(d + pos, len - pos);
 		}
-		p.rsize = (hf >> 14) & 1 ? next_table(tabs, &k) : std_table(1);
-		if (!p.fs || !p.ds || !p.dt || !p.rsize ||
-		    (p.refine && (!p.rdw || !p.rdh || !p.rdx || !p.rdy)))
+		if (!bad && text_decode(&m, &in, &cx, p, &bm, &inst, budget) == 0)
+			break;
+		/* a text region must refer to its symbol dictionaries. Some
+		   encoders (the T.88 sample software of Annex K) do not. If such a
+		   region does not decode, decode it again with the dictionaries
+		   that came before it, of its page or of no page, in the order of
+		   their segment numbers. */
+		if (pass > 0 || !s.refs.empty() || !earlier_dicts(st, s, &syms))
 			return -1;
-		in.d = d + pos;
-		in.len = len - pos;
-		if (symcodes_parse(&in, (u32)syms.size(), &symcodes) < 0)
-			return -1;
-		p.symcodes = &symcodes;
-	} else {
-		p.codelen = log2up(syms.size());
-		if (p.codelen > MAX_SYMCODELEN)
-			return -1;
-		m.init(d + pos, len - pos);
 	}
-	if (text_decode(&m, &in, &cx, p, &bm, &inst, budget) < 0)
-		return -1;
 	if (s.type != SEG_TEXT_INTERMEDIATE) {
 		Jbig2Page *pg = page_of(pages, s.page);
 		if (!pg)
@@ -2237,13 +2283,15 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	p.mmr = d[17] & 1;
 	p.tmpl = (d[17] >> 1) & 3;
 	p.tpgd = (d[17] >> 3) & 1;
+	/* EXTTEMPLATE (2018 edition): template 0 only */
+	p.ext = p.tmpl == 0 && ((d[17] >> 4) & 1);
 	p.w = ri.w;
 	p.h = ri.h;
 	if (p.mmr) {
 		if (generic_mmr(d + pos, len - pos, p.w, p.h, &bm, nullptr) < 0)
 			return -1;
 	} else {
-		s16 n = p.tmpl ? 1 : 4;
+		s16 n = p.tmpl ? 1 : p.ext ? 12 : 4;
 		MqDec m;
 		std::vector<MqCx> cx;
 		if (len < pos + 2 * n)
@@ -2458,7 +2506,7 @@ static s16 unknown_length(const unsigned char *d, size_t len, u32 *dlen,
 	if (len < 18)
 		return -1;
 	mmr = d[17] & 1;
-	start = 18 + (mmr ? 0 : ((d[17] >> 1) & 3) ? 2 : 8);
+	start = 18 + (mmr ? 0 : ((d[17] >> 1) & 3) ? 2 : ((d[17] >> 4) & 1) ? 24 : 8);
 	for (i = start; i + 6 <= len; i++)
 		if ((mmr && d[i] == 0 && d[i + 1] == 0) ||
 		    (!mmr && d[i] == 0xff && d[i + 1] == 0xac)) {
