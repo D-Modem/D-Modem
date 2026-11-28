@@ -66,6 +66,15 @@ ignore them.
 | Repair | If one packet of a message is lost, the exclusive OR of the message and the other packets gives it again |
 | Negotiation | `t38UDPFEC` in SDP. A gateway that receives FEC must also receive redundancy (9.1.3). |
 
+## TPKT on TCP and RTP (7.1.3, 9.2)
+
+| Item | Rule |
+|---|---|
+| TPKT (RFC 1006) | Before each IFP packet: 3, 0, then the length of the packet with its header in 2 octets. Versions 1 and higher only. |
+| RTP (RFC 3550) | One IFP packet in each RTP packet. A dynamic payload type, mapped to `t38/8000` (MIME type `audio/t38`). The marker bit is 0. The RTP sequence number replaces the UDPTL sequence number. |
+| RTP error recovery | Redundancy of RFC 2198 or FEC of RFC 5109, if both gateways negotiate it |
+| SDP | The transport field of the `m=` line: `udptl`, `TCP` or `RTP/AVP` (D.2.3) |
+
 ## The SDP parameters (Annex D)
 
 | Parameter | Meaning |
@@ -80,7 +89,9 @@ ignore them.
 
 | Item | D-Modem |
 |---|---|
-| Coding (`dsp/t38.cpp`) | IFP packets in version 0 and in versions 1 to 3. UDPTL with redundancy or with FEC. |
+| Coding (`dsp/t38.cpp`) | IFP packets in version 0 and in versions 1 to 3. UDPTL with redundancy or with FEC. TPKT (`t38_tpkt_encode()`, `TpktRx`) and RTP (`RtpT38Tx`, `RtpT38Rx`). |
+| Transport (`dmodem.h`) | `t38_transport` of `dmodem_fax_config`: `DMODEM_T38_UDPTL`, `DMODEM_T38_RTP` (with `t38_rtp_pt` and `t38_rtp_ssrc`) or `DMODEM_T38_TPKT`. For TPKT, `dmodem_fax_t38_rx()` takes the octets of the TCP stream in pieces of any size. |
+| RTP, received | The CSRCs, a header extension and padding are skipped. A packet of a different payload type is not used. A gap in the sequence numbers goes to the T.30 machine as lost packets. |
 | Terminals | The T.30 machine (`dsp/t30.cpp`), Class 1 (`dsp/fax_class1.cpp`) and Class 2 (`dsp/fax_class2.cpp`). Each sends the signals as packets at the speed of the modulation. |
 | V.21 packets | 7 octets of frame data at most |
 | TCF | Method 2 (`transferredTCF`) |
@@ -90,7 +101,7 @@ ignore them.
 | FEC, received | A lost packet is made again from the FEC of the next packet that arrives, if that FEC message lost only that packet. D-Modem does not use the FEC of a packet if n × m is more than 32. |
 | FEC message length | The length of the longest packet. C.2.1 adds 2 octets, but it does not give their contents. spandsp and Asterisk also use the length of the longest packet. |
 | FEC order | spandsp and Asterisk put the FEC messages of a packet in the opposite order: their first message is I = m. With one message (m = 1), the two orders are the same. Thus, D-Modem sends one message only. When it receives more than one message, D-Modem finds the order from messages for which it has all the packets. Until it knows the order, it does not use these messages. |
-| Not implemented | V.34 over T.38. TCP and RTP transport. |
+| Not implemented | V.34 over T.38. The redundancy (RFC 2198) and the FEC (RFC 5109) of RTP. The SIP programs (`dmodemd`, `dmodem-ari`, `mod_dmodem`) negotiate UDPTL only: they do not offer or accept `TCP` or `RTP/AVP` for T.38. |
 
 The tests `T38Ifp.*`, `T38Udptl.*` and `T38Pair.*`
 (`dsp/test/t38_test.cpp`) check the coding and send fax calls over
@@ -106,9 +117,14 @@ through Asterisk and FreeSWITCH.
 | An answer to a `t38UDPNoEC` offer gave `t38UDPRedundancy` (D.2.3: the same value, when the answerer supports it) | The answer gives `t38UDPNoEC` |
 | For a far end with `t38UDPFEC`, D-Modem sent no redundancy, but its answer said `t38UDPRedundancy` | It sends redundancy (Table D.2: either scheme) |
 | D-Modem did not send FEC (Annex C). Its answer to a `t38UDPFEC` offer gave `t38UDPRedundancy`. It used only the primary packet of a received FEC packet. | It sends and receives FEC. Its answer to a `t38UDPFEC` offer gives `t38UDPFEC` (D.2.3). |
+| D-Modem had no TCP (TPKT) and no RTP transport for T.38 (7.1.3, 9.2) | The library sends and receives T.38 over TPKT and over RTP |
 | `mod_dmodem` (FreeSWITCH) sent no error recovery to a far end with `t38UDPFEC`, and its answer did not give `T38FaxUdpEC` | It sends FEC, and its answer gives `t38UDPFEC` |
 
 The tests `T38Sdp.UdpEc`, `T38Udptl.FecEncoding`,
 `T38Udptl.FecRecovers`, `T38Udptl.FecBurst`, `T38Udptl.FecOtherOrder`
 and the `_fec` cases of `T38Pair.SendsTheDocument`
-(`dsp/test/t38_test.cpp`) check these corrections.
+(`dsp/test/t38_test.cpp`) check these corrections. The tests
+`T38Tpkt.Stream`, `T38Rtp.Packets`, the `_rtp` and `_tpkt` cases of
+`T38Pair.SendsTheDocument`, and `DmodemFaxT38.Fec`, `DmodemFaxT38.Rtp`
+and `DmodemFaxT38.Tpkt` (`dsp/test/dmodem_fax_test.cpp`) check the
+transports.
