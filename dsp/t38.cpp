@@ -38,13 +38,37 @@
  *    octets, then the IFP packet.  RTP (RFC 3550): the header of 12
  *    octets (no CSRC of ours), then the IFP packet.
  *
+ *    V.34 half-duplex fax over T.38 (clause 10), between two T.38
+ *    terminals:
+ *
+ *        answerer                          caller
+ *        v8-ansam indicator          ->
+ *                                    <-    v8: cm-message "3" (it sends)
+ *                                          or "4" (it polls)
+ *        v8: jm-message "A0"         ->
+ *        v34-pri-rate: v34rate "336" ->
+ *        v34-CC-1200 indicator       ->
+ *                                    <-    v34-CC-1200 indicator
+ *        control channel: HDLC frames of v34-CC-1200, both ways
+ *        the source: v34-pri-ch indicator, the ECM frames as HDLC data
+ *        of v34-pri-ch, then the v34-CC-1200 indicator again
+ *
+ *    A jm-message "N1" (no V.34: the profiles 1 and 2), a CED, V.21, or
+ *    no answer in time ends the modem: the machine goes on with V.21
+ *    and the fax modulations.  Not here: turn-around polling (10.3.5),
+ *    the manual entry with CI (10.3.6) and the control channel retrain
+ *    (10.2.2: a v34-CC-retrain is taken as the control channel).
+ *
  */
 
 #include <cstring>
 #include <iterator>
+#include <new>
 
 #include "dm_types.h"
 #include "reinit.h"
+#include "fax_hdlc.h"
+#include "t30.h"
 #include "t38.h"
 
 namespace dsp {
@@ -765,6 +789,464 @@ s16 RtpT38Rx::packet(const unsigned char *buf, s32 len,
 	fn(ctx, buf + at, static_cast<s16>(end - at), seq);
 	expected = (seq + 1) & 0xffff;
 	return 0;
+}
+
+
+/*
+ *    V.34 half-duplex fax over T.38
+ */
+
+#define V34_FRAME_MAX   300             /* an HDLC frame, octets */
+#define V34_CC_BPS      1200            /* the control channel */
+#define V34_CM_WAIT_MS  6000            /* answering: for the CM */
+#define V34_JM_WAIT_MS  5000            /* calling: for the JM, then for
+					   the control channel */
+
+/* where the modem is */
+enum t38_v34_state {
+	TV_WAIT_ANSAM,                  /* calling: before the ANSam */
+	TV_WAIT_CM,                     /* answering: the ANSam out */
+	TV_WAIT_JM,                     /* calling: the CM out */
+	TV_WAIT_CC,                     /* calling: V.34 chosen */
+	TV_CC,                          /* the control channel */
+	TV_PRI_TX,                      /* we send the primary channel */
+	TV_PRI_RX,                      /* the remote sends it */
+	TV_FAILED,
+};
+
+/* the modem: the host's bits to HDLC frames to IFP packets, and back */
+struct T38V34 : HdlcRx<T38V34, V34_FRAME_MAX, HdlcV21>,
+		HdlcRx<T38V34, V34_FRAME_MAX, HdlcEcm> {
+	struct t30_hdx_host h;
+	void (*tx)(void *ctx, const struct t38_ifp *p);
+	void *tx_ctx;
+	s32 max_data, srate, max_bps, rate;
+	s16 caller, sending, source;
+	s16 state;                      /* enum t38_v34_state */
+	s32 count;                      /* samples in the state */
+	s32 acc;                        /* the bits' time: bits x srate */
+	/* the frame coming in on each channel (0 control, 1 primary), its
+	   octets as T.30 has them; lost: a packet of it lost */
+	unsigned char in[2][V34_FRAME_MAX + 2];
+	s16 in_len[2], in_lost[2];
+
+	/* the state s, its time from 0 */
+	void to(s16 s)
+	{
+		state = s;
+		count = 0;
+	}
+
+	/* an indicator out */
+	void ind(s16 type)
+	{
+		struct t38_ifp p;
+		zero(p);
+		p.type = type;
+		tx(tx_ctx, &p);
+	}
+
+	/* a data packet of type out: n octets of d as field ftype (none if
+	   n is 0), then the field end (-1: none) */
+	void data(s16 type, s16 ftype, const unsigned char *d, s16 n,
+		  s16 end)
+	{
+		struct t38_ifp p;
+		zero(p);
+		p.data = 1;
+		p.type = type;
+		if (n > 0) {
+			p.field[p.nfields].type = ftype;
+			p.field[p.nfields].data = d;
+			p.field[p.nfields++].len = n;
+		}
+		if (end >= 0)
+			p.field[p.nfields++].type = end;
+		tx(tx_ctx, &p);
+	}
+
+	/* frame d (len octets with its FCS, as T.30 has them) out on the
+	   channel (0 control, 1 primary): its octets in packets of
+	   max_data at most, an FCS-OK after them (on the control channel
+	   after the final frame of a message: FCS-OK-sig-end) */
+	void frame_out(s16 primary, const unsigned char *d, s16 len)
+	{
+		unsigned char line[V34_FRAME_MAX];
+		s16 type = primary ? T38_DATA_V34_PRI_CH : T38_DATA_V34_CC_1200;
+		s16 n = len - 2, at = 0;
+		s16 end = !primary && n >= 2 && (d[1] & 0x10) ?
+			T38_HDLC_FCS_OK_SIG_END : T38_HDLC_FCS_OK;
+		if (n <= 0)
+			return;
+		t38_reverse(line, d, n);
+		while (n - at > max_data) {
+			data(type, T38_HDLC_DATA, line + at,
+			     static_cast<s16>(max_data), -1);
+			at += static_cast<s16>(max_data);
+		}
+		data(type, T38_HDLC_DATA, line + at, n - at, end);
+	}
+
+	/* (HdlcRx) a control channel frame of the host's */
+	void hdlc_rx_frame(HdlcV21, const unsigned char *d, s16 len, bool whole)
+	{
+		if (whole && len >= 5 && hdlc_fcs(d, len) == HDLC_FCS_GOOD)
+			frame_out(0, d, len);
+	}
+
+	/* (HdlcRx) a primary channel (ECM) frame of the host's */
+	void hdlc_rx_frame(HdlcEcm, const unsigned char *d, s16 len, bool whole)
+	{
+		if (whole && len >= 5 && hdlc_fcs(d, len) == HDLC_FCS_GOOD)
+			frame_out(1, d, len);
+	}
+
+	/* the octet v to the host on the channel, least significant bit
+	   first, a zero after five ones (ones: the ones in a row) */
+	void put_octet(s16 primary, u16 v, s16 *ones)
+	{
+		for (s16 k = 0; k < 8; k++) {
+			s16 b = (v >> k) & 1;
+			h.put_bit(h.ctx, primary, b);
+			if (b && ++*ones == 5) {
+				h.put_bit(h.ctx, primary, 0);
+				*ones = 0;
+			} else if (!b) {
+				*ones = 0;
+			}
+		}
+	}
+
+	/* a flag to the host on the channel */
+	void put_flag(s16 primary)
+	{
+		for (s16 k = 0; k < 8; k++)
+			h.put_bit(h.ctx, primary, (0x7e >> k) & 1);
+	}
+
+	/* the frame that came on the channel to the host as the line would
+	   have it: flags, its octets and FCS with the stuffed zeros, a
+	   flag */
+	void frame_in(s16 primary)
+	{
+		s16 ones = 0, n = in_len[primary];
+		u16 crc;
+		if (!n || in_lost[primary]) {
+			in_len[primary] = in_lost[primary] = 0;
+			return;
+		}
+		crc = static_cast<u16>(hdlc_fcs(in[primary], n) ^ 0xffff);
+		put_flag(primary);
+		put_flag(primary);
+		for (s16 k = 0; k < n; k++)
+			put_octet(primary, in[primary][k], &ones);
+		put_octet(primary, crc & 0xff, &ones);
+		put_octet(primary, crc >> 8, &ones);
+		put_flag(primary);
+		in_len[primary] = 0;
+	}
+
+	/* the fields of an HDLC data packet of the channel */
+	void hdlc_in(s16 primary, const struct t38_ifp *p)
+	{
+		for (s16 k = 0; k < p->nfields; k++) {
+			const struct t38_field *f = &p->field[k];
+			switch (f->type) {
+			case T38_HDLC_DATA:
+				if (in_len[primary] + f->len > V34_FRAME_MAX) {
+					in_lost[primary] = 1;
+					break;
+				}
+				t38_reverse(in[primary] + in_len[primary],
+					    f->data, f->len);
+				in_len[primary] =
+					static_cast<s16>(in_len[primary] + f->len);
+				break;
+			case T38_HDLC_FCS_OK:
+			case T38_HDLC_FCS_OK_SIG_END:
+				frame_in(primary);
+				break;
+			case T38_HDLC_FCS_BAD:
+			case T38_HDLC_FCS_BAD_SIG_END:
+				in_len[primary] = in_lost[primary] = 0;
+				break;
+			default:
+				break;
+			}
+		}
+	}
+
+	/* the host's bits on the channel (0 control, 1 primary) from
+	   nothing */
+	void reset(s16 primary)
+	{
+		if (primary)
+			HdlcRx<T38V34, V34_FRAME_MAX, HdlcEcm>::hdlc_rx_reset();
+		else
+			HdlcRx<T38V34, V34_FRAME_MAX, HdlcV21>::hdlc_rx_reset();
+	}
+
+	/* on the control channel (event: tell the host) */
+	void cc_up()
+	{
+		to(TV_CC);
+		acc = 0;
+		in_len[0] = in_lost[0] = 0;
+		h.event(h.ctx, T30_HDX_CC_UP);
+	}
+};
+
+/* see t38.h */
+void *t38_v34_create(s16 caller, s16 sending, s32 srate, s32 max_bps,
+		     const struct t30_hdx_host *h,
+		     void (*tx)(void *ctx, const struct t38_ifp *p),
+		     void *ctx, s32 max_data)
+{
+	T38V34 *m = new (std::nothrow) T38V34();
+	if (!m)
+		return nullptr;
+	m->h = *h;
+	m->tx = tx;
+	m->tx_ctx = ctx;
+	m->max_data = max_data > 0 && max_data < V34_FRAME_MAX ? max_data :
+		V34_FRAME_MAX;
+	m->srate = srate > 0 ? srate : 8000;
+	m->max_bps = max_bps > 0 ? max_bps : 33600;
+	m->rate = m->max_bps;
+	m->caller = caller;
+	m->sending = sending;
+	/* (the caller sends, unless it polls) */
+	m->source = caller ? sending : !sending;
+	m->to(caller ? TV_WAIT_ANSAM : TV_WAIT_CM);
+	m->reset(0);
+	m->reset(1);
+	return m;
+}
+
+/* (t30_hdx_ops) n samples' time: the host's bits taken at the
+   channel's rate, the timeouts; -1 once it failed */
+static s16 tv_process(void *mp, const s16 *, s16 *, s32 n)
+{
+	T38V34 *m = static_cast<T38V34 *>(mp);
+	for (s32 i = 0; i < n && m->state != TV_FAILED; i++) {
+		m->count++;
+		switch (m->state) {
+		case TV_WAIT_CM:
+			if (m->count > ms2samples(V34_CM_WAIT_MS, m->srate))
+				m->to(TV_FAILED);
+			break;
+		case TV_WAIT_JM:
+		case TV_WAIT_CC:
+			if (m->count > ms2samples(V34_JM_WAIT_MS, m->srate))
+				m->to(TV_FAILED);
+			break;
+		case TV_CC:
+			m->acc += V34_CC_BPS;
+			while (m->acc >= m->srate && m->state == TV_CC) {
+				m->acc -= m->srate;
+				s16 b = m->h.get_bit(m->h.ctx, 0);
+				m->HdlcRx<T38V34, V34_FRAME_MAX,
+					  HdlcV21>::hdlc_rx_bit(b > 0);
+			}
+			break;
+		case TV_PRI_TX:
+			m->acc += m->rate;
+			while (m->acc >= m->srate && m->state == TV_PRI_TX) {
+				m->acc -= m->srate;
+				s16 b = m->h.get_bit(m->h.ctx, 1);
+				if (b < 0) {
+					/* the end: a flag for the last frame,
+					   then the control channel */
+					for (s16 k = 0; k < 8; k++)
+						m->HdlcRx<T38V34, V34_FRAME_MAX,
+							  HdlcEcm>::hdlc_rx_bit(
+							(0x7e >> k) & 1);
+					m->ind(T38_IND_V34_CNTL_1200);
+					m->cc_up();
+					break;
+				}
+				m->HdlcRx<T38V34, V34_FRAME_MAX,
+					  HdlcEcm>::hdlc_rx_bit(b);
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	return m->state == TV_FAILED ? -1 : 0;
+}
+
+/* (t30_hdx_ops) we send the primary channel: its indicator, then the
+   host's bits at its rate */
+static void tv_primary(void *mp)
+{
+	T38V34 *m = static_cast<T38V34 *>(mp);
+	if (m->state != TV_CC)
+		return;
+	m->ind(T38_IND_V34_PRI);
+	m->to(TV_PRI_TX);
+	m->acc = 0;
+	m->reset(1);
+}
+
+/* (t30_hdx_ops) V.8 chose V.34 */
+static s16 tv_on(void *mp)
+{
+	s16 st = static_cast<T38V34 *>(mp)->state;
+	return st == TV_CC || st == TV_PRI_TX || st == TV_PRI_RX;
+}
+
+/* (t30_hdx_ops) we send the primary channel */
+static s16 tv_source(void *mp)
+{
+	return static_cast<T38V34 *>(mp)->source;
+}
+
+/* (t30_hdx_ops) the primary channel's bit/s */
+static s32 tv_rate(void *mp)
+{
+	return static_cast<T38V34 *>(mp)->rate;
+}
+
+/* (t30_hdx_ops) */
+static void tv_free(void *mp)
+{
+	delete static_cast<T38V34 *>(mp);
+}
+
+/* see t38.h */
+const struct t30_hdx_ops *t38_v34_ops()
+{
+	static const struct t30_hdx_ops ops = {
+		nullptr, tv_process, tv_primary, tv_on, tv_source, tv_rate,
+		tv_free,
+	};
+	return &ops;
+}
+
+/* the first field of p of type ftype with data, NULL if none */
+static const struct t38_field *field_of(const struct t38_ifp *p, s16 ftype)
+{
+	for (s16 k = 0; k < p->nfields; k++)
+		if (p->field[k].type == ftype && p->field[k].len > 0)
+			return &p->field[k];
+	return nullptr;
+}
+
+/* see t38.h */
+s16 t38_v34_rx(void *mp, const struct t38_ifp *p)
+{
+	T38V34 *m = static_cast<T38V34 *>(mp);
+	const struct t38_field *f;
+
+	if (!p->data) {
+		switch (p->type) {
+		case T38_IND_V8_ANSAM:
+			if (m->state == TV_WAIT_ANSAM) {
+				unsigned char prof = m->sending ? '3' : '4';
+				m->data(T38_DATA_V8, T38_CM_MESSAGE, &prof, 1, -1);
+				m->to(TV_WAIT_JM);
+			}
+			return 1;
+		case T38_IND_V8_SIGNAL:
+			return 1;
+		case T38_IND_V34_CNTL_1200:
+		case T38_IND_V34_CC_RETRAIN:
+			if (m->state == TV_WAIT_CC) {
+				m->ind(T38_IND_V34_CNTL_1200);
+				m->cc_up();
+			} else if (m->state == TV_PRI_RX) {
+				m->in_len[1] = m->in_lost[1] = 0;
+				m->h.event(m->h.ctx, T30_HDX_PRIMARY_DOWN);
+				m->cc_up();
+			}
+			return 1;
+		case T38_IND_V34_PRI:
+			if (m->state == TV_CC) {
+				m->to(TV_PRI_RX);
+				m->in_len[1] = m->in_lost[1] = 0;
+				m->h.event(m->h.ctx, T30_HDX_PRIMARY_UP);
+			}
+			return 1;
+		case T38_IND_CED:
+		case T38_IND_V21_PREAMBLE:
+			/* calling: the remote has no V.8 */
+			if (m->state == TV_WAIT_ANSAM || m->state == TV_WAIT_JM)
+				m->to(TV_FAILED);
+			return 0;
+		default:
+			return 0;
+		}
+	}
+	switch (p->type) {
+	case T38_DATA_V8:
+		if (m->state == TV_WAIT_CM &&
+		    (f = field_of(p, T38_CM_MESSAGE)) != nullptr) {
+			unsigned char prof = f->data[0];
+			if (prof >= '3' && prof <= '6') {
+				/* profiles 3 and 5: the caller sends */
+				char rate[4];
+				m->source = !((prof - '0') & 1);
+				m->data(T38_DATA_V8, T38_JM_MESSAGE,
+					reinterpret_cast<const unsigned char *>(
+						"A0"), 2, -1);
+				rate[0] = static_cast<char>(
+					'0' + m->rate / 10000 % 10);
+				rate[1] = static_cast<char>(
+					'0' + m->rate / 1000 % 10);
+				rate[2] = static_cast<char>(
+					'0' + m->rate / 100 % 10);
+				m->data(T38_DATA_V34_PRI_RATE, T38_V34RATE,
+					reinterpret_cast<const unsigned char *>(
+						rate), 3, -1);
+				m->ind(T38_IND_V34_CNTL_1200);
+				m->cc_up();
+			} else {
+				m->data(T38_DATA_V8, T38_JM_MESSAGE,
+					reinterpret_cast<const unsigned char *>(
+						"N1"), 2, -1);
+				m->to(TV_FAILED);
+			}
+		} else if (m->state == TV_WAIT_JM &&
+			   (f = field_of(p, T38_JM_MESSAGE)) != nullptr) {
+			if (f->data[0] == 'A')
+				m->to(TV_WAIT_CC);
+			else
+				m->to(TV_FAILED);
+		}
+		return 1;
+	case T38_DATA_V34_PRI_RATE:
+		if ((f = field_of(p, T38_V34RATE)) != nullptr && f->len == 3) {
+			s32 r = 0;
+			for (s16 k = 0; k < 3; k++)
+				r = r * 10 + (f->data[k] - '0');
+			r *= 100;
+			if (r >= 2400 && r <= 33600)
+				m->rate = r < m->max_bps ? r : m->max_bps;
+		}
+		return 1;
+	case T38_DATA_V34_CC_1200:
+		if (m->state == TV_CC)
+			m->hdlc_in(0, p);
+		return 1;
+	case T38_DATA_V34_PRI_CH:
+		if (m->state == TV_PRI_RX)
+			m->hdlc_in(1, p);
+		return 1;
+	case T38_DATA_V21:
+		if (m->state == TV_WAIT_ANSAM || m->state == TV_WAIT_JM)
+			m->to(TV_FAILED);
+		return 0;
+	default:
+		return 0;
+	}
+}
+
+/* see t38.h */
+void t38_v34_lost(void *mp)
+{
+	T38V34 *m = static_cast<T38V34 *>(mp);
+	m->in_lost[0] = m->in_lost[1] = 1;
 }
 
 

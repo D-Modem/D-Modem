@@ -38,7 +38,7 @@ The `SIP_` and `DMODEM_` variables that D-Modem's programs read, and the variabl
 | `SIP_PORT` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_RED` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_SRTP` | read | [ISDN: the clear 64 kbit/s channel: technical details](../isdn-details.md), [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
-| `SIP_T38` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
+| `SIP_T38` | read | [Building and testing the DSP: technical details](../testing-details.md), [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_TCP` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_V150` | read | [Building and testing the DSP: technical details](../testing-details.md), [Using dmodemd](../usage.md), [Modem relay (V.150.1): technical details](../v150-details.md), [Modem relay (V.150.1)](../v150.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_V152` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
