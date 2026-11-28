@@ -97,6 +97,22 @@ static inline s16 t4_bits_get(const T4Bits *b, size_t i)
 	return (b->buf[i >> 3] >> (7 - (i & 7))) & 1;
 }
 
+/* T.6 (MMR) coded rows without a page, as T.88 (JBIG2) 6.2.6 uses
+   them. The rows are width pels wide and packed as T4Page's bits
+   (T4_STRIDE(width) octets a row, 1 = black). */
+
+/* decode rows rows of width pels from len octets of data into bits.
+   Rows that are not in the data (an EOFB, the end, or an error) stay
+   white. An EOFB after the last row is read too. *used (if not NULL)
+   gets the number of octets read, up to the octet boundary. Returns the
+   number of rows decoded, or -1 if width or rows is not valid. */
+s32 t4_mmr_decode(const unsigned char *data, size_t len, s32 width, s32 rows,
+		  std::vector<unsigned char> *bits, size_t *used);
+/* encode rows rows of width pels from bits, with an EOFB at the end if
+   eofb is 1, and padded with 0 bits to an octet boundary */
+void t4_mmr_encode(const unsigned char *bits, s32 width, s32 rows, s16 eofb,
+		   std::vector<unsigned char> *out);
+
 /* a page coming in bit by bit, as on the line (MH or MR with EOLs) */
 struct T4Rx {
 	s16 width, mr;

@@ -1,0 +1,156 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Copyright (C) 2026 D-Modem Authors
+ *
+ *    jbig2.h - ITU-T T.88 (JBIG2) bi-level image coding: a decoder for
+ *           all segment types, and an encoder for the T.89 fax
+ *           profiles (symbol coding, Huffman or arithmetic)
+ *
+ */
+
+#ifndef __JBIG2_H__
+#define __JBIG2_H__
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "dm_types.h"
+
+namespace dsp {
+
+/* the largest bitmap (in pels) that the decoder makes */
+#define JBIG2_MAX_PELS  (64L * 1024 * 1024)
+
+/* a bi-level image: one octet a pel, 0 (white) or 1 (black), a row after
+   another */
+struct Jbig2Bitmap {
+	s32 w = 0, h = 0;
+	std::vector<unsigned char> px;
+
+	/* make the bitmap w by h pels, all of value v; -1 if it is too
+	   large or the size is not valid */
+	s16 init(s32 w_, s32 h_, unsigned char v);
+	/* the pel at (x, y); 0 outside the bitmap */
+	unsigned char at(s32 x, s32 y) const
+	{
+		if (x < 0 || y < 0 || x >= w || y >= h)
+			return 0;
+		return px[(size_t)y * w + x];
+	}
+};
+
+/* a symbol that a text region drew: the page position of the top left
+   pel of its bitmap, and the bitmap */
+struct Jbig2Instance {
+	s32 x = 0, y = 0;
+	std::shared_ptr<const Jbig2Bitmap> bm;
+};
+
+/* a decoded page */
+struct Jbig2Page {
+	u32 number = 0;
+	u32 xres = 0, yres = 0;         /* pels a metre, 0 if not known */
+	s16 done = 0;                   /* its end of page segment came */
+	s16 text_only = 1;              /* only text regions drew on it */
+	Jbig2Bitmap bitmap;
+	/* the symbol instances of its immediate text regions, in the order
+	   that they were decoded (T.44 B.5.2 colour tags) */
+	std::vector<Jbig2Instance> instances;
+};
+
+struct Jbig2State;
+
+/* a T.88 decoder. Each call to decode() gives it more data: a file (D.1
+   or D.2 organisation, found by its ID string) or a string of segments
+   (D.3, embedded). Segments that a call decodes stay known to the next
+   calls, so shared data (T.44 SDMc) can come first. */
+class Jbig2Decoder {
+public:
+	Jbig2Decoder();
+	~Jbig2Decoder();
+	/* decode len octets of data. Returns 0 if all the segments in it
+	   decoded, -1 for data that is not valid or not complete. Pages
+	   decoded so far stay in pages. */
+	s16 decode(const unsigned char *data, size_t len);
+	std::vector<Jbig2Page> pages;
+
+private:
+	std::unique_ptr<Jbig2State> st;
+};
+
+/* a symbol dictionary that pages share (T.44 SDMc): its symbols in
+   dictionary order (by height, then by width), and its segment number */
+struct Jbig2Dict {
+	std::vector<std::shared_ptr<Jbig2Bitmap>> syms;
+	u32 segment = 0;
+};
+
+/* encoder options */
+struct Jbig2EncOptions {
+	/* 1: Huffman coding and MMR (T.89 profiles 1 and 2); 0: arithmetic
+	   coding (T.89 profile 3) */
+	s16 huffman = 0;
+	/* 1: symbol coding (a symbol dictionary and text regions); 0: one
+	   generic region a stripe */
+	s16 text = 1;
+	/* 1: the file header of D.4 (sequential organisation) before the
+	   segments, and an end of file segment after them; 0: the segments
+	   only (D.3, embedded) */
+	s16 file = 1;
+	u32 xres = 0, yres = 0;         /* pels a metre, 0 if not known */
+	/* the rows of a stripe (T.89 requires 2 or more stripes a page);
+	   0: half of the page height */
+	s32 stripe = 0;
+	/* if not NULL: a dictionary that the decoder has (from
+	   jbig2_encode_dict()). The text regions use its symbols, the
+	   page's own dictionary has the others, and the segment numbers
+	   start after its segment. */
+	const Jbig2Dict *dict = nullptr;
+};
+
+/* encode bm as one page. Returns 0, or -1 if bm cannot be encoded. If
+   instances is not NULL, it gets the symbol instances that the text
+   regions draw, in the order that a decoder finds them. */
+s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
+		 std::vector<unsigned char> *out,
+		 std::vector<Jbig2Instance> *instances = nullptr);
+
+/* make a dictionary of the symbols (connected parts, as jbig2_encode()
+   finds them) that are in two or more of pages: dict gets them, out its
+   symbol dictionary segment (number 0, of no page; empty if there are
+   no such symbols). Returns 0, or -1. */
+s16 jbig2_encode_dict(const std::vector<const Jbig2Bitmap *> &pages,
+		      s16 huffman, Jbig2Dict *dict, std::vector<unsigned char> *out);
+
+/*
+ *    parts of the coder, for the tests
+ */
+
+/* the MQ coder (T.88 Annex E): decisions with one context each, from the
+   context index cx (0 to ncx - 1). Encode: d[i] in context cx[i];
+   decode: n decisions in context cx[i]. */
+void jbig2_mq_encode(const unsigned char *d, const u32 *cx, size_t n,
+		     u32 ncx, std::vector<unsigned char> *out);
+void jbig2_mq_decode(const unsigned char *data, size_t len, const u32 *cx,
+		     size_t n, u32 ncx, std::vector<unsigned char> *d);
+
+/* standard Huffman table B.table (1 to 15): the code of value (or of
+   OOB if oob is 1) as a string of '0' and '1', with its range bits;
+   empty if the table does not code it */
+std::string jbig2_std_code(s16 table, s32 value, s16 oob);
+/* decode one value of standard table B.table from bits (a string of '0'
+   and '1'). Returns 0, 1 for OOB, or -1. */
+s16 jbig2_std_decode(s16 table, const std::string &bits, s32 *value);
+/* a symbol ID Huffman table (T.88 7.4.3.1.7): decode the code lengths
+   of nsyms symbols from len octets; encode lens. decode returns the
+   octets read, or -1. */
+long jbig2_symcodes_decode(const unsigned char *d, size_t len, u32 nsyms,
+			   std::vector<unsigned char> *lens);
+void jbig2_symcodes_encode(const std::vector<unsigned char> &lens,
+			   std::vector<unsigned char> *out);
+
+} // namespace dsp
+
+#endif /* __JBIG2_H__ */

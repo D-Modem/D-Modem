@@ -92,14 +92,53 @@ coded data. Its height is the height of the stripe.
   colour of the background is white. The default base colour of the
   other image layers is black.
 
+## Mode 4 (Annex B)
+
+Mode 4 is mode 2 or 3 with more marker segments. The SOP gives mode 4.
+
+| Segment | Octets |
+|---|---|
+| SDMc (B.6.4.1) | APP13, the length (0 and a 4-octet optional length if necessary), "MRC" 3, the ID (4), the scope (1: 0 document, 1 page, 2 stripe, 3 layer), the shared data |
+| SDMd (B.6.4.2) | APP13, the length, "MRC" 4, the disposition (bit 0 use, bit 1 forget), the count (2), the IDs (4 each) |
+| JB2e (B.6.3) | APP13, the length, "MRC" 12, the T88Options: bits 0 to 2 the T.89 profiles 1 to 3, bit 6 colour tags follow, bit 7 extend |
+| CLIe (B.6.5.1) | APP13, the length, "MRC" 13, the colour interpreter (1) |
+| G3FAX6 (B.6.5.4.1) | APP3 (0xFF 0xE3), a 4-octet length, "G3FAX" 6 (or "G4FAX" 6), the table ID (2), the number of entries (4), the entries (3 components each) |
+
+- An SDMc can be between stripes. An SDMd, a JB2e, a CLIe and a G3FAX6
+  palette come between the SLC and the EOH of a layer.
+- "Use" tells that the next layer uses the shared data. "Forget"
+  deletes it: at once, or after the layer if "use" is also set.
+- A JBIG2 mask is a sequence of JBIG2 segments (T.88 D.3, embedded)
+  for one JBIG2 page. The shared data that the layer uses comes before
+  them. Thus, a symbol dictionary can be shared by the stripes.
+- A T.45 image layer (Table 2 bit 2, or bit 5 for YCC) is a list of
+  colour values. The CLIe tells their meaning:
+
+| Interpreter | Values |
+|---|---|
+| 0, 1 | CIELAB, 8 or 12 bits a component (the default for bit 2) |
+| 2, 3 | YCC, 8 or 12 bits a component (the default for bit 5) |
+| 16, 17, 18 | One bit for each primary: RGB, CMY, CMYK |
+| 32, 33 | An index into the G3FAX6 palette: CIELAB or YCC entries |
+
+### Colour tags (B.5.2)
+
+When the mask below a T.45 layer is JBIG2 with only text regions, and
+the T.45 layer has one value for each symbol instance, the values are
+colour tags. The decoder draws each symbol of the mask in its colour,
+in the sequence that the JBIG2 decoder finds the symbols. The
+resolution, size and offset of the foreground are then those of the
+mask. In other cases, the values are a raster of the layer, a row after
+a different row.
+
 ## T.44 in D-Modem
 
 | Item | D-Modem |
 |---|---|
-| Encoder (`dsp/t44.cpp`) | Modes 1, 2 and 3 (`T44Options::mode`). The mask in T.85 (JBIG) or MH. The image layers in JPEG. Stripes of 256 lines. A stripe with no text has only the background, at full resolution. A layer of one colour is not coded. In mode 3, text of 2 to 6 flat colours in a stripe has a mask and a base colour for each colour (layers 2 and 3, 4 and 5, and more), and no foreground JPEG. Each mask after the main mask has the size of its text, at an offset. |
-| Decoder | Modes 1, 2 and 3. Masks in MH, MR, MMR or JBIG, at all resolutions that divide that of the main mask. Image layers in JPEG or T.43. Offsets, lower layer resolutions and the 4-octet length. Up to 28 layers in a stripe. Optional segments, encoder segments and foreign segments are skipped. |
+| Encoder (`dsp/t44.cpp`) | Modes 1 to 4 (`T44Options::mode`). The mask in T.85 (JBIG) or MH. The image layers in JPEG. Stripes of 256 lines. A stripe with no text has only the background, at full resolution. A layer of one colour is not coded. In mode 3, text of 2 to 6 flat colours in a stripe has a mask and a base colour for each colour (layers 2 and 3, 4 and 5, and more), and no foreground JPEG. Each mask after the main mask has the size of its text, at an offset. In mode 4, the masks are JBIG2 (T.89 profiles 1 and 2). The symbols that are in two or more stripes go in one SDMc (scope page, ID `T44Options::shared_id`). Each mask uses it with an SDMd, and an SDMd forgets it before the EOP. When each symbol of a stripe is one flat colour, the foreground is a T.45 colour tag for each symbol (CIELAB, 8 bits). Otherwise it is a JPEG. |
+| Decoder | Modes 1 to 4. Masks in MH, MR, MMR, JBIG or JBIG2, at all resolutions that divide that of the main mask. Image layers in JPEG, T.43 or T.45. Offsets, lower layer resolutions and the 4-octet length. Up to 28 layers in a stripe. Mode 4: shared data (a maximum of 16 Mbyte), use and forget, the JB2e, colour tags, all the colour interpreters of the CLIe and the G3FAX6 palette. YCC values are taken as sYCC (the BT.601 matrix, full range). Optional segments, other encoder segments and foreign segments are skipped. |
 | T.30 (`dsp/t30.cpp`) | DIS bits 80, 88, 92 and 95 (mode 1 only). The mask in T.85 when the far end has bit 78, else in MH. |
-| Not implemented | Mode 4 (Annex B), JBIG2, T.45 layers, YCC, other gamuts |
+| Not implemented | T.30 negotiation of modes 2 to 4 (the DIS offers mode 1 only), JPEG in YCC, other gamuts, the scope of shared data (the decoder keeps shared data until a forget) |
 
 The tests `T44.*` (`dsp/test/t44_test.cpp`) check these items:
 
@@ -118,6 +157,15 @@ The tests `T44.*` (`dsp/test/t44_test.cpp`) check these items:
   no mask, encoder and foreign segments, the 4-octet length in the SLC
   (`T44.Mode3HandWritten`).
 - Damaged data in mode 3 (`T44.Mode3Damaged`).
+- Mode 4: text in two colours comes back exactly, with a shared
+  dictionary, colour tags and fewer octets than mode 3. Grey text, and
+  a page of one stripe (`T44.Mode4ColourTags`).
+- Mode 4 over a picture, and text that is not of one colour (a JPEG
+  foreground) (`T44.Mode4Foregrounds`).
+- A mode 4 page as another coder can write it: each colour interpreter,
+  a G3FAX6 palette, and shared data that is used, forgotten or not
+  there (`T44.Mode4HandWritten`).
+- Damaged data in mode 4 (`T44.Mode4Damaged`).
 
 ## Corrections (2026-11)
 
@@ -127,7 +175,8 @@ The tests `T44.*` (`dsp/test/t44_test.cpp`) check these items:
 | The SOP gave the mask coder and the image coder when no stripe used them (9.2.1: 0 when there is no coded layer) | The SOP gives 0 for a layer that no stripe codes |
 
 | The decoder did not accept modes 2 and 3 (Annex A): a page in these modes gave no image | The decoder accepts the SLC and EOH of each layer, and N-layer stripes. The encoder can write modes 2 and 3. |
+| The decoder did not accept mode 4 (Annex B): a page with JBIG2 masks or T.45 layers gave no image | The decoder accepts shared data, JBIG2 masks, T.45 layers and colour tags. The encoder can write mode 4. |
 
 The tests `T44.OptionalLength`, `T44.SopCodersOfLayersNotCoded`,
-`T44.Mode2` and `T44.Mode3HandWritten` (`dsp/test/t44_test.cpp`) check
-these corrections.
+`T44.Mode2`, `T44.Mode3HandWritten` and `T44.Mode4HandWritten`
+(`dsp/test/t44_test.cpp`) check these corrections.
