@@ -451,6 +451,95 @@ TEST(T4, MrAndMmrRoundTrip)
 	}
 }
 
+/* T.4 Table 5: a page of noise and text (dithered rows are shorter in
+   the uncompressed mode) in MH-with-MR (k 1 and 4) and MMR with the
+   uncompressed mode, read back by our decoder and by the line decoder
+   (T4Rx): the same rows, and shorter than without it */
+TEST(T4, UncompressedModeRoundTrip)
+{
+	T4Page p, back;
+	T4Bits with, without;
+	std::mt19937 rng(5);
+
+	p.init(T4_WIDTH, 0);
+	std::vector<unsigned char> row(T4_STRIDE(T4_WIDTH));
+	for (int y = 0; y < 120; y++) {
+		for (size_t i = 0; i < row.size(); i++)
+			row[i] = y % 3 == 2 ? (unsigned char)(i % 7 ? 0 : 0xf0)
+					    : (unsigned char)rng();
+		p.add_row(row.data());
+	}
+	for (int k : {1, 4, 0}) {
+		with.release();
+		without.release();
+		if (k) {
+			p.encode_mr(&with, (s16)k, 0, 0, 1, 1);
+			p.encode_mr(&without, (s16)k, 0, 0, 1, 0);
+		} else {
+			p.encode_mmr(&with, 1);
+			p.encode_mmr(&without, 0);
+		}
+		EXPECT_LT(with.n, without.n) << "k " << k;
+		back.release();
+		back.init(p.width, p.fine);
+		ASSERT_GE(back.decode(with.buf.data(), (with.n + 7) / 8, k ? 3 : 4, k ? 1 : 0, 1, p.rows), 0);
+		EXPECT_EQ(back.rows, p.rows) << "k " << k;
+		EXPECT_EQ(back.bad_rows, 0) << "k " << k;
+		EXPECT_EQ(memcmp(back.bits.data(), p.bits.data(), (size_t)p.rows * T4_STRIDE(p.width)), 0)
+			<< "k " << k;
+		if (k) {
+			/* bit by bit, as on the line */
+			T4Page line;
+			T4Rx rx;
+			line.init(p.width, p.fine);
+			rx.init(&line, 1);
+			for (size_t i = 0; i < with.n && !rx.bit(t4_bits_get(&with, i)); i++)
+				;
+			EXPECT_EQ(line.rows, p.rows) << "k " << k;
+			EXPECT_EQ(line.bad_rows, 0) << "k " << k;
+			EXPECT_EQ(memcmp(line.bits.data(), p.bits.data(), (size_t)p.rows * T4_STRIDE(p.width)), 0)
+				<< "k " << k;
+			rx.release();
+			line.release();
+		}
+	}
+	with.release();
+	without.release();
+	back.release();
+	p.release();
+}
+
+/* T.4 Table 5 in the middle of a one dimensional row: 10 white pels,
+   then uncompressed black, white black, 5 white, 1 white and the exit
+   with tag 1, then black to the end: those pels */
+TEST(T4, UncompressedModeMidRow)
+{
+	T4Bits b;
+	T4Page p;
+	b.put_eol(0);
+	b.put_run(10, 0);
+	b.put_code("000000001111");             /* the entrance (1-D) */
+	b.put_code("1");                        /* B */
+	b.put_code("01");                       /* W B */
+	b.put_code("000001");                   /* W W W W W */
+	b.put_code("00000001");                 /* W, the exit */
+	b.put_code("1");                        /* the tag: black next */
+	b.put_run(T4_WIDTH - 19, 1);
+	b.put_eol(0);
+	p.init(T4_WIDTH, 0);
+	ASSERT_GE(p.decode(b.buf.data(), (b.n + 7) / 8, 3, 0, 1, 1), 0);
+	ASSERT_EQ(p.rows, 1);
+	EXPECT_EQ(p.bad_rows, 0);
+	const char *want = "0000000000" "1" "01" "00000" "0";
+	for (int x = 0; x < T4_WIDTH; x++) {
+		int black = (p.bits[(size_t)x / 8] >> (7 - x % 8)) & 1;
+		int w = x < 19 ? want[x] - '0' : 1;
+		ASSERT_EQ(black, w) << "pel " << x;
+	}
+	b.release();
+	p.release();
+}
+
 /* libtiff (tiffcp) codes our document again each way; we read it */
 class T4Libtiff : public testing::TestWithParam<const char *> {};
 
@@ -670,6 +759,132 @@ static void send_document(const Session &s, const std::string &in)
 	t30_free(a);
 	t30_free(b);
 	EXPECT_TRUE(same_pages(in, out));
+}
+
+/* the document in from a sender to a receiver at 14400 bit/s through
+   G.711 (no noise): the sender reads it with TiffIn's wide = tx_wide
+   and has t30_config's wide = tx_wide, the receiver wide = rx_wide;
+   ECM as ecm; no_unc for both as no_unc.  The results in *sa and *sb */
+static void wide_call(const std::string &in, const std::string &out, int tx_wide, int rx_wide, int ecm,
+		      int no_unc, struct t30_status *sa, struct t30_status *sb)
+{
+	Doc tx, rx;
+	struct t30_config c = {};
+	short ab[160] = { 0 }, ba[160] = { 0 }, oa[160], ob[160];
+
+	debug_level();
+	ASSERT_EQ(tx.in.open(in.c_str()), 0);
+	tx.in.wide = static_cast<s16>(tx_wide);
+	ASSERT_EQ(rx.out.open(out.c_str()), 0);
+	c.srate = 8000;
+	c.max_bps = 14400;
+	c.ecm = static_cast<s16>(ecm);
+	c.no_t85 = 1;
+	c.no_unc = static_cast<s16>(no_unc);
+	c.sending = 1;
+	c.wide = static_cast<s16>(tx_wide);
+	c.ident = "+1 555 0100";
+	c.next_page = next_page;
+	c.ctx = &tx;
+	T30 *a = t30_create(&c);
+	c.sending = 0;
+	c.wide = static_cast<s16>(rx_wide);
+	c.ident = "+1 555 0199";
+	c.next_page = NULL;
+	c.page_received = page_received;
+	c.ctx = &rx;
+	T30 *b = t30_create(&c);
+	for (long n = 0; n < 8000L * 900; n += 160) {
+		t30_process(a, ba, oa, 160);
+		t30_process(b, ab, ob, 160);
+		for (int i = 0; i < 160; i++) {
+			ab[i] = g711_ulaw(oa[i]);
+			ba[i] = g711_ulaw(ob[i]);
+		}
+		t30_get_status(a, sa);
+		t30_get_status(b, sb);
+		if (sa->result != T30_RUNNING && sb->result != T30_RUNNING)
+			break;
+	}
+	rx.out.close();
+	tx.in.close();
+	t30_free(a);
+	t30_free(b);
+}
+
+/* T.4 2.2, T.30 DIS/DCS bits 17 and 18: A3, B4 and A4 pages between two
+   machines that take them, with and without ECM (MMR, MR): each page at
+   its width (a new DCS for each), the same pels */
+TEST(T30Wide, SendsA3AndB4)
+{
+	std::string in = fax_file("wide.tif"), out = fax_file("out.tif");
+	ASSERT_TRUE(write_wide_doc(in));
+	for (int ecm = 0; ecm < 2; ecm++) {
+		struct t30_status sa = {}, sb = {};
+		wide_call(in, out, 1, 1, ecm, 0, &sa, &sb);
+		EXPECT_EQ(sa.result, T30_OK) << "ecm " << ecm << ": " << t30_result_text(sa.result);
+		EXPECT_EQ(sb.result, T30_OK) << "ecm " << ecm << ": " << t30_result_text(sb.result);
+		EXPECT_EQ(sb.pages, 3) << "ecm " << ecm;
+		EXPECT_TRUE(same_pages(in, out, true)) << "ecm " << ecm;
+	}
+}
+
+/* ... to a receiver that takes A4 only (as before): the pages scaled to
+   A4, the same as TiffIn scales them */
+TEST(T30Wide, NarrowReceiverGetsA4)
+{
+	std::string in = fax_file("wide.tif"), out = fax_file("out.tif");
+	struct t30_status sa = {}, sb = {};
+	ASSERT_TRUE(write_wide_doc(in));
+	wide_call(in, out, 1, 0, 0, 0, &sa, &sb);
+	EXPECT_EQ(sa.result, T30_OK) << t30_result_text(sa.result);
+	EXPECT_EQ(sb.pages, 3);
+	EXPECT_EQ(sb.width, T4_WIDTH);
+	EXPECT_TRUE(same_pages(in, out, false));
+	TiffIn t;
+	T4Page p;
+	ASSERT_EQ(t.open(out.c_str()), 0);
+	t.wide = 1;
+	while (t.read_page(&p) == 1) {
+		EXPECT_EQ(p.width, T4_WIDTH);
+		p.release();
+	}
+	t.close();
+}
+
+/* T.4 Table 5: a page of noise (rows shorter uncompressed) in MR and in
+   MMR: the uncompressed mode in use (DCS bit 26), the same pels; with
+   no_unc not in use, and the same pels */
+TEST(T30Unc, SendsNoise)
+{
+	std::string in = fax_file("noise.tif"), out = fax_file("out.tif");
+	{
+		TiffOut t;
+		T4Page p;
+		std::mt19937 rng(9);
+		std::vector<unsigned char> row(T4_STRIDE(T4_WIDTH));
+		ASSERT_EQ(t.open(in.c_str()), 0);
+		p.init(T4_WIDTH, 0);
+		for (int y = 0; y < 300; y++) {
+			for (auto &c : row)
+				c = y < 150 ? (unsigned char)rng() : (unsigned char)(y % 9 ? 0 : 0x3c);
+			p.add_row(row.data());
+		}
+		t.write_page(&p);
+		p.release();
+		ASSERT_EQ(t.close(), 0);
+	}
+	for (int ecm = 0; ecm < 2; ecm++)
+		for (int no_unc = 0; no_unc < 2; no_unc++) {
+			struct t30_status sa = {}, sb = {};
+			wide_call(in, out, 0, 0, ecm, no_unc, &sa, &sb);
+			EXPECT_EQ(sa.result, T30_OK) << "ecm " << ecm << " no_unc " << no_unc;
+			EXPECT_EQ(sb.result, T30_OK) << "ecm " << ecm << " no_unc " << no_unc;
+			EXPECT_EQ(sb.pages, 1);
+			EXPECT_EQ(!!sa.unc, !no_unc) << "ecm " << ecm;
+			EXPECT_EQ(!!sa.mmr, ecm == 1);
+			EXPECT_TRUE(same_pages(in, out)) << "ecm " << ecm << " no_unc " << no_unc;
+		}
 }
 
 /* 5.4.3.1/T.30, T5: an ECM receiver that answers RNR again and again

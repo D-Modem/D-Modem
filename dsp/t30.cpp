@@ -239,6 +239,9 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 dis_len;
 	s16 rate;                       /* index in rates[] */
 	s16 fine, mr, min_ms;
+	s16 width;                      /* the pages' (DCS bits 17, 18) */
+	s16 unc;                        /* the uncompressed mode (T.4 Table 5:
+					   DIS and DCS bit 26) */
 	char remote_ident[21];
 
 	/* sending */
@@ -257,6 +260,7 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	void (T30::*after_host)();
 	s32 remote_bps;
 	s16 remote_fine, remote_ecm;
+	s16 src_width;                  /* the page's width before page_settings() */
 
 	/* receiving */
 	T4Page rx_page;
@@ -503,6 +507,14 @@ static void fif_log(const char *what, const unsigned char *fif, s16 len)
 						  " %02x", fif[k]));
 	hex[n] = 0;
 	DSP_DBG("t30: %s fif%s\n", what, hex);
+}
+
+/* the page width a DCS gives (bits 17 and 18: 0 0 A4, 1 0 B4, 0 1 A3;
+   1 1 is invalid: A4) */
+static s16 dcs_width(const unsigned char *fif, s16 len)
+{
+	s16 b17 = get_bit(fif, len, 17), b18 = get_bit(fif, len, 18);
+	return b17 && !b18 ? T4_WIDTH_B4 : !b17 && b18 ? T4_WIDTH_A3 : T4_WIDTH;
 }
 
 /* the minimum scan line time a DIS asks for (bits 21-23), ms */
@@ -783,11 +795,16 @@ void T30::send_dis_dtc(s16 dtc)
 	}
 	set_bit(fif, 15);                       /* fine */
 	set_bit(fif, 16);                       /* MR */
+	if (cfg.wide)
+		set_bit(fif, 18);               /* A4, B4 and A3 (bits 17 and
+						   18: 0 1) */
 	set_bit(fif, 20);                       /* unlimited length (bits
 						   19 and 20: 0 1) */
 	set_bit(fif, 21), set_bit(fif, 22), set_bit(fif, 23);   /* 0 ms */
+	set_bit(fif, 24);                       /* a fourth octet */
+	set_bit(fif, 26);                       /* the uncompressed mode */
+	len = 4;
 	if (cfg.ecm) {
-		set_bit(fif, 24);               /* a fourth octet */
 		set_bit(fif, 27);               /* error correction mode */
 		set_bit(fif, 31);               /* T.6 (MMR), with ECM */
 		len = 4;
@@ -839,7 +856,7 @@ void T30::start_page_rx()
 		t4rx.release();
 		rx_page.release();
 	}
-	rx_page.init(T4_WIDTH, fine);
+	rx_page.init(width, fine);
 	t4rx.init(&rx_page, mr);
 	rx_page_on = 1;
 	doc_rx.clear();
@@ -978,6 +995,7 @@ void T30::got_dcs(const unsigned char *fif, s16 len)
 		   Annex F) */
 		fine = get_bit(fif, len, 15);
 		mr = get_bit(fif, len, 16);
+		width = dcs_width(fif, len);
 		ecm_on = cfg.ecm && get_bit(fif, len, 27);
 		dcs_coding(fif, len);
 		ecm_size = get_bit(fif, len, 28) ? 64 : 256;
@@ -1014,6 +1032,7 @@ void T30::got_dcs(const unsigned char *fif, s16 len)
 	rate = k;
 	fine = get_bit(fif, len, 15);
 	mr = get_bit(fif, len, 16);
+	width = dcs_width(fif, len);
 	ecm_on = cfg.ecm && get_bit(fif, len, 27);
 	dcs_coding(fif, len);
 	ecm_size = get_bit(fif, len, 28) ? 64 : 256;
@@ -1197,7 +1216,7 @@ void T30::encode_page()
 	s32 bps = rates[rate].bps;
 	page_bits.release();
 	if (mr)
-		page.encode_mr(&page_bits, fine ? 4 : 2, min_ms * bps / 1000, 0, 1);
+		page.encode_mr(&page_bits, fine ? 4 : 2, min_ms * bps / 1000, 0, 1, unc);
 	else
 		page.encode_mh(&page_bits, min_ms * bps / 1000, 0, 1);
 	page_pos = 0;
@@ -1249,6 +1268,10 @@ void T30::send_dcs()
 	if (v & 8) set_bit(fif, 14);
 	if (fine)
 		set_bit(fif, 15);
+	if (width == T4_WIDTH_B4)
+		set_bit(fif, 17);
+	else if (width == T4_WIDTH_A3)
+		set_bit(fif, 18);
 	/* the recording length (bits 19 and 20): unlimited (0 1) when the
 	   DIS offers it, else B4 (1 0) when it offers A4 and B4, else A4
 	   (0 0) */
@@ -1306,6 +1329,12 @@ void T30::send_dcs()
 			set_bit(fif, 31);
 		else if (mr)
 			set_bit(fif, 16);
+		if (unc && ((ecm_on && mmr) || mr)) {
+			set_bit(fif, 24);
+			set_bit(fif, 26);       /* the uncompressed mode */
+			if (len < 4)
+				len = 4;
+		}
 	}
 	DSP_DBG("t30: DCS: %" PRId32 " bit/s, %s, min scan %d ms%s%s\n",
 		rates[rate].bps, fine ? "fine" : "standard",
@@ -1373,6 +1402,7 @@ s16 T30::post_command()
 	return !more ? FCF_EOP :
 		page_bft(next) != bft ||
 		(!bft && (next.fine != 0) != (fine != 0)) ||
+		(!bft && next.width != src_width) ||
 		page_jpeg(next) != jpeg || page_t43(next) != t43 ||
 		page_mrc(next) != mrc ? FCF_EOM : FCF_MPS;
 }
@@ -1411,6 +1441,9 @@ s16 T30::choose()
 	   T.6: with ECM only) */
 	mr = !cfg.mh_only && get_bit(dis, dis_len, 16);
 	mmr = ecm_on && !cfg.mh_only && get_bit(dis, dis_len, 31);
+	/* rows in the uncompressed mode where shorter, in MR and MMR, if
+	   the remote takes them (T.4 Table 5) */
+	unc = (mr || mmr) && !cfg.no_unc && get_bit(dis, dis_len, 26);
 	ecm_size = ECM_SIZE;
 	if (v34_on && !ecm_on)
 		return -1;      /* (T.30 Annex F: ECM only) */
@@ -1435,6 +1468,8 @@ void T30::page_settings()
 {
 	if (cfg.host)
 		return;         /* (host_dcs()) */
+	width = T4_WIDTH;
+	src_width = page.width;
 	bft = page_bft(page);
 	jpeg = page_jpeg(page);
 	t43 = page_t43(page);
@@ -1458,6 +1493,27 @@ void T30::page_settings()
 		page.release();
 		page = std::move(p);
 	}
+	/* B4 and A3 (T.4 2.2) in MH, MR and MMR, as far as the remote
+	   takes them (DIS bits 17 and 18: 1 0 A4 and B4, 0 1 A4, B4 and
+	   A3); narrower if not */
+	s16 b17 = get_bit(dis, dis_len, 17), b18 = get_bit(dis, dis_len, 18);
+	s16 a3 = !b17 && b18, b4 = a3 || (b17 && !b18), w = page.width;
+	if (!cfg.wide || t85)
+		w = T4_WIDTH;
+	else if (w == T4_WIDTH_A3 && !a3)
+		w = b4 ? T4_WIDTH_B4 : T4_WIDTH;
+	else if (w == T4_WIDTH_B4 && !b4)
+		w = T4_WIDTH;
+	else if (w != T4_WIDTH_A3 && w != T4_WIDTH_B4)
+		w = T4_WIDTH;
+	if (w != page.width) {
+		T4Page p;
+		p.init(w, page.fine);
+		p.fit(&page, 1);
+		page.release();
+		page = std::move(p);
+	}
+	width = w;
 }
 
 /* the calling machine: a message came, what follows from it in each
@@ -1862,9 +1918,9 @@ void T30::start_ecm_page()
 	} else {
 		/* MMR, MR or MH */
 		if (mmr)
-			page.encode_mmr(&page_bits);
+			page.encode_mmr(&page_bits, unc);
 		else if (mr)
-			page.encode_mr(&page_bits, fine ? 4 : 2, 0, 0, 1);
+			page.encode_mr(&page_bits, fine ? 4 : 2, 0, 0, 1, unc);
 		else
 			page.encode_mh(&page_bits, 0, 0, 1);
 		ecm_doc.assign((page_bits.n + 7) / 8, 0);
@@ -2163,7 +2219,7 @@ void T30::jbig_page()
 		doc_rx.size(), jp.width, jp.rows,
 		r == 0 ? "" : r > 0 ? "(cut short)" : "(no T.85 header)");
 	rx_page.release();
-	rx_page.init(T4_WIDTH, fine);
+	rx_page.init(width, fine);
 	if (r >= 0)
 		rx_page.fit(&jp, 1);
 	if (r)
@@ -2178,7 +2234,7 @@ void T30::jbig_page()
 void T30::mmr_page()
 {
 	rx_page.release();
-	rx_page.init(T4_WIDTH, fine);
+	rx_page.init(width, fine);
 	rx_page.decode(doc_rx.data(), doc_rx.size(), 4, 0, 0, T85_MAX_ROWS);
 	DSP_DBG("t30: MMR page of %zu octets: %" PRId32 " rows\n",
 		doc_rx.size(), rx_page.rows);
@@ -3382,6 +3438,7 @@ T30 *t30_create(const struct t30_config *cfg)
 	t->x_bit = cfg->sending ? 1 : 0;
 	t->srate = cfg->srate ? cfg->srate : 8000;
 	t->t38_last_ind = -1;
+	t->width = T4_WIDTH;
 	if (!t->cfg.max_bps)
 		t->cfg.max_bps = 14400;
 	t->result = T30_RUNNING;
@@ -3466,6 +3523,8 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	s->ecm = t->ecm_on;
 	s->t85 = t->t85;
 	s->mr = t->mr && !t->mmr && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
+	s->width = t->width;
+	s->unc = t->unc && (t->mr || t->mmr) && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->mmr = t->mmr && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->jpeg = t->jpeg;
 	s->t43 = t->t43;

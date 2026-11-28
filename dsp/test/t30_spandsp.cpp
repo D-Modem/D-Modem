@@ -60,13 +60,15 @@ struct Call {
 	bool to;        /* spandsp sends, we receive; else the other way */
 	bool ecm;       /* both offer error correction mode */
 	double hits;    /* line hits a minute */
+	bool wide;      /* the A3, B4 and A4 document (write_wide_doc()),
+			   both taking A3 and B4 */
 };
 
 /* (gtest prints a call by what it is, not its bytes, padding and all) */
 static void PrintTo(const Call &c, std::ostream *os)
 {
 	*os << (c.to ? "to" : "from") << (c.ecm ? " ecm" : "") << " hits "
-	    << c.hits;
+	    << c.hits << (c.wide ? " wide" : "");
 }
 
 class T30Spandsp : public testing::TestWithParam<Call> {};
@@ -92,13 +94,17 @@ TEST_P(T30Spandsp, SendsTheDocument)
 	double hits = call.hits;
 	long n, hit = 0;
 
-	ASSERT_TRUE(write_test_doc(in, true));
+	if (call.wide)
+		ASSERT_TRUE(write_wide_doc(in));
+	else
+		ASSERT_TRUE(write_test_doc(in, true));
 	sp_done = -1;   /* (not the case before's) */
 	srand(1);
 	if (getenv("DSP_DEBUG"))
 		dsplibs_debug_level = atoi(getenv("DSP_DEBUG"));
 	if (!to) {
 		ASSERT_EQ(d.in.open(in.c_str()), 0) << in;
+		d.in.wide = call.wide;
 	} else {
 		ASSERT_EQ(d.out.open(out.c_str()), 0) << out;
 	}
@@ -112,6 +118,13 @@ TEST_P(T30Spandsp, SendsTheDocument)
 				 T30_SUPPORT_V17);
 	t30_set_supported_compressions(t30, T30_SUPPORT_T4_1D_COMPRESSION |
 				       T30_SUPPORT_T4_2D_COMPRESSION);
+	if (call.wide)
+		t30_set_supported_image_sizes(t30, T30_SUPPORT_215MM_WIDTH |
+					      T30_SUPPORT_255MM_WIDTH |
+					      T30_SUPPORT_303MM_WIDTH |
+					      T30_SUPPORT_UNLIMITED_LENGTH |
+					      T30_SUPPORT_A4_LENGTH |
+					      T30_SUPPORT_B4_LENGTH);
 	t30_set_phase_e_handler(t30, phase_e, NULL);
 	if (to)
 		t30_set_tx_file(t30, in.c_str(), -1, -1);
@@ -128,6 +141,7 @@ TEST_P(T30Spandsp, SendsTheDocument)
 	c.srate = 8000;
 	c.max_bps = 14400;
 	c.ecm = ecm;
+	c.wide = call.wide;
 	c.sending = !to;
 	c.ident = "+1 555 0199";
 	c.next_page = next_page;
@@ -177,23 +191,26 @@ TEST_P(T30Spandsp, SendsTheDocument)
 	EXPECT_EQ(sp_done, T30_ERR_OK) << "spandsp: " <<
 		(sp_done >= 0 ? t30_completion_code_to_str(sp_done) : "running");
 	EXPECT_EQ(!!st.ecm, !!ecm);
-	EXPECT_EQ(st.pages, 2);
+	EXPECT_EQ(st.pages, call.wide ? 3 : 2);
 	t30_free(ours);
 	fax_free(fax);
 	if (to)
 		d.out.close();
 	else
 		d.in.close();
-	EXPECT_TRUE(same_pages(in, out));
+	EXPECT_TRUE(same_pages(in, out, call.wide));
 }
 
 INSTANTIATE_TEST_SUITE_P(Calls, T30Spandsp, testing::Values(
 	Call{ true, false, 0 }, Call{ true, true, 0 }, Call{ true, true, 30 },
 	Call{ false, false, 0 }, Call{ false, true, 0 },
-	Call{ false, true, 30 }),
+	Call{ false, true, 30 },
+	Call{ true, false, 0, true }, Call{ true, true, 0, true },
+	Call{ false, false, 0, true }, Call{ false, true, 0, true }),
 	/* to or from (spandsp sending or receiving), _ecm, _hits */
 	[](const testing::TestParamInfo<Call> &i) {
 		return std::string(i.param.to ? "to" : "from") +
 			(i.param.ecm ? "_ecm" : "") +
-			(i.param.hits ? "_hits" : "");
+			(i.param.hits ? "_hits" : "") +
+			(i.param.wide ? "_wide" : "");
 	});

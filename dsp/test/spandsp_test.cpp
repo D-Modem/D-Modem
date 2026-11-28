@@ -50,6 +50,12 @@ struct V17 {
 	int t4_min;     /* a fax page's bits (that many bits a row at
 			   least), -1: PRBS */
 	int seed = 1;   /* the page's */
+	bool tcf = false;       /* the long train with the 1.5 s of zeros
+				   of a TCF (else the same data) */
+	int pre = 0;            /* samples of silence more before the short
+				   train (its sample phase) */
+	bool wide = false;      /* the page: the A4 one of write_wide_doc()
+				   in MR (else of write_test_doc()) */
 };
 
 class SpandspV17 : public testing::TestWithParam<V17> {
@@ -59,6 +65,7 @@ protected:
 	long ntx = 0, nrx = 0, maxbits = 200000;
 	void *t4src = nullptr;
 	std::string page;
+	bool tcf = false;
 
 	/* the page's encoder freed */
 	~SpandspV17() override { drop_t4(); }
@@ -70,14 +77,17 @@ protected:
 		t4src = nullptr;
 	}
 
-	/* spandsp's next bit to send: the page's (sp_t4_bit) or PRBS 2^23-1,
-	   kept in txb; end of data after maxbits or the page */
+	/* spandsp's next bit to send: a TCF's zero, the page's (sp_t4_bit)
+	   or PRBS 2^23-1, kept in txb; end of data after maxbits or the
+	   page */
 	static int get_bit(void *ctx) {
 		SpandspV17 *t = static_cast<SpandspV17 *>(ctx);
 		int b;
 		if (t->ntx >= t->maxbits)
 			return sp_end_of_data();
-		if (t->t4src) {
+		if (t->tcf) {
+			b = 0;
+		} else if (t->t4src) {
 			b = sp_t4_bit(t->t4src);
 			if (b < 0) {
 				t->maxbits = t->ntx;
@@ -118,12 +128,16 @@ testing::AssertionResult SpandspV17::run(int short_train, FaxRxMemory *mem)
 	ntx = nrx = 0;
 	prbs = 0x1234567;
 	drop_t4();
-	if (GetParam().t4_min >= 0) {
+	tcf = !short_train && GetParam().tcf;
+	if (tcf)
+		maxbits = 21600;
+	else if (GetParam().t4_min >= 0) {
 		maxbits = 2000000;
-		t4src = sp_t4_tx(page.c_str(), 0, 2, GetParam().t4_min);
+		t4src = sp_t4_tx(page.c_str(), GetParam().wide ? 2 : 0, 2, GetParam().t4_min);
 		if (!t4src)
 			return testing::AssertionFailure() << "spandsp cannot read " << page;
-	}
+	} else
+		maxbits = 200000;
 	txb.assign(maxbits, 0);
 	rxb.assign(2 * maxbits, 0);
 	fax_mod_from_code(bps == 14400 ? (short_train ? 146 : 145) :
@@ -139,6 +153,9 @@ testing::AssertionResult SpandspV17::run(int short_train, FaxRxMemory *mem)
 		return testing::AssertionFailure() << train << "receiver init";
 	}
 	/* silence, the signal, silence */
+	int pre = short_train ? GetParam().pre : 0;
+	for (int q = 0; q < pre; q++)
+		rx.sample(0);
 	for (n = 0; n < 8000L * 120 / 160; n++) {
 		int k, len = n < 5 ? 0 : sp_v17_samples(tx, amp, 160);
 		for (k = len; k < 160; k++)
@@ -192,8 +209,11 @@ TEST_P(SpandspV17, IntoOurReceiver)
 		dsplibs_debug_level = atoi(getenv("DSP_DEBUG"));
 	if (GetParam().t4_min >= 0) {
 		page = fax_file("page.tif");
-		ASSERT_TRUE(write_test_doc(page, true, false,
-					   GetParam().seed));
+		if (GetParam().wide)
+			ASSERT_TRUE(write_wide_doc(page));
+		else
+			ASSERT_TRUE(write_test_doc(page, true, false,
+						   GetParam().seed));
 	}
 	memset(&mem, 0, sizeof(mem));
 	EXPECT_TRUE(run(0, &mem));
@@ -207,14 +227,26 @@ INSTANTIATE_TEST_SUITE_P(Rates, SpandspV17, testing::Values(
 	/* pages that once lost a row: their runs of the same few patterns
 	   moved the AGC and the timing loop */
 	V17{ 14400, 0, 5 }, V17{ 14400, 0, 11 }, V17{ 14400, 0, 25 },
-	V17{ 14400, 144, 16 }),
-	/* <bps>, and _page_min<bits> for a page (_seed<n> if not 1) */
+	V17{ 14400, 144, 16 },
+	/* a TCF, then a page on the short train at each of the 10 sample
+	   phases (of 3 symbols): 3 of them once lost bits at the start,
+	   the timing loop's integrator holding the phase step as a clock
+	   offset */
+	V17{ 14400, 0, 1, true, 0, true }, V17{ 14400, 0, 1, true, 1, true },
+	V17{ 14400, 0, 1, true, 2, true }, V17{ 14400, 0, 1, true, 3, true },
+	V17{ 14400, 0, 1, true, 4, true }, V17{ 14400, 0, 1, true, 5, true },
+	V17{ 14400, 0, 1, true, 6, true }, V17{ 14400, 0, 1, true, 7, true },
+	V17{ 14400, 0, 1, true, 8, true }, V17{ 14400, 0, 1, true, 9, true }),
+	/* <bps>, and _page_min<bits> for a page (_seed<n> if not 1,
+	   _tcf_phase<pre> for the page after a TCF) */
 	[](const testing::TestParamInfo<V17> &i) {
 		std::string n = std::to_string(i.param.bps);
 		if (i.param.t4_min >= 0)
 			n += "_page_min" + std::to_string(i.param.t4_min);
 		if (i.param.seed != 1)
 			n += "_seed" + std::to_string(i.param.seed);
+		if (i.param.wide)
+			n += "_tcf_phase" + std::to_string(i.param.pre);
 		return n;
 	});
 
