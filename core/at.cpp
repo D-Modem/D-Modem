@@ -1900,10 +1900,11 @@ const struct {
 };
 
 /* the ranges of +FCC and +FIS (and +FCS): vr, br, wd, ln, df, ec, bf,
-   st (MH only, A4 only: the DTE's pages are MH whatever the line's) */
+   st (MH only: the DTE's pages are MH whatever the line's; A4, B4 and
+   A3) */
 const char *const FAX2_RANGES =
-	"(0,1),(0-13),(0),(0-2),(0),(0-2),(0),(0-7)";
-const u32 FAX2_MAX[8] = { 1, 13, 0, 2, 0, 2, 0, 7 };
+	"(0,1),(0-13),(0-2),(0-2),(0),(0-2),(0),(0-7)";
+const u32 FAX2_MAX[8] = { 1, 13, 2, 2, 0, 2, 0, 7 };
 
 /* u's 8 values as a list */
 std::string fax2_list(const u32 *u)
@@ -1918,8 +1919,9 @@ std::string fax2_list(const u32 *u)
 
 /* the T.32 parameters that the engine does not use, with their values
    at the start and their highest values (Appendix I, Table I.1): the
-   lowest is 0.  A highest of 0 is a service that D-Modem does not
-   have (+FFC: format conversion).  (+FAP is at_fax2()'s own.) */
+   lowest is 0.  (+FAP is at_fax2()'s own.)  +FFC: vrc 0 to 3 (the
+   conversion is the same for 1-D and 2-D), dfc 0 to 2, lnc 0 and 1 (no
+   conversion of the length), wdc 0 to 2 */
 struct Fax2Param {
 	const char *name;
 	u16 n;
@@ -1937,7 +1939,7 @@ static const Fax2Param fax2_params[] = {
 	{ "FBU", 1, { 0 }, { 1 } },
 	{ "FPP", 1, { 0 }, { 1 } },
 	{ "FEA", 1, { 0 }, { 1 } },
-	{ "FFC", 4, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } },
+	{ "FFC", 4, { 0, 0, 0, 0 }, { 3, 2, 1, 2 } },
 };
 
 /* the T.32 parameter called name (fax2_params); NULL if none */

@@ -163,6 +163,10 @@ struct fax2_settings {
 				   (0 2400 to 5 14400 bit/s; 6 16800 to 13
 				   33600: V.34 half-duplex, with error
 				   correction), error correction mode */
+	unsigned wd;            /* +FIS: the widest page, 0 A4 (1728 pels),
+				   1 B4, 2 A3 */
+	unsigned ffc[4];        /* +FFC: vrc, dfc, lnc, wdc (T.32 Table
+				   28) */
 	unsigned bo;            /* +FBO: bit 0, the page data with its first
 				   bit in the top of each octet */
 	unsigned lp;            /* +FLP: a document to be polled (answering:

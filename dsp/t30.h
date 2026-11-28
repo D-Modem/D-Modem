@@ -194,9 +194,10 @@ struct t30_config {
 	s16 no_unc;             /* send no rows in the uncompressed mode
 				   (T.4 Table 5), though the remote takes
 				   them */
-	s16 wide;               /* offer B4 and A3 (DIS bits 17, 18), and
-				   send B4 and A3 pages (TiffIn's wide) at
-				   their width if the remote takes it */
+	s16 wide;               /* 1: offer B4 and A3 (DIS bits 17, 18:
+				   0 1), 2: B4 only (1 0); and send pages
+				   of those widths (TiffIn's wide) at their
+				   width if the remote takes it */
 	s16 no_colour;          /* with ECM, offer and send no colour or
 				   grey-scale pages in T.42 (JPEG) */
 	s16 no_t43;             /* ... nor in T.43 (lossless JBIG), only
@@ -242,6 +243,7 @@ struct t30_status {
 	   DIS yet) */
 	s32 remote_bps;
 	s16 remote_fine, remote_ecm;
+	s16 remote_width;       /* the widest page it takes (pels) */
 	s16 remote_poll;        /* it has a document to be polled */
 	/* received (if we take them, t30_config's take_*): SUB, SEP, and
 	   PWD or SID, in reading order ("": none) */
@@ -284,8 +286,10 @@ void t30_resume(T30 *t);
 s16 t30_poll(T30 *t);
 /* host, sending: the session of the next DCS (before the t30_resume()
    of T30_WAIT_DCS): fine resolution, the fastest rate, error correction
-   mode */
-void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm);
+   mode, the page width (pels: narrower if the remote or wide does not
+   take it) */
+void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm,
+		 s16 width = T4_WIDTH);
 /* host: the FIF of our next NSF, NSC or NSS (len octets at d, cut to
    T30_NSF_MAX; 0: none), as t30_config's nsf; the machine keeps a copy */
 void t30_set_nsf(T30 *t, const unsigned char *d, s16 len);

@@ -67,7 +67,8 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | `+FSA`, `+FPA`, `+FPW` | Empty | 20 characters | The subaddress (SUB), the selective polling address (SEP) and the password (SID, PWD) to send |
 | `+FAP` | 0,0,0 | 0, 1 each | Accept and report SUB, SEP and PWD |
 | `+FNS` | Empty | 90 octets | The FIF of the NSF, NSC or NSS to send, in hexadecimal. Each command adds to it. `""` empties it. |
-| `+FBU`, `+FND`, `+FFC`, `+FRQ` | 0 | See Appendix I | Other optional services |
+| `+FFC` | 0,0,0,0 | 0–3, 0–2, 0–1, 0–2 | Check or convert the page data format codes (Table 28) |
+| `+FBU`, `+FND`, `+FRQ` | 0 | See Appendix I | Other optional services |
 
 ## T.32 in D-Modem
 
@@ -75,6 +76,8 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 |---|---|
 | Classes | `+FCLASS=2.0`, and `+FCLASS=2` with the Class 2 names (`+FCON`, `+FDIS`, `+FPTS`, `+FHNG` and others) |
 | Page data | MH with EOLs, in the bit order of `+FBO`. The engine codes the pages again for the line (MR, ECM). |
+| Page widths | A4, B4 and A3 (wd 0 to 2 of `+FCC`). The DIS offers the `+FIS` width. `+FIS:` gives the remote's widest page, and `+FCS:` the session's width. |
+| Format codes | With `+FFC`, the modem reads `<DLE>a` to `<DLE>n` in the `+FDT` data. It checks them (`+FHS:41`, `45`, `47`) or converts the page: the resolution, the width (centred or smaller) and MR or MMR data. The page length is not checked, because the session's length is unlimited. |
 | End of page | `<DLE><ppm>` in Class 2.0. Also `<DLE><ETX>` and then `+FET=<n>`, as in Class 2. |
 | Reports | Class 2.0: as `+FNR` enables. Class 2: all. |
 | `+FIP` | All the Class 2 parameters to their start values |
@@ -84,11 +87,11 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | Addresses | The modem sends SUB, SEP and SID or PWD only if the remote accepts them. With `+FAP`, it reports `+FPW:`, `+FSA:` and `+FPA:` before `+FTI:` or `+FPI:` (Table 12). Class 2.0 only. |
 | V.34 and T.38 | V.34 half-duplex for a `+FIS` rate above 5 with ECM. T.38 at all points of the call. |
 | Non-standard frames | `+FNS` goes in the NSF with the DIS, the NSC with the DTC and the NSS with the DCS. With nsr of `+FNR`, the modem reports `+FNF:`, `+FNC:` and `+FNS:` first (Tables 12 and 13). Class 2.0 only. |
-| Not implemented | Procedure interrupts, the packet protocol, format conversion (`+FFC` 0 only) |
+| Not implemented | Procedure interrupts, the packet protocol, page length conversion (`+FFC` lnc 2 and 3) |
 
 The tests `Classes/CoreFax2.*`, `Core.Fax2Abort`, `Core.Fax2Poll`,
-`Core.Fax2PollV34`, `Core.Fax2SelectivePollAndSubaddress` and
-`Core.Fax2NonStandardFrames` (`core/test/core_test.cpp`) send fax calls between
+`Core.Fax2PollV34`, `Core.Fax2SelectivePollAndSubaddress`,
+`Core.Fax2NonStandardFrames` and `Core.Fax2WidthsAndFormatConversion` (`core/test/core_test.cpp`) send fax calls between
 two D-Modem modems in Class 2 and Class 2.0.
 
 ## Corrections (2026-11)

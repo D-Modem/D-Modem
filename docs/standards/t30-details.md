@@ -49,7 +49,7 @@ D-Modem uses, the timers and the error correction mode of T.30
 | 11–14 | The modulation and the rate: V.27 ter, V.29, V.17 |
 | 15 | Fine resolution (7.7 lines/mm) |
 | 16 | MR coding |
-| 17, 18 | The recording width. 0 0 is A4 (1728 pels). With `wide`, the DIS gives 0 1 (A4, B4 and A3) and the DCS gives the width of the page. |
+| 17, 18 | The recording width. 0 0 is A4 (1728 pels). With `wide` 1, the DIS gives 0 1 (A4, B4 and A3). With `wide` 2, it gives 1 0 (A4 and B4). The DCS gives the width of the page. |
 | 19, 20 | The recording length. 0 0 is A4, 1 0 is A4 and B4, 0 1 is unlimited. |
 | 21–23 | The minimum scan line time. 1 1 1 is 0 ms. |
 | 24 | Extend: a fourth octet follows (and each eighth bit after it) |

@@ -275,6 +275,7 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s32 remote_bps;
 	s16 remote_fine, remote_ecm;
 	s16 src_width;                  /* the page's width before page_settings() */
+	s16 host_width = T4_WIDTH;      /* t30_session()'s */
 
 	/* receiving */
 	T4Page rx_page;
@@ -418,6 +419,8 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	}
 	void next_page_or_end();
 	void page_settings();
+	s16 fit_width(s16 w) const;
+	s16 remote_width_of() const;
 	void sender_message();
 	void host_wait(enum t30_wait w, void (T30::*f)());
 	void host_dcs();
@@ -832,7 +835,9 @@ void T30::send_dis_dtc(s16 dtc)
 	}
 	set_bit(fif, 15);                       /* fine */
 	set_bit(fif, 16);                       /* MR */
-	if (cfg.wide)
+	if (cfg.wide == 2)
+		set_bit(fif, 17);               /* A4 and B4 (1 0) */
+	else if (cfg.wide)
 		set_bit(fif, 18);               /* A4, B4 and A3 (bits 17 and
 						   18: 0 1) */
 	set_bit(fif, 20);                       /* unlimited length (bits
@@ -1549,6 +1554,31 @@ void T30::next_page_or_end()
 	}
 }
 
+/* the widest of A3, B4 and A4 up to w (pels) that the remote takes
+   (DIS bits 17 and 18: 1 0 A4 and B4, 0 1 A4, B4 and A3) and cfg.wide
+   lets us send; T4_WIDTH for any other w */
+s16 T30::fit_width(s16 w) const
+{
+	s16 m = remote_width_of();
+	if (cfg.wide == 2 && m > T4_WIDTH_B4)
+		m = T4_WIDTH_B4;
+	else if (!cfg.wide)
+		m = T4_WIDTH;
+	if (w == T4_WIDTH_A3 && m >= T4_WIDTH_A3)
+		return T4_WIDTH_A3;
+	if ((w == T4_WIDTH_A3 || w == T4_WIDTH_B4) && m >= T4_WIDTH_B4)
+		return T4_WIDTH_B4;
+	return T4_WIDTH;
+}
+
+/* the widest page that the remote's DIS takes (pels) */
+s16 T30::remote_width_of() const
+{
+	s16 b17 = get_bit(dis, dis_len, 17), b18 = get_bit(dis, dis_len, 18);
+	return !b17 && b18 ? T4_WIDTH_A3 : b17 && !b18 ? T4_WIDTH_B4 :
+		T4_WIDTH;
+}
+
 /* the page settings to tell in the DCS */
 void T30::page_settings()
 {
@@ -1582,16 +1612,7 @@ void T30::page_settings()
 	/* B4 and A3 (T.4 2.2) in MH, MR and MMR, as far as the remote
 	   takes them (DIS bits 17 and 18: 1 0 A4 and B4, 0 1 A4, B4 and
 	   A3); narrower if not */
-	s16 b17 = get_bit(dis, dis_len, 17), b18 = get_bit(dis, dis_len, 18);
-	s16 a3 = !b17 && b18, b4 = a3 || (b17 && !b18), w = page.width;
-	if (!cfg.wide || t85)
-		w = T4_WIDTH;
-	else if (w == T4_WIDTH_A3 && !a3)
-		w = b4 ? T4_WIDTH_B4 : T4_WIDTH;
-	else if (w == T4_WIDTH_B4 && !b4)
-		w = T4_WIDTH;
-	else if (w != T4_WIDTH_A3 && w != T4_WIDTH_B4)
-		w = T4_WIDTH;
+	s16 w = t85 ? T4_WIDTH : fit_width(page.width);
 	if (w != page.width) {
 		T4Page p;
 		p.init(w, page.fine);
@@ -1843,6 +1864,7 @@ void T30::host_dcs()
 		return;
 	}
 	fine = cfg.fine && get_bit(dis, dis_len, 15);
+	width = fit_width(host_width);
 	tries = 0;
 	gap_then(RESPONSE_GAP_MS, &T30::send_dcs);
 }
@@ -3649,6 +3671,7 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	s->remote_bps = t->remote_bps;
 	s->remote_fine = t->remote_fine;
 	s->remote_ecm = t->remote_ecm;
+	s->remote_width = t->dis_len ? t->remote_width_of() : 0;
 	s->remote_poll = t->remote_poll;
 	s->sending = t->cfg.sending;
 }
@@ -3737,8 +3760,9 @@ s16 t30_poll(T30 *t)
 }
 
 /* (t30.h) the session of the host's next DCS */
-void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm)
+void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm, s16 width)
 {
+	t->host_width = width;
 	t->cfg.fine = fine;
 	t->cfg.max_bps = max_bps ? max_bps : 14400;
 	t->cfg.ecm = ecm;

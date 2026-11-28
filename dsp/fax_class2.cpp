@@ -150,6 +150,10 @@ struct Fax2 {
 	int page_post = 0;
 	std::string data;               /* the page from the DTE */
 	bool dle = false;
+	/* the page's <DLE> format codes (T.32 Table 9): vr, ln, wd, df;
+	   -1 none */
+	int fmt[4] = { -1, -1, -1, -1 };
+	int abort_code = 0;             /* +FHS for a page that +FFC refused */
 	T4Page ready;                   /* decoded, for next_page() */
 	bool have_ready = false;
 
@@ -199,6 +203,7 @@ struct Fax2 {
 	void addr(const char *c20, const char *s);
 	void nsf(const char *c20, const unsigned char *d, s16 len);
 	int hangup_code(const struct t30_status &st) const;
+	int dte_decode(const struct t30_status &st);
 	void hangup_line(const struct t30_status &st);
 	void end_command(const struct t30_status &st);
 	void dte_page();
@@ -318,12 +323,28 @@ void Fax2::nsf(const char *c20, const unsigned char *d, s16 len)
 	text(t);
 }
 
+/* T.32's wd (Table 21) of a width in pels: 0 A4 (also for none), 1 B4,
+   2 A3 */
+static unsigned width_wd(s16 w)
+{
+	return w == T4_WIDTH_A3 ? 2u : w == T4_WIDTH_B4 ? 1u : 0u;
+}
+
+/* the width in pels of T.32's wd (Table 9 and 21: 3 1216 and 4 864
+   too) */
+static s16 wd_width(unsigned wd)
+{
+	static const s16 w[5] = { T4_WIDTH, T4_WIDTH_B4, T4_WIDTH_A3, 1216,
+				  864 };
+	return wd < 5 ? w[wd] : T4_WIDTH;
+}
+
 /* the session as +FCS has it (MH, any length, the rows' fill ours) */
 void Fax2::snapshot(unsigned *v, const struct t30_status &st) const
 {
 	v[0] = st.fine ? 1 : 0;
 	v[1] = br_code(st.bps);
-	v[2] = 0;
+	v[2] = width_wd(st.width);
 	v[3] = 2;
 	v[4] = 0;
 	v[5] = st.ecm ? 2 : 0;
@@ -335,6 +356,8 @@ void Fax2::snapshot(unsigned *v, const struct t30_status &st) const
 int Fax2::hangup_code(const struct t30_status &st) const
 {
 	bool tx = st.sending != 0;
+	if (abort_code)
+		return abort_code;
 	if (aborted)
 		return 2;
 	switch (st.result) {
@@ -412,22 +435,39 @@ void Fax2::dte_page()
 		} else if (c == SUB) {
 			data += DLE;
 			data += DLE;
+		} else if (c >= 'a' && c <= 'n') {
+			/* a format code: vr a b, ln c to e, wd f to j, df k
+			   to n */
+			int k = c - 'a';
+			if (k < 2)
+				fmt[0] = k;
+			else if (k < 5)
+				fmt[1] = k - 2;
+			else if (k < 10)
+				fmt[2] = k - 5;
+			else
+				fmt[3] = k - 10;
 		} else if (c == ETX ||
 			   (set.cls == 20 &&
 			    (post = c == ',' ? 0 : c == ';' ? 1 :
 			     c == '.' ? 2 : -1) >= 0)) {
 			struct t30_status st;
 			t30_get_status(t30, &st);
-			ready.release();
-			ready.init(T4_WIDTH, st.fine);
-			ready.decode(reinterpret_cast<const unsigned char *>(
-					     data.data()),
-				     data.size(), 3, 0, set.bo & 1, 0);
+			int code = dte_decode(st);
 			DSP_DBG("fax2: page from the DTE: %zu octets, "
 				"%" PRId32 " rows\n", data.size(),
 				ready.rows);
 			data.clear();
+			std::fill(std::begin(fmt), std::end(fmt), -1);
 			start(CMD_NONE);
+			if (code) {
+				/* +FFC's checking: the session ends */
+				ready.release();
+				abort_code = code;
+				t30_abort(t30);
+				start(CMD_FKS);
+				return;
+			}
 			if (ready.rows <= 0) {
 				ready.release();
 				result(FAX_STATUS_FRAME_ERROR);
@@ -447,6 +487,63 @@ void Fax2::dte_page()
 			return;
 		}
 	}
+}
+
+/* the DTE's page (data) into ready at the session's width and
+   resolution.  Its <DLE> format codes (fmt) as +FFC says (T.32
+   8.5.3.6): 0 ignored, 1 checked (a mismatch gives the hangup status
+   to end with: 41 resolution, 45 width, 47 coding), 2 or 3 converted
+   (fine rows dropped or standard ones doubled, the width scaled or
+   centred, MR and MMR decoded).  The page length is not checked: the
+   session's is unlimited.  0, or the hangup status */
+int Fax2::dte_decode(const struct t30_status &st)
+{
+	s16 sw = st.width ? st.width : T4_WIDTH, pw = sw;
+	s16 fine = st.fine ? 1 : 0, pfine = fine, comp = 3;
+	u32 opts = 0;
+	if (fmt[0] >= 0 && fmt[0] != fine) {
+		if (set.ffc[0] == 1)
+			return 41;
+		if (set.ffc[0] >= 2)
+			pfine = static_cast<s16>(fmt[0]);
+	}
+	if (fmt[2] >= 0 && wd_width(static_cast<unsigned>(fmt[2])) != sw) {
+		if (set.ffc[3] == 1)
+			return 45;
+		if (set.ffc[3] >= 2)
+			pw = wd_width(static_cast<unsigned>(fmt[2]));
+	}
+	if (fmt[3] > 0) {
+		if (set.ffc[1] == 1)
+			return 47;
+		if (set.ffc[1] >= 2) {
+			if (fmt[3] == 3)
+				comp = 4;
+			else
+				opts = 1;
+		}
+	}
+	T4Page p;
+	p.init(pw, pfine);
+	p.decode(reinterpret_cast<const unsigned char *>(data.data()),
+		 data.size(), comp, opts, set.bo & 1, 0);
+	ready.release();
+	ready.init(sw, fine);
+	if (pfine || !fine) {
+		ready.fit(&p, pfine && !fine ? 2 : 1);
+	} else {
+		/* standard rows for a fine session: each one twice */
+		T4Page q;
+		q.init(sw, 0);
+		q.fit(&p, 1);
+		s16 stride = T4_STRIDE(sw);
+		for (s32 y = 0; y < q.rows; y++) {
+			ready.add_row(q.bits.data() +
+				      static_cast<size_t>(y) * stride);
+			ready.add_row(nullptr);
+		}
+	}
+	return 0;
 }
 
 /* +FDR's page to the DTE: MH, the octets in +FBO's order, <DLE>
@@ -483,7 +580,8 @@ void Fax2::step(const struct t30_status &st)
 		} else if (st.sending && st.waiting == T30_WAIT_DCS) {
 			/* the DIS, or (polled) the DTC */
 			unsigned v[8] = { static_cast<unsigned>(st.remote_fine),
-					  br_code(st.remote_bps), 0, 2, 0,
+					  br_code(st.remote_bps),
+					  width_wd(st.remote_width), 2, 0,
 					  st.remote_ecm ? 2u : 0u, 0, 0 };
 			text(std::string("+") + name("FCO", "FCON"));
 			if (caller) {
@@ -525,7 +623,8 @@ void Fax2::step(const struct t30_status &st)
 			end_command(st);
 		} else if (st.waiting == T30_WAIT_DCS) {
 			t30_session(t30, set.vr != 0, br_bps(set.br),
-				    set.ec != 0);
+				    set.ec != 0, wd_width(set.wd > 2 ? 2 :
+							  set.wd));
 			t30_resume(t30);
 		} else if (trained) {
 			if (fcs_due) {
@@ -957,6 +1056,8 @@ void *FAX2_create(struct modem *m, unsigned caller, unsigned srate,
 	c.nsf = s->ns;
 	c.nsf_len = static_cast<s16>(s->ns_len > T30_NSF_MAX ? T30_NSF_MAX :
 				     s->ns_len);
+	/* +FIS's wd: the widths offered (DIS bits 17 and 18) */
+	c.wide = static_cast<s16>(s->wd >= 2 ? 1 : s->wd == 1 ? 2 : 0);
 	/* +FIS's br above 5 (and ECM): V.34 half-duplex offered (T.30
 	   Annex F); V.8 then says whether we send or poll (+FSP) */
 	c.v34 = s->br > 5 && s->ec ? t30_v34() : nullptr;
@@ -1062,6 +1163,8 @@ int FAX2_command(void *obj, unsigned cmd, unsigned param,
 	f->set.ec = s->ec;
 	f->set.bo = s->bo;
 	f->set.nr = s->nr;
+	f->set.wd = s->wd;
+	std::copy(s->ffc, s->ffc + 4, f->set.ffc);
 	t30_set_nsf(f->t30, s->ns, static_cast<s16>(
 			    s->ns_len > T30_NSF_MAX ? T30_NSF_MAX : s->ns_len));
 	switch (cmd) {

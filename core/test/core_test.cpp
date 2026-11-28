@@ -2051,15 +2051,17 @@ static unsigned char reverse_bits(unsigned char c)
 	return r;
 }
 
-/* a page of rows rows, a black bar moving across it */
-static dsp::T4Page fax2_page(int rows, int shift)
+/* a page of rows rows, a black bar moving across it; width pels wide,
+   fine or not */
+static dsp::T4Page fax2_page(int rows, int shift, int width = T4_WIDTH,
+			     int fine = 1)
 {
 	dsp::T4Page pg;
-	std::vector<unsigned char> row(T4_STRIDE(T4_WIDTH));
-	pg.init(T4_WIDTH, 1);
+	std::vector<unsigned char> row(T4_STRIDE(width));
+	pg.init(static_cast<s16>(width), static_cast<s16>(fine));
 	for (int y = 0; y < rows; y++) {
 		std::fill(row.begin(), row.end(), 0);
-		int x0 = (y * 7 + shift) % 1500;
+		int x0 = (y * 7 + shift) % (width - 228);
 		for (int x = x0; x < x0 + 120; x++)
 			row[x / 8] |= 0x80 >> (x % 8);
 		pg.add_row(row.data());
@@ -2067,13 +2069,17 @@ static dsp::T4Page fax2_page(int rows, int shift)
 	return pg;
 }
 
-/* the page as a class 2 DTE gives it: MH, the first bit of an octet its
-   top one if msb, <DLE> shielded, <DLE><ETX> */
-static std::string fax2_dte_data(const dsp::T4Page &pg, bool msb)
+/* the page as a class 2 DTE gives it: MH (or, mr, MR with k 4), the
+   first bit of an octet its top one if msb, <DLE> shielded, <DLE><ETX> */
+static std::string fax2_dte_data(const dsp::T4Page &pg, bool msb,
+				 bool mr = false)
 {
 	dsp::T4Bits b;
 	std::string d;
-	pg.encode_mh(&b, 0, 0, 1);
+	if (mr)
+		pg.encode_mr(&b, 4, 0, 1, 1);
+	else
+		pg.encode_mh(&b, 0, 0, 1);
 	for (size_t k = 0; k < (b.n + 7) / 8; k++) {
 		unsigned char c = msb ? b.buf[k] : reverse_bits(b.buf[k]);
 		if (c == 0x10)
@@ -2083,13 +2089,15 @@ static std::string fax2_dte_data(const dsp::T4Page &pg, bool msb)
 	return d + "\x10\x03";
 }
 
-/* the page in a DTE's data from +FDR (after CONNECT, to <DLE><ETX>) */
-static dsp::T4Page fax2_decode(const std::string &got, bool msb, bool fine)
+/* the page in a DTE's data from +FDR (after CONNECT, to <DLE><ETX>),
+   width pels wide */
+static dsp::T4Page fax2_decode(const std::string &got, bool msb, bool fine,
+			       int width = T4_WIDTH)
 {
 	dsp::T4Page pg;
 	std::string d;
 	size_t k = got.find("CONNECT\r\n");
-	pg.init(T4_WIDTH, fine);
+	pg.init(static_cast<s16>(width), fine);
 	if (k == std::string::npos)
 		return pg;
 	for (k += 9; k + 1 < got.size(); k++) {
@@ -2412,6 +2420,169 @@ TEST(Core, Fax2Poll)
 	ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); }, 20000))
 		<< "A [" << p.got_a << "]";
 	EXPECT_EQ(p.got_a, "+FHS:00\r\n\r\nOK\r\n");
+}
+
+/* fax2_one()'s results: what A and B gave after the command lines
+   (A's to its +FDT's end, B's ATA and +FDR), B's page, and A's +FHS
+   line if the page ended the call */
+struct Fax2One {
+	std::string got_a, got_b, fhs;
+	dsp::T4Page rx;
+};
+
+/* one class 2.0 page from A to B: A's and B's command lines first
+   (a, b: +FIS and the like), then A's +FDT and the DTE data d (with its
+   <DLE> codes); B's +FDR; the results in r (B's page width pels
+   wide) */
+static void fax2_one(const std::string &a, const std::string &b,
+		     const std::string &d, int width, Fax2One *r)
+{
+	Pair p("");
+	auto until = [&p](auto cond, int ms) {
+		for (int t = 0; t < ms; t += 20) {
+			if (cond())
+				return true;
+			p.step();
+		}
+		return cond();
+	};
+	auto has = [](const std::string &s, const std::string &x) {
+		return s.find(x) != std::string::npos;
+	};
+	auto type = [](Modem *m, const std::string &l) {
+		m->dte_input(l.data(), l.size());
+	};
+	type(p.a, "AT+FCLASS=2.0;+FNR=1,1,1,0\r");
+	type(p.b, "AT+FCLASS=2.0;+FNR=1,1,1,0\r");
+	type(p.a, a + "\r");
+	type(p.b, b + "\r");
+	p.step();
+	EXPECT_EQ(p.got_a, "\r\nOK\r\n\r\nOK\r\n") << a;
+	EXPECT_EQ(p.got_b, "\r\nOK\r\n\r\nOK\r\n") << b;
+	p.got_a.clear();
+	p.got_b.clear();
+	type(p.b, "ATA\r");
+	type(p.a, "ATD\r");
+	ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); }, 30000))
+		<< "A [" << p.got_a << "]";
+	type(p.a, "AT+FDT\r");
+	ASSERT_TRUE(until([&] {
+		return has(p.got_a, "CONNECT") && has(p.got_b, "OK\r\n");
+	}, 20000)) << "A [" << p.got_a << "] B [" << p.got_b << "]";
+	size_t sent = 0;
+	while (sent < d.size()) {
+		int n = p.a->dte_space();
+		if (n > (int)(d.size() - sent))
+			n = d.size() - sent;
+		sent += p.a->dte_input(d.data() + sent, n);
+		p.step();
+	}
+	size_t c = p.got_a.find("CONNECT");
+	ASSERT_TRUE(until([&] { return p.got_a.find("OK\r\n", c) !=
+				std::string::npos; }, 20000))
+		<< "A [" << p.got_a << "]";
+	size_t h = p.got_a.find("+FHS:", c);
+	if (h != std::string::npos) {
+		r->fhs = p.got_a.substr(h, 7);
+		r->got_a = p.got_a;
+		r->got_b = p.got_b;
+		return;
+	}
+	type(p.a, "AT+FET=2\r");
+	type(p.b, "AT+FDR\r");
+	ASSERT_TRUE(until([&] { return has(p.got_b, "+FDR\r") ||
+				has(p.got_b, "CONNECT"); }, 60000))
+		<< "B [" << p.got_b << "]";
+	type(p.b, "\x12");
+	ASSERT_TRUE(until([&] { return has(p.got_b, "+FET:"); }, 20000))
+		<< "B [" << p.got_b << "]";
+	r->got_a = p.got_a;
+	r->got_b = p.got_b;
+	r->rx = fax2_decode(p.got_b, false, true, width);
+}
+
+/* T.32 Table 21's wd: B4 and A3 sessions (+FIS wd 1 and 2), the
+   remote's widths in +FIS:, the session's in +FCS:, B's page as A's.
+   +FFC (8.5.3.6): A's <DLE> format codes checked (+FHS:41, 45) or
+   converted (an A4 page in an A3 session centred, standard rows doubled
+   for a fine session, MR data decoded) */
+TEST(Core, Fax2WidthsAndFormatConversion)
+{
+	auto has = [](const std::string &s, const std::string &x) {
+		return s.find(x) != std::string::npos;
+	};
+	static const struct {
+		int a_wd, b_wd, width;
+	} w[] = { { 2, 2, T4_WIDTH_A3 }, { 1, 2, T4_WIDTH_B4 },
+		  { 2, 1, T4_WIDTH_B4 }, { 2, 0, T4_WIDTH } };
+	for (const auto &c : w) {
+		std::string tag = std::to_string(c.a_wd) + std::to_string(c.b_wd);
+		dsp::T4Page pg = fax2_page(200, 31, c.width);
+		Fax2One r;
+		fax2_one("AT+FIS=1,5," + std::to_string(c.a_wd),
+			 "AT+FIS=1,5," + std::to_string(c.b_wd),
+			 fax2_dte_data(pg, false), c.width, &r);
+		unsigned wd = c.width == T4_WIDTH_A3 ? 2 : c.width == T4_WIDTH_B4;
+		/* (B's DIS: +FIS: as B's wd) */
+		EXPECT_TRUE(has(r.got_a, "+FIS:1,5," + std::to_string(c.b_wd) +
+				",2,")) << tag << r.got_a;
+		EXPECT_TRUE(has(r.got_a, "+FCS:1,5," + std::to_string(wd) +
+				",2,")) << tag << r.got_a;
+		EXPECT_TRUE(has(r.got_b, "+FCS:1,5," + std::to_string(wd) +
+				",2,")) << tag << r.got_b;
+		EXPECT_EQ(r.rx.rows, pg.rows) << tag;
+		EXPECT_TRUE(r.rx.bits == pg.bits) << tag;
+	}
+	/* an A4 page (<DLE>f) in an A3 session */
+	{
+		dsp::T4Page pg = fax2_page(150, 5), want;
+		want.init(T4_WIDTH_A3, 1);
+		want.fit(&pg, 1);
+		std::string d = "\x10" "f" + fax2_dte_data(pg, false);
+		Fax2One r;
+		fax2_one("AT+FIS=1,5,2;+FFC=0,0,0,2", "AT+FIS=1,5,2", d,
+			 T4_WIDTH_A3, &r);
+		EXPECT_EQ(r.fhs, "");
+		EXPECT_EQ(r.rx.rows, pg.rows);
+		EXPECT_TRUE(r.rx.bits == want.bits);
+		Fax2One r1;
+		fax2_one("AT+FIS=1,5,2;+FFC=0,0,0,1", "AT+FIS=1,5,2", d,
+			 T4_WIDTH_A3, &r1);
+		EXPECT_EQ(r1.fhs, "+FHS:45") << r1.got_a;
+	}
+	/* a standard page (<DLE>a) in a fine session */
+	{
+		dsp::T4Page pg = fax2_page(120, 9, T4_WIDTH, 0);
+		std::string d = "\x10" "a" + fax2_dte_data(pg, false);
+		Fax2One r;
+		fax2_one("AT+FIS=1,5;+FFC=2,0,0,0", "AT+FIS=1,5", d, T4_WIDTH,
+			 &r);
+		EXPECT_EQ(r.fhs, "");
+		ASSERT_EQ(r.rx.rows, 2 * pg.rows);
+		size_t s = T4_STRIDE(T4_WIDTH);
+		for (int y = 0; y < r.rx.rows; y++)
+			ASSERT_TRUE(std::equal(r.rx.bits.begin() + y * s,
+					       r.rx.bits.begin() + (y + 1) * s,
+					       pg.bits.begin() + (y / 2) * s))
+				<< y;
+		Fax2One r1;
+		fax2_one("AT+FIS=1,5;+FFC=1,0,0,0", "AT+FIS=1,5", d, T4_WIDTH,
+			 &r1);
+		EXPECT_EQ(r1.fhs, "+FHS:41") << r1.got_a;
+	}
+	/* MR data (<DLE>l) */
+	{
+		dsp::T4Page pg = fax2_page(180, 3);
+		std::string d = "\x10" "l" + fax2_dte_data(pg, false, true);
+		Fax2One r;
+		fax2_one("AT+FFC=0,2,0,0", "AT+FIS=1,5", d, T4_WIDTH, &r);
+		EXPECT_EQ(r.fhs, "");
+		EXPECT_EQ(r.rx.rows, pg.rows);
+		EXPECT_TRUE(r.rx.bits == pg.bits);
+		Fax2One r1;
+		fax2_one("AT+FFC=0,1,0,0", "AT+FIS=1,5", d, T4_WIDTH, &r1);
+		EXPECT_EQ(r1.fhs, "+FHS:47") << r1.got_a;
+	}
 }
 
 /* T.32 8.4.2.4, 8.5.1.6: B's +FNS goes in its NSF (A reports +FNF:
@@ -4669,6 +4840,14 @@ TEST(Core, Fax2Parameters)
 	EXPECT_EQ(cmd(m, l, "AT+FPA=\"123456789012345678901\"\r"), "\r\nERROR\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FPW=?\r"), "\r\n(20)(32-127)\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FAP=0,0,0\r"), "\r\nOK\r\n");
+	/* +FFC (8.5.3.6) and the widths of +FCC (wd 0 to 2) */
+	EXPECT_EQ(cmd(m, l, "AT+FFC=?\r"), "\r\n(0-3),(0-2),(0,1),(0-2)\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FFC=3,2,1,2;+FFC?\r"), "\r\n3,2,1,2\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FFC=0,0,2,0\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FFC=0,0,0,0\r"), "\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FCC=?\r"),
+		  "\r\n(0,1),(0-13),(0-2),(0-2),(0),(0-2),(0),(0-7)\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FIS=1,5,3\r"), "\r\nERROR\r\n");
 	/* +FNS (8.5.1.6): hex octets, each one appends, "" empties it */
 	EXPECT_EQ(cmd(m, l, "AT+FNS?\r"), "\r\n\"\"\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FNS=?\r"), "\r\n(90)\r\n\r\nOK\r\n");
