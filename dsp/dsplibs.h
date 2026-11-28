@@ -172,6 +172,9 @@ struct fax2_settings {
 				   taken (T.32 8.5.2.1) */
 	unsigned ps;            /* +FPS: the post-page response that +FDR
 				   sends (4 PIN, 5 PIP: an interrupt) */
+	unsigned pp;            /* +FPP: the packet protocol (T.32 9.6:
+				   the page's <SOH> and <ETB> as <DLE>A and
+				   <DLE>W) */
 	unsigned bo;            /* +FBO: bit 0, the page data with its first
 				   bit in the top of each octet */
 	unsigned lp;            /* +FLP: a document to be polled (answering:

@@ -22,6 +22,7 @@
 #define DMODEM_CORE_DCORE_H
 
 #include <ctime>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -497,7 +498,7 @@ public:
 	s32 get_bits(s16 nbits, u8 *buf, s32 n);
 	s32 put_bits(s16 nbits, const u8 *buf, s32 n);
 	/* characters to and from the DTE, for the pumps (fax, voice) */
-	s32 send_to_dte(const char *buf, s32 n) { return put_chars(buf, n); }
+	s32 send_to_dte(const char *buf, s32 n) { return pp_send(buf, n); }
 	/* (see send_to_dte()) */
 	s32 recv_from_dte(char *buf, s32 n) { return get_chars(buf, n); }
 
@@ -738,6 +739,13 @@ private:
 	unsigned fax2_nr() const;
 	void fax2_ffc(unsigned *ffc) const;
 	unsigned fax2_other(const char *name) const;
+	/* T.32 clause 9: the DCE-DTE packet protocol (+FPP=1) */
+	bool pp_on() const;
+	void pp_off();
+	s32 pp_send(const char *buf, s32 n);
+	void pp_pack(const char *buf, size_t n);
+	void pp_pump();
+	s32 pp_filter(const char *buf, s32 n, std::string *rest);
 	s16 fax2_param_cmd(const struct Fax2Param &t, const std::string &name,
 			      bool query, bool range, bool set, const char *v,
 			      const char *end);
@@ -1180,6 +1188,18 @@ private:
 	bool f2_cs_set_ = false;
 	s16 f2_hangup_ = -1;
 	std::vector<std::pair<std::string, std::string>> f2_other_;
+	/* the packet protocol (T.32 clause 9): the DCE's text not yet in
+	   packets; the packets to send (first: a single control
+	   character, sent as it is); the one sent (pp_state_ 1: its
+	   length octet sent, 2: its body and <ETB>) at pp_since_; the
+	   octets that the Host did not take yet */
+	std::string pp_text_;
+	std::deque<std::pair<bool, std::string>> pp_q_;
+	size_t pp_q_octets_ = 0;
+	std::string pp_cur_;
+	int pp_state_ = 0;
+	u64 pp_since_ = 0;
+	std::string pp_wire_;
 	/* the call's fax over T.38 (its data octets in a packet) */
 	bool t38_ = false;
 	s32 t38_max_ = 0;

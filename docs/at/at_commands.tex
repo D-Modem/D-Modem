@@ -4200,6 +4200,25 @@ This command is in \std{Class 2.0} only.
 \end{syntax}
 \end{command}
 
+\begin{command}{plusFPP}{+FPP}{Packet Protocol}
+\cmdl[plusFPP]{+FPP=1} sends the information text, the result codes
+and the received page data to the DTE in packets (T.32 clause 9), so
+that the DTE can find lost octets (0, the \emph{default}: no packets).
+It starts with the result code of its own command line.  Each packet is
+a length octet (0 to 254), the body, and \cmd{<ETB>}.  The DTE sends
+\cmd{<ACK>} after the length octet.  After the body, it sends
+\cmd{<ACK>}, or \cmd{<NAK>} to get the body again.  After 3 s with no
+answer, the modem sends the length octet or \cmd{<ETB>} again.  A
+single \cmd{<DC1>}, \cmd{<DC3>} or \cmd{<CAN>} is not in a packet.
+In the page data, the modem sends \cmd{<DLE>A} for an octet of 01h
+and \cmd{<DLE>W} for an octet of 17h.  The modem does not echo the
+command lines.  A change of \cmdr{+FCLASS} sets \cmdl[plusFPP]{+FPP}
+to 0.
+\begin{syntax}
+\item +FPP=\p{n}, +FPP?, +FPP=? (give \cmd{(0,1)})
+\end{syntax}
+\end{command}
+
 \begin{command}{plusFFC}{+FFC}{Format Conversion}
 What the modem does with the format codes in the page data of
 \cmdl[plusFDT]{+FDT} (\cmd{<DLE>a} to \cmd{<DLE>n}, T.32 Table 9) when
@@ -4225,7 +4244,7 @@ first bit of the page data is the top bit of each octet (0, the
 and \cmdl[plusFBO]{+FPS}.  \cmdl[plusFBO]{+FHS?} gives the last hangup
 status.  The modem keeps the other parameters of T.32 (\cmdr{+FNR},
 \cmdr{+FCQ}, \cmdr{+FCT}, \cmdr{+FRY}, \cmdr{+FMS},
-\cmdr{+FPP}, \cmdr{+FEA}, \cmdr{+FBU}, \cmdr{+FND} and
+\cmdr{+FEA}, \cmdr{+FBU}, \cmdr{+FND} and
 \cmdr{+FRQ}) in their ranges, with the T.32 values at
 the start.  In \std{Class 2.0} their numbers are hexadecimal.  Only
 \cmdr{+FNR} has an effect: in \std{Class 2.0}, \cmdr{+FNR}=\p{rpr},\p{tpr},\p{idr}

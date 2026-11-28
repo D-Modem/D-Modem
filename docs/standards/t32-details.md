@@ -88,12 +88,14 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | V.34 and T.38 | V.34 half-duplex for a `+FIS` rate above 5 with ECM. T.38 at all points of the call. |
 | Non-standard frames | `+FNS` goes in the NSF with the DIS, the NSC with the DTC and the NSS with the DCS. With nsr of `+FNR`, the modem reports `+FNF:`, `+FNC:` and `+FNS:` first (Tables 12 and 13). Class 2.0 only. |
 | Procedure interrupts | `<DLE><pri>` in the `+FDT` data asks for one. A receiver with `+FIE=1` reports `+FET:3` to `5` and sets `+FPS` to 5. Its next `+FDR` sends PIP or PIN for a `+FPS` of 5 or 4, else MCF. Both modems then give `+FVO` and OK (ERROR after PIN). `ATA` or `ATD` starts phase B again. A DCN after our PIP or PIN gives `+FHS:A3`. |
-| Not implemented | The packet protocol, page length conversion (`+FFC` lnc 2 and 3). A receiver's own procedure interrupt (`+FPS=4` or `5` before `+FDR`, 8.3.4.8) goes after the next page, because the modem answers each page at once. |
+| Packet protocol | With `+FPP=1` (Class 2 and 2.0), the result codes and the received page go to the DTE in packets (clause 9): the length octet, the DTE's `<ACK>`, the body (254 octets at most) and `<ETB>`, then the DTE's `<ACK>` or `<NAK>` (the body again). After 3 s with no answer, the modem sends the length octet or `<ETB>` again. A single `<DC1>`, `<DC3>` or `<CAN>` goes as it is. No packet has a length of 11h, 13h or 18h. The page's `<SOH>` and `<ETB>` octets go as `<DLE>A` and `<DLE>W`. The modem does not echo the command lines. A change of `+FCLASS` sets `+FPP` to 0. |
+| Not implemented | Page length conversion (`+FFC` lnc 2 and 3). The packet protocol's `<SOH>` end of packet (each packet ends with `<ETB>`) and the DTE's `<ENQ>` (the modem sends each body whole, so it ignores `<ENQ>`). A receiver's own procedure interrupt (`+FPS=4` or `5` before `+FDR`, 8.3.4.8) goes after the next page, because the modem answers each page at once. |
 
 The tests `Classes/CoreFax2.*`, `Core.Fax2Abort`, `Core.Fax2Poll`,
 `Core.Fax2PollV34`, `Core.Fax2SelectivePollAndSubaddress`,
-`Core.Fax2NonStandardFrames`, `Core.Fax2WidthsAndFormatConversion` and
-`Core.Fax2ProcedureInterrupt` (`core/test/core_test.cpp`) send fax calls between
+`Core.Fax2NonStandardFrames`, `Core.Fax2WidthsAndFormatConversion`,
+`Core.Fax2ProcedureInterrupt` and `Core.Fax2PacketProtocol`
+(`core/test/core_test.cpp`) send fax calls between
 two D-Modem modems in Class 2 and Class 2.0.
 
 ## Corrections (2026-11)
