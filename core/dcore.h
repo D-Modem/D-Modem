@@ -736,6 +736,8 @@ private:
 	s16 at_FCLASS(char *p, s16 *len);
 	s16 at_FLO(char *p, s16 *len);
 	unsigned fax2_nr() const;
+	void fax2_ffc(unsigned *ffc) const;
+	unsigned fax2_other(const char *name) const;
 	s16 fax2_param_cmd(const struct Fax2Param &t, const std::string &name,
 			      bool query, bool range, bool set, const char *v,
 			      const char *end);
@@ -1163,6 +1165,7 @@ private:
 	   (+FNR, +FIE and the like), by name */
 	std::string f2_ident_, f2_pi_, f2_sa_, f2_pa_, f2_pw_;
 	u32 f2_ap_[3] = {};
+	std::string f2_ns_;             /* +FNS: the octets */
 	u32 f2_cc_[8] = {}, f2_is_[8] = {}, f2_cs_[8] = {};
 	u32 f2_bo_ = 0, f2_cr_ = 1, f2_ps_ = 1, f2_lp_ = 0, f2_sp_ = 0;
 	/* text telephones: the pumps' settings (MDMPRM_TEXT), +MV18S's

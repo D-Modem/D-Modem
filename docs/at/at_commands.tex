@@ -4111,6 +4111,26 @@ These commands are in \std{Class 2.0} only.
 \end{results}
 \end{command}
 
+\begin{command}{plusFNS}{+FNS}{Non-Standard Frame}
+The data (FIF) of the non-standard frame that the modem sends: NSF with
+the DIS, NSC with the DTC and NSS with the DCS.  The first octet is the
+T.35 country code.  Each command adds its octets to the data.  The
+modem ignores the spaces.  \cmdl[plusFNS]{+FNS=""} makes the data
+empty.  When the fourth value of \cmdr{+FNR} is 1, the modem reports
+the non-standard frames that it receives: \cmdr{+FNF:}, \cmdr{+FNC:} or
+\cmdr{+FNS:} and the octets in hexadecimal, before the identity.  This
+command is in \std{Class 2.0} only.
+\begin{syntax}
+\item +FNS="\p{hex}", for example \cmdl[plusFNS]{AT+FNS="B5 00 01"}
+\item +FNS? (give the octets in quotes)
+\item +FNS=? (give \cmd{(90)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For more than 90 octets, or a character that is not a hexadecimal digit.}
+\end{results}
+\end{command}
+
 \begin{command}{plusFLP}{+FLP, +FSP}{Document to Poll, Request to Poll}
 \begin{itemize}
 \item \cmdl[plusFLP]{+FLP=1} (\cmdr{+FSPL} in \std{Class 2}): this modem
@@ -4147,7 +4167,7 @@ gives the parameters of the last session.  At the start, the values are
 \item +FIS=\p{vr},\p{br},\ldots
 \item +FCC?, +FIS?, +\std{FCS}?
 \item +FCC=?, +FIS=? (give
-  \cmd{(0,1),(0-13),(0),(0-2),(0),(0-2),(0),(0-7)})
+  \cmd{(0,1),(0-13),(0-2),(0-2),(0),(0-2),(0),(0-7)})
 \end{syntax}
 \begin{results}
 \res{\rc{OK}}{If every value is in its range.}
@@ -4157,8 +4177,44 @@ gives the parameters of the last session.  At the start, the values are
   {\thd{Value} & \thd{Meaning}}
 \p{vr} & 0 normal, 1 fine resolution. \\ \hline
 \p{br} & 0 to 5: \std{2400}, \std{4800}, \std{7200}, \std{9600}, \std{12000}, \std{14400} bit/s.  6 to 13: also \std{V.34} half-duplex (\std{T.30} Annex F), \std{16800} to \std{33600} bit/s, only with error correction mode.  \std{V.8} offers it at the start of the call.  If the remote modem does not have it, it uses \std{V.17} and the other modulations.  A caller that polls sets \cmdl[plusFLP]{+FSP=1} before it dials, so that \std{V.8} tells this.  \cmdl[plusFCC]{+FCS} then gives the \std{V.34} rate. \\ \hline
+\p{wd} & The widest page: 0 A4 (1728 pels), 1 B4 (2048 pels), 2 A3 (2432 pels).  The DIS offers it.  The session has the widest page that the two fax machines accept.  \cmdr{+FIS:} gives the remote's, and \cmdr{+FCS:} the session's. \\ \hline
 \p{ec} & 0 none, 1 or 2 error correction mode. \\ \hline
 others & The modem accepts them in their ranges. \\ \hline
+\end{vtable}
+\end{command}
+
+\begin{command}{plusFIE}{+FIE, +FVO}{Procedure Interrupts}
+A procedure interrupt stops the fax procedure after a page, so that the
+operators can talk.  To ask for one, put \cmd{<DLE>!} in the page data
+of \cmdl[plusFDT]{+FDT}.  \cmdl[plusFIE]{+FIE=1} accepts the requests
+of the remote fax machine (0, the \emph{default}: the modem ignores
+them).  A receiving modem then reports \cmdr{+FET:3}, \cmdr{+FET:4} or
+\cmdr{+FET:5} and sets \cmdl[plusFBO]{+FPS} to 5.  The next
+\cmdl[plusFDT]{+FDR} accepts the request if \cmdl[plusFBO]{+FPS} is 4
+or 5.  When the two modems agree, they report \cmdr{+FVO} and stay
+off-hook.  Then \cmdr{ATA} sends the DIS again and \cmdr{ATD} waits
+for the DIS of the remote (phase B again).  \cmdr{ATH} ends the call.
+This command is in \std{Class 2.0} only.
+\begin{syntax}
+\item +FIE=\p{n}, +FIE?, +FIE=? (give \cmd{(0,1)})
+\end{syntax}
+\end{command}
+
+\begin{command}{plusFFC}{+FFC}{Format Conversion}
+What the modem does with the format codes in the page data of
+\cmdl[plusFDT]{+FDT} (\cmd{<DLE>a} to \cmd{<DLE>n}, T.32 Table 9) when
+they are not the format of the session.  If the data has no code, the
+format is that of the session.
+\begin{syntax}
+\item +FFC=\p{vrc},\p{dfc},\p{lnc},\p{wdc}
+\item +FFC?, +FFC=? (give \cmd{(0-3),(0-2),(0,1),(0-2)})
+\end{syntax}
+\begin{vtable}{2}{|C{0.1\textwidth}|L{0.76\textwidth}|}{+FFC Values}
+  {\thd{Value} & \thd{Meaning}}
+\p{vrc} & The resolution (\cmd{<DLE>a}, \cmd{<DLE>b}).  0 (the \emph{default}) ignores the code.  1 ends the call (\cmdr{+FHS:41}).  2 or 3 converts the page: it sends each normal row two times, or each second fine row. \\ \hline
+\p{dfc} & The coding (\cmd{<DLE>k} to \cmd{<DLE>n}).  0 ignores the code: the data is MH.  1 ends the call for a code that is not MH (\cmdr{+FHS:47}).  2 reads MR, MR with uncompressed rows, and MMR data. \\ \hline
+\p{lnc} & The length (\cmd{<DLE>c} to \cmd{<DLE>e}).  The session has no length limit, so the modem does not change the page. \\ \hline
+\p{wdc} & The width (\cmd{<DLE>f} to \cmd{<DLE>j}).  0 ignores the code.  1 ends the call (\cmdr{+FHS:45}).  2 converts the page to the width of the session: it puts a narrower page in the centre, and makes a wider page smaller. \\ \hline
 \end{vtable}
 \end{command}
 
@@ -4168,9 +4224,9 @@ first bit of the page data is the top bit of each octet (0, the
 \emph{default}: the lowest bit).  The modem keeps \cmdl[plusFBO]{+FCR}
 and \cmdl[plusFBO]{+FPS}.  \cmdl[plusFBO]{+FHS?} gives the last hangup
 status.  The modem keeps the other parameters of T.32 (\cmdr{+FNR},
-\cmdr{+FIE}, \cmdr{+FCQ}, \cmdr{+FCT}, \cmdr{+FRY}, \cmdr{+FMS},
-\cmdr{+FPP}, \cmdr{+FEA}, \cmdr{+FBU}, \cmdr{+FND},
-\cmdr{+FFC} and \cmdr{+FRQ}) in their ranges, with the T.32 values at
+\cmdr{+FCQ}, \cmdr{+FCT}, \cmdr{+FRY}, \cmdr{+FMS},
+\cmdr{+FPP}, \cmdr{+FEA}, \cmdr{+FBU}, \cmdr{+FND} and
+\cmdr{+FRQ}) in their ranges, with the T.32 values at
 the start.  In \std{Class 2.0} their numbers are hexadecimal.  Only
 \cmdr{+FNR} has an effect: in \std{Class 2.0}, \cmdr{+FNR}=\p{rpr},\p{tpr},\p{idr}
 enables the \cmdr{+FIS:} and \cmdr{+FTC:}, the \cmdr{+FCS:}, and the

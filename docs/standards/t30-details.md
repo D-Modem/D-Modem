@@ -49,7 +49,7 @@ D-Modem uses, the timers and the error correction mode of T.30
 | 11–14 | The modulation and the rate: V.27 ter, V.29, V.17 |
 | 15 | Fine resolution (7.7 lines/mm) |
 | 16 | MR coding |
-| 17, 18 | The recording width. 0 0 is A4 (1728 pels). With `wide`, the DIS gives 0 1 (A4, B4 and A3) and the DCS gives the width of the page. |
+| 17, 18 | The recording width. 0 0 is A4 (1728 pels). With `wide` 1, the DIS gives 0 1 (A4, B4 and A3). With `wide` 2, it gives 1 0 (A4 and B4). The DCS gives the width of the page. |
 | 19, 20 | The recording length. 0 0 is A4, 1 0 is A4 and B4, 0 1 is unlimited. |
 | 21–23 | The minimum scan line time. 1 1 1 is 0 ms. |
 | 24 | Extend: a fourth octet follows (and each eighth bit after it) |
@@ -104,12 +104,14 @@ machine disconnects (5.4.2).
 | Modulations | V.27 ter, V.29 and V.17. V.34 half-duplex with V.8. |
 | Coding | MH and MR; with ECM, also MMR, T.85, T.42, T.43, T.44 and T.434 |
 | Recording length | The DIS offers an unlimited length. The DCS selects the longest length in the DIS. |
-| Timers | T1 35 s, T2 6 s, T4 3 s, T5 60 s. Three tries for a command. |
+| Timers | T1 35 s, T2 6 s, T3 8 s, T4 3 s, T5 60 s. Three tries for a command. |
 | ECM | 256-frame blocks, 64 or 256 octets, PPR, CTC after four PPRs, RNR and RR |
 | T.38 | The same procedure on IFP packets |
 | Addresses | SUB and SID with the DCS, SEP and PWD with the DTC. The machine sends them only if the DIS bits 49, 47 and 50 are set. It sets those bits for the frames that it accepts. |
+| Non-standard frames | NSF with the DIS, NSC with the DTC, NSS with the DCS, if the host gives a FIF (90 octets at most). The machine keeps the last received NSF, NSS and NSC for the host. |
 | Long messages | A message that is still on the line when T2 or T4 ends gets its time: the preamble and 3.45 s (3 s + 15 %) of frames (5.3.1). |
-| Not implemented | The T3 operator alert |
+| Procedure interrupts | The host asks for one: the sender sends PRI-MPS, PRI-EOM or PRI-EOP, and the receiver sends PIP or PIN. With `interrupts`, the machine accepts the remote's request. A receiver waits for its host for T3 after a PRI-Q, then sends MCF or RTN. A sender that receives PIP or PIN for its own request sends PRI-Q. When both agree, the machines stop, and the host starts phase B again (`t30_restart()`). |
+| Not implemented | Procedure interrupts with ECM (A.6) |
 
 The tests `T30*` (`dsp/test/fax_test.cpp` and
 `dsp/test/t30_v34_test.cpp`) send fax calls between two D-Modem fax

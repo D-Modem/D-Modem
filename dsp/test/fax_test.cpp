@@ -924,6 +924,183 @@ TEST(T30Addr, SendsSubaddressAndPassword)
 		}
 }
 
+/* T.30 5.3.6.2.4, 5.3.6.2.5: the receiver's NSF with its DIS and the
+   sender's NSS (40 octets) with its DCS, their FIF in the other's
+   status as sent */
+TEST(T30Nsf, SendsNsfAndNss)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	static const unsigned char nsf[] = { 0xb5, 0x00, 0x01, 'D', 'M' };
+	unsigned char nss[40];
+	for (size_t k = 0; k < sizeof(nss); k++)
+		nss[k] = static_cast<unsigned char>(k * 7 + 3);
+	ASSERT_TRUE(write_test_doc(in, true));
+	for (int ecm = 0; ecm < 2; ecm++) {
+		struct t30_status sa = {}, sb = {};
+		wide_call(in, out, 0, 0, ecm, 0, &sa, &sb, [&](struct t30_config &c, bool tx) {
+			c.nsf = tx ? nss : nsf;
+			c.nsf_len = static_cast<s16>(tx ? sizeof(nss) : sizeof(nsf));
+		});
+		EXPECT_EQ(sa.result, T30_OK) << "ecm " << ecm;
+		EXPECT_EQ(sb.result, T30_OK) << "ecm " << ecm;
+		EXPECT_EQ(std::string(sa.remote_nsf, sa.remote_nsf + sa.remote_nsf_len),
+			  std::string(nsf, nsf + sizeof(nsf)));
+		EXPECT_EQ(std::string(sb.remote_nss, sb.remote_nss + sb.remote_nss_len),
+			  std::string(nss, nss + sizeof(nss)));
+		EXPECT_EQ(sb.remote_nsf_len, 0);
+		EXPECT_EQ(sa.remote_nss_len, 0);
+		EXPECT_STREQ(sb.remote_ident, "+1 555 0100");
+		EXPECT_STREQ(sa.remote_ident, "+1 555 0199");
+		EXPECT_TRUE(same_pages(in, out)) << "ecm " << ecm;
+	}
+}
+
+/* a call of in to out on G.711 as wide_call() makes it (no ECM, A4),
+   with the interrupts of t30_config as a_int and b_int; step(a, b, sa,
+   sb) after each 20 ms; the results in *sa and *sb */
+static void pri_call(const std::string &in, const std::string &out, int a_int, int b_int,
+		     const std::function<void(T30 *, T30 *, const struct t30_status &,
+					      const struct t30_status &)> &step,
+		     struct t30_status *sa, struct t30_status *sb)
+{
+	Doc tx, rx;
+	struct t30_config c = {};
+	short ab[160] = { 0 }, ba[160] = { 0 }, oa[160], ob[160];
+
+	debug_level();
+	ASSERT_EQ(tx.in.open(in.c_str()), 0);
+	ASSERT_EQ(rx.out.open(out.c_str()), 0);
+	c.srate = 8000;
+	c.max_bps = 14400;
+	c.no_t85 = 1;
+	c.sending = 1;
+	c.ident = "+1 555 0100";
+	c.next_page = next_page;
+	c.ctx = &tx;
+	c.interrupts = static_cast<s16>(a_int);
+	T30 *a = t30_create(&c);
+	c = {};
+	c.srate = 8000;
+	c.max_bps = 14400;
+	c.no_t85 = 1;
+	c.ident = "+1 555 0199";
+	c.page_received = page_received;
+	c.ctx = &rx;
+	c.interrupts = static_cast<s16>(b_int);
+	T30 *b = t30_create(&c);
+	*sa = {};
+	*sb = {};
+	for (long n = 0; n < 8000L * 900; n += 160) {
+		step(a, b, *sa, *sb);
+		t30_process(a, ba, oa, 160);
+		t30_process(b, ab, ob, 160);
+		for (int i = 0; i < 160; i++) {
+			ab[i] = g711_ulaw(oa[i]);
+			ba[i] = g711_ulaw(ob[i]);
+		}
+		t30_get_status(a, sa);
+		t30_get_status(b, sb);
+		if (sa->result != T30_RUNNING && sb->result != T30_RUNNING)
+			break;
+	}
+	rx.out.close();
+	tx.in.close();
+	t30_free(a);
+	t30_free(b);
+}
+
+/* T.30 5.3.6.1.6, .7, Figure 5-2: the sender asks for a procedure
+   interrupt (PRI-MPS after page 1).  A receiver with interrupts whose
+   host takes it answers PIP: both stop (T30_WAIT_RESUME, interrupt 1),
+   then phase B again (the receiver answers) and page 2.  One without
+   interrupts answers MCF; one whose host does not answer answers MCF
+   after T3.  Each time both pages come */
+TEST(T30Pri, SenderAsks)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	ASSERT_TRUE(write_test_doc(in, true));
+	for (int mode = 0; mode < 3; mode++) {
+		struct t30_status sa, sb;
+		bool asked = false, stopped = false, waited = false;
+		long t = 0, t_wait = 0, t_resp = 0;
+		pri_call(in, out, 0, mode != 1, [&](T30 *a, T30 *b, const struct t30_status &xa,
+						     const struct t30_status &xb) {
+			t++;
+			if (!asked) {
+				t30_interrupt(a);
+				asked = true;
+			}
+			if (xb.waiting == T30_WAIT_RESPONSE) {
+				if (!waited)
+					t_wait = t;
+				waited = true;
+				if (mode == 0) {
+					t30_interrupt(b);
+					t30_resume(b);
+				}
+			} else if (waited && !t_resp) {
+				t_resp = t;
+			}
+			if (xa.waiting == T30_WAIT_RESUME && xb.waiting == T30_WAIT_RESUME) {
+				EXPECT_EQ(xa.interrupt, 1);
+				EXPECT_EQ(xb.interrupt, 1);
+				EXPECT_EQ(xb.pages, 1);
+				stopped = true;
+				t30_restart(b, 1);
+				t30_restart(a, 0);
+			}
+		}, &sa, &sb);
+		EXPECT_EQ(stopped, mode == 0) << mode;
+		EXPECT_EQ(waited, mode != 1) << mode;
+		if (mode == 2) {
+			/* T3: 8 s */
+			EXPECT_GE((t_resp - t_wait) * 20, 7900) << mode;
+			EXPECT_LE((t_resp - t_wait) * 20, 8100) << mode;
+		}
+		EXPECT_EQ(sa.result, T30_OK) << mode << ": " << t30_result_text(sa.result);
+		EXPECT_EQ(sb.result, T30_OK) << mode << ": " << t30_result_text(sb.result);
+		EXPECT_EQ(sb.pages, 2) << mode;
+		EXPECT_EQ(sa.interrupt, 0) << mode;
+		EXPECT_TRUE(same_pages(in, out)) << mode;
+	}
+}
+
+/* the receiver asks (PIP after page 1): a sender with interrupts
+   answers PRI-EOM and both stop, then phase B again and page 2; one
+   without interrupts goes on as after MCF.  Asked after page 1, the
+   PIP goes after page 2 (EOP): the DCN of a sender without interrupts
+   gives interrupt 3 */
+TEST(T30Pri, ReceiverAsks)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	ASSERT_TRUE(write_test_doc(in, true));
+	for (int mode = 0; mode < 3; mode++) {
+		int a_int = mode == 1;
+		struct t30_status sa, sb;
+		bool asked = false, stopped = false;
+		pri_call(in, out, a_int, 0, [&](T30 *a, T30 *b, const struct t30_status &xa,
+						 const struct t30_status &xb) {
+			if (!asked && (mode < 2 || xa.pages == 1)) {
+				t30_interrupt(b);
+				asked = true;
+			}
+			if (xa.waiting == T30_WAIT_RESUME && xb.waiting == T30_WAIT_RESUME) {
+				EXPECT_EQ(xa.interrupt, 1);
+				EXPECT_EQ(xb.interrupt, 1);
+				stopped = true;
+				t30_restart(b, 1);
+				t30_restart(a, 0);
+			}
+		}, &sa, &sb);
+		EXPECT_EQ(stopped, a_int == 1) << a_int;
+		EXPECT_EQ(sb.interrupt, mode == 2 ? 3 : 0) << mode;
+		EXPECT_EQ(sa.result, T30_OK) << a_int << ": " << t30_result_text(sa.result);
+		EXPECT_EQ(sb.result, T30_OK) << a_int << ": " << t30_result_text(sb.result);
+		EXPECT_EQ(sb.pages, 2) << a_int;
+		EXPECT_TRUE(same_pages(in, out)) << a_int;
+	}
+}
+
 /* 5.4.3.1/T.30, T5: an ECM receiver that answers RNR again and again
    ($DSP_T30_RNR) gets the sender's RR each time for 60 s from the first
    RNR, then DCN; the times at which the sender saw the first RNR and
