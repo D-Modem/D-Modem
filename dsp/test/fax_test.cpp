@@ -12,6 +12,7 @@
  *    DSP_DEBUG=<level>              the DSP's log
  */
 
+#include <functional>
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -766,7 +767,8 @@ static void send_document(const Session &s, const std::string &in)
    and has t30_config's wide = tx_wide, the receiver wide = rx_wide;
    ECM as ecm; no_unc for both as no_unc.  The results in *sa and *sb */
 static void wide_call(const std::string &in, const std::string &out, int tx_wide, int rx_wide, int ecm,
-		      int no_unc, struct t30_status *sa, struct t30_status *sb)
+		      int no_unc, struct t30_status *sa, struct t30_status *sb,
+		      const std::function<void(struct t30_config &, bool)> &tune = nullptr)
 {
 	Doc tx, rx;
 	struct t30_config c = {};
@@ -786,13 +788,21 @@ static void wide_call(const std::string &in, const std::string &out, int tx_wide
 	c.ident = "+1 555 0100";
 	c.next_page = next_page;
 	c.ctx = &tx;
+	if (tune)
+		tune(c, true);
 	T30 *a = t30_create(&c);
-	c.sending = 0;
+	c = {};
+	c.srate = 8000;
+	c.max_bps = 14400;
+	c.ecm = static_cast<s16>(ecm);
+	c.no_t85 = 1;
+	c.no_unc = static_cast<s16>(no_unc);
 	c.wide = static_cast<s16>(rx_wide);
 	c.ident = "+1 555 0199";
-	c.next_page = NULL;
 	c.page_received = page_received;
 	c.ctx = &rx;
+	if (tune)
+		tune(c, false);
 	T30 *b = t30_create(&c);
 	for (long n = 0; n < 8000L * 900; n += 160) {
 		t30_process(a, ba, oa, 160);
@@ -884,6 +894,33 @@ TEST(T30Unc, SendsNoise)
 			EXPECT_EQ(!!sa.unc, !no_unc) << "ecm " << ecm;
 			EXPECT_EQ(!!sa.mmr, ecm == 1);
 			EXPECT_TRUE(same_pages(in, out)) << "ecm " << ecm << " no_unc " << no_unc;
+		}
+}
+
+/* T.30 5.3.6.2.12 and .14, DIS bits 49 and 50: the sender's SUB and SID
+   (with TSI and DCS: four frames, more than T4 with the preamble) to a
+   receiver that takes them; none to one that does not */
+TEST(T30Addr, SendsSubaddressAndPassword)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	ASSERT_TRUE(write_test_doc(in, true));
+	for (int take = 0; take < 2; take++)
+		for (int ecm = 0; ecm < 2; ecm++) {
+			struct t30_status sa = {}, sb = {};
+			wide_call(in, out, 0, 0, ecm, 0, &sa, &sb, [take](struct t30_config &c, bool tx) {
+				if (tx) {
+					c.sub = "4242 1234567890";
+					c.pwd = "secret 5678";
+				} else {
+					c.take_sub = c.take_pwd = static_cast<s16>(take);
+				}
+			});
+			EXPECT_EQ(sa.result, T30_OK) << "take " << take << " ecm " << ecm;
+			EXPECT_EQ(sb.result, T30_OK) << "take " << take << " ecm " << ecm;
+			EXPECT_STREQ(sb.remote_sub, take ? "4242 1234567890" : "");
+			EXPECT_STREQ(sb.remote_pwd, take ? "secret 5678" : "");
+			EXPECT_STREQ(sb.remote_ident, "+1 555 0100");
+			EXPECT_TRUE(same_pages(in, out)) << "take " << take << " ecm " << ecm;
 		}
 }
 

@@ -68,6 +68,10 @@ namespace dsp {
 enum {
 	FCF_DIS = 0x80, FCF_CSI = 0x40, FCF_NSF = 0x20, FCF_DTC = 0x81,
 	FCF_CIG = 0x41,
+	/* (the bits in the order they go, the first one the highest; the
+	   lowest the X bit, where it has one) */
+	FCF_SUB = 0xc2, FCF_SID = 0xa2,         /* with the DCS */
+	FCF_PWD = 0xc1, FCF_SEP = 0xa1,         /* with the DTC (no X bit) */
 	FCF_DCS = 0x82, FCF_TSI = 0x42, FCF_NSS = 0x22,
 	FCF_CFR = 0x84, FCF_FTT = 0x44,
 	FCF_EOM = 0x8e, FCF_MPS = 0x4e, FCF_EOP = 0x2e,
@@ -96,6 +100,10 @@ enum {
 #define T1_MS           35000   /* to find the other machine */
 #define T2_MS           6000    /* for a command */
 #define T4_MS           3000    /* for a response */
+/* T.30 5.3.1: the preamble (1 s) and at most 3 s +15% of frames after
+   it: a message that the timer finds still coming gets that time */
+#define MSG_MAX_MS      (1000 + 3450)
+#define MSG_STEP_MS     100     /* the timer again while it comes */
 #define RESPONSE_GAP_MS 75      /* between a message and the answer */
 #define TRIES           3
 #define HOST_MS         30000   /* for the host (t30_config's host) */
@@ -243,6 +251,7 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 unc;                        /* the uncompressed mode (T.4 Table 5:
 					   DIS and DCS bit 26) */
 	char remote_ident[21];
+	char remote_sub[21], remote_sep[21], remote_pwd[21];
 
 	/* sending */
 	T4Page page, next;
@@ -837,12 +846,33 @@ void T30::send_dis_dtc(s16 dtc)
 			set_bit(fif, 79);       /* any L0 */
 		}
 	}
+	/* the subaddress, selective polling and password frames we take
+	   (bits 49, 47 and 50, in the seventh octet) */
+	if (cfg.take_sub || cfg.take_sep || cfg.take_pwd) {
+		if (len < 7) {
+			set_bit(fif, 24), set_bit(fif, 32);
+			set_bit(fif, 40), set_bit(fif, 48);
+			len = 7;
+		}
+		if (cfg.take_sep)
+			set_bit(fif, 47);
+		if (cfg.take_sub)
+			set_bit(fif, 49);
+		if (cfg.take_pwd)
+			set_bit(fif, 50);
+	}
 	fif_log(dtc ? "DTC" : "DIS", fif, len);
 	new_frames();
-	if (dtc)
+	if (dtc) {
 		add_frame(FCF_CIG, id, put_ident(id, cfg.poll_ident ?
 						 cfg.poll_ident : cfg.ident));
-	else
+		/* selective polling and its password, if the polled one
+		   takes them */
+		if (cfg.sep && *cfg.sep && get_bit(dis, dis_len, 47))
+			add_frame(FCF_SEP, id, put_ident(id, cfg.sep));
+		if (cfg.pwd && *cfg.pwd && get_bit(dis, dis_len, 50))
+			add_frame(FCF_PWD, id, put_ident(id, cfg.pwd));
+	} else
 		add_frame(FCF_CSI, id, put_ident(id, cfg.ident));
 	add_frame(dtc ? FCF_DTC : FCF_DIS, fif, len);
 	send_frames(S_WAIT_DCS);
@@ -1060,9 +1090,23 @@ void T30::rx_message()
 	/* the identity, then the command */
 	for (k = 0; k < nmsg; k++) {
 		s16 f = msg[k][2] & 0xfe;
-		if ((f == FCF_TSI || f == FCF_CSI) && msg_len[k] > 3)
+		s16 raw = msg[k][2];
+		if (msg_len[k] <= 3)
+			continue;
+		if (raw == FCF_PWD || raw == FCF_SEP) {
+			/* (the DTC's group: no X bit, the whole octet) */
+			if (raw == FCF_SEP && cfg.take_sep)
+				get_ident(remote_sep, msg[k] + 3, msg_len[k] - 3);
+			else if (raw == FCF_PWD && cfg.take_pwd)
+				get_ident(remote_pwd, msg[k] + 3, msg_len[k] - 3);
+		} else if (f == FCF_TSI || f == FCF_CSI) {
 			get_ident(remote_ident, msg[k] + 3,
 				  msg_len[k] - 3);
+		} else if (f == FCF_SUB && cfg.take_sub) {
+			get_ident(remote_sub, msg[k] + 3, msg_len[k] - 3);
+		} else if (f == FCF_SID && cfg.take_pwd) {
+			get_ident(remote_pwd, msg[k] + 3, msg_len[k] - 3);
+		}
 	}
 	fcf = msg[last][2] & 0xfe;
 	if (msg[last][2] == FCF_DTC)
@@ -1343,6 +1387,12 @@ void T30::send_dcs()
 	fif_log("DCS", fif, len);
 	new_frames();
 	add_frame(FCF_TSI, id, put_ident(id, cfg.ident));
+	/* the subaddress and the sender's password, if the receiver takes
+	   them */
+	if (cfg.sub && *cfg.sub && get_bit(dis, dis_len, 49))
+		add_frame(FCF_SUB, id, put_ident(id, cfg.sub));
+	if (cfg.pwd && *cfg.pwd && get_bit(dis, dis_len, 50))
+		add_frame(FCF_SID, id, put_ident(id, cfg.pwd));
 	add_frame(FCF_DCS, fif, len);
 	/* the TCF after a gap; none on V.34 (its CFR comes at once) */
 	send_frames(v34_on ? S_WAIT_CFR : S_TCF);
@@ -3114,6 +3164,21 @@ static void hdx_event_cb(void *ctx, s16 ev)
 /* the timer ran out: a command again, or the end of the call */
 void T30::on_timeout()
 {
+	/* a V.21 message still coming in (its carrier on, MSG_MAX_MS at
+	   most): no time-out yet (T.30 Figure 5-2, flags detected) */
+	switch (state) {
+	case S_CNG: case S_WAIT_DCS: case S_WAIT_CFR: case S_WAIT_MCF:
+	case S_WAIT_PPS_RESP: case S_WAIT_CTR: case S_WAIT_POST:
+	case S_WAIT_PPS: case S_WAIT_DCN:
+		if (!tx_on && !cfg.t38 && v21.carrier &&
+		    v21.carrier_run < ms2samples(MSG_MAX_MS, srate)) {
+			start_timer(MSG_STEP_MS);
+			return;
+		}
+		break;
+	default:
+		break;
+	}
 	switch (state) {
 	case S_WAIT_DCS:
 		/* no answer to the DIS: again, for T1 */
@@ -3533,6 +3598,9 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	s->files = t->files;
 	s->files_left_out = t->files_left_out;
 	copy_array(s->remote_ident, t->remote_ident);
+	copy_array(s->remote_sub, t->remote_sub);
+	copy_array(s->remote_sep, t->remote_sep);
+	copy_array(s->remote_pwd, t->remote_pwd);
 	s->phase = state_name[t->state];
 	s->waiting = t->state == S_HOST ? t->waiting : T30_WAIT_NONE;
 	s->remote_bps = t->remote_bps;

@@ -64,7 +64,9 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | `+FPP` | 0 | 0, 1 | Packet protocol |
 | `+FBO` | 0 | 0–3 | Bit order of the page data |
 | `+FEA` | 0 | 0, 1 | EOL alignment of received data |
-| `+FAP`, `+FBU`, `+FND`, `+FFC`, `+FRQ` | 0 | See Appendix I | Other optional services |
+| `+FSA`, `+FPA`, `+FPW` | Empty | 20 characters | The subaddress (SUB), the selective polling address (SEP) and the password (SID, PWD) to send |
+| `+FAP` | 0,0,0 | 0, 1 each | Accept and report SUB, SEP and PWD |
+| `+FBU`, `+FND`, `+FFC`, `+FRQ` | 0 | See Appendix I | Other optional services |
 
 ## T.32 in D-Modem
 
@@ -76,13 +78,14 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | Reports | Class 2.0: as `+FNR` enables. Class 2: all. |
 | `+FIP` | All the Class 2 parameters to their start values |
 | Parameters | All the parameters of Appendix I. Values out of range give ERROR. Class 2.0 gives and takes them in hexadecimal. |
-| Effects | `+FCC`, `+FIS`, `+FLI`, `+FPI`, `+FLP`, `+FSP`, `+FBO`, `+FNR` and `+FIT` have an effect. The others are kept. |
-| Polling | `+FLP` and `+FSP` |
+| Effects | `+FCC`, `+FIS`, `+FLI`, `+FPI`, `+FSA`, `+FPA`, `+FPW`, `+FAP`, `+FLP`, `+FSP`, `+FBO`, `+FNR` and `+FIT` have an effect. The others are kept. |
+| Polling | `+FLP` and `+FSP`. Selective polling with `+FPA` and `+FAP`. |
+| Addresses | The modem sends SUB, SEP and SID or PWD only if the remote accepts them. With `+FAP`, it reports `+FPW:`, `+FSA:` and `+FPA:` before `+FTI:` or `+FPI:` (Table 12). Class 2.0 only. |
 | V.34 and T.38 | V.34 half-duplex for a `+FIS` rate above 5 with ECM. T.38 at all points of the call. |
-| Not implemented | Subaddress, selective polling and password (`+FAP` 0 only), non-standard frames (`+FNS`), procedure interrupts, the packet protocol, format conversion (`+FFC` 0 only) |
+| Not implemented | Non-standard frames (`+FNS`), procedure interrupts, the packet protocol, format conversion (`+FFC` 0 only) |
 
-The tests `Classes/CoreFax2.*`, `Core.Fax2Abort`, `Core.Fax2Poll` and
-`Core.Fax2PollV34` (`core/test/core_test.cpp`) send fax calls between
+The tests `Classes/CoreFax2.*`, `Core.Fax2Abort`, `Core.Fax2Poll`,
+`Core.Fax2PollV34` and `Core.Fax2SelectivePollAndSubaddress` (`core/test/core_test.cpp`) send fax calls between
 two D-Modem modems in Class 2 and Class 2.0.
 
 ## Corrections (2026-11)

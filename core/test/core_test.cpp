@@ -2414,6 +2414,113 @@ TEST(Core, Fax2Poll)
 	EXPECT_EQ(p.got_a, "+FHS:00\r\n\r\nOK\r\n");
 }
 
+/* class 2.0 selective polling (T.32 8.5.1.12, 8.5.1.13): B, polled,
+   takes SEP and PWD (+FAP=0,1,1) and its DIS says so; A's +FDR sends
+   CIG, SEP and PWD with its DTC; B's ATA reports +FPW: and +FPA: before
+   +FPI: (Table 12).  Then a sender: B takes SUB and the password
+   (+FAP=1,0,1), A sends SUB and SID with its DCS (+FSA, +FPW); B's ATA
+   reports +FPW: and +FSA: before +FTI: */
+TEST(Core, Fax2SelectivePollAndSubaddress)
+{
+	auto has = [](const std::string &s, const std::string &x) {
+		return s.find(x) != std::string::npos;
+	};
+	auto type = [](Modem *m, const std::string &l) {
+		m->dte_input(l.data(), l.size());
+	};
+	{
+		Pair p("");
+		auto until = [&p](auto cond, int ms) {
+			for (int t = 0; t < ms; t += 20) {
+				if (cond())
+					return true;
+				p.step();
+			}
+			return cond();
+		};
+		type(p.a, "AT+FCLASS=2.0;+FNR=1,1,1,0;+FPI=\"Poller A\"\r");
+		type(p.a, "AT+FPA=\"1234\";+FPW=\"5678\"\r");
+		type(p.b, "AT+FCLASS=2.0;+FNR=1,1,1,0;+FLI=\"Polled B\";+FLP=1;"
+		     "+FAP=0,1,1\r");
+		p.step();
+		EXPECT_EQ(p.got_a, "\r\nOK\r\n\r\nOK\r\n");
+		EXPECT_EQ(p.got_b, "\r\nOK\r\n");
+		p.got_a.clear();
+		p.got_b.clear();
+		type(p.b, "ATA\r");
+		type(p.a, "ATD\r");
+		ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); }, 30000))
+			<< "A [" << p.got_a << "]";
+		EXPECT_TRUE(has(p.got_a, "+FPO")) << p.got_a;
+		p.got_a.clear();
+		type(p.a, "AT+FSP=1;+FDR\r");
+		ASSERT_TRUE(until([&] { return has(p.got_b, "OK\r\n"); }, 20000))
+			<< "B [" << p.got_b << "]";
+		EXPECT_EQ(p.got_b, "+FCO\r\n+FPW:\"5678\"\r\n+FPA:\"1234\"\r\n"
+			  "+FPI:\"Poller A\"\r\n+FTC:1,5,0,2,0,0,0,0\r\n\r\nOK\r\n");
+		p.a->hangup_now();
+		p.b->hangup_now();
+	}
+	{
+		Pair p("");
+		auto until = [&p](auto cond, int ms) {
+			for (int t = 0; t < ms; t += 20) {
+				if (cond())
+					return true;
+				p.step();
+			}
+			return cond();
+		};
+		type(p.a, "AT+FCLASS=2.0;+FNR=1,1,1,0;+FLI=\"Caller A\"\r");
+		type(p.a, "AT+FSA=\"42\";+FPW=\"5678\"\r");
+		type(p.b, "AT+FCLASS=2.0;+FNR=1,1,1,0;+FLI=\"B\";+FAP=1,0,1\r");
+		p.step();
+		p.got_a.clear();
+		p.got_b.clear();
+		type(p.b, "ATA\r");
+		type(p.a, "ATD\r");
+		ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); }, 30000))
+			<< "A [" << p.got_a << "]";
+		p.got_a.clear();
+		type(p.a, "AT+FDT\r");
+		ASSERT_TRUE(until([&] { return has(p.got_b, "OK\r\n"); }, 20000))
+			<< "B [" << p.got_b << "]";
+		EXPECT_TRUE(has(p.got_b, "+FCO\r\n+FPW:\"5678\"\r\n+FSA:\"42\"\r\n"
+				"+FTI:\"Caller A\"\r\n+FCS:")) << p.got_b;
+		p.a->hangup_now();
+		p.b->hangup_now();
+	}
+	/* (+FAP=0,0,0: neither offered nor reported) */
+	{
+		Pair p("");
+		auto until = [&p](auto cond, int ms) {
+			for (int t = 0; t < ms; t += 20) {
+				if (cond())
+					return true;
+				p.step();
+			}
+			return cond();
+		};
+		type(p.a, "AT+FCLASS=2.0;+FNR=1,1,1,0;+FLI=\"Caller A\"\r");
+		type(p.a, "AT+FSA=\"42\";+FPW=\"5678\"\r");
+		type(p.b, "AT+FCLASS=2.0;+FNR=1,1,1,0;+FLI=\"B\"\r");
+		p.step();
+		p.got_a.clear();
+		p.got_b.clear();
+		type(p.b, "ATA\r");
+		type(p.a, "ATD\r");
+		ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); }, 30000))
+			<< "A [" << p.got_a << "]";
+		type(p.a, "AT+FDT\r");
+		ASSERT_TRUE(until([&] { return has(p.got_b, "OK\r\n"); }, 20000))
+			<< "B [" << p.got_b << "]";
+		EXPECT_FALSE(has(p.got_b, "+FSA:")) << p.got_b;
+		EXPECT_FALSE(has(p.got_b, "+FPW:")) << p.got_b;
+		p.a->hangup_now();
+		p.b->hangup_now();
+	}
+}
+
 /* class 2.0 polling on V.34 half-duplex: +FSP=1 before the call, so
    that V.8 says the caller polls; B, polled, is the primary channel's
    source and sends its page at a V.34 rate */
@@ -4502,12 +4609,20 @@ TEST(Core, Fax2Parameters)
 	EXPECT_EQ(cmd(m, l, "AT+FNR=1,1,1,1\r"), "\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FNR=,0,,0;+FNR?\r"),
 		  "\r\n1,0,1,0\r\n\r\nOK\r\n");
-	EXPECT_EQ(cmd(m, l, "AT+FAP=1,0,0\r"), "\r\nERROR\r\n");
+	/* +FAP, +FSA, +FPA, +FPW (T.32 8.5.1.12, 8.5.1.13) */
+	EXPECT_EQ(cmd(m, l, "AT+FAP?\r"), "\r\n0,0,0\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FAP=?\r"), "\r\n(0-1),(0-1),(0-1)\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FAP=2,0,0\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FAP=1,,1;+FAP?\r"), "\r\n1,0,1\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FSA=\"1 012 3456789**01#\";+FSA?\r"),
+		  "\r\n\"1 012 3456789**01#\"\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FPA=\"123456789012345678901\"\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FPW=?\r"), "\r\n(20)(32-127)\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FAP=0,0,0\r"), "\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FLI=\"123\";+FCC=0,3\r"), "\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FIP\r"), "\r\nOK\r\n");
-	EXPECT_EQ(cmd(m, l, "AT+FCT?;+FNR?\r"),
-		  "\r\n1E\r\n0,0,0,0\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FCT?;+FNR?;+FAP?;+FSA?\r"),
+		  "\r\n1E\r\n0,0,0,0\r\n0,0,0\r\n\"\"\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FLI?\r"), "\r\n\"\"\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FCC?\r"), "\r\n1,5,0,2,0,0,0,0\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FCLASS?\r"), "\r\n2.0\r\n\r\nOK\r\n");

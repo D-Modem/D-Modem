@@ -4081,6 +4081,30 @@ uses the identity of \cmdl[plusFLI]{+FLI}).  The identity is a maximum of
 \end{results}
 \end{command}
 
+\begin{command}{plusFSA}{+FSA, +FPA, +FPW, +FAP}{Subaddress, Polling Address, Password, Address Enable}
+The subaddress to send in \std{SUB} (\cmdl[plusFSA]{+FSA}), the
+selective polling address to send in \std{SEP} (\cmdl[plusFSA]{+FPA}),
+and the password to send in \std{SID} or \std{PWD}
+(\cmdl[plusFSA]{+FPW}).  Each is a maximum of 20 printable characters.
+The modem sends a frame only if the remote fax machine accepts it (DIS
+bits 47, 49 and 50).  \cmdl[plusFSA]{+FAP}=\p{sub},\p{sep},\p{pwd}
+tells the remote fax machine which frames this modem accepts (1) and
+reports.  When it accepts a frame, the modem gives \cmdr{+FSA:},
+\cmdr{+FPA:} or \cmdr{+FPW:} before \cmdr{+FTI:} or \cmdr{+FPI:}.
+These commands are in \std{Class 2.0} only.
+\begin{syntax}
+\item +FSA="\p{text}", +FPA="\p{text}", +FPW="\p{text}"
+\item +FSA?, +FPA?, +FPW? (give the text in quotes)
+\item +FSA=?, +FPA=?, +FPW=? (give \cmd{(20)(32-127)})
+\item +FAP=\p{sub},\p{sep},\p{pwd} (each 0, the \emph{default}, or 1)
+\item +FAP?, +FAP=? (give the values, or \cmd{(0-1),(0-1),(0-1)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For more than 20 characters, or a value that is not 0 or 1.}
+\end{results}
+\end{command}
+
 \begin{command}{plusFLP}{+FLP, +FSP}{Document to Poll, Request to Poll}
 \begin{itemize}
 \item \cmdl[plusFLP]{+FLP=1} (\cmdr{+FSPL} in \std{Class 2}): this modem
@@ -4139,7 +4163,7 @@ first bit of the page data is the top bit of each octet (0, the
 and \cmdl[plusFBO]{+FPS}.  \cmdl[plusFBO]{+FHS?} gives the last hangup
 status.  The modem keeps the other parameters of T.32 (\cmdr{+FNR},
 \cmdr{+FIE}, \cmdr{+FCQ}, \cmdr{+FCT}, \cmdr{+FRY}, \cmdr{+FMS},
-\cmdr{+FPP}, \cmdr{+FEA}, \cmdr{+FBU}, \cmdr{+FAP}, \cmdr{+FND},
+\cmdr{+FPP}, \cmdr{+FEA}, \cmdr{+FBU}, \cmdr{+FND},
 \cmdr{+FFC} and \cmdr{+FRQ}) in their ranges, with the T.32 values at
 the start.  In \std{Class 2.0} their numbers are hexadecimal.  Only
 \cmdr{+FNR} has an effect: in \std{Class 2.0}, \cmdr{+FNR}=\p{rpr},\p{tpr},\p{idr}

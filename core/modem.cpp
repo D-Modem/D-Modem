@@ -4854,6 +4854,10 @@ s16 Modem::fax_start()
 		s.lp = f2_lp_;
 		s.nr = fax2_nr();
 		f2_pi_.copy(s.pi, sizeof(s.pi) - 1);
+		f2_sa_.copy(s.sa, sizeof(s.sa) - 1);
+		f2_pa_.copy(s.pa, sizeof(s.pa) - 1);
+		f2_pw_.copy(s.pw, sizeof(s.pw) - 1);
+		std::copy(std::begin(f2_ap_), std::end(f2_ap_), s.ap);
 		if (fax_class_ == 6) {
 			/* ZyXEL's: V.17 at most, no ECM, the data's first
 			   bit lowest, the identity #P's */
@@ -5029,6 +5033,10 @@ void Modem::fax2_reset()
 	f2_lp_ = 0;
 	f2_sp_ = 0;
 	f2_pi_.clear();
+	f2_sa_.clear();
+	f2_pa_.clear();
+	f2_pw_.clear();
+	std::fill(std::begin(f2_ap_), std::end(f2_ap_), 0u);
 	/* (and class 1.0's +F34) */
 	static const u32 f34[5] = { 14, 1, 0, 14, 1 };
 	std::copy(std::begin(f34), std::end(f34), f34_);

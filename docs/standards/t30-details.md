@@ -50,13 +50,16 @@ D-Modem uses, the timers and the error correction mode of T.30
 | 15 | Fine resolution (7.7 lines/mm) |
 | 16 | MR coding |
 | 17, 18 | The recording width. 0 0 is A4 (1728 pels). With `wide`, the DIS gives 0 1 (A4, B4 and A3) and the DCS gives the width of the page. |
-| 26 | The uncompressed mode. The DIS sets it. The DCS sets it when MR or MMR rows can be uncompressed. |
 | 19, 20 | The recording length. 0 0 is A4, 1 0 is A4 and B4, 0 1 is unlimited. |
 | 21–23 | The minimum scan line time. 1 1 1 is 0 ms. |
 | 24 | Extend: a fourth octet follows (and each eighth bit after it) |
+| 26 | The uncompressed mode. The DIS sets it. The DCS sets it when MR or MMR rows can be uncompressed. |
 | 27 | ECM |
 | 28 | The ECM frame size: 0 is 256 octets, 1 is 64 octets |
 | 36, 37 | T.43 and plane interleave |
+| 47 | Selective polling (SEP). The DIS sets it if `take_sep` is set. |
+| 49 | Subaddressing (SUB). The DIS sets it if `take_sub` is set. |
+| 50 | Password (SID, PWD). The DIS sets it if `take_pwd` is set. |
 | 53 | Binary file transfer (T.434) |
 | 68, 69, 73 | JPEG (T.42), full colour, no subsampling |
 | 78, 79 | T.85 and the L0 option |
@@ -104,7 +107,9 @@ machine disconnects (5.4.2).
 | Timers | T1 35 s, T2 6 s, T4 3 s, T5 60 s. Three tries for a command. |
 | ECM | 256-frame blocks, 64 or 256 octets, PPR, CTC after four PPRs, RNR and RR |
 | T.38 | The same procedure on IFP packets |
-| Not implemented | Password, sub-address and selective polling (SUB, SEP, PWD), the T3 operator alert, the limit of 3.45 s on a frame |
+| Addresses | SUB and SID with the DCS, SEP and PWD with the DTC. The machine sends them only if the DIS bits 49, 47 and 50 are set. It sets those bits for the frames that it accepts. |
+| Long messages | A message that is still on the line when T2 or T4 ends gets its time: the preamble and 3.45 s (3 s + 15 %) of frames (5.3.1). |
+| Not implemented | The T3 operator alert |
 
 The tests `T30*` (`dsp/test/fax_test.cpp` and
 `dsp/test/t30_v34_test.cpp`) send fax calls between two D-Modem fax

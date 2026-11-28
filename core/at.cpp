@@ -1919,8 +1919,7 @@ std::string fax2_list(const u32 *u)
 /* the T.32 parameters that the engine does not use, with their values
    at the start and their highest values (Appendix I, Table I.1): the
    lowest is 0.  A highest of 0 is a service that D-Modem does not
-   have (+FAP: subaddress, selective polling, password; +FFC: format
-   conversion) */
+   have (+FFC: format conversion).  (+FAP is at_fax2()'s own.) */
 struct Fax2Param {
 	const char *name;
 	u16 n;
@@ -1936,7 +1935,6 @@ static const Fax2Param fax2_params[] = {
 	{ "FMS", 1, { 0 }, { 5 } },
 	{ "FND", 1, { 0 }, { 1 } },
 	{ "FBU", 1, { 0 }, { 1 } },
-	{ "FAP", 3, { 0, 0, 0 }, { 0, 0, 0 } },
 	{ "FPP", 1, { 0 }, { 1 } },
 	{ "FEA", 1, { 0 }, { 1 } },
 	{ "FFC", 4, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } },
@@ -1952,7 +1950,9 @@ static const Fax2Param *fax2_param(const std::string &name)
 }
 
 /* class 2 and 2.0 (T.32): either's names (+FLID or +FLI and the
-   like).  +FLI (the identity), +FPI (the polling one, CIG), +FLP (a
+   like).  +FLI (the identity), +FPI (the polling one, CIG), +FSA, +FPA
+   and +FPW (the subaddress, the selective polling address and the
+   password to send), +FAP (the ones we take), +FLP (a
    document to be polled), +FSP (we poll: +FDR after the DIS), +FCC and
    +FIS (the DCE's capabilities and
    the session's: +FCC sets both), +FCS? (the last session), +FCR, +FBO
@@ -2019,6 +2019,55 @@ s16 Modem::at_fax2(char *p, s16 *len)
 			if (ch < 32 || ch > 126)
 				return -1;
 		idv = id;
+		return 0;
+	}
+	if (name == "FSA" || name == "FPA" || name == "FPW") {
+		/* T.32 8.5.1.13: 20 characters at most, printable T.50 */
+		std::string &sv = name == "FSA" ? f2_sa_ :
+			name == "FPA" ? f2_pa_ : f2_pw_;
+		if (query)
+			return show("\"" + sv + "\"");
+		if (range)
+			return show("(20)(32-127)");
+		if (!set)
+			return -1;
+		std::string id(v, end);
+		if (!id.empty() && id[0] == '"') {
+			size_t k = id.find('"', 1);
+			id = id.substr(1, k == std::string::npos ? k : k - 1);
+		}
+		if (id.size() > 20)
+			return -1;
+		for (char ch : id)
+			if (ch < 32 || ch > 126)
+				return -1;
+		sv = id;
+		return 0;
+	}
+	if (name == "FAP") {
+		/* T.32 8.5.1.12: <sub>,<sep>,<pwd>, each 0 or 1 */
+		u32 w[3];
+		if (query)
+			return show(dec(f2_ap_[0]) + "," + dec(f2_ap_[1]) + "," +
+				    dec(f2_ap_[2]));
+		if (range)
+			return show("(0-1),(0-1),(0-1)");
+		if (!set)
+			return -1;
+		std::copy(std::begin(f2_ap_), std::end(f2_ap_), w);
+		for (int i = 0; i < 3 && v < end; i++) {
+			if (is_digit(*v)) {
+				w[i] = decimal(v, &e);
+				if (w[i] > 1)
+					return -1;
+				v = e;
+			}
+			if (v < end && *v++ != ',')
+				return -1;
+		}
+		if (v != end)
+			return -1;
+		std::copy(w, w + 3, f2_ap_);
 		return 0;
 	}
 	if (name == "FCC" || name == "FIS") {

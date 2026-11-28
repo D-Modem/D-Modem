@@ -158,6 +158,17 @@ struct t30_config {
 	   makes it the sender, as a caller after the DIS (T30_EV_DIS) */
 	s16 polled;
 	const char *poll_ident; /* our CIG when we poll (NULL: ident) */
+	/* T.30 5.3.6.2.8 to 11 (20 characters at most; NULL or "": none):
+	   sending, SUB with the DCS if the DIS has bit 49 and SID (pwd) if
+	   it has bit 50; polling, SEP with the DTC if the DIS has bit 47
+	   and PWD if it has bit 50 */
+	const char *sub;        /* subaddress */
+	const char *sep;        /* selective polling: subaddress or
+				   document */
+	const char *pwd;        /* password */
+	/* the ones we take (T.32 +FAP): bits 49, 47 and 50 of our DIS and
+	   DTC; received, in t30_status */
+	s16 take_sub, take_sep, take_pwd;
 	/* V.34 half-duplex (T.30 Annex F) offered by V.8, with ECM only
 	   (NULL: none; not on T.38): ANSam for CED, CM for CNG; a remote
 	   without it gets V.21 and the fax modulations */
@@ -222,6 +233,9 @@ struct t30_status {
 	s32 remote_bps;
 	s16 remote_fine, remote_ecm;
 	s16 remote_poll;        /* it has a document to be polled */
+	/* received (if we take them, t30_config's take_*): SUB, SEP, and
+	   PWD or SID, in reading order ("": none) */
+	char remote_sub[21], remote_sep[21], remote_pwd[21];
 	s16 sending;            /* it sends now (a poller receives, the
 				   polled sends) */
 	s16 v34;                /* on V.34 half-duplex (bps its rate) */
