@@ -3071,7 +3071,6 @@ s16 jbig2_encode_dict(const std::vector<const Jbig2Bitmap *> &pages,
 		      s16 huffman, Jbig2Dict *dict, std::vector<unsigned char> *out)
 {
 	std::unordered_map<std::string, u32> pages_of;
-	std::unordered_map<std::string, std::shared_ptr<Jbig2Bitmap>> bitmap;
 	std::vector<unsigned char> d;
 	u32 number = 0;
 	out->clear();
