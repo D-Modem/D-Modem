@@ -97,7 +97,7 @@ T.30 must negotiate SOF1 (T.4 E.6.2).
 | Grey-scale | L* only (the same for each illuminant), or Y only for ITU-YCC |
 | JPEG encoder (T.4 Annex E) | 8 bits: baseline (SOF0) with the T.81 K.3 to K.6 tables. 12 bits: extended (SOF1) with Huffman tables for the image (T.81 K.2), because K.3 to K.6 do not have the larger categories. The quantisation tables are T.81 K.1 and K.2 for the two sizes. The G3FAX APP1 (version 1994, the resolution). G3FAX1 and G3FAX2 for CIELAB when the gamut or the illuminant is not the default (`colour_info` writes them for the default also). No G3FAX1 or G3FAX2 for ITU-YCC. Colour: a* and b* at half the pels in each direction (4:1:1), or with no subsampling. |
 | JPEG decoder | Baseline frames, and extended Huffman frames of 8 or 12 bits. Restarts and DNL. It reads G3FAX1 and G3FAX2 into `JpegImage::colour`. The JPEG data does not identify ITU-YCC: the caller sets it from T.30. |
-| Fax procedure (`dsp/t30.cpp`) | It uses only the default (CIELAB, D50, 8 bits). It does not set T.30 bits 71, 75 or 127. |
+| Fax procedure (`dsp/t30.cpp`) | The DIS offers 12 bits (bit 71), other illuminants (74), other gamuts (75) and sYCC JPEG (127). The receiver decodes the page with the bits, gamut and illuminant of the JPEG data, and in sYCC if the DCS has bit 127. The sender uses CIELAB, D50 and 8 bits, or 12 bits (`jpeg_bits`) or sYCC (`jpeg_ycc`) if the far end offers them. |
 | Not implemented | Other gamuts for ITU-YCC (no segment sends them). Gamut values of 12 bits with more precision than the 8-bit OFFSET of G3FAX1. The colour reproduction information (clause 7). |
 
 The tests `Jpeg.*` (`dsp/test/jpeg_test.cpp`) do these checks:

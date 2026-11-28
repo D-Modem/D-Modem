@@ -216,10 +216,18 @@ struct t30_config {
 				   width if the remote takes it */
 	s16 no_colour;          /* with ECM, offer and send no colour or
 				   grey-scale pages in T.42 (JPEG) */
+	s16 jpeg_bits;          /* the JPEG pages' bits a component: 12
+				   when the remote takes them (DIS bit
+				   71), else 8 (0: 8) */
+	s16 jpeg_ycc;           /* send the JPEG pages in sYCC (T.30
+				   Annex K, T.4 Annex I) when the remote
+				   takes them (DIS bit 127) */
 	s16 no_t43;             /* ... nor in T.43 (lossless JBIG), only
 				   in T.42 */
 	s16 no_mrc;             /* ... nor in T.44 (mixed raster content:
 				   text sharp over a JPEG) */
+	s16 mrc_max;            /* the highest T.44 mode to offer and send
+				   in: 1 to 4 (0: 4) */
 	s16 bft;                /* with ECM, offer and send binary files
 				   (T.434: a T4Page with file, which
 				   page_received() then takes too); one
@@ -245,8 +253,11 @@ struct t30_status {
 	s16 mmr;                /* ... in MMR (T.6), with ECM */
 	s16 t85;                /* its pages in T.85 (JBIG) */
 	s16 jpeg;               /* in T.42 (JPEG): 1 grey, 2 colour */
+	s16 jpeg_bits;          /* ... 8 or 12 bits a component */
+	s16 jpeg_ycc;           /* ... in sYCC (T.30 Annex K) */
 	s16 t43;                /* in T.43 (JBIG): 1 grey, 2 colour */
 	s16 mrc;                /* in T.44 (MRC): 1 grey, 2 colour */
+	s16 mrc_mode;           /* ... its T.44 mode (1 to 4) */
 	s16 bft;                /* the page is a binary file (T.434) */
 	s16 files;              /* binary files sent or received (not in
 				   pages) */

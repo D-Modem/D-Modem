@@ -310,6 +310,11 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 t43;                        /* in T.43 (lossless JBIG): 1 grey,
 					   2 colour (with ECM only) */
 	s16 mrc;                        /* in T.44 (MRC): 1 grey, 2 colour */
+	s16 mrc_mode;                   /* ... its T.44 mode (1 to 4) */
+	s16 jpeg_bits;                  /* the JPEG's bits a component (8,
+					   12) */
+	s16 jpeg_ycc;                   /* ... in sYCC (Annex K), not
+					   CIELAB */
 	s16 bft;                        /* the page is a binary file
 					   (T.434), with ECM only */
 	s16 files, files_left_out;      /* (t30_status') */
@@ -466,6 +471,8 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 page_jpeg(const T4Page &p) const;
 	s16 page_t43(const T4Page &p) const;
 	s16 page_mrc(const T4Page &p) const;
+	s16 dis_mrc_mode() const;
+	s16 mrc_max() const;
 	s16 page_bft(const T4Page &p) const;
 	bool left_out(const T4Page &p);
 	void got_pps(const unsigned char *fif, s16 len);
@@ -504,6 +511,16 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 static void set_bit(unsigned char *fif, s16 bit)
 {
 	fif[(bit - 1) / 8] |= 1 << ((bit - 1) % 8);
+}
+
+/* the FIF made octets long (at least): the extend bits (24, 32, ...) of
+   the octets before the last set */
+static void fif_extend(unsigned char *fif, s16 *len, s16 octets)
+{
+	for (s16 o = 3; o < octets; o++)
+		set_bit(fif, 8 * o);
+	if (*len < octets)
+		*len = octets;
 }
 
 /* fcf is PRI-MPS, PRI-EOM or PRI-EOP */
@@ -883,24 +900,55 @@ void T30::send_dis_dtc(s16 dtc)
 		if (!cfg.no_colour) {
 			set_bit(fif, 68);       /* JPEG (T.42) */
 			set_bit(fif, 69);       /* in full colour */
+			set_bit(fif, 71);       /* 12 bits a component */
 			set_bit(fif, 73);       /* without subsampling */
+			set_bit(fif, 74);       /* other illuminants */
+			set_bit(fif, 75);       /* other gamuts */
 			if (!cfg.no_t43) {
 				set_bit(fif, 36);       /* T.43 */
 				set_bit(fif, 37);       /* plane interleave too */
 			}
 			if (!cfg.no_mrc) {
-				/* T.44 mode 1 (bits 92-94: 1, 0, 0), stripes
-				   as long as the page */
+				/* T.44 up to mode 4 (or mrc_max; bits 92-94:
+				   0, 0, 1;
+				   Note 50: bit 94 the MSB), stripes as long
+				   as the page (bit 95), T.45 (bit 116), the
+				   SharedDataMemory level 1 (bits 117-118:
+				   0, 1: 1 Mbyte, which keeps the senders'
+				   dictionaries small), and T.89
+				   profiles 2 and 3 of JBIG2 (bits 124-126:
+				   1, 0, 0) */
+				s16 m = mrc_max();
 				set_bit(fif, 80);
 				set_bit(fif, 88);
-				set_bit(fif, 92);
+				if (m & 1)
+					set_bit(fif, 92);
+				if (m & 2)
+					set_bit(fif, 93);
+				if (m & 4)
+					set_bit(fif, 94);
 				set_bit(fif, 95);
 				len = 12;
+				if (m >= 4) {
+					set_bit(fif, 96);
+					set_bit(fif, 104);
+					set_bit(fif, 112);
+					set_bit(fif, 116);
+					set_bit(fif, 118);
+					set_bit(fif, 120);
+					set_bit(fif, 124);
+					len = 16;
+				}
 			}
 		}
 		if (!cfg.no_t85) {
 			set_bit(fif, 78);       /* T.85 */
 			set_bit(fif, 79);       /* any L0 */
+		}
+		if (!cfg.no_colour) {
+			/* sYCC JPEG (Annex K) */
+			fif_extend(fif, &len, 16);
+			set_bit(fif, 127);
 		}
 	}
 	/* the subaddress, selective polling and password frames we take
@@ -1054,8 +1102,11 @@ void T30::dcs_coding(const unsigned char *fif, s16 len)
 		get_bit(fif, len, 94) << 2;
 	bft = ecm_on && cfg.bft && get_bit(fif, len, 53);
 	mrc = ecm_on && !bft && mode ? 1 + get_bit(fif, len, 69) : 0;
-	jpeg = ecm_on && !bft && !mrc && get_bit(fif, len, 68) ?
+	mrc_mode = mrc ? mode : 0;
+	jpeg_ycc = ecm_on && !bft && !mrc && get_bit(fif, len, 127);
+	jpeg = jpeg_ycc ? 2 : ecm_on && !bft && !mrc && get_bit(fif, len, 68) ?
 		1 + get_bit(fif, len, 69) : 0;
+	jpeg_bits = jpeg && !jpeg_ycc && get_bit(fif, len, 71) ? 12 : 8;
 	t43 = ecm_on && !bft && !mrc && !jpeg && get_bit(fif, len, 36) ?
 		1 + get_bit(fif, len, 69) : 0;
 	t85 = ecm_on && !bft && !mrc && dcs_t85(fif, len);
@@ -1066,7 +1117,7 @@ void T30::dcs_coding(const unsigned char *fif, s16 len)
 const char *T30::coding_name() const
 {
 	return bft ? "binary file" : mrc == 2 ? "T.44 colour" : mrc ? "T.44 grey" :
-		jpeg == 2 ? "JPEG colour" : jpeg ? "JPEG grey" :
+		jpeg_ycc ? "JPEG sYCC" : jpeg == 2 ? "JPEG colour" : jpeg ? "JPEG grey" :
 		t43 == 2 ? "T.43 colour" : t43 ? "T.43 grey" :
 		t85 ? "T.85" : mmr ? "MMR" : mr ? "MR" : "MH";
 }
@@ -1472,8 +1523,9 @@ void T30::send_dcs()
 			set_bit(fif, 53);       /* a binary file (T.434) */
 			len = 10;
 		} else if (mrc) {
-			/* T.44 mode 1: the mask in T.85 or MH, the images in
-			   JPEG (T.30 J.6: the coders used, all of them) */
+			/* T.44: the mask in T.85 or MH (mode 4: JBIG2), the
+			   images in JPEG (T.30 J.6: the coders used, all of
+			   them) */
 			t85_octets(fif);
 			set_bit(fif, 68);
 			if (mrc == 2)
@@ -1483,14 +1535,45 @@ void T30::send_dcs()
 				set_bit(fif, 78);
 			set_bit(fif, 80);
 			set_bit(fif, 88);
-			set_bit(fif, 92);
+			/* the mode (bits 92-94, bit 92 the LSB) */
+			if (mrc_mode & 1)
+				set_bit(fif, 92);
+			if (mrc_mode & 2)
+				set_bit(fif, 93);
+			if (mrc_mode & 4)
+				set_bit(fif, 94);
 			len = 12;
+			if (mrc_mode >= 4) {
+				/* T.45 (bit 116), SharedDataMemory level 1
+				   (bits 117-118: 0, 1), T.89 profile 2
+				   (bits 124-126: 0, 1, 0: Huffman coded
+				   symbols, shared) */
+				set_bit(fif, 96);
+				set_bit(fif, 104);
+				set_bit(fif, 112);
+				set_bit(fif, 116);
+				set_bit(fif, 118);
+				set_bit(fif, 120);
+				set_bit(fif, 125);
+				len = 16;
+			}
+		} else if (jpeg && jpeg_ycc) {
+			/* sYCC JPEG (Annex K, Note 82: bits 68 to 77 and
+			   the colour resolutions 0) */
+			t85_octets(fif);
+			len = 10;
+			fif_extend(fif, &len, 16);
+			set_bit(fif, 127);
 		} else if (jpeg) {
 			t85_octets(fif);
 			set_bit(fif, 68);       /* JPEG */
 			if (jpeg == 2)
 				set_bit(fif, 69);       /* colour (4:1:1) */
-			set_bit(fif, 70);       /* T.81's K.3 to K.6 */
+			if (jpeg_bits == 12)
+				set_bit(fif, 71);       /* 12 bits (SOF1,
+							   its own tables) */
+			else
+				set_bit(fif, 70);       /* T.81's K.3 to K.6 */
 			len = 10;
 		} else if (t43) {
 			set_bit(fif, 36);       /* T.43 (bit 68 0; bit 37 0:
@@ -1690,8 +1773,12 @@ void T30::page_settings()
 	src_width = page.width;
 	bft = page_bft(page);
 	jpeg = page_jpeg(page);
+	jpeg_ycc = jpeg && cfg.jpeg_ycc && get_bit(dis, dis_len, 127);
+	jpeg_bits = jpeg && !jpeg_ycc && cfg.jpeg_bits == 12 &&
+		get_bit(dis, dis_len, 71) ? 12 : 8;
 	t43 = page_t43(page);
 	mrc = page_mrc(page);
+	mrc_mode = mrc ? dis_mrc_mode() : 0;
 	if (bft)
 		return;
 	if (jpeg || t43 || mrc) {
@@ -2121,6 +2208,8 @@ void T30::start_ecm_page()
 		T44Options o;
 		page_t44_image(page, mrc, &img);
 		o.mask_coder = get_bit(dis, dis_len, 78) ? T44_MASK_JBIG : T44_MASK_MH;
+		o.mode = mrc_mode;
+		o.shared_id = static_cast<u32>(pages + 1);
 		t44_encode(img, o, &ecm_doc);
 	} else if (jpeg) {
 		/* T.42: the page's colour (or grey, or its black and
@@ -2130,15 +2219,30 @@ void T30::start_ecm_page()
 		img.width = static_cast<u32>(page.width);
 		img.height = static_cast<u32>(page.rows);
 		img.comps = jpeg == 2 ? 3 : 1;
-		img.pix.resize(n * img.comps);
-		if (jpeg == 2) {
-			t42_rgb_to_lab(page.pix.data(), img.pix.data(), n);
-		} else {
+		JpegOptions o;
+		if (jpeg_ycc || jpeg_bits == 12) {
+			/* sYCC (T.4 Annex I: no G3FAX segments) or 12
+			   bits: the samples of that colour */
 			std::vector<unsigned char> grey;
-			page_grey(page, &grey);
-			t42_grey_to_l(grey.data(), img.pix.data(), n);
+			img.colour.space = jpeg_ycc ? T42_YCC : T42_CIELAB;
+			img.colour.illuminant = jpeg_ycc ? T42_D65 : T42_D50;
+			img.colour.bits = jpeg_bits;
+			if (img.comps == 1)
+				page_grey(page, &grey);
+			t42_image_from_rgb(&img, img.comps == 1 ? grey.data() : page.pix.data());
+			if (jpeg_ycc)
+				o.dpi = 0;
+		} else {
+			img.pix.resize(n * img.comps);
+			if (jpeg == 2) {
+				t42_rgb_to_lab(page.pix.data(), img.pix.data(), n);
+			} else {
+				std::vector<unsigned char> grey;
+				page_grey(page, &grey);
+				t42_grey_to_l(grey.data(), img.pix.data(), n);
+			}
 		}
-		jpeg_encode(img, JpegOptions(), &ecm_doc);
+		jpeg_encode(img, o, &ecm_doc);
 	} else if (t43) {
 		/* T.43: the page lossless, its octets as they are */
 		T43Image img;
@@ -2486,13 +2590,18 @@ void T30::jpeg_page()
 	rx_page.release();
 	rx_page.init(T4_WIDTH, 1);
 	if (r >= 0 && img.width && img.height) {
-		size_t n = static_cast<size_t>(img.width) * img.height;
-		std::vector<unsigned char> s(n * img.comps);
-		if (img.comps == 3)
-			t42_lab_to_rgb(img.pix.data(), s.data(), n);
+		/* its colour: the bits, gamut and illuminant of the JPEG
+		   (DIS bits 71, 74 and 75), the space from the DCS (bit
+		   127: sYCC, D65) */
+		std::vector<unsigned char> s;
+		if (jpeg_ycc) {
+			img.colour.space = T42_YCC;
+			img.colour.illuminant = T42_D65;
+		}
+		if (t42_image_to_rgb(img, &s))
+			rx_page.set_pix(s.data(), img.comps, img.width, img.height);
 		else
-			t42_l_to_grey(img.pix.data(), s.data(), n);
-		rx_page.set_pix(s.data(), img.comps, img.width, img.height);
+			r = -1;
 	}
 	if (r)
 		rx_page.bad_rows = rx_page.rows ? 1 : 0;
@@ -2625,6 +2734,36 @@ s16 T30::page_mrc(const T4Page &p) const
 		worth_mode = mode;
 	}
 	return worth ? mode : 0;
+}
+
+/* the highest T.44 mode that we offer and send in: cfg.mrc_max, 1 to 4
+   (0, or more than 4: 4) */
+s16 T30::mrc_max() const
+{
+	return cfg.mrc_max >= 1 && cfg.mrc_max < 4 ? cfg.mrc_max : 4;
+}
+
+/* the T.44 mode that we send in, from the remote's DIS and mrc_max():
+   0 none, 1 or 2 (as offered), 3 (it offers mode 3 or more, but not
+   what our mode 4 uses), or 4 (it also offers T.45, SharedDataMemory
+   and T.89 profile 2) */
+s16 T30::dis_mrc_mode() const
+{
+	s16 m = get_bit(dis, dis_len, 92) | get_bit(dis, dis_len, 93) << 1 |
+		get_bit(dis, dis_len, 94) << 2;
+	if (m > mrc_max())
+		m = mrc_max();
+	if (m <= 1)
+		return m;
+	/* bits 124-126 (bit 126 the LSB): 2 profile 2, 4 profiles 2
+	   and 3 */
+	s16 prof = get_bit(dis, dis_len, 124) << 2 |
+		get_bit(dis, dis_len, 125) << 1 | get_bit(dis, dis_len, 126);
+	if (m >= 4 && get_bit(dis, dis_len, 116) &&
+	    (get_bit(dis, dis_len, 117) | get_bit(dis, dis_len, 118)) &&
+	    (prof == 2 || prof == 4))
+		return 4;
+	return m < 3 ? m : 3;
 }
 
 /* a binary file that goes: 1 with ECM and the remote's BFT */
@@ -3784,8 +3923,11 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	s->unc = t->unc && (t->mr || t->mmr) && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->mmr = t->mmr && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->jpeg = t->jpeg;
+	s->jpeg_bits = t->jpeg ? t->jpeg_bits : 0;
+	s->jpeg_ycc = t->jpeg_ycc;
 	s->t43 = t->t43;
 	s->mrc = t->mrc;
+	s->mrc_mode = t->mrc_mode;
 	s->bft = t->bft;
 	s->files = t->files;
 	s->files_left_out = t->files_left_out;
