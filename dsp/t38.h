@@ -224,6 +224,37 @@ struct RtpT38Rx {
 		   void *ctx);
 };
 
+/*
+ *    V.34 half-duplex fax over T.38 (clause 10): for a T.30 machine that
+ *    is a T.38 terminal, a "modem" with the interface of t30_hdx_ops
+ *    (t30.h).  V.8 goes as the v8-ansam indicator, cm-message and
+ *    jm-message; the primary channel's rate as v34rate; the control
+ *    channel's frames and the primary channel's ECM frames as HDLC data
+ *    of v34-CC-1200 and v34-pri-ch, with their indicators between.
+ *    Version 3 (2005) and later only.
+ */
+
+struct t30_hdx_host;
+struct t30_hdx_ops;
+
+/* the modem, the machine's host h: calling (caller) or answering;
+   sending: the caller sends (else it polls); its packets to tx (ctx),
+   data octets in a packet at most max_data; the primary channel at
+   max_bps at most (answering: the rate it gives).  NULL when out of
+   memory */
+void *t38_v34_create(s16 caller, s16 sending, s32 srate, s32 max_bps,
+		     const struct t30_hdx_host *h,
+		     void (*tx)(void *ctx, const struct t38_ifp *p),
+		     void *ctx, s32 max_data);
+/* its operations; process(m, NULL, NULL, n): n samples' time going by
+   (-1 when V.8 found no V.34 at the other end, or it timed out) */
+const struct t30_hdx_ops *t38_v34_ops();
+/* an IFP packet that came: 1 if it is the modem's (V.8 and V.34
+   ones), else 0 (the machine's) */
+s16 t38_v34_rx(void *m, const struct t38_ifp *p);
+/* an IFP packet lost: the frame it was in is not had */
+void t38_v34_lost(void *m);
+
 /* a and b the same, A to Z as a to z (SDP's values) */
 inline bool t38_same_nocase(const char *a, const char *b)
 {

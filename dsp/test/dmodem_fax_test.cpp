@@ -160,10 +160,11 @@ static void t38_send(void *ctx, const unsigned char *pkt, int len)
 /* the same document over T.38 through the API, in version, with ec on
    transport and every lose'th packet lost each way (20 ms ticks, the
    packets one tick late): both end OK by the DCN, complete before, the
-   pages the same; the first packet the sender sent into *first */
+   pages the same; the first packet the sender sent into *first; v34:
+   both offer V.34 over T.38 (then the pages at 33600 bit/s) */
 static void sends_over_t38(int version, enum dmodem_t38_ec ec,
 			   enum dmodem_t38_transport transport, int lose,
-			   std::vector<unsigned char> *first)
+			   std::vector<unsigned char> *first, int v34 = 0)
 {
 	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
 	struct dmodem_fax_config fc = {};
@@ -181,6 +182,7 @@ static void sends_over_t38(int version, enum dmodem_t38_ec ec,
 	fc.t38_transport = transport;
 	fc.t38_rtp_pt = 98;
 	fc.t38_rtp_ssrc = 0xcafe;
+	fc.t38_v34 = v34;
 	fc.t38_max_datagram = 400;
 	fc.t38_send = t38_send;
 	fc.dir = DMODEM_FAX_SEND;
@@ -221,6 +223,7 @@ static void sends_over_t38(int version, enum dmodem_t38_ec ec,
 	EXPECT_GE(s_complete, 0);
 	EXPECT_EQ(ss.pages, 2);
 	EXPECT_TRUE(ss.ecm);
+	EXPECT_EQ(ss.bps, v34 ? 33600 : 14400);
 	EXPECT_STREQ(ss.remote_ident, "+1 555 0199");
 	dmodem_fax_destroy(sender);
 	dmodem_fax_destroy(receiver);
@@ -267,6 +270,15 @@ TEST(DmodemFaxT38, Tpkt)
 	EXPECT_EQ(first[0], 3);
 	EXPECT_EQ(first[1], 0);
 	EXPECT_EQ((size_t)(first[2] << 8 | first[3]), first.size());
+}
+
+/* V.34 half-duplex over T.38 (T38FaxVersion 3), every sixth packet
+   lost (the redundancy has them) */
+TEST(DmodemFaxT38, V34)
+{
+	std::vector<unsigned char> first;
+	sends_over_t38(3, DMODEM_T38_EC_REDUNDANCY, DMODEM_T38_UDPTL, 6,
+		       &first, 1);
 }
 
 /* the same with IFP packets (t38_ifp: the UDPTL a program's own), the
