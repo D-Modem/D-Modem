@@ -112,6 +112,7 @@ A standard that has no link has no pages yet.
 | [T.43](t43.md) ([details](t43-details.md)) | Lossless colour and grey-scale fax |
 | [T.44](t44.md) ([details](t44-details.md)) | Mixed raster content |
 | [T.45](t45.md) ([details](t45-details.md)) | Run-length colour encoding |
+| [T.88](t88.md) ([details](t88-details.md)) | JBIG2 bi-level image coding, and its fax profiles (T.89) |
 | [T.434](t434.md) ([details](t434-details.md)) | Binary file transfer |
 
 ## Related standards

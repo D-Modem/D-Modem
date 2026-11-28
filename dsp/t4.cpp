@@ -790,6 +790,119 @@ s16 T4Reader::decode_2d(s16 width, const s16 *ref, s16 nref, s16 *ch)
 
 
 /*
+ *    MMR rows without a page (T.88 6.2.6)
+ */
+
+/* the largest width that the changing element arrays (s16) can hold */
+#define MMR_MAX_WIDTH   32000
+
+/* decode MMR rows into packed bits; see t4.h */
+s32 t4_mmr_decode(const unsigned char *data, size_t len, s32 width, s32 rows,
+		  std::vector<unsigned char> *bits, size_t *used)
+{
+	std::vector<s16> ch_, ref_;
+	s16 n, nref, w = (s16)width;
+	s32 y;
+	size_t stride = T4_STRIDE(width);
+	T4Reader rd = { data, 0, len * 8, 1 };
+
+	if (used)
+		*used = 0;
+	if (width < 1 || width > MMR_MAX_WIDTH || rows < 0)
+		return -1;
+	std::call_once(trees_once, trees_build);
+	if (!alloc_zeroed(*bits, stride * (size_t)rows) ||
+	    !alloc_zeroed(ch_, w + 4) || !alloc_zeroed(ref_, w + 4))
+		return -1;
+	ref_[0] = ref_[1] = w;          /* white above the first row */
+	nref = 0;
+	for (y = 0; y < rows; y++) {
+		unsigned char *row = bits->data() + stride * y;
+		n = rd.decode_2d(w, ref_.data(), nref, ch_.data());
+		if (n < 0)
+			break;
+		row_from_changes(row, w, ch_.data(), n);
+		memcpy(ref_.data(), ch_.data(), sizeof(s16) * (n + 2));
+		nref = n;
+	}
+	/* an EOFB (two EOLs) after the rows */
+	if (y == rows && rd.pos + 24 <= rd.end) {
+		size_t at = rd.pos;
+		s16 k, eofb = 1;
+		for (k = 0; k < 24; k++)
+			if (rd.bit() != (k == 11 || k == 23))
+				eofb = 0;
+		if (!eofb)
+			rd.pos = at;
+	}
+	if (used)
+		*used = (rd.pos + 7) / 8;
+	return y;
+}
+
+/* encode MMR rows from packed bits; see t4.h */
+void t4_mmr_encode(const unsigned char *bits, s32 width, s32 rows, s16 eofb,
+		   std::vector<unsigned char> *out)
+{
+	std::vector<s16> cur_, ref_;
+	s16 w = (s16)width, ncur, nref, i;
+	s32 y;
+	size_t stride = T4_STRIDE(width);
+	T4Bits b;
+
+	out->clear();
+	if (width < 1 || width > MMR_MAX_WIDTH || rows < 0)
+		return;
+	std::call_once(trees_once, trees_build);
+	if (!alloc_zeroed(cur_, w + 4) || !alloc_zeroed(ref_, w + 4))
+		return;
+	s16 *cur = cur_.data(), *ref = ref_.data();
+	ref[0] = ref[1] = w;
+	nref = 0;
+	for (y = 0; y < rows; y++) {
+		s16 a0 = -1, colour = 0, j = 0;
+		ncur = row_changes(bits + stride * y, w, cur);
+		while (a0 < w) {
+			s16 a1, a2, b1, b2;
+			/* a1: the next change on this row right of a0 */
+			while (j < ncur && cur[j] <= a0)
+				j++;
+			a1 = j < ncur ? cur[j] : w;
+			a2 = j + 1 < ncur ? cur[j + 1] : w;
+			/* b1, b2: as the decoder finds them */
+			for (i = 0; i < nref; i++)
+				if (ref[i] > a0 && (i & 1) == colour)
+					break;
+			b1 = i < nref ? ref[i] : w;
+			b2 = i + 1 < nref ? ref[i + 1] : w;
+			if (b2 < a1) {
+				b.put_code(code_of(mode_codes, M_PASS));
+				a0 = b2;
+			} else if (a1 - b1 >= -3 && a1 - b1 <= 3) {
+				b.put_code(code_of(mode_codes, M_V0 + (a1 - b1)));
+				a0 = a1;
+				colour ^= 1;
+			} else {
+				s16 x = a0 < 0 ? 0 : a0;
+				b.put_code(code_of(mode_codes, M_HORIZ));
+				b.put_run(a1 - x, colour);
+				b.put_run(a2 - a1, !colour);
+				a0 = a2;
+			}
+		}
+		memcpy(ref, cur, sizeof(s16) * (ncur + 2));
+		nref = ncur;
+	}
+	if (eofb) {
+		b.put(1, 12);
+		b.put(1, 12);
+	}
+	out->assign(b.buf.begin(), b.buf.begin() + (b.n + 7) / 8);
+	b.release();
+}
+
+
+/*
  *    receiving, bit by bit, with EOLs
  */
 
