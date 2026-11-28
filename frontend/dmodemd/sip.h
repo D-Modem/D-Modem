@@ -15,7 +15,7 @@
  *    second after we answered one; and when the far end asks while the
  *    modem answers adaptively (set_t38_offers(): +FAA=1).  Its audio stops then (the socket
  *    stays, for the call's end), and the modem's fax engine has the
- *    call's UDPTL instead (t38()); a "T38" line on the control
+ *    call's T.38 instead (t38(): UDPTL, RTP or TCP); a "T38" line on the control
  *    descriptor says so, an "AUDIO" line that the call is back on the
  *    audio.
  *
@@ -47,6 +47,11 @@ struct Config {
 	const char *record;     /* $DMODEM_REC: the audio both ways in
 				   <record>.rx and <record>.tx */
 	bool t38;               /* $SIP_T38 (not "no"): fax over T.38 */
+	s16 t38_transport = 0;  /* $SIP_T38: the T.38 transport that we
+				   ask for (a T38 value below): "tcp"
+				   TCP with TPKT, "rtp" RTP, else
+				   UDPTL.  We accept all three when the
+				   far end asks */
 	bool clearmode = true;  /* $SIP_CLEARMODE (not "no"): RFC 4040's
 				   64 kbit/s clear channel, an ISDN data
 				   call's, taken when an offer has it
@@ -204,15 +209,28 @@ s32 relay_write(const u8 *buf, s32 n);
 
 /* the current call's T.38, as the far end has it */
 struct T38 {
-	int fd;                         /* our UDPTL socket: the caller's
-					   own descriptor of it */
-	struct sockaddr_storage peer;   /* the far end's UDPTL */
+	enum Transport { UDPTL, RTP, TCP };
+	s16 transport;                  /* UDPTL, RTP or TCP (TPKT) */
+	int fd;                         /* UDPTL and RTP: our UDP socket.
+					   TCP: our listening socket
+					   (listening), else a socket that
+					   connects to peer (started, not
+					   waited for).  The caller's own
+					   descriptor of it */
+	bool listening;                 /* TCP: the far end connects to
+					   fd: accept() its connection */
+	struct sockaddr_storage peer;   /* the far end's address */
 	socklen_t peer_len;
+	s16 rtp_tx_pt;                  /* RTP: the payload type that we
+					   send (the far end's t38/8000) */
+	s16 rtp_rx_pt;                  /* RTP: the payload type that we
+					   receive (our t38/8000) */
 	s32 version;                    /* T38FaxVersion agreed */
 	s32 max_datagram;               /* its T38FaxMaxDatagram, 0 if
 					   none */
-	bool redundancy;                /* T38FaxUdpEC t38UDPRedundancy */
-	bool fec;                       /* T38FaxUdpEC t38UDPFEC */
+	bool redundancy;                /* UDPTL: T38FaxUdpEC
+					   t38UDPRedundancy */
+	bool fec;                       /* UDPTL: T38FaxUdpEC t38UDPFEC */
 };
 /* the current call's T.38 into t, while it is on; false if it is not */
 bool t38(T38 *t);

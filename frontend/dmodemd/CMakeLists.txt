@@ -512,6 +512,13 @@ if(DMODEM_DMODEMD)
 			$<TARGET_FILE:dmodemd>)
 		set_tests_properties(dmodemd_anonymous PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# T.38 over TCP (TPKT) and over RTP, both ways: the
+		# script's own SIP peer and far end of T.38
+		dmodem_add_test(dmodemd_t38_transport ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/test/t38_transport_test.py
+			$<TARGET_FILE:dmodemd>)
+		set_tests_properties(dmodemd_t38_transport PROPERTIES
+			LABELS quick TIMEOUT 120)
 		# a host's name found as RFC 3263 has it (NAPTR, SRV over
 		# UDP and TCP), the script's own DNS server and SIP peer
 		dmodem_add_test(dmodemd_dns ${Python3_EXECUTABLE}

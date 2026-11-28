@@ -49,9 +49,11 @@
  *    T.38: an offer of it (a re-INVITE with an image line) is answered at
  *    once while the modem is in fax mode, our image line in its place,
  *    the other lines off.  Our own ask, a second after we answered a fax
- *    call, has our image line in the audio line's place.  On T.38 the
+ *    call, has our image line in the audio line's place (SIP_T38: on
+ *    UDPTL, TCP or RTP).  An offer on UDPTL, TCP (TPKT, its connection as
+ *    RFC 4145's a=setup has it) or RTP (t38/8000) is taken.  On T.38 the
  *    audio stops (its thread stays, for the call's end), and the modem's
- *    fax engine has the call's UDPTL socket (t38()).
+ *    fax engine has the call's T.38 socket (t38()).
  *
  */
 
@@ -152,6 +154,9 @@ const s16 POLL_MS = 200;
 /* T.38: our ask, after answering a fax call (ms): one sooner may cross
    the call's ACK */
 const s16 T38_ASK_MS = 1000;
+/* the payload type of our T.38 over RTP (t38/8000, RFC 4612): a
+   dynamic one that our other lines do not use */
+const s16 T38_RTP_PT = 96;
 
 /* the registration's lifetime (s); the longest stop() waits for the
    last transactions (ms) */
@@ -422,6 +427,43 @@ int open_udp(s32 *port, int *family)
 	return -1;
 }
 
+/* a TCP socket that listens on a port of its own (into *port), for one
+   connection, both IPv6 and IPv4 if it can (its family into *family);
+   its accept() does not wait.  -1 if it can't be had */
+int open_tcp(s32 *port, int *family)
+{
+	for (int af : { AF_INET6, AF_INET }) {
+		struct sockaddr_storage a = {};
+		socklen_t len = af == AF_INET6 ? sizeof(struct sockaddr_in6) :
+			sizeof(struct sockaddr_in);
+		int off = 0;
+		int fd = dmd::socket_cloexec(af, SOCK_STREAM, 0);
+
+		if (fd < 0)
+			continue;
+		a.ss_family = static_cast<decltype(a.ss_family)>(af);
+		if ((af == AF_INET6 &&
+		     setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY,
+				reinterpret_cast<const char *>(&off),
+				sizeof(off)) < 0) ||
+		    bind(fd, reinterpret_cast<struct sockaddr *>(&a), len) <
+			    0 ||
+		    listen(fd, 1) < 0 ||
+		    getsockname(fd, reinterpret_cast<struct sockaddr *>(&a),
+				&len) < 0) {
+			dmd::fd_close(fd);
+			continue;
+		}
+		dmd::set_nonblocking(fd);
+		*port = ntohs(af == AF_INET6 ?
+			reinterpret_cast<struct sockaddr_in6 *>(&a)->sin6_port :
+			reinterpret_cast<struct sockaddr_in *>(&a)->sin_port);
+		*family = af;
+		return fd;
+	}
+	return -1;
+}
+
 /* the socket address of addr:port for a socket of family (an IPv4
    address mapped for an IPv6 one); false if addr is none of either */
 bool sockaddr_of(const std::string &addr, s32 port, int family,
@@ -571,10 +613,49 @@ bool sdp_of(const struct sip_msg *msg, Sdp *s)
 			 mbuf_get_left(msg->mb), s);
 }
 
-/* m is a T.38 line (an image line on UDPTL) */
+/* the payload type that media line m maps to t38/8000 (RFC 4612), -1
+   if none */
+s16 t38_rtp_pt(const SdpMedia &m)
+{
+	for (const std::string &f : m.fmts) {
+		long pt;
+		if (!dcore::parse_long(f, pt) || pt < 0 || pt > 127)
+			continue;
+		for (const auto &a : m.attrs) {
+			if (!dcore::same_nocase(a.first, "rtpmap"))
+				continue;
+			std::string v = lower(a.second);
+			size_t sp = v.find(' ');
+			if (sp != std::string::npos && v.substr(0, sp) == f &&
+			    v.compare(sp + 1, 4, "t38/") == 0)
+				return static_cast<s16>(pt);
+		}
+	}
+	return -1;
+}
+
+/* the T.38 transport of media line m: T38::UDPTL (udptl), T38::TCP
+   (TCP or tcptl: TPKT) or T38::RTP (RTP/AVP with t38/8000); -1 if m is
+   no image line on one of them */
+s16 t38_transport_of(const SdpMedia &m)
+{
+	std::string p = lower(m.proto);
+
+	if (lower(m.type) != "image")
+		return -1;
+	if (p == "udptl")
+		return T38::UDPTL;
+	if (p == "tcp" || p == "tcptl")
+		return T38::TCP;
+	if (p == "rtp/avp" && t38_rtp_pt(m) >= 0)
+		return T38::RTP;
+	return -1;
+}
+
+/* m is a T.38 line (an image line on UDPTL, TCP or RTP) */
 bool is_t38(const SdpMedia &m)
 {
-	return lower(m.type) == "image" && lower(m.proto) == "udptl";
+	return t38_transport_of(m) >= 0;
 }
 
 /* (below) */
@@ -918,6 +999,13 @@ struct Peer {
 	bool redundancy = false;
 	bool fec = false;               /* its T38FaxUdpEC is t38UDPFEC */
 	std::string udp_ec;             /* its T38FaxUdpEC, as it is */
+	s16 transport = T38::UDPTL;     /* T38::UDPTL, RTP or TCP */
+	s16 rtp_pt = -1;                /* RTP: its t38/8000 */
+	std::string setup;              /* TCP: its a=setup (RFC 4145),
+					   lower case, "" if none */
+	bool active = false;            /* TCP: we connect to it (else it
+					   connects to us) */
+	s16 our_pt = -1;                /* RTP: our t38/8000 (take_t38()) */
 };
 
 /* the T.38 settings of image line m */
@@ -927,6 +1015,10 @@ Peer t38_params(const SdpMedia &m)
 
 	p.addr = m.addr;
 	p.port = m.port;
+	p.transport = std::max<s16>(t38_transport_of(m), T38::UDPTL);
+	p.rtp_pt = t38_rtp_pt(m);
+	if (const std::string *v = m.attr("setup"))
+		p.setup = lower(*v);
 	for (const auto &a : m.attrs) {
 		std::string n = lower(a.first);
 		if (n == "t38faxversion")
@@ -966,6 +1058,9 @@ struct Line {
 	std::string dir = "sendrecv";
 	s32 version = 0;                /* image: T38FaxVersion */
 	std::string udp_ec = "t38UDPRedundancy";  /* image: T38FaxUdpEC */
+	s16 transport = T38::UDPTL;     /* image: T38::UDPTL, RTP or TCP */
+	s16 t38_pt = T38_RTP_PT;        /* image, RTP: our t38/8000 */
+	std::string setup = "actpass";  /* image, TCP: our a=setup */
 	std::string type, proto, fmts;  /* off: the far end's line */
 };
 
@@ -990,13 +1085,29 @@ Line audio_answer(const Sdp &s, const SdpMedia &m)
 	return l;
 }
 
-/* our image (T.38) line, T38FaxVersion version, T38FaxUdpEC udp_ec */
-Line image_line(s32 version, const char *udp_ec = "t38UDPRedundancy")
+/* our image (T.38) line, T38FaxVersion version, T38FaxUdpEC udp_ec,
+   on transport (T38::UDPTL, RTP or TCP) */
+Line image_line(s32 version, const char *udp_ec = "t38UDPRedundancy",
+		s16 transport = T38::UDPTL)
 {
 	Line l;
 	l.kind = Line::IMAGE;
 	l.version = version;
 	l.udp_ec = udp_ec;
+	l.transport = transport;
+	return l;
+}
+
+/* our image line in answer to the far end's T.38 p, of T38FaxVersion
+   version: its transport, its RTP payload type, and for TCP our
+   a=setup (RFC 4145: active if we connect, else passive) */
+Line image_answer(const Peer &p, s32 version)
+{
+	Line l = image_line(version,
+		dsp::t38_udp_ec_answer(p.udp_ec.c_str()), p.transport);
+	if (p.rtp_pt >= 0)
+		l.t38_pt = p.rtp_pt;
+	l.setup = p.active ? "active" : "passive";
 	return l;
 }
 
@@ -1041,16 +1152,17 @@ s16 find(const std::vector<Line> &lines, Line::Kind kind)
 	return -1;
 }
 
-/* our T.38 line's attributes: version, T38FaxUdpEC udp_ec, datagrams
-   of 400 octets */
+/* our T.38 line's attributes: version, T38FaxUdpEC udp_ec (none if
+   it is ""), datagrams of 400 octets */
 std::string t38_attrs(s32 version, const std::string &udp_ec)
 {
 	return "a=T38FaxVersion:" + std::to_string(version) + "\r\n"
 		"a=T38MaxBitRate:14400\r\n"
 		"a=T38FaxRateManagement:transferredTCF\r\n"
 		"a=T38FaxMaxBuffer:2000\r\n"
-		"a=T38FaxMaxDatagram:400\r\n"
-		"a=T38FaxUdpEC:" + udp_ec + "\r\n";
+		"a=T38FaxMaxDatagram:400\r\n" +
+		(udp_ec.empty() ? std::string() :
+		 "a=T38FaxUdpEC:" + udp_ec + "\r\n");
 }
 
 /* V.152's a=maxmptime for an audio line of audio formats of ours (20
@@ -2155,8 +2267,10 @@ struct Call {
 	bool t38 = false;               /* the call is on T.38 */
 	bool restore = false;           /* our ask refused, the audio off:
 					   to ask for the audio again */
-	int udptl = -1, udptl_family = AF_INET;
+	int udptl = -1, udptl_family = AF_INET;  /* UDPTL and RTP */
 	s32 udptl_port = 0;
+	int t38_tcp = -1, t38_tcp_family = AF_INET;  /* TCP: listening */
+	s32 t38_tcp_port = 0;
 
 	/* V.150.1's modem relay: our SPRT socket */
 	int sprt = -1, sprt_family = AF_INET;
@@ -2316,9 +2430,31 @@ struct Call {
 				break;
 			}
 			case Line::IMAGE:
-				m += "m=image " + std::to_string(udptl_port) +
-					" udptl t38\r\n" +
-					t38_attrs(l.version, l.udp_ec);
+				if (l.transport == T38::TCP) {
+					/* (active: no port of ours, RFC
+					   4145's 9) */
+					m += "m=image " + std::to_string(
+						l.setup == "active" ? 9 :
+						t38_tcp_port) +
+						" TCP t38\r\na=setup:" +
+						l.setup + "\r\n"
+						"a=connection:new\r\n" +
+						t38_attrs(l.version, "");
+				} else if (l.transport == T38::RTP) {
+					std::string pt =
+						std::to_string(l.t38_pt);
+					m += "m=image " +
+						std::to_string(udptl_port) +
+						" RTP/AVP " + pt + "\r\n"
+						"a=rtpmap:" + pt +
+						" t38/8000\r\n" +
+						t38_attrs(l.version, "");
+				} else {
+					m += "m=image " +
+						std::to_string(udptl_port) +
+						" udptl t38\r\n" +
+						t38_attrs(l.version, l.udp_ec);
+				}
 				break;
 			case Line::SPRT: {
 				std::string pt = std::to_string(l.pt);
@@ -2391,6 +2527,20 @@ bool open_udptl(Call *c)
 	if (c->udptl < 0)
 		c->udptl = open_udp(&c->udptl_port, &c->udptl_family);
 	return c->udptl >= 0;
+}
+
+/* the call's socket for T.38 on transport (T38::UDPTL, RTP or TCP),
+   once: UDP, or for TCP a listening socket (none if active: we
+   connect); false if it can't be had */
+bool open_t38(Call *c, s16 transport, bool active = false)
+{
+	if (transport != T38::TCP)
+		return open_udptl(c);
+	if (active)
+		return true;
+	if (c->t38_tcp < 0)
+		c->t38_tcp = open_tcp(&c->t38_tcp_port, &c->t38_tcp_family);
+	return c->t38_tcp >= 0;
 }
 
 /* the call's SPRT socket, once; false if it can't be had */
@@ -2515,6 +2665,8 @@ void end_call()
 		dmd::fd_close(c->rtp);
 	if (c->udptl >= 0)
 		dmd::fd_close(c->udptl);
+	if (c->t38_tcp >= 0)
+		dmd::fd_close(c->t38_tcp);
 	if (c->sprt >= 0)
 		dmd::fd_close(c->sprt);
 	delete c;
@@ -2640,18 +2792,25 @@ bool take_audio(Call *c, const Sdp &s, const SdpMedia &m)
    line */
 void take_t38(Call *c, const Peer &p)
 {
+	bool tcp = p.transport == T38::TCP;
+
+	/* (UDPTL's line as it was: the tests count "T.38 on, to") */
 	say(3, "call %" PRIu32 ": T.38 on, to %s:%" PRId32 " (version %d%s)",
-	    c->serial,
-	    p.addr.c_str(), p.port, p.version,
+	    c->serial, p.addr.c_str(), p.port, p.version,
+	    tcp ? (p.active ? ", TCP (TPKT), we connect" :
+		   ", TCP (TPKT), it connects") :
+	    p.transport == T38::RTP ? ", RTP" :
 	    p.fec ? ", FEC" : p.redundancy ? ", redundancy" : "");
 	if (c->media)
 		c->media->active(false);
 	{
 		std::lock_guard<std::mutex> lk(mu);
 		t38_on_ = true;
-		t38_fd_ = c->udptl;
-		t38_family_ = c->udptl_family;
+		t38_fd_ = tcp ? c->t38_tcp : c->udptl;
+		t38_family_ = tcp ? c->t38_tcp_family : c->udptl_family;
 		t38_peer_ = p;
+		s16 i = find(c->lines, Line::IMAGE);
+		t38_peer_.our_pt = i >= 0 ? c->lines[i].t38_pt : T38_RTP_PT;
 	}
 	if (!c->t38) {
 		c->t38 = true;
@@ -2696,17 +2855,28 @@ int on_offer(struct mbuf **descp, const struct sip_msg *msg, void *arg)
 	}
 	i = line_of(s, true);
 	if (i >= 0) {
-		if (cfg_.t38 && (fax_ || t38_offers_) && open_udptl(c)) {
-			Peer p = t38_params(s.media[i]);
-			p.version = std::min(p.version, 3);
+		Peer p = t38_params(s.media[i]);
+		p.version = std::min(p.version, 3);
+		/* (TCP: RFC 4145, an offer's a=setup is active if it has
+		   none; we connect to one that is actpass or passive) */
+		p.active = p.transport == T38::TCP &&
+			(p.setup == "actpass" || p.setup == "passive");
+		/* (TPKT is of version 1 and up: on TCP version 0 is not
+		   taken) */
+		if (cfg_.t38 && (fax_ || t38_offers_) &&
+		    !(p.transport == T38::TCP && p.version < 1) &&
+		    open_t38(c, p.transport, p.active)) {
 			c->t38_asked = true;
-			c->lines = mirror(s, i, image_line(p.version,
-				dsp::t38_udp_ec_answer(p.udp_ec.c_str())));
+			c->lines = mirror(s, i, image_answer(p, p.version));
 			*descp = mbuf_of(c->sdp(c->lines));
 			if (!*descp)
 				return ENOMEM;
-			say(3, "call %" PRIu32 ": T.38 offered, taken (UDPTL "
-			    "port %" PRId32 ")", c->serial, c->udptl_port);
+			say(3, "call %" PRIu32 ": T.38 offered, taken (%s "
+			    "port %" PRId32 ")", c->serial,
+			    p.transport == T38::TCP ? "TCP" :
+			    p.transport == T38::RTP ? "RTP" : "UDPTL",
+			    p.transport == T38::TCP ? p.active ? 9 :
+			    c->t38_tcp_port : c->udptl_port);
 			take_t38(c, p);
 			return 0;
 		}
@@ -2748,9 +2918,15 @@ int on_answer(const struct sip_msg *msg, void *arg)
 	if (i >= 0) {
 		c->lines = c->offered;
 		if (static_cast<size_t>(i) < s.media.size() &&
-		    is_t38(s.media[i]) && s.media[i].port > 0) {
+		    t38_transport_of(s.media[i]) ==
+			    c->offered[i].transport &&
+		    s.media[i].port > 0) {
 			Peer p = t38_params(s.media[i]);
 			p.version = std::min(p.version, c->offered[i].version);
+			/* (TCP: our actpass; RFC 4145, an answer's a=setup
+			   is passive if it has none: then we connect) */
+			p.active = p.transport == T38::TCP &&
+				p.setup != "active";
 			take_t38(c, p);
 		} else if (!c->t38) {
 			say(3, "call %" PRIu32 ": T.38 refused", c->serial);
@@ -2868,10 +3044,13 @@ void ask_t38(Call *c)
 	int err;
 
 	c->t38_asked = true;
-	if (i < 0 || !open_udptl(c))
+	if (i < 0 || !open_t38(c, cfg_.t38_transport))
 		return;
 	std::vector<Line> v = c->lines;
-	v[i] = image_line(0);
+	/* (UDPTL: version 0, which all have; TPKT on TCP is of version 1
+	   and up, and RTP's gateways are newer: version 3) */
+	v[i] = image_line(cfg_.t38_transport == T38::UDPTL ? 0 : 3,
+			  "t38UDPRedundancy", cfg_.t38_transport);
 	mb = mbuf_of(c->sdp(v));
 	err = mb ? sipsess_modify(c->sess, mb) : ENOMEM;
 	mem_deref(mb);
@@ -2881,8 +3060,12 @@ void ask_t38(Call *c)
 		return;
 	}
 	c->offered = v;
-	say(3, "call %" PRIu32 ": asking for T.38 (UDPTL port %" PRId32 ")",
-	    c->serial, c->udptl_port);
+	say(3, "call %" PRIu32 ": asking for T.38 (%s port %" PRId32 ")",
+	    c->serial,
+	    cfg_.t38_transport == T38::TCP ? "TCP" :
+	    cfg_.t38_transport == T38::RTP ? "RTP" : "UDPTL",
+	    cfg_.t38_transport == T38::TCP ? c->t38_tcp_port :
+	    c->udptl_port);
 }
 
 /* our ask refused with the image line off: a re-INVITE with our audio
@@ -3494,6 +3677,9 @@ bool config_from_env(Config &cfg, bool listen)
 			    std::string_view(t38) == "0" ||
 			    dcore::same_nocase(t38, "off") ||
 			    dcore::same_nocase(t38, "false"));
+	cfg.t38_transport = !t38 ? T38::UDPTL :
+		dcore::same_nocase(t38, "tcp") ? T38::TCP :
+		dcore::same_nocase(t38, "rtp") ? T38::RTP : T38::UDPTL;
 	cfg.clearmode = !clearmode ||
 		!(dcore::same_nocase(clearmode, "no") ||
 		  std::string_view(clearmode) == "0" ||
@@ -3718,16 +3904,55 @@ bool t38(T38 *t)
 {
 	std::lock_guard<std::mutex> lk(mu);
 
-	if (!t38_on_ || t38_fd_ < 0 || t38_peer_.port <= 0)
+	const Peer &p = t38_peer_;
+	bool connect = p.transport == T38::TCP && p.active;
+
+	if (!t38_on_ || (!connect && t38_fd_ < 0) || (connect && p.port <= 0) ||
+	    (p.transport != T38::TCP && p.port <= 0))
 		return false;
-	if (!sockaddr_of(t38_peer_.addr, t38_peer_.port, t38_family_,
-			 &t->peer, &t->peer_len)) {
-		say(1, "T.38: no address in `%s'", t38_peer_.addr.c_str());
-		return false;
+	t->transport = p.transport;
+	t->listening = p.transport == T38::TCP && !p.active;
+	t->rtp_rx_pt = p.our_pt >= 0 ? p.our_pt : T38_RTP_PT;
+	t->rtp_tx_pt = p.rtp_pt >= 0 ? p.rtp_pt : t->rtp_rx_pt;
+	t->peer_len = 0;
+	if (connect) {
+		/* (a socket of the address's own family) */
+		int af = AF_INET;
+		if (!sockaddr_of(p.addr, p.port, af, &t->peer,
+				 &t->peer_len)) {
+			af = AF_INET6;
+			if (!sockaddr_of(p.addr, p.port, af, &t->peer,
+					 &t->peer_len)) {
+				say(1, "T.38: no address in `%s'",
+				    p.addr.c_str());
+				return false;
+			}
+		}
+		t->fd = dmd::socket_cloexec(af, SOCK_STREAM, 0);
+		if (t->fd < 0)
+			return false;
+		dmd::set_nonblocking(t->fd);
+		if (dmd::connect_start(t->fd,
+			reinterpret_cast<const struct sockaddr *>(&t->peer),
+			t->peer_len) < 0) {
+			say(1, "T.38: connecting to %s:%" PRId32 ": %s",
+			    p.addr.c_str(), p.port, strerror(errno));
+			dmd::fd_close(t->fd);
+			return false;
+		}
+		say(3, "T.38: connecting to %s:%" PRId32 " (TCP)",
+		    p.addr.c_str(), p.port);
+	} else {
+		if (p.transport != T38::TCP &&
+		    !sockaddr_of(p.addr, p.port, t38_family_, &t->peer,
+				 &t->peer_len)) {
+			say(1, "T.38: no address in `%s'", p.addr.c_str());
+			return false;
+		}
+		t->fd = dmd::fd_dup(t38_fd_);
+		if (t->fd < 0)
+			return false;
 	}
-	t->fd = dmd::fd_dup(t38_fd_);
-	if (t->fd < 0)
-		return false;
 	t->version = t38_peer_.version;
 	t->max_datagram = t38_peer_.max_datagram;
 	t->redundancy = t38_peer_.redundancy;
