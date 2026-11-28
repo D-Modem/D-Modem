@@ -83,7 +83,7 @@ after each stripe.
 |---|---|
 | Decoder (`dsp/jbig2.cpp`) | All the segment types of the table above. All the region coders (generic, refinement, text, symbol dictionary with refinement and aggregation, pattern dictionary, halftone), the standard and custom Huffman tables, the export flags of dictionaries, the combination operators, and pages of unknown height in stripes. The three organisations. Each call to `Jbig2Decoder::decode()` can give more segments, so a shared dictionary can come first. The decoder keeps the symbol instances of the text regions, for T.44 colour tags. Limits: 64 Mpel a bitmap, 1048576 symbols, 4194304 symbol instances. |
 | Encoder | One page. The connected parts of the page are its symbols. Parts that are the same are one symbol. The dictionary is in the sequence of height, then width. Each stripe is a text region, or (`text` 0) a generic region. Huffman (profiles 1 and 2: standard tables, MMR collective bitmaps) or arithmetic (profile 3: generic template 2). Two stripes by default. A file (sequential) or embedded segments. `jbig2_encode_dict()` makes a dictionary of the symbols that are in two or more pages, and `jbig2_encode()` then refers to it. As options: lossy symbol coding, refinement, and halftone regions. Refer to "The encoder options" below. |
-| Not implemented | TPGR in the encoder (refer to "Typical prediction in refinement regions" below), the colour extension of the 2018 edition |
+| Not implemented | The colour extension of the 2018 edition |
 
 ## The encoder options
 
@@ -135,8 +135,8 @@ With `refine` 2, each stripe has two segments:
 
 1. An intermediate text region (type 4) with the lossy symbols.
 2. An immediate generic refinement region (type 42) that refers to
-   the text region. It uses template 0 with the nominal AT pels. Its
-   reference is the bitmap of the text region.
+   the text region. It uses template 0 with the nominal AT pels, and TPGR.
+   Its reference is the bitmap of the text region.
 
 The page information segment then tells that the page can have
 refinement regions and that it uses auxiliary buffers. The decoder does
@@ -183,13 +183,16 @@ encoder joins rectangles that overlap.
 
 ### Typical prediction in refinement regions
 
-The encoder does not use TPGR. The decoder of D-Modem decodes the SLTP
-decisions of TPGR with context 0x0010 (template 0) or 0x0008 (template
-1). jbig2dec 0.20 uses 0x0100 or 0x0040. Both decoders form the context
-bits in the same sequence. Thus, they do not agree on the reference pel
-of the SLTP context. Without TPGR, both decoders decode the encoder
-output. Examine 6.3.5.6 of the Recommendation to find the
-correct context before the encoder uses TPGR.
+With `refine` 2, the generic refinement regions use TPGR. In the text
+regions, the Recommendation does not permit TPGR.
+
+The SLTP decision of each row uses the context of Figure 14 (template
+0) or Figure 15 (template 1) of 6.3.5.6. In that context, only the
+reference pel at the current pel is 1. The context bits of D-Modem put
+that pel at bit 8 (template 0, context 0x0100) or at bit 7 (template 1,
+context 0x0080). jbig2dec 0.20 uses 0x0100 for template 0, which is the
+same pel. For template 1, jbig2dec 0.20 uses 0x0040, which is not the
+pel of Figure 15.
 
 ### Decoders outside D-Modem
 
@@ -246,3 +249,9 @@ correction.
 
 The tests `Jbig2.LossySymbols` and `Jbig2.Halftone` check this
 correction.
+
+| Error | Correction |
+|---|---|
+| The decoder decoded the SLTP decisions of TPGR with context 0x0010 (template 0) or 0x0008 (template 1). Those contexts are not the contexts of Figures 14 and 15. A refinement region with TPGR from a different encoder did not decode correctly. | The decoder uses 0x0100 and 0x0080. The encoder now uses TPGR in the refinement regions of `refine` 2. |
+
+The test `Jbig2.RefinementTpgrContext` checks this correction.

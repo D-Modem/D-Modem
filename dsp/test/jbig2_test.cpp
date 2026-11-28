@@ -877,3 +877,52 @@ TEST(Jbig2, Halftone)
 		EXPECT_TRUE(de.pages[0].bitmap.px == ordered.px) << huff;
 	}
 }
+
+/* append a segment header (7.2) of page 1 with no referred-to
+   segments, then data */
+static void add_segment(Bytes *o, u32 number, unsigned char type,
+			const Bytes &data)
+{
+	const unsigned char h[] = {
+		(unsigned char)(number >> 24), (unsigned char)(number >> 16),
+		(unsigned char)(number >> 8), (unsigned char)number, type, 0, 1,
+		(unsigned char)(data.size() >> 24), (unsigned char)(data.size() >> 16),
+		(unsigned char)(data.size() >> 8), (unsigned char)data.size()
+	};
+	o->insert(o->end(), h, h + sizeof(h));
+	o->insert(o->end(), data.begin(), data.end());
+}
+
+/* TPGR (6.3.5.6): the SLTP decisions use the context of Figures 14 and
+   15, in which only the reference pel at the current pel is 1 (bit 8 of
+   the template 0 context, bit 7 of the template 1 context). A 4 by 3
+   refinement region of a white page: row 0 is typical (its pels are
+   implicit), rows 1 and 2 are not. The pel (1, 2) has only its top
+   left neighbour black: context 8. A decoder that uses context 8 for
+   SLTP (bit 3) gives a different page. */
+TEST(Jbig2, RefinementTpgrContext)
+{
+	for (u32 tmpl = 0; tmpl <= 1; tmpl++) {
+		/* SLTP 1, SLTP 1, row 1, SLTP 0, row 2 */
+		const unsigned char d[] = {1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0};
+		const u32 sltp = tmpl ? 0x0080 : 0x0100;
+		const u32 cx[] = {sltp, sltp, 0, 1, 0, 0, sltp, 4, 8, 1, 0};
+		Bytes mq, page = {0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0,
+				  0x01, 0, 0};
+		Bytes ref = {0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+		Bytes s, none;
+		ref.push_back((unsigned char)(tmpl | 2));      /* TPGRON */
+		if (!tmpl)
+			ref.insert(ref.end(), 4, 0xff);        /* nominal AT */
+		jbig2_mq_encode(d, cx, sizeof(d), 8192, &mq);
+		ref.insert(ref.end(), mq.begin(), mq.end());
+		add_segment(&s, 0, 48, page);
+		add_segment(&s, 1, 42, ref);
+		add_segment(&s, 2, 49, none);
+		Jbig2Decoder dec;
+		ASSERT_EQ(dec.decode(s.data(), s.size()), 0) << tmpl;
+		ASSERT_EQ(dec.pages.size(), 1u);
+		EXPECT_EQ(dec.pages[0].bitmap.px,
+			  Bytes({0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0})) << tmpl;
+	}
+}
