@@ -4851,6 +4851,10 @@ s16 Modem::fax_start()
 		s.vr = f2_is_[0];
 		s.br = f2_is_[1];
 		s.ec = f2_is_[5];
+		s.wd = f2_is_[2];
+		fax2_ffc(s.ffc);
+		s.ie = fax2_other("FIE");
+		s.ps = f2_ps_;
 		s.sp = f2_sp_;
 		s.bo = f2_bo_;
 		s.lp = f2_lp_;
@@ -4860,6 +4864,9 @@ s16 Modem::fax_start()
 		f2_pa_.copy(s.pa, sizeof(s.pa) - 1);
 		f2_pw_.copy(s.pw, sizeof(s.pw) - 1);
 		std::copy(std::begin(f2_ap_), std::end(f2_ap_), s.ap);
+		s.ns_len = static_cast<unsigned>(
+			f2_ns_.copy(reinterpret_cast<char *>(s.ns),
+				    sizeof(s.ns)));
 		if (fax_class_ == 6) {
 			/* ZyXEL's: V.17 at most, no ECM, the data's first
 			   bit lowest, the identity #P's */
@@ -4927,6 +4934,8 @@ void Modem::fax_process(s16 *in, s16 *out, s32 n)
 		}
 		if (i.hangup >= 0)
 			f2_hangup_ = static_cast<s16>(i.hangup);
+		if (i.ps >= 1)
+			f2_ps_ = static_cast<u32>(i.ps);
 	}
 
 	if (st < 0) {
@@ -5041,6 +5050,7 @@ void Modem::fax2_reset()
 	f2_pa_.clear();
 	f2_pw_.clear();
 	std::fill(std::begin(f2_ap_), std::end(f2_ap_), 0u);
+	f2_ns_.clear();
 	/* (and class 1.0's +F34) */
 	static const u32 f34[5] = { 14, 1, 0, 14, 1 };
 	std::copy(std::begin(f34), std::end(f34), f34_);
@@ -5081,6 +5091,37 @@ bool Modem::has_fax2() const
 	return DCORE_HAS(FAX2_create);
 }
 
+/* the first value of the class 2 setting name that the modem keeps
+   (+FIE and the like): 0 if never set */
+unsigned Modem::fax2_other(const char *name) const
+{
+	for (const auto &o : f2_other_)
+		if (o.first == name)
+			return static_cast<unsigned>(
+				strtoul(o.second.c_str(), nullptr, 16));
+	return 0;
+}
+
+/* +FFC=<vrc>,<dfc>,<lnc>,<wdc> (T.32 8.5.3.6) into ffc (all 0 if
+   never set) */
+void Modem::fax2_ffc(unsigned *ffc) const
+{
+	std::fill(ffc, ffc + 4, 0u);
+	for (const auto &o : f2_other_) {
+		if (o.first != "FFC")
+			continue;
+		const char *q = o.second.c_str();
+		for (int i = 0; *q && i < 4; i++) {
+			if (*q >= '0' && *q <= '9')
+				ffc[i] = static_cast<unsigned>(*q - '0');
+			while (*q && *q != ',')
+				q++;
+			if (*q == ',')
+				q++;
+		}
+	}
+}
+
 /* +FNR=<rpr>,<tpr>,<idr>,<nsr> (T.32 8.5.1.11) as fax2_settings' nr:
    bit n set for the switch n that is 1 (all 0 if never set) */
 unsigned Modem::fax2_nr() const
@@ -5114,8 +5155,14 @@ s16 Modem::fax2_command(unsigned cmd, unsigned param)
 	s.vr = f2_is_[0];
 	s.br = f2_is_[1];
 	s.ec = f2_is_[5];
+	s.wd = f2_is_[2];
+	fax2_ffc(s.ffc);
+	s.ie = fax2_other("FIE");
+	s.ps = f2_ps_;
 	s.bo = f2_bo_;
 	s.nr = fax2_nr();
+	s.ns_len = static_cast<unsigned>(
+		f2_ns_.copy(reinterpret_cast<char *>(s.ns), sizeof(s.ns)));
 	if (FAX2_command(fax_, cmd, param, &s) < 0)
 		return -1;
 	command_ = false;

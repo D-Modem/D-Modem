@@ -164,6 +164,14 @@ struct fax2_settings {
 				   (0 2400 to 5 14400 bit/s; 6 16800 to 13
 				   33600: V.34 half-duplex, with error
 				   correction), error correction mode */
+	unsigned wd;            /* +FIS: the widest page, 0 A4 (1728 pels),
+				   1 B4, 2 A3 */
+	unsigned ffc[4];        /* +FFC: vrc, dfc, lnc, wdc (T.32 Table
+				   28) */
+	unsigned ie;            /* +FIE: the remote's procedure interrupts
+				   taken (T.32 8.5.2.1) */
+	unsigned ps;            /* +FPS: the post-page response that +FDR
+				   sends (4 PIN, 5 PIP: an interrupt) */
 	unsigned bo;            /* +FBO: bit 0, the page data with its first
 				   bit in the top of each octet */
 	unsigned lp;            /* +FLP: a document to be polled (answering:
@@ -176,6 +184,10 @@ struct fax2_settings {
 	unsigned ap[3];         /* +FAP: SUB, SEP and PWD taken (DIS and
 				   DTC bits 49, 47, 50) and reported (+FSA:,
 				   +FPA:, +FPW:) */
+	/* +FNS (T.32 8.5.1.6): the FIF of our NSF, NSC or NSS (90 octets
+	   at most; ns_len 0: none) */
+	unsigned char ns[90];
+	unsigned ns_len;
 	unsigned sp;            /* +FSP: calling, we poll (V.8 says so) */
 	unsigned zb;            /* class 6, ZyXEL's #B: 1, receiving, the
 				   DTE's DC2 for the parameters and each
@@ -189,13 +201,16 @@ struct fax2_settings {
 				   reports them all) */
 };
 /* the class 2 commands for FAX2_command() */
-enum FAX2_CMD { FAX2_CMD_FDT, FAX2_CMD_FDR, FAX2_CMD_FET, FAX2_CMD_FKS };
+enum FAX2_CMD { FAX2_CMD_FDT, FAX2_CMD_FDR, FAX2_CMD_FET, FAX2_CMD_FKS,
+		FAX2_CMD_RESUME /* ATA (param 1) or ATD after +FVO */ };
 /* what FAX2_info() tells */
 struct fax2_info {
 	unsigned session[8];    /* +FCS: vr, br, wd, ln, df, ec, bf, st */
 	int session_set;        /* there is one */
 	int hangup;             /* the hangup status (T.32 Table 23, as
 				   decimal: 100 is A0 in 2.0), -1: none yet */
+	int ps;                 /* +FPS as the engine set it (4 or 5 after a
+				   PRI-Q, 8.4.4.1), -1: not changed */
 };
 /* the class 2 engine of modem m, on the calling side if caller is not
    0, at srate samples/s; its results to ATD or ATA from

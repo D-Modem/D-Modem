@@ -1034,6 +1034,9 @@ s16 Modem::at_ampZ(char *p, s16 *len)
 s16 Modem::at_A(char *p, s16 *len)
 {
 	*len = static_cast<s16>(strlen(p));
+	/* class 2.0 after +FVO: phase B again, our DIS (T.32 8.3.2.4) */
+	if (fax_ && fax2_ && fax2_command(FAX2_CMD_RESUME, 1) == 1)
+		return 1;
 	/* #CLS=8's: the line taken for voice (a ringing call answered),
 	   VCON; the handset too if #VLS=1 has it */
 	if (mode_ == MODEM_MODE_VOICE && hash_voice_) {
@@ -1071,6 +1074,10 @@ s16 Modem::at_D(char *p, s16 *len)
 	size_t n;
 
 	*len = static_cast<s16>(strlen(p));
+	/* class 2.0 after +FVO: phase B again, the remote's DIS (T.32
+	   8.3.1.2) */
+	if (fax_ && fax2_ && fax2_command(FAX2_CMD_RESUME, 0) == 1)
+		return 1;
 	dial_rest_[0] = '\0';
 	/* DS=n, DSn: the stored number n (AT&Zn=) */
 	{
@@ -1901,10 +1908,11 @@ const struct {
 };
 
 /* the ranges of +FCC and +FIS (and +FCS): vr, br, wd, ln, df, ec, bf,
-   st (MH only, A4 only: the DTE's pages are MH whatever the line's) */
+   st (MH only: the DTE's pages are MH whatever the line's; A4, B4 and
+   A3) */
 const char *const FAX2_RANGES =
-	"(0,1),(0-13),(0),(0-2),(0),(0-2),(0),(0-7)";
-const u32 FAX2_MAX[8] = { 1, 13, 0, 2, 0, 2, 0, 7 };
+	"(0,1),(0-13),(0-2),(0-2),(0),(0-2),(0),(0-7)";
+const u32 FAX2_MAX[8] = { 1, 13, 2, 2, 0, 2, 0, 7 };
 
 /* u's 8 values as a list */
 std::string fax2_list(const u32 *u)
@@ -1919,8 +1927,9 @@ std::string fax2_list(const u32 *u)
 
 /* the T.32 parameters that the engine does not use, with their values
    at the start and their highest values (Appendix I, Table I.1): the
-   lowest is 0.  A highest of 0 is a service that D-Modem does not
-   have (+FFC: format conversion).  (+FAP is at_fax2()'s own.) */
+   lowest is 0.  (+FAP is at_fax2()'s own.)  +FFC: vrc 0 to 3 (the
+   conversion is the same for 1-D and 2-D), dfc 0 to 2, lnc 0 and 1 (no
+   conversion of the length), wdc 0 to 2 */
 struct Fax2Param {
 	const char *name;
 	u16 n;
@@ -1938,7 +1947,7 @@ static const Fax2Param fax2_params[] = {
 	{ "FBU", 1, { 0 }, { 1 } },
 	{ "FPP", 1, { 0 }, { 1 } },
 	{ "FEA", 1, { 0 }, { 1 } },
-	{ "FFC", 4, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } },
+	{ "FFC", 4, { 0, 0, 0, 0 }, { 3, 2, 1, 2 } },
 };
 
 /* the T.32 parameter called name (fax2_params); NULL if none */
@@ -1953,7 +1962,8 @@ static const Fax2Param *fax2_param(const std::string &name)
 /* class 2 and 2.0 (T.32): either's names (+FLID or +FLI and the
    like).  +FLI (the identity), +FPI (the polling one, CIG), +FSA, +FPA
    and +FPW (the subaddress, the selective polling address and the
-   password to send), +FAP (the ones we take), +FLP (a
+   password to send), +FAP (the ones we take), +FNS (our non-standard
+   frame), +FLP (a
    document to be polled), +FSP (we poll: +FDR after the DIS), +FCC and
    +FIS (the DCE's capabilities and
    the session's: +FCC sets both), +FCS? (the last session), +FCR, +FBO
@@ -2043,6 +2053,55 @@ s16 Modem::at_fax2(char *p, s16 *len)
 			if (ch < 32 || ch > 126)
 				return -1;
 		sv = id;
+		return 0;
+	}
+	if (name == "FNS") {
+		/* T.32 8.5.1.6: hex octets, the spaces left out; each one
+		   appends, "" empties it; 90 octets at most */
+		static const char hex[] = "0123456789ABCDEF";
+		if (query) {
+			std::string t;
+			for (unsigned char ch : f2_ns_) {
+				if (!t.empty())
+					t += ' ';
+				t += hex[ch >> 4];
+				t += hex[ch & 15];
+			}
+			return show("\"" + t + "\"");
+		}
+		if (range)
+			return show("(90)");
+		if (!set)
+			return -1;
+		std::string x(v, end), add;
+		if (!x.empty() && x[0] == '"') {
+			size_t k = x.find('"', 1);
+			x = x.substr(1, k == std::string::npos ? k : k - 1);
+		}
+		int hi = -1;
+		for (char ch : x) {
+			if (ch == ' ')
+				continue;
+			int d = is_digit(ch) ? ch - '0' :
+				upper(ch) >= 'A' && upper(ch) <= 'F' ?
+				upper(ch) - 'A' + 10 : -1;
+			if (d < 0)
+				return -1;
+			if (hi < 0) {
+				hi = d;
+			} else {
+				add += static_cast<char>(hi << 4 | d);
+				hi = -1;
+			}
+		}
+		if (hi >= 0)
+			return -1;
+		if (add.empty())
+			f2_ns_.clear();
+		else if (f2_ns_.size() + add.size() > 90)
+			return -1;
+		else
+			f2_ns_ += add;
 		return 0;
 	}
 	if (name == "FAP") {
