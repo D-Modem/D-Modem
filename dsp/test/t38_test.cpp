@@ -533,6 +533,8 @@ struct Net {
 	bool fec;       /* FEC of depth packets each instead of the
 			   redundancy */
 	int transport;  /* enum Transport */
+	int v34;        /* V.34 half-duplex over T.38 (clause 10): bit 0
+			   the caller offers it, bit 1 the answerer */
 };
 
 /* n, for the test's name: the version, ECM, the rate, the loss and the
@@ -542,7 +544,8 @@ static void PrintTo(const Net &n, std::ostream *os)
 	*os << "v" << n.version << (n.ecm ? " ecm " : " ") << n.bps
 	    << " lose " << n.lose << " depth " << n.depth << " burst "
 	    << n.burst << (n.relay ? " relay" : "") << (n.fec ? " fec" : "")
-	    << (n.transport == RTP ? " rtp" : n.transport == TPKT ? " tpkt" : "");
+	    << (n.transport == RTP ? " rtp" : n.transport == TPKT ? " tpkt" : "")
+	    << (n.v34 ? " v34 " + std::to_string(n.v34) : "");
 }
 
 /* one side: its document, its T.30 machine, and UDPTL (or RTP, or TPKT)
@@ -560,6 +563,9 @@ struct Side {
 	RtpT38Tx rtp_tx;
 	RtpT38Rx rtp_rx;
 	TpktRx tpkt_rx;
+	/* the V.8 and V.34 packets it sent, as text: the indicator, or the
+	   data type and its fields */
+	std::vector<std::string> v34_log;
 	std::deque<Bytes> *line;        /* to the other side */
 	/* instead of the TIFF files (if not null): the pages and files to
 	   send, those received */
@@ -601,6 +607,16 @@ static void side_tx(void *ctx, const struct t38_ifp *p)
 	int n = t38_ifp_encode(p, s->version, ifp, sizeof(ifp)), m;
 	bool lost;
 	ASSERT_GT(n, 0);
+	if (p->type >= (p->data ? (int)T38_DATA_V8 : (int)T38_IND_V8_ANSAM)) {
+		std::string t = (p->data ? "d" : "i") + std::to_string(p->type);
+		for (int k = 0; k < p->nfields; k++) {
+			t += " " + std::to_string(p->field[k].type);
+			if (p->field[k].type >= T38_CM_MESSAGE)
+				t += "=" + std::string((const char *)p->field[k].data,
+						       p->field[k].len);
+		}
+		s->v34_log.push_back(t);
+	}
 	if (s->burst && p->data && p->type != T38_DATA_V21 &&
 	    ++s->fast % s->burst == 0)
 		s->losing = s->depth + 1;
@@ -703,12 +719,14 @@ TEST_P(T38Pair, SendsTheDocument)
 	c.ident = "+1 555 0100";
 	c.next_page = side_next_page;
 	c.ctx = &a;
+	c.t38_v34 = net.v34 & 1;
 	a.t30 = t30_create(&c);
 	c.sending = 0;
 	c.ident = "+1 555 0199";
 	c.next_page = NULL;
 	c.page_received = side_page_received;
 	c.ctx = &b;
+	c.t38_v34 = (net.v34 >> 1) & 1;
 	b.t30 = t30_create(&c);
 
 	for (n = 0; n < 8000L * 600; n += 160) {
@@ -738,7 +756,42 @@ TEST_P(T38Pair, SendsTheDocument)
 	EXPECT_TRUE(sa.done && sb.done);
 	EXPECT_EQ(sa.pages, 2);
 	EXPECT_EQ(sb.pages, 2);
-	EXPECT_EQ(sa.bps, net.bps);
+	EXPECT_EQ(sa.bps, net.v34 == 3 ? 33600 : net.bps);
+	EXPECT_EQ(sb.bps, net.v34 == 3 ? 33600 : net.bps);
+	EXPECT_EQ(!!sa.v34, net.v34 == 3);
+	EXPECT_EQ(!!sb.v34, net.v34 == 3);
+	/* clause 10: answering, the ANSam, the JM (ACK), the rate and the
+	   control channel; calling, the CM of profile 3 (V.34 and G3,
+	   sending), the control channel; then the primary channel */
+	auto has = [](const Side &s, const std::string &t) {
+		for (const std::string &l : s.v34_log)
+			if (l == t)
+				return true;
+		return false;
+	};
+	auto str = [](int v) { return std::to_string(v); };
+	if (net.v34 & 2) {
+		EXPECT_TRUE(has(b, "i" + str(T38_IND_V8_ANSAM)));
+	}
+	if (net.v34 == 3) {
+		ASSERT_GE(b.v34_log.size(), 4u);
+		EXPECT_EQ(b.v34_log[1], "d" + str(T38_DATA_V8) + " " +
+			  str(T38_JM_MESSAGE) + "=A0");
+		EXPECT_EQ(b.v34_log[2], "d" + str(T38_DATA_V34_PRI_RATE) + " " +
+			  str(T38_V34RATE) + "=336");
+		EXPECT_EQ(b.v34_log[3], "i" + str(T38_IND_V34_CNTL_1200));
+		ASSERT_GE(a.v34_log.size(), 3u);
+		EXPECT_EQ(a.v34_log[0], "d" + str(T38_DATA_V8) + " " +
+			  str(T38_CM_MESSAGE) + "=3");
+		EXPECT_EQ(a.v34_log[1], "i" + str(T38_IND_V34_CNTL_1200));
+		EXPECT_TRUE(has(a, "i" + str(T38_IND_V34_PRI)));
+		EXPECT_FALSE(has(b, "i" + str(T38_IND_V34_PRI)));
+	} else {
+		EXPECT_TRUE(a.v34_log.empty() ||
+			    a.v34_log == std::vector<std::string>({
+				    "d" + str(T38_DATA_V8) + " " +
+				    str(T38_CM_MESSAGE) + "=3" }));
+	}
 	EXPECT_EQ(!!sa.ecm, net.ecm);
 	EXPECT_STREQ(sa.remote_ident, "+1 555 0199");
 	EXPECT_STREQ(sb.remote_ident, "+1 555 0100");
@@ -766,9 +819,16 @@ INSTANTIATE_TEST_SUITE_P(Nets, T38Pair, testing::Values(
 	Net{ 2, false, 14400, 0, 0, 0, false, false, RTP },
 	Net{ 3, true, 14400, 0, 0, 0, false, false, RTP },
 	Net{ 1, false, 9600, 0, 0, 0, false, false, TPKT },
-	Net{ 3, true, 14400, 0, 0, 0, false, false, TPKT }),
+	Net{ 3, true, 14400, 0, 0, 0, false, false, TPKT },
+	/* V.34 over T.38 (clause 10): both, lost packets made up by the
+	   redundancy, a burst it can't (PPR); only one of them: V.17 */
+	Net{ 3, true, 14400, 0, 0, 0, false, false, UDPTL, 3 },
+	Net{ 3, true, 14400, 5, 3, 0, false, false, UDPTL, 3 },
+	Net{ 3, true, 14400, 0, 3, 40, false, false, UDPTL, 3 },
+	Net{ 3, true, 14400, 0, 0, 0, false, false, UDPTL, 1 },
+	Net{ 3, true, 14400, 0, 0, 0, false, false, UDPTL, 2 }),
 	/* v<version>[_ecm]_<bps>[_lose<n>][_burst<n>][_relay][_fec]
-	   [_rtp|_tpkt] */
+	   [_rtp|_tpkt][_v34_<n>] */
 	[](const testing::TestParamInfo<Net> &i) {
 		return "v" + std::to_string(i.param.version) +
 			(i.param.ecm ? "_ecm_" : "_") +
@@ -780,7 +840,9 @@ INSTANTIATE_TEST_SUITE_P(Nets, T38Pair, testing::Values(
 			(i.param.relay ? "_relay" : "") +
 			(i.param.fec ? "_fec" : "") +
 			(i.param.transport == RTP ? "_rtp" :
-			 i.param.transport == TPKT ? "_tpkt" : "");
+			 i.param.transport == TPKT ? "_tpkt" : "") +
+			(i.param.v34 ? "_v34_" + std::to_string(i.param.v34) :
+			 std::string());
 	});
 
 /* binary files over T.38 with ECM, packets lost in bursts the

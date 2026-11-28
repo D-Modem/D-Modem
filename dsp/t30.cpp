@@ -2856,6 +2856,15 @@ void T30::t38_sample()
 		t38_tx_sample();
 		return;
 	}
+	if (hdx) {
+		/* V.34 over T.38: the modem's packets; answering, the ANSam
+		   for the CED; only the gaps go by */
+		if (state == S_CED && count == ms2samples(ANS_SILENCE_MS, srate))
+			t38_ind(T38_IND_V8_ANSAM);
+		else if (state == S_GAP && --gap <= 0)
+			(this->*after_gap)();
+		return;
+	}
 	switch (state) {
 	case S_CNG:
 		if (cng && count == 0)
@@ -3461,6 +3470,17 @@ void t30_process(T30 *t, const s16 *in, s16 *out, s32 n)
 void t30_t38_time(T30 *t, s32 n)
 {
 	s32 i;
+	/* V.34 over T.38: the modem's time first (its callbacks move the
+	   machine) */
+	if (t->hdx && t->cfg.t38 && t->state != S_DONE &&
+	    t->cfg.v34->process(t->hdx, nullptr, nullptr, n) < 0) {
+		if (t->v34_on) {
+			DSP_DBG("t30: V.34 over T.38 failed\n");
+			t->finish(T30_ERR_NO_RESPONSE);
+		} else {
+			t->hdx_drop();
+		}
+	}
 	for (i = 0; i < n && t->state != S_DONE; i++) {
 		t->t38_sample();
 		t->count++;
@@ -3477,8 +3497,12 @@ void t30_t38_time(T30 *t, s32 n)
 /* a T.38 packet that came */
 void t30_t38_rx(T30 *t, const struct t38_ifp *p)
 {
-	if (t->state != S_DONE)
-		t->t38_rx(p);
+	if (t->state == S_DONE)
+		return;
+	/* (V.34 over T.38: the V.8 and V.34 packets the modem's) */
+	if (t->hdx && t->cfg.t38 && t38_v34_rx(t->hdx, p))
+		return;
+	t->t38_rx(p);
 }
 
 /* a T.38 packet lost: the HDLC frames it was in are not had (an ECM
@@ -3490,6 +3514,8 @@ void t30_t38_lost(T30 *t)
 	   training) */
 	t->t38_hdlc_lost = 1;
 	t->t38_ecm_lost = 1;
+	if (t->hdx && t->cfg.t38)
+		t38_v34_lost(t->hdx);
 }
 
 /* a fax machine for one call; a sender with no first page ends at once
@@ -3529,6 +3555,16 @@ T30 *t30_create(const struct t30_config *cfg)
 					  !cfg->v34_poll, t->srate, &h);
 		if (!t->hdx)
 			DSP_DBG("t30: no V.34 half-duplex modem\n");
+	} else if (cfg->t38 && cfg->t38_v34 && cfg->ecm && cfg->t38_tx) {
+		/* (over T.38: its V.8 and V.34 packets instead) */
+		struct t30_hdx_host h = { t, hdx_get_bit_cb, hdx_put_bit_cb,
+					  hdx_event_cb };
+		t->cfg.v34 = t38_v34_ops();
+		t->hdx = t38_v34_create(cfg->sending, !cfg->v34_poll, t->srate,
+					33600, &h, cfg->t38_tx, cfg->ctx,
+					cfg->t38_max_data);
+		if (!t->hdx)
+			DSP_DBG("t30: no V.34 half-duplex over T.38\n");
 	}
 	if (cfg->sending) {
 		t->set_state(S_CNG);

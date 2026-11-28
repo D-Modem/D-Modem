@@ -175,6 +175,10 @@ struct t30_config {
 	const struct t30_hdx_ops *v34;
 	s16 v34_poll;           /* calling: V.8 says we poll (t30_poll()
 				   after the DIS) */
+	s16 t38_v34;            /* T.38 (version 3 and later), with ECM:
+				   V.34 half-duplex over T.38 (T.38
+				   clause 10, t38_v34_create()) offered
+				   as v34 is on audio */
 	struct modem *modem;    /* the core's, for the V.34 modem (its S
 				   registers and settings; NULL: none) */
 	s16 no_t85;             /* with ECM, offer and use only MH and MR,

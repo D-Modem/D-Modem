@@ -255,6 +255,10 @@ struct dmodem_fax_config {
 	enum dmodem_t38_transport t38_transport;
 	int t38_rtp_pt;
 	uint32_t t38_rtp_ssrc;
+	/* V.34 half-duplex fax over T.38 (T.38 clause 10), with ECM and
+	   t38_version 3: offered (the answerer's v8-ansam, the caller's
+	   CM); the other end without it gets V.17 and the others */
+	int t38_v34;
 };
 
 struct dmodem_fax_status {
