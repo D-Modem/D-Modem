@@ -21,6 +21,11 @@
  *    refinement region a stripe) and halftone regions (with a pattern
  *    dictionary) for the dithered areas of the page.
  *
+ *    Both also have the amendments of the 2018 edition: the extended
+ *    generic template (Amendment 2) and the colour extension (Amendment
+ *    3: colour palette segments, and coloured text and generic
+ *    regions).
+ *
  */
 
 #include <algorithm>
@@ -32,6 +37,7 @@
 #include "jbig2.h"
 #include "reinit.h"
 #include "t4.h"
+#include "t45.h"
 
 namespace dsp {
 
@@ -48,7 +54,7 @@ enum {
 	SEG_REFINE_LOSSLESS = 43,
 	SEG_PAGE_INFO = 48, SEG_END_OF_PAGE = 49, SEG_END_OF_STRIPE = 50,
 	SEG_END_OF_FILE = 51, SEG_PROFILES = 52, SEG_TABLES = 53,
-	SEG_EXTENSION = 62,
+	SEG_COLOUR_PALETTE = 54, SEG_EXTENSION = 62,
 };
 
 /* combination operators (7.4.1.5) */
@@ -1897,6 +1903,8 @@ struct Segment {
 	/* a code table segment */
 	s16 has_table = 0;
 	HuffTable table;
+	/* the colours (0xRRGGBB) of a colour palette segment (CPEXCOLS) */
+	std::vector<u32> colours;
 	/* the auxiliary buffer of an intermediate region, and where it
 	   goes */
 	std::shared_ptr<Jbig2Bitmap> aux;
@@ -1919,6 +1927,7 @@ struct Jbig2State {
 struct RegionInfo {
 	s32 w = 0, h = 0, x = 0, y = 0;
 	s16 op = OP_OR;
+	s16 colext = 0;                 /* COLEXTFLAG (Amendment 3) */
 };
 
 /* parse a region segment information field from len octets at d */
@@ -1936,6 +1945,7 @@ static s16 region_parse(const unsigned char *d, size_t len, RegionInfo *ri)
 	ri->x = (s32)be32(d + 8);
 	ri->y = (s32)be32(d + 12);
 	ri->op = d[16] & 7;
+	ri->colext = (d[16] >> 3) & 1;
 	if (ri->op > OP_REPLACE)
 		return -1;
 	return 0;
@@ -1962,15 +1972,64 @@ static s16 page_grow(Jbig2Page *pg, PageState *ps, s64 rows)
 		return -1;
 	if (ps->default_pixel)
 		memset(b.px.data() + (size_t)b.h * b.w, 1, (size_t)(rows - b.h) * b.w);
+	if (!pg->colour.empty())
+		pg->colour.resize((size_t)rows * b.w, JBIG2_NO_COLOUR);
 	b.h = (s32)rows;
 	return 0;
 }
 
+/* the colour of a coloured region (Amendment 3): one colour for all
+   its pels (a generic region), or the colour of each symbol instance
+   (a text region; the instance positions are in the region) */
+struct RegionColour {
+	u32 fg = JBIG2_NO_COLOUR;
+	const std::vector<Jbig2Instance> *inst = nullptr;
+};
+
+/* draw the coloured region bm (ri.colext 1) on page pg: each pel of
+   value 1 sets the page pel to 1 and gives it its colour. The pels of
+   value 0 are transparent (6.2.7 and 6.4.12), so the external
+   combination operator has no effect. */
+static void colour_draw(Jbig2Page *pg, const Jbig2Bitmap &bm,
+			const RegionInfo &ri, const RegionColour &rc)
+{
+	Jbig2Bitmap &pb = pg->bitmap;
+	s64 x, y;
+	if (pg->colour.empty())
+		pg->colour.assign(pb.px.size(), JBIG2_NO_COLOUR);
+	auto paint = [&](s64 px, s64 py, u32 c) {
+		s64 qx = px + ri.x, qy = py + ri.y;
+		if (px < 0 || py < 0 || px >= bm.w || py >= bm.h ||
+		    qx < 0 || qy < 0 || qx >= pb.w || qy >= pb.h ||
+		    !bm.px[(size_t)py * bm.w + px])
+			return;
+		pb.px[(size_t)qy * pb.w + qx] = 1;
+		pg->colour[(size_t)qy * pb.w + qx] = c;
+	};
+	if (!rc.inst) {
+		for (y = 0; y < bm.h; y++)
+			for (x = 0; x < bm.w; x++)
+				paint(x, y, rc.fg);
+		return;
+	}
+	/* the instances in their order: a later one is on top */
+	for (const Jbig2Instance &i : *rc.inst) {
+		s64 x0 = std::max<s64>(0, i.x), y0 = std::max<s64>(0, i.y);
+		s64 x1 = std::min<s64>(bm.w, (s64)i.x + i.bm->w);
+		s64 y1 = std::min<s64>(bm.h, (s64)i.y + i.bm->h);
+		for (y = y0; y < y1; y++)
+			for (x = x0; x < x1; x++)
+				if (i.bm->px[(size_t)(y - i.y) * i.bm->w + (x - i.x)])
+					paint(x, y, i.colour);
+	}
+}
+
 /* the end of decoding a region segment: keep its bitmap as an auxiliary
-   buffer (intermediate), or draw it on its page */
+   buffer (intermediate), or draw it on its page (with its colour rc if
+   it is coloured) */
 static s16 region_done(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		       Segment &s, const RegionInfo &ri, Jbig2Bitmap *bm,
-		       s16 intermediate)
+		       s16 intermediate, const RegionColour *rc = nullptr)
 {
 	Jbig2Page *pg;
 	if (intermediate) {
@@ -1982,9 +2041,40 @@ static s16 region_done(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		return -1;
 	if (page_grow(pg, &st->page_state[s.page], (s64)ri.y + bm->h) < 0)
 		return -1;
-	compose(&pg->bitmap, *bm, ri.x, ri.y, ri.op);
+	if (rc)
+		colour_draw(pg, *bm, ri, *rc);
+	else
+		compose(&pg->bitmap, *bm, ri.x, ri.y, ri.op);
 	return 0;
 }
+
+/* the default colour set CPDEFCOLS (Amendment 3, Table 30) */
+static const u32 default_colours[32] = {
+	0x000000, 0x808080, 0xc0c0c0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff,
+	0xffff00, 0x00ffff, 0xff00ff, 0x800000, 0x008000, 0x000080, 0x808000,
+	0x008080, 0x800080, 0xffa500, 0xcccc00, 0x990000, 0x00cc00, 0x009900,
+	0xcccc00, 0x999900, 0x660000, 0x0000cc, 0x000099, 0xcc00cc, 0x990099,
+	0x00cccc, 0x009999, 0x666666, 0x999999
+};
+
+/* the RGB value (0xRRGGBB) of a colour of ncomp components of complen
+   octets each (the most significant octet of each is used): one
+   component is a gray level, three or more are R, G and B (the colour
+   space is not used) */
+static u32 to_rgb(const u32 *c, s16 ncomp, s16 complen)
+{
+	u32 sh = 8 * (u32)(complen - 1), r, g, b;
+	r = (c[0] >> sh) & 0xff;
+	g = ncomp >= 3 ? (c[1] >> sh) & 0xff : r;
+	b = ncomp >= 3 ? (c[2] >> sh) & 0xff : r;
+	return r << 16 | g << 8 | b;
+}
+
+/* the colours of a coloured region (GBCOLS, SBCOLS): the default
+   colour set, then the colours of the colour palette segments that s
+   refers to, in the order that it refers to them */
+static void region_colours(Jbig2State *st, const Segment &s,
+			   std::vector<u32> *cols);
 
 /* the segments that s refers to, of type type (in the order referred
    to) */
@@ -1998,6 +2088,49 @@ static std::vector<Segment *> referred(Jbig2State *st, const Segment &s,
 			v.push_back(&it->second);
 	}
 	return v;
+}
+
+/* the colours of a coloured region; see above */
+static void region_colours(Jbig2State *st, const Segment &s,
+			   std::vector<u32> *cols)
+{
+	cols->assign(default_colours, default_colours + 32);
+	for (Segment *c : referred(st, s, SEG_COLOUR_PALETTE))
+		cols->insert(cols->end(), c->colours.begin(), c->colours.end());
+}
+
+/* decode a colour palette segment (7.4.16): its colours to s.colours */
+static s16 seg_palette(Segment &s, const unsigned char *d, size_t len)
+{
+	size_t pos = 0;
+	s16 ncomp, complen, i;
+	u32 nvals, k;
+	/* the flags: bit 0 tells that one more octet of flags follows */
+	do {
+		if (pos >= len)
+			return -1;
+	} while (d[pos++] & 1);
+	if (len < pos + 6)
+		return -1;
+	ncomp = d[pos];
+	complen = d[pos + 1];
+	nvals = be32(d + pos + 2);
+	pos += 6;
+	if (ncomp < 1 || (complen != 1 && complen != 2 && complen != 4) ||
+	    (u64)nvals * ncomp * complen > len - pos)
+		return -1;
+	s.colours.clear();
+	for (k = 0; k < nvals; k++) {
+		u32 c[255];
+		for (i = 0; i < ncomp; i++) {
+			u32 v = 0;
+			for (s16 j = 0; j < complen; j++)
+				v = v << 8 | d[pos++];
+			c[i] = v;
+		}
+		s.colours.push_back(to_rgb(c, ncomp, complen));
+	}
+	return 0;
 }
 
 /* the next custom table of s (from the tables segments it refers to) */
@@ -2099,6 +2232,38 @@ static s16 earlier_dicts(Jbig2State *st, const Segment &s,
 	return !syms->empty() && syms->size() <= MAX_SYMBOLS;
 }
 
+/* the colour palette IDs of the colour section of a text region
+   (6.4.12.2): T.45 data of len octets at d with ninst values, to the
+   colour of each instance (cols). The IDs index SBCOLS. */
+static s16 text_colours(Jbig2State *st, const Segment &s,
+			const unsigned char *d, size_t len, u32 ninst,
+			std::vector<u32> *cols)
+{
+	T45Values v;
+	std::vector<u32> sbcols;
+	size_t i;
+	if (t45_decode(d, len, &v, nullptr, ninst) < 0 || v.count() != ninst)
+		return -1;
+	cols->clear();
+	if (v.ncomp == 1) {
+		region_colours(st, s, &sbcols);
+		for (i = 0; i < ninst; i++) {
+			if (v.vals[i] >= sbcols.size())
+				return -1;
+			cols->push_back(sbcols[v.vals[i]]);
+		}
+		return 0;
+	}
+	/* NCOMP must be 1. The T.88 sample software (Annex K, conformance
+	   stream TT8) codes the RGB values of the instances (NCOMP 3) in
+	   the place of palette IDs: use them as colours */
+	if (v.ncomp < 3)
+		return -1;
+	for (i = 0; i < ninst; i++)
+		cols->push_back(to_rgb(&v.vals[i * v.ncomp], v.ncomp, v.complen));
+	return 0;
+}
+
 /* decode a text region segment (7.4.3) */
 static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		    Segment &s, const unsigned char *d, size_t len, s64 *budget)
@@ -2110,6 +2275,7 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	std::vector<Sym> syms;
 	std::vector<Segment *> tabs = referred(st, s, SEG_TABLES);
 	std::vector<Jbig2Instance> inst;
+	std::vector<u32> sbfgcol;
 	HuffTable symcodes;
 	Jbig2Bitmap bm;
 	MqDec m;
@@ -2150,6 +2316,21 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		return -1;
 	p.ninst = be32(d + pos);
 	pos += 4;
+	if (ri.colext) {
+		/* the colour section (6.4.12) is at the end of the data:
+		   SBCOLSECTSIZE (its size with this field) is the last 4
+		   octets */
+		u32 csz;
+		if (len < pos + 4)
+			return -1;
+		csz = be32(d + len - 4);
+		if (csz < 4 || csz > len - pos)
+			return -1;
+		if (text_colours(st, s, d + len - csz, csz - 4, p.ninst,
+				 &sbfgcol) < 0)
+			return -1;
+		len -= csz;
+	}
 	for (Segment *dd : referred(st, s, SEG_SYMBOL_DICT))
 		syms.insert(syms.end(), dd->syms.begin(), dd->syms.end());
 	if (syms.size() > MAX_SYMBOLS)
@@ -2206,17 +2387,30 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		if (pass > 0 || !s.refs.empty() || !earlier_dicts(st, s, &syms))
 			return -1;
 	}
+	if (ri.colext) {
+		if (inst.size() != sbfgcol.size())
+			return -1;
+		for (size_t i = 0; i < inst.size(); i++)
+			inst[i].colour = sbfgcol[i];
+	}
 	if (s.type != SEG_TEXT_INTERMEDIATE) {
 		Jbig2Page *pg = page_of(pages, s.page);
+		RegionColour rc;
+		s16 r;
 		if (!pg)
 			return -1;
+		rc.inst = &inst;
+		r = region_done(st, pages, s, ri, &bm, 0,
+				ri.colext ? &rc : nullptr);
 		for (auto &i : inst) {
 			i.x += ri.x;
 			i.y += ri.y;
 			pg->instances.push_back(i);
 		}
+		return r;
 	}
-	return region_done(st, pages, s, ri, &bm, s.type == SEG_TEXT_INTERMEDIATE);
+	/* (an intermediate region keeps no colour) */
+	return region_done(st, pages, s, ri, &bm, 1);
 }
 
 /* decode a pattern dictionary segment (7.4.4) */
@@ -2271,6 +2465,7 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		       Segment &s, const unsigned char *d, size_t len, s32 rows)
 {
 	RegionInfo ri;
+	RegionColour rc;
 	GenParams p;
 	Jbig2Bitmap bm;
 	Jbig2Page *pg;
@@ -2278,6 +2473,19 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	s16 i;
 	if (region_parse(d, len, &ri) < 0 || len < 18)
 		return -1;
+	if (ri.colext) {
+		/* GBFGCOLID (6.2.7): the last 4 octets */
+		std::vector<u32> gbcols;
+		u32 id;
+		if (len < pos + 4)
+			return -1;
+		id = be32(d + len - 4);
+		len -= 4;
+		region_colours(st, s, &gbcols);
+		if (id >= gbcols.size())
+			return -1;
+		rc.fg = gbcols[id];
+	}
 	if (rows >= 0 && rows < ri.h)
 		ri.h = rows;
 	p.mmr = d[17] & 1;
@@ -2307,7 +2515,8 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	if (s.type != SEG_GENERIC_INTERMEDIATE && (pg = page_of(pages, s.page)))
 		pg->text_only = 0;
 	return region_done(st, pages, s, ri, &bm,
-			   s.type == SEG_GENERIC_INTERMEDIATE);
+			   s.type == SEG_GENERIC_INTERMEDIATE,
+			   ri.colext ? &rc : nullptr);
 }
 
 /* decode a generic refinement region segment (7.4.7) */
@@ -2377,6 +2586,7 @@ static s16 seg_page(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	pg.xres = be32(d + 8);
 	pg.yres = be32(d + 12);
 	ps.default_pixel = (d[16] >> 2) & 1;
+	pg.coloured = (d[16] >> 7) & 1;
 	striping = be16(d + 17);
 	if (h == 0xffffffff) {
 		ps.unknown_height = 1;
@@ -2433,6 +2643,8 @@ static s16 seg_decode(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		    ps->end_row + 1 < pg->bitmap.h) {
 			pg->bitmap.h = ps->end_row + 1;
 			pg->bitmap.px.resize((size_t)pg->bitmap.h * pg->bitmap.w);
+			if (!pg->colour.empty())
+				pg->colour.resize(pg->bitmap.px.size());
 		}
 		pg->done = 1;
 		return 0;
@@ -2451,6 +2663,8 @@ static s16 seg_decode(Jbig2State *st, std::vector<Jbig2Page> &pages,
 			return -1;
 		s.has_table = 1;
 		return 0;
+	case SEG_COLOUR_PALETTE:
+		return seg_palette(s, d, len);
 	default:
 		return 0;               /* profiles, extensions, ... */
 	}
@@ -2514,10 +2728,33 @@ static s16 unknown_length(const unsigned char *d, size_t len, u32 *dlen,
 			if (r > 0x7fffffff)
 				return -1;
 			*rows = (s32)r;
-			*dlen = (u32)(i + 6);
-			return 0;
+			/* a coloured region: GBFGCOLID follows */
+			*dlen = (u32)(i + 6 + ((d[16] & 8) ? 4 : 0));
+			return *dlen <= len ? 0 : -1;
 		}
 	return -1;
+}
+
+/* the page as RGB; see jbig2.h */
+void jbig2_page_rgb(const Jbig2Page &pg, std::vector<unsigned char> *rgb)
+{
+	const Jbig2Bitmap &b = pg.bitmap;
+	const s16 col = pg.colour.size() == b.px.size();
+	rgb->resize(b.px.size() * 3);
+	for (size_t i = 0; i < b.px.size(); i++) {
+		u32 c = b.px[i] ? 0x000000 : 0xffffff;
+		if (col && pg.colour[i] != JBIG2_NO_COLOUR)
+			c = pg.colour[i];
+		(*rgb)[3 * i] = (unsigned char)(c >> 16);
+		(*rgb)[3 * i + 1] = (unsigned char)(c >> 8);
+		(*rgb)[3 * i + 2] = (unsigned char)c;
+	}
+}
+
+/* a colour of the default colour set; see jbig2.h */
+u32 jbig2_default_colour(u32 i)
+{
+	return i < 32 ? default_colours[i] : JBIG2_NO_COLOUR;
 }
 
 /* a decoder with no segments and no pages; see jbig2.h */
@@ -2633,15 +2870,20 @@ static void put_segment(std::vector<unsigned char> *o, u32 *number,
 	o->insert(o->end(), data.begin(), data.end());
 }
 
-/* append a region segment information field (7.4.1) */
+/* the region segment flags of a coloured region (7.4.1.5): COLEXTFLAG,
+   and the operator REPLACE that Amendment 3 requires */
+#define REGION_COLOURED  (8 | OP_REPLACE)
+
+/* append a region segment information field (7.4.1), with the region
+   segment flags flags */
 static void put_region(std::vector<unsigned char> *o, s32 w, s32 h, s32 x,
-		       s32 y)
+		       s32 y, unsigned char flags = OP_OR)
 {
 	put32(o, (u32)w);
 	put32(o, (u32)h);
 	put32(o, (u32)x);
 	put32(o, (u32)y);
-	o->push_back(OP_OR);
+	o->push_back(flags);
 }
 
 /* Huffman code lengths (up to maxlen bits) for the symbols that have a
@@ -2927,6 +3169,7 @@ static void put_dict(const std::vector<std::shared_ptr<Jbig2Bitmap>> &syms,
 struct TextInst {
 	s32 s, t, strip;
 	u32 sym;
+	u32 col;                        /* its colour palette ID */
 	size_t order;
 	s16 ri;
 	const Jbig2Bitmap *bm;
@@ -2951,10 +3194,12 @@ static void inst_refine(const TextInst &t, const Jbig2Bitmap &ref,
 
 /* the data part of a text region segment for instances ins of region
    (0, top) w by rows, with the dictionary symbols syms; with refinement
-   (SBREFINE) if refine is 1 */
+   (SBREFINE) if refine is 1; coloured (COLEXTFLAG 1, with the colour
+   section of 6.4.12) if colour is 1 */
 static void put_text(std::vector<TextInst> &ins, s32 w, s32 rows, s32 top,
 		     const std::vector<std::shared_ptr<Jbig2Bitmap>> &syms,
-		     s16 huff, s16 refine, std::vector<unsigned char> *o)
+		     s16 huff, s16 refine, s16 colour,
+		     std::vector<unsigned char> *o)
 {
 	const s32 strips = 4;
 	u32 nsyms = (u32)syms.size(), codelen = log2up(nsyms);
@@ -2970,7 +3215,7 @@ static void put_text(std::vector<TextInst> &ins, s32 w, s32 rows, s32 top,
 	for (auto &t : ins)
 		k0 = std::min(k0, t.strip);
 	v0 = std::max(1, 1 - k0);       /* initial STRIPT: -v0 strips */
-	put_region(o, w, rows, 0, top);
+	put_region(o, w, rows, 0, top, colour ? REGION_COLOURED : OP_OR);
 	/* LOGSBSTRIPS 2, BOTTOMLEFT, OR, SBRTEMPLATE 0 */
 	put16(o, (u16)(huff | refine << 1 | 2 << 2));
 	if (huff)               /* B.6, B.8, B.11; B.15 for refinement */
@@ -3079,16 +3324,38 @@ static void put_text(std::vector<TextInst> &ins, s32 w, s32 rows, s32 top,
 		}
 		e.flush(o);
 	}
+	if (colour) {
+		/* the colour section: the palette ID of each instance (T.45,
+		   NCOMP 1, COMPLEN 1), then SBCOLSECTSIZE */
+		T45Values v;
+		std::vector<unsigned char> cs;
+		v.ncomp = 1;
+		v.complen = 1;
+		for (auto &t : ins)
+			v.vals.push_back(t.col);
+		t45_encode(v, &cs);
+		o->insert(o->end(), cs.begin(), cs.end());
+		put32(o, (u32)cs.size() + 4);
+	}
 }
 
+/* the nominal AT pels of the extended template (Table 5) */
+static const s8 ext_at[12][2] = {
+	{-2, 0}, {0, -2}, {-2, -1}, {-1, -2}, {1, -2}, {2, -1},
+	{-3, 0}, {-4, 0}, {2, -2}, {3, -1}, {-2, -2}, {-3, -1}
+};
+
 /* the data part of a generic region segment for the stripe rows of bm
-   from top */
+   from top: MMR, or arithmetic coding with GBTEMPLATE 2 or (ext 1) the
+   extended template. If col is not JBIG2_NO_COLOUR, the region is
+   coloured, with GBFGCOLID col. */
 static s16 put_generic(const Jbig2Bitmap &bm, s32 top, s32 rows, s16 mmr,
-		       std::vector<unsigned char> *o)
+		       s16 ext, u32 col, std::vector<unsigned char> *o)
 {
 	Jbig2Bitmap part;
 	crop(bm, 0, top, bm.w, rows, &part);
-	put_region(o, bm.w, rows, 0, top);
+	put_region(o, bm.w, rows, 0, top,
+		   col != JBIG2_NO_COLOUR ? REGION_COLOURED : OP_OR);
 	if (mmr) {
 		std::vector<unsigned char> bits, data;
 		if (bm.w > 32000)
@@ -3097,6 +3364,22 @@ static s16 put_generic(const Jbig2Bitmap &bm, s32 top, s32 rows, s16 mmr,
 		pack(part, &bits);
 		t4_mmr_encode(bits.data(), part.w, part.h, 0, &data);
 		o->insert(o->end(), data.begin(), data.end());
+	} else if (ext) {
+		MqEnc e;
+		std::vector<MqCx> cx;
+		GenParams gp;
+		gp.tmpl = 0;
+		gp.ext = 1;
+		o->push_back(0x10);     /* GBTEMPLATE 0, EXTTEMPLATE, no TPGD */
+		for (s16 i = 0; i < 12; i++) {
+			gp.atx[i] = ext_at[i][0];
+			gp.aty[i] = ext_at[i][1];
+			o->push_back((unsigned char)ext_at[i][0]);
+			o->push_back((unsigned char)ext_at[i][1]);
+		}
+		e.init();
+		generic_encode(&e, &cx, gp, part);
+		e.flush(o);
 	} else {
 		MqEnc e;
 		std::vector<MqCx> cx;
@@ -3111,6 +3394,8 @@ static s16 put_generic(const Jbig2Bitmap &bm, s32 top, s32 rows, s16 mmr,
 		generic_encode(&e, &cx, gp, part);
 		e.flush(o);
 	}
+	if (col != JBIG2_NO_COLOUR)
+		put32(o, col);  /* GBFGCOLID */
 	return 0;
 }
 
@@ -3503,6 +3788,38 @@ void jbig2_find_halftone(const Jbig2Bitmap &bm, s32 cell,
 	*areas = found;
 }
 
+/* the colour of a part that has pels of more than one colour */
+#define MIXED_COLOURS  0xfffffffeu
+
+/* the palette ID (GBCOLS, SBCOLS) of each pel of value 1 of bm, from
+   its colour in cols, to ids (0 for the pels of value 0): the default
+   colours (0 to 31), then the colours of extra (32 and up, in the order
+   of the pels). Returns -1 if there are more than 224 extra colours
+   (an ID must fit in one octet of T.45 data). */
+static s16 colour_ids(const Jbig2Bitmap &bm, const std::vector<u32> &cols,
+		      std::vector<unsigned char> *ids, std::vector<u32> *extra)
+{
+	std::unordered_map<u32, u32> index;
+	ids->assign(bm.px.size(), 0);
+	extra->clear();
+	for (u32 i = 32; i-- > 0;)
+		index[default_colours[i]] = i;  /* the first of two the same */
+	for (size_t i = 0; i < bm.px.size(); i++) {
+		u32 c = cols[i] & 0xffffff;
+		if (!bm.px[i])
+			continue;
+		auto it = index.find(c);
+		if (it == index.end()) {
+			if (extra->size() >= 224)
+				return -1;
+			it = index.emplace(c, 32 + (u32)extra->size()).first;
+			extra->push_back(c);
+		}
+		(*ids)[i] = (unsigned char)it->second;
+	}
+	return 0;
+}
+
 /* encode a page; see jbig2.h */
 s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 		 std::vector<unsigned char> *out,
@@ -3516,7 +3833,13 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 	std::vector<u32> cls, rank, refs;
 	std::vector<Jbig2Area> areas;
 	std::vector<HalfArea> half;
-	Jbig2Bitmap masked;
+	/* a coloured page: the palette ID of each pel of value 1, the
+	   colours of the colour palette segment, the colour of each part,
+	   and the pels that no text region draws (the parts of more than
+	   one colour) */
+	std::vector<unsigned char> pel_col;
+	std::vector<u32> extra, part_col, pal_refs;
+	Jbig2Bitmap masked, residue, one;
 	const Jbig2Bitmap *src = &bm;
 	const s16 shared = opt.text && opt.dict && !opt.dict->syms.empty();
 	const s16 refine = opt.text ? opt.refine : 0;
@@ -3535,6 +3858,13 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 		return -1;
 	stripe = opt.stripe > 0 ? opt.stripe : (bm.h + 1) / 2;
 	stripe = std::max<s32>(1, std::min<s32>(stripe, 0x7fff));
+	if (opt.colour) {
+		if (opt.colour->size() != bm.px.size() || refine == 2 ||
+		    opt.halftone || !opt.halftone_areas.empty())
+			return -1;
+		if (colour_ids(bm, *opt.colour, &pel_col, &extra) < 0)
+			return -1;
+	}
 
 	/* the halftone areas: coded as halftone regions, and not as
 	   symbols or generic regions */
@@ -3568,7 +3898,8 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 
 	if (opt.file) {
 		out->insert(out->end(), file_id, file_id + 8);
-		out->push_back(0x01);   /* sequential, the pages known */
+		/* sequential, the pages known; coloured regions (D.4.2) */
+		out->push_back(opt.colour ? 0x09 : 0x01);
 		put32(out, 1);
 	}
 	/* the page information segment (7.4.8): eventually lossless,
@@ -3577,9 +3908,26 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 	put32(&d, (u32)bm.h);
 	put32(&d, opt.xres);
 	put32(&d, opt.yres);
-	d.push_back((unsigned char)(lossless | (refine == 2 ? 0x22 : 0)));
+	d.push_back((unsigned char)(lossless | (refine == 2 ? 0x22 : 0) |
+				    (opt.colour ? 0x80 : 0)));
 	put16(&d, (u16)(0x8000 | stripe));
 	put_segment(out, &number, SEG_PAGE_INFO, 1, {}, d);
+	if (!extra.empty()) {
+		/* the colour palette segment (7.4.16): RGB, 3 components of
+		   1 octet */
+		d.clear();
+		d.push_back(0);
+		d.push_back(3);
+		d.push_back(1);
+		put32(&d, (u32)extra.size());
+		for (u32 c : extra) {
+			d.push_back((unsigned char)(c >> 16));
+			d.push_back((unsigned char)(c >> 8));
+			d.push_back((unsigned char)c);
+		}
+		pal_refs.push_back(number);
+		put_segment(out, &number, SEG_COLOUR_PALETTE, 1, {}, d);
+	}
 
 	if (opt.text) {
 		std::vector<u32> order;
@@ -3592,6 +3940,33 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 		}
 		match_syms(found, lossy ? (opt.match ? opt.match : 60) : 0, &cls,
 			   &reps);
+		if (opt.colour) {
+			/* the colour of each part; the parts of more than one
+			   colour go to the generic regions */
+			if (residue.init(bm.w, bm.h, 0) < 0)
+				return -1;
+			for (const Part &p : parts) {
+				const Jbig2Bitmap &f = *found[p.sym];
+				u32 c = JBIG2_NO_COLOUR;
+				for (s32 y = 0; y < f.h; y++)
+					for (s32 x = 0; x < f.w; x++) {
+						size_t i = (size_t)(p.y + y) * bm.w + p.x + x;
+						if (!f.px[(size_t)y * f.w + x])
+							continue;
+						if (c == JBIG2_NO_COLOUR)
+							c = pel_col[i];
+						else if (c != pel_col[i])
+							c = MIXED_COLOURS;
+					}
+				if (c == MIXED_COLOURS)
+					for (s32 y = 0; y < f.h; y++)
+						for (s32 x = 0; x < f.w; x++)
+							if (f.px[(size_t)y * f.w + x])
+								residue.px[(size_t)(p.y + y) * bm.w +
+									   p.x + x] = 1;
+				part_col.push_back(c);
+			}
+		}
 		if (reps.size() > MAX_SYMBOLS)
 			return -1;
 		/* the page's own symbols in dictionary order: by height,
@@ -3618,6 +3993,9 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 			refs.push_back(number);
 			put_segment(out, &number, SEG_SYMBOL_DICT, 1, {}, d);
 		}
+		refs.insert(refs.end(), pal_refs.begin(), pal_refs.end());
+	} else if (opt.colour) {
+		residue = bm;
 	}
 	for (top = 0; top < bm.h; top += stripe) {
 		s32 rows = std::min(stripe, bm.h - top);
@@ -3647,6 +4025,9 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 				const Jbig2Bitmap *r = syms[sym].get();
 				TextInst ti;
 				s32 x = p.x, y = p.y;
+				if (opt.colour && part_col[i] == MIXED_COLOURS)
+					continue;       /* in the generic regions */
+				ti.col = opt.colour ? part_col[i] : 0;
 				ti.ri = 0;
 				ti.bm = r;
 				if (r != f) {
@@ -3679,7 +4060,8 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 				MqEnc e;
 				std::vector<MqCx> cx;
 				u32 tseg = number;
-				put_text(ins, bm.w, rows, top, syms, opt.huffman, 0, &d);
+				put_text(ins, bm.w, rows, top, syms, opt.huffman, 0, 0,
+					 &d);
 				put_segment(out, &number, SEG_TEXT_INTERMEDIATE, 1, refs, d);
 				lossy_bm.init(bm.w, rows, 0);
 				for (auto &t : ins)
@@ -3702,11 +4084,15 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 				put_segment(out, &number, SEG_REFINE, 1, {tseg}, d);
 			} else {
 				put_text(ins, bm.w, rows, top, syms, opt.huffman,
-					 refine == 1, &d);
+					 refine == 1, opt.colour != nullptr, &d);
 				put_segment(out, &number, SEG_TEXT, 1, refs, d);
 				if (instances)
 					for (auto &t : ins) {
 						Jbig2Instance j;
+						if (opt.colour)
+							j.colour = t.col < 32
+								? default_colours[t.col]
+								: extra[t.col - 32];
 						j.bm = t.ri ? found[parts[t.order].sym]
 							    : syms[t.sym];
 						j.x = t.s;
@@ -3714,10 +4100,39 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 						instances->push_back(j);
 					}
 			}
-		} else {
-			if (put_generic(*src, top, rows, opt.huffman, &d) < 0)
+		} else if (!opt.colour) {
+			if (put_generic(*src, top, rows, opt.huffman,
+					opt.ext_template, JBIG2_NO_COLOUR, &d) < 0)
 				return -1;
 			put_segment(out, &number, SEG_GENERIC, 1, {}, d);
+		}
+		if (opt.colour) {
+			/* the pels of residue in this stripe: a coloured
+			   generic region for each colour */
+			std::vector<unsigned char> used(256, 0);
+			for (s32 y = top; y < top + rows; y++)
+				for (s32 x = 0; x < bm.w; x++) {
+					size_t i = (size_t)y * bm.w + x;
+					if (residue.px[i])
+						used[pel_col[i]] = 1;
+				}
+			for (u32 c = 0; c < 256; c++) {
+				if (!used[c])
+					continue;
+				if (one.px.empty() && one.init(bm.w, bm.h, 0) < 0)
+					return -1;
+				/* (each colour sets all the pels of the stripe) */
+				for (s32 y = top; y < top + rows; y++)
+					for (s32 x = 0; x < bm.w; x++) {
+						size_t i = (size_t)y * bm.w + x;
+						one.px[i] = residue.px[i] && pel_col[i] == c;
+					}
+				d.clear();
+				if (put_generic(one, top, rows, opt.huffman,
+						opt.ext_template, c, &d) < 0)
+					return -1;
+				put_segment(out, &number, SEG_GENERIC, 1, pal_refs, d);
+			}
 		}
 		d.clear();
 		put32(&d, (u32)(top + rows - 1));

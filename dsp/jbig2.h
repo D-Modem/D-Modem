@@ -42,11 +42,17 @@ struct Jbig2Bitmap {
 	}
 };
 
+/* the colour value of a pel that no coloured region drew (T.88
+   Amendment 3: the background of a coloured region is transparent) */
+#define JBIG2_NO_COLOUR 0xffffffffu
+
 /* a symbol that a text region drew: the page position of the top left
-   pel of its bitmap, and the bitmap */
+   pel of its bitmap, the bitmap, and its colour (0xRRGGBB) if its text
+   region is coloured (COLEXTFLAG 1), or JBIG2_NO_COLOUR */
 struct Jbig2Instance {
 	s32 x = 0, y = 0;
 	std::shared_ptr<const Jbig2Bitmap> bm;
+	u32 colour = JBIG2_NO_COLOUR;
 };
 
 /* a decoded page */
@@ -59,7 +65,24 @@ struct Jbig2Page {
 	/* the symbol instances of its immediate text regions, in the order
 	   that they were decoded (T.44 B.5.2 colour tags) */
 	std::vector<Jbig2Instance> instances;
+	/* the page flag "page might contain coloured segment" (7.4.8.5,
+	   bit 7) */
+	s16 coloured = 0;
+	/* the colour (0xRRGGBB) of each pel that a coloured region (text or
+	   generic, COLEXTFLAG 1) drew, a row after another; JBIG2_NO_COLOUR
+	   for the other pels. Empty if no coloured region drew on the
+	   page. */
+	std::vector<u32> colour;
 };
+
+/* the page pg as RGB, 3 octets a pel, a row after another: the colour
+   of each coloured pel, black for the other pels of value 1, white for
+   the other pels of value 0 */
+void jbig2_page_rgb(const Jbig2Page &pg, std::vector<unsigned char> *rgb);
+
+/* the default colour set of T.88 Amendment 3 (CPDEFCOLS, Table 30):
+   colour i (0 to 31) as 0xRRGGBB */
+u32 jbig2_default_colour(u32 i);
 
 struct Jbig2State;
 
@@ -146,6 +169,20 @@ struct Jbig2EncOptions {
 	std::vector<Jbig2Area> halftone_areas;
 	/* the halftone cell size in pels, 2 to 16; 0: 4 */
 	s32 cell = 0;
+	/* 1: the generic regions that have arithmetic coding use the
+	   extended template (GBTEMPLATE 0, EXTTEMPLATE 1, T.88 Amendment 2)
+	   with the nominal AT pels of Table 5; 0: GBTEMPLATE 2 */
+	s16 ext_template = 0;
+	/* if not NULL: the colour (0xRRGGBB) of each pel of the page, a row
+	   after another (only the colour of the pels of value 1 has an
+	   effect). The page is then coloured (T.88 Amendment 3): each text
+	   region and each generic region has COLEXTFLAG 1. A part of one
+	   colour is a symbol instance of that colour. The pels of parts of
+	   more than one colour go in generic regions, one for each colour
+	   in each stripe. Colours that are not in the default colour set go
+	   in a colour palette segment. At most 224 such colours, refine 0
+	   or 1, and no halftone regions. */
+	const std::vector<u32> *colour = nullptr;
 };
 
 /* find the halftone (dithered) areas of bm, on a grid of cell pels

@@ -1040,3 +1040,203 @@ TEST(Jbig2, SampleSoftwareFaults)
 		EXPECT_TRUE(d.pages[0].bitmap.px == bm.px) << huff;
 	}
 }
+
+/* the extended template in the encoder: each generic region has
+   EXTTEMPLATE and the 12 nominal AT pels, and the page decodes */
+TEST(Jbig2, EncoderExtendedTemplate)
+{
+	Jbig2Bitmap bm = stroke_page(90, 50, 4, 1);
+	Jbig2EncOptions o;
+	Bytes out;
+	o.text = 0;
+	o.file = 0;
+	o.ext_template = 1;
+	ASSERT_EQ(jbig2_encode(bm, o, &out), 0);
+	size_t n = 0;
+	for (auto &sg : segments_of(out))
+		if (sg.first[4] == 38) {
+			ASSERT_GE(sg.second.size(), 42u);
+			EXPECT_EQ(sg.second[17], 0x10);
+			EXPECT_EQ((signed char)sg.second[18], -2);
+			EXPECT_EQ((signed char)sg.second[41], -1);
+			n++;
+		}
+	EXPECT_EQ(n, 2u);
+	Jbig2Decoder d;
+	ASSERT_EQ(d.decode(out.data(), out.size()), 0);
+	ASSERT_EQ(d.pages.size(), 1u);
+	EXPECT_TRUE(d.pages[0].bitmap.px == bm.px);
+}
+
+/* a page of text_page() with a colour for each pel: a colour for each
+   band of 30 columns (default colours and colours that are not), and
+   for each mark of the frame (column 0) a colour of its own row, so
+   that the frame is one part of more than one colour */
+static std::vector<u32> colour_page(const Jbig2Bitmap &bm)
+{
+	static const u32 band[5] = {0x000000, 0xff0000, 0x123456, 0x00cc00,
+				    0xabcdef};
+	std::vector<u32> c(bm.px.size());
+	for (s32 y = 0; y < bm.h; y++)
+		for (s32 x = 0; x < bm.w; x++)
+			c[(size_t)y * bm.w + x] = x == 0 ? (y & 1 ? 0x0000ff : 0x777777)
+					       : band[(x / 30) % 5];
+	return c;
+}
+
+/* the colour extension (Amendment 3) in the encoder and the decoder:
+   each pel of value 1 has its colour on the decoded page, the symbol
+   instances have the colour of their part, and the pels of value 0
+   have no colour */
+TEST(Jbig2, ColourRoundTrip)
+{
+	Jbig2Bitmap bm = text_page(200, 90, 5);
+	std::vector<u32> col = colour_page(bm);
+	for (s16 text = 0; text <= 1; text++)
+		for (s16 huff = 0; huff <= 1; huff++)
+			for (s16 refine = 0; refine <= 1; refine++) {
+				Jbig2EncOptions o;
+				Bytes out;
+				std::vector<Jbig2Instance> ins;
+				o.text = text;
+				o.huffman = huff;
+				o.refine = refine;
+				o.ext_template = !huff;
+				o.colour = &col;
+				ASSERT_EQ(jbig2_encode(bm, o, &out, &ins), 0);
+				EXPECT_EQ(out[8], 0x09);        /* D.4.2 bit 3 */
+				Jbig2Decoder d;
+				ASSERT_EQ(d.decode(out.data(), out.size()), 0)
+					<< text << huff << refine;
+				ASSERT_EQ(d.pages.size(), 1u);
+				const Jbig2Page &pg = d.pages[0];
+				EXPECT_EQ(pg.coloured, 1);
+				EXPECT_TRUE(pg.bitmap.px == bm.px) << text << huff << refine;
+				ASSERT_EQ(pg.colour.size(), bm.px.size());
+				size_t bad = 0;
+				for (size_t i = 0; i < bm.px.size(); i++)
+					bad += bm.px[i] ? pg.colour[i] != col[i]
+							: pg.colour[i] != JBIG2_NO_COLOUR;
+				EXPECT_EQ(bad, 0u) << text << huff << refine;
+				ASSERT_EQ(pg.instances.size(), ins.size());
+				for (size_t i = 0; i < ins.size(); i++) {
+					EXPECT_EQ(pg.instances[i].colour, ins[i].colour);
+					EXPECT_EQ(pg.instances[i].colour,
+						  col[(size_t)ins[i].y * bm.w + ins[i].x +
+						      (ins[i].bm->px[0] ? 0 : 1)]);
+				}
+				std::vector<unsigned char> rgb;
+				jbig2_page_rgb(pg, &rgb);
+				ASSERT_EQ(rgb.size(), 3 * bm.px.size());
+				EXPECT_EQ(rgb[0], 0x77);        /* the frame */
+				EXPECT_EQ(rgb[3 * 1], 0xff);    /* white */
+			}
+	/* not with refine 2 or halftone regions */
+	Jbig2EncOptions o;
+	Bytes out;
+	o.colour = &col;
+	o.refine = 2;
+	EXPECT_EQ(jbig2_encode(bm, o, &out), -1);
+	o.refine = 0;
+	o.halftone = 1;
+	EXPECT_EQ(jbig2_encode(bm, o, &out), -1);
+}
+
+/* a coloured generic region of the T.88 text: GBFGCOLID at the end,
+   an index of the default colours or of the colour palette segments
+   that the region refers to (in their order). The background is
+   transparent, and a region that is not coloured draws as before. */
+TEST(Jbig2, ColourPalette)
+{
+	Jbig2Bitmap bm = stroke_page(40, 20, 6, 0);
+	Bytes none, page = {0, 0, 0, 40, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0,
+			    0x80, 0, 0};
+	/* two palette segments: 2 colours of 16 bits, 1 gray of 8 bits */
+	Bytes pal1 = {0x02, 3, 2, 0, 0, 0, 2, 0x11, 0x99, 0x22, 0x99,
+		      0x33, 0x99, 0x44, 0, 0x55, 0, 0x66, 0};
+	Bytes pal2 = {0x00, 1, 1, 0, 0, 0, 1, 0x80};
+	for (u32 id : {4u, 32u, 33u, 34u, 35u}) {
+		Bytes s, g = generic_t0(bm, 0);
+		g[16] = 8 | 4;          /* COLEXTFLAG, REPLACE */
+		for (int k = 3; k >= 0; k--)
+			g.push_back((unsigned char)(id >> (8 * k)));
+		add_segment(&s, 0, 48, page);
+		add_segment(&s, 1, 54, pal1);
+		add_segment(&s, 2, 54, pal2);
+		/* the region refers to segments 2 and 1 (in that order) */
+		const Bytes h = {0, 0, 0, 3, 38, 2 << 5, 2, 1, 1,
+				 (unsigned char)(g.size() >> 24), (unsigned char)(g.size() >> 16),
+				 (unsigned char)(g.size() >> 8), (unsigned char)g.size()};
+		s.insert(s.end(), h.begin(), h.end());
+		s.insert(s.end(), g.begin(), g.end());
+		add_segment(&s, 4, 49, none);
+		Jbig2Decoder d;
+		if (id == 35) {         /* not in GBCOLS */
+			EXPECT_EQ(d.decode(s.data(), s.size()), -1);
+			continue;
+		}
+		ASSERT_EQ(d.decode(s.data(), s.size()), 0) << id;
+		ASSERT_EQ(d.pages.size(), 1u);
+		const Jbig2Page &pg = d.pages[0];
+		const u32 want = id == 4 ? 0xff0000 : id == 32 ? 0x808080
+				 : id == 33 ? 0x112233 : 0x445566;
+		EXPECT_EQ(pg.coloured, 1);
+		EXPECT_TRUE(pg.bitmap.px == bm.px) << id;
+		ASSERT_EQ(pg.colour.size(), bm.px.size());
+		for (size_t i = 0; i < bm.px.size(); i++)
+			ASSERT_EQ(pg.colour[i], bm.px[i] ? want : JBIG2_NO_COLOUR) << id;
+	}
+	EXPECT_EQ(jbig2_default_colour(16), 0xffa500u);
+	EXPECT_EQ(jbig2_default_colour(32), JBIG2_NO_COLOUR);
+}
+
+/* the colour section of the T.88 sample software (conformance stream
+   TT8): T.45 data with the RGB value of each instance (NCOMP 3) in the
+   place of palette IDs (NCOMP 1). The decoder uses the RGB values. */
+TEST(Jbig2, SampleSoftwareColour)
+{
+	Jbig2Bitmap bm = text_page(120, 40, 9);
+	std::vector<u32> col(bm.px.size(), 0x0000ff);
+	std::vector<Jbig2Instance> ins;
+	Jbig2EncOptions o;
+	Bytes seq, bad;
+	o.file = 0;
+	o.stripe = 40;
+	o.colour = &col;
+	ASSERT_EQ(jbig2_encode(bm, o, &seq, &ins), 0);
+	ASSERT_FALSE(ins.empty());
+	for (auto &sg : segments_of(seq)) {
+		Bytes h = sg.first, data = sg.second;
+		if (h[4] == 6) {
+			/* a new colour section: instance i is 0xRRGGBB = i */
+			u32 csz = (u32)data[data.size() - 4] << 24 |
+				  data[data.size() - 3] << 16 |
+				  data[data.size() - 2] << 8 | data[data.size() - 1];
+			data.resize(data.size() - csz);
+			Bytes cs = {3, 1};
+			for (int k = 3; k >= 0; k--)
+				cs.push_back((unsigned char)(ins.size() >> (8 * k)));
+			for (size_t i = 0; i < ins.size(); i++) {
+				cs.push_back(1);
+				cs.push_back(0);
+				cs.push_back((unsigned char)(i >> 8));
+				cs.push_back((unsigned char)i);
+			}
+			data.insert(data.end(), cs.begin(), cs.end());
+			for (int k = 3; k >= 0; k--)
+				data.push_back((unsigned char)((cs.size() + 4) >> (8 * k)));
+		}
+		h.resize(h.size() - 4);
+		for (int k = 3; k >= 0; k--)
+			h.push_back((unsigned char)(data.size() >> (8 * k)));
+		bad.insert(bad.end(), h.begin(), h.end());
+		bad.insert(bad.end(), data.begin(), data.end());
+	}
+	Jbig2Decoder d;
+	ASSERT_EQ(d.decode(bad.data(), bad.size()), 0);
+	ASSERT_EQ(d.pages.size(), 1u);
+	ASSERT_EQ(d.pages[0].instances.size(), ins.size());
+	for (size_t i = 0; i < ins.size(); i++)
+		EXPECT_EQ(d.pages[0].instances[i].colour, (u32)i);
+	EXPECT_TRUE(d.pages[0].bitmap.px == bm.px);
+}

@@ -29,6 +29,7 @@ All numbers are big-endian.
 | 49, 50, 51 | End of page, end of stripe, end of file |
 | 52 | Profiles |
 | 53 | Tables (a custom Huffman table) |
+| 54 | Colour palette (Amendment 3) |
 | 62 | Extension |
 
 A region segment gives the size, position and combination operator
@@ -52,6 +53,8 @@ can then refine it.
   32-byte field", but it gives only bytes 0 to 23. The conformance data
   of Annex K has 24 octets.) Only generic region segments use it.
   Profile 0x00000008 requires it.
+- **Colour extension (Amendment 3, 2011; 2018 edition):** refer to
+  "The colour extension" below.
 - **Refinement templates (6.3):** pels of the reference bitmap and of
   the new bitmap. Typical prediction (TPGR) is an option.
 - **MMR (T.6):** for generic regions and for the collective bitmap of a
@@ -59,6 +62,40 @@ can then refine it.
 - **Huffman tables (Annex B):** the standard tables B.1 to B.15, or a
   custom table from a tables segment. A Huffman text region codes its
   symbol IDs with a table that the region data gives (7.4.3.1.7).
+
+## The colour extension (Amendment 3)
+
+Amendment 3 gives a colour to the pels of value 1 of text regions and
+generic regions. The other region types do not have colour.
+
+| Item | Location | Function |
+|---|---|---|
+| COLEXTFLAG | Bit 3 of the region segment flags (7.4.1.5) | 1: the region is coloured. Its pels of value 0 are transparent. The external combination operator must be REPLACE. |
+| Page flag, bit 7 | Page segment flags (7.4.8.5) | 1: the page can have coloured regions. The page background is then transparent. |
+| File header, bit 3 | File header flags (D.4.2) | 1: the file has one or more coloured regions. |
+| Colour palette segment | Type 54 (7.4.16) | Flags (bit 0: one more flags octet follows; bits 1 to 4: RGB, sRGB or Adobe RGB), CPNCOMP (components), CPCOMPLEN (1, 2 or 4 octets), CPNVALS (4 octets), then the colour values. It refers to no segments. |
+| GBCOLS, SBCOLS | 6.2.7, 6.4.12 | The colours of a region: the 32 default colours (CPDEFCOLS, Table 30), then the colours of the colour palette segments that the region refers to. The index of a colour is its colour palette ID. |
+| GBFGCOLID | The last 4 octets of a coloured generic region | The colour palette ID of all the pels of value 1. |
+| Colour section | The end of a coloured text region (6.4.12) | T.45 data with the colour palette ID of each symbol instance (NCOMP 1, COMPLEN 1, NVALS = SBNUMINSTANCES), then SBCOLSECTSIZE (4 octets: the size of the section, with this field). |
+
+The decoder of D-Modem:
+
+- Keeps the colour of each pel that a coloured region draws in
+  `Jbig2Page::colour` (0xRRGGBB, or `JBIG2_NO_COLOUR`). A coloured
+  region also sets its pels of value 1 to 1 in `Jbig2Page::bitmap`.
+- Gives each symbol instance of a coloured text region its colour
+  (`Jbig2Instance::colour`).
+- Sets `Jbig2Page::coloured` from bit 7 of the page flags.
+- Uses the most significant octet of each component. One component is
+  a gray level. Three components or more are R, G and B. The decoder
+  does not convert between the colour spaces.
+- Does not keep the colour of an intermediate text region.
+- `jbig2_page_rgb()` gives the page as RGB: the colour of each coloured
+  pel, black for the other pels of value 1, and white for the other
+  pels of value 0.
+
+The encoder makes a coloured page if `colour` has the colour of each
+pel. Refer to "The encoder options" below.
 
 ## The organisations (Annex D)
 
@@ -88,14 +125,13 @@ after each stripe.
 
 | Item | D-Modem |
 |---|---|
-| Decoder (`dsp/jbig2.cpp`) | All the segment types of the table above. All the region coders (generic, refinement, text, symbol dictionary with refinement and aggregation, pattern dictionary, halftone), the standard and custom Huffman tables, the export flags of dictionaries, the combination operators, and pages of unknown height in stripes. The three organisations. Each call to `Jbig2Decoder::decode()` can give more segments, so a shared dictionary can come first. The decoder keeps the symbol instances of the text regions, for T.44 colour tags. Limits: 64 Mpel a bitmap, 1048576 symbols, 4194304 symbol instances. |
-| Encoder | One page. The connected parts of the page are its symbols. Parts that are the same are one symbol. The dictionary is in the sequence of height, then width. Each stripe is a text region, or (`text` 0) a generic region. Huffman (profiles 1 and 2: standard tables, MMR collective bitmaps) or arithmetic (profile 3: generic template 2). Two stripes by default. A file (sequential) or embedded segments. `jbig2_encode_dict()` makes a dictionary of the symbols that are in two or more pages, and `jbig2_encode()` then refers to it. As options: lossy symbol coding, refinement, and halftone regions. Refer to "The encoder options" below. |
-| Not implemented | The colour extension (Amendment 3, 2011; 2018 edition) |
+| Decoder (`dsp/jbig2.cpp`) | All the segment types of the table above. All the region coders (generic, refinement, text, symbol dictionary with refinement and aggregation, pattern dictionary, halftone), the standard and custom Huffman tables, the export flags of dictionaries, the combination operators, and pages of unknown height in stripes. The three organisations. The extended generic template (Amendment 2) and the colour extension (Amendment 3). Each call to `Jbig2Decoder::decode()` can give more segments, so a shared dictionary can come first. The decoder keeps the symbol instances of the text regions, for T.44 colour tags. Limits: 64 Mpel a bitmap, 1048576 symbols, 4194304 symbol instances. |
+| Encoder | One page. The connected parts of the page are its symbols. Parts that are the same are one symbol. The dictionary is in the sequence of height, then width. Each stripe is a text region, or (`text` 0) a generic region. Huffman (profiles 1 and 2: standard tables, MMR collective bitmaps) or arithmetic (profile 3: generic template 2). Two stripes by default. A file (sequential) or embedded segments. `jbig2_encode_dict()` makes a dictionary of the symbols that are in two or more pages, and `jbig2_encode()` then refers to it. As options: lossy symbol coding, refinement, halftone regions, the extended generic template and coloured pages. Refer to "The encoder options" below. |
 
 ## The encoder options
 
 `Jbig2EncOptions` (`dsp/jbig2.h`) has these options for lossy coding,
-refinement and halftone regions.
+refinement, halftone regions and the amendments.
 
 | Option | Value | Result |
 |---|---|---|
@@ -106,6 +142,8 @@ refinement and halftone regions.
 | `halftone` | 1 | The encoder finds the dithered areas and codes each area as a halftone region. |
 | `halftone_areas` | Rectangles | The areas to code as halftone regions. If this list is not empty, the encoder does not find areas. |
 | `cell` | 2 to 16 | The size of a halftone cell in pels. 0 sets the default (4). |
+| `ext_template` | 1 | The arithmetic generic regions use the extended template (Amendment 2) with the nominal AT pels of Table 5. 0 sets GBTEMPLATE 2. |
+| `colour` | The colour of each pel | A coloured page (Amendment 3). Refer to "Coloured pages" below. |
 
 ### Lossy symbol coding
 
@@ -128,6 +166,11 @@ segment then tells that the page is not lossless.
 
 If a shared dictionary (`dict`) is given, the encoder also compares the
 symbols of the page with the symbols of the shared dictionary.
+
+Amendment 1 (06/2003) gives informative guidance for encoders. It
+recommends a weighted XOR comparison of this type for pattern
+matching. It does not change the bitstream, so the decoder does not
+change for it.
 
 ### Refinement
 
@@ -201,6 +244,27 @@ context 0x0080). jbig2dec 0.20 uses 0x0100 for template 0, which is the
 same pel. For template 1, jbig2dec 0.20 uses 0x0040, which is not the
 pel of Figure 15.
 
+### Coloured pages
+
+With `colour`, each text region and each generic region is coloured
+(COLEXTFLAG 1, REPLACE):
+
+- A connected part with one colour is a symbol instance of that
+  colour. The colour section of its text region gives the colour.
+- The pels of a part with more than one colour go to generic regions.
+  Each stripe has one coloured generic region for each of these
+  colours.
+- With `text` 0, all the pels go to coloured generic regions.
+- A colour that is not in the default set goes in one colour palette
+  segment (RGB, 1 octet a component). The regions refer to it. The
+  limit is 224 such colours, because a colour palette ID in the colour
+  section has 1 octet.
+- The page flags have bit 7 set, and the file header flags have bit 3
+  set.
+- `colour` is not permitted with `refine` 2 or with halftone regions,
+  because generic refinement regions and halftone regions have no
+  colour. `jbig2_encode()` then returns -1.
+
 ### Decoders outside D-Modem
 
 jbig2dec 0.20 decodes all the encoder modes, except one: Huffman text
@@ -209,6 +273,11 @@ decodes that refinement data from the start of the segment data, and
 not from the octet after RSIZE. The decoder of D-Modem follows 6.4.11
 of the Recommendation. For a page that other decoders must decode, use
 `refine` 2 with Huffman coding.
+
+jbig2dec 0.20 does not decode the extended template (`ext_template`):
+it gives a page that is not correct, with no error. It stops at
+coloured pages (`colour`), because it does not have the colour
+extension.
 
 ## The tests
 
@@ -242,7 +311,16 @@ The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
   pels (`Jbig2.ExtendedTemplate`).
 - Streams of the sample software of Annex K: export runs that are not
   valid, and a text region with no referred-to dictionary
-  (`Jbig2.SampleSoftwareFaults`).
+  (`Jbig2.SampleSoftwareFaults`). A colour section with RGB values
+  (`Jbig2.SampleSoftwareColour`).
+- The extended template in the encoder (`Jbig2.EncoderExtendedTemplate`).
+- Coloured pages: the round trip of the encoder with Huffman and
+  arithmetic coding, text and generic regions, and refinement. Each
+  pel of value 1 has its colour, and each symbol instance has the
+  colour of its part (`Jbig2.ColourRoundTrip`). Colour palette
+  segments with 1 and 3 components of 1 and 2 octets, the palette IDs
+  of the default colours and of the palettes, and an ID that is not in
+  GBCOLS (`Jbig2.ColourPalette`).
 
 The encoder output also decodes with jbig2dec 0.20 (a check outside the
 tests), with the exception that "Decoders outside D-Modem" gives.
@@ -265,7 +343,7 @@ gives the result of a check outside the tests (2026-11).
 | codeStreamTest1_TT2 | Huffman coding | Does not decode |
 | codeStreamTest1_TT5 | Symbol dictionary refinement | Does not decode |
 | codeStreamTest2_TT6 | Text region refinement | Does not decode |
-| codeStreamTest3_TT8 | Colour text region | Not implemented |
+| codeStreamTest3_TT8 | Colour text region | Does not decode |
 
 The streams come from the sample software of Annex K. That software
 does not follow the Recommendation in these items:
@@ -280,9 +358,18 @@ does not follow the Recommendation in these items:
   SBSTRIPS is more than 1. 6.4.5 requires it.
 - The refinement dictionary of TT5 does not refer to the dictionary
   that has its reference symbols.
+- The colour section of TT8 has the RGB value of each instance (NCOMP
+  3). 6.4.12.2 requires the colour palette IDs (NCOMP 1).
+- The coloured text region of TT8 has the operator OR. Amendment 3
+  requires REPLACE.
+- The sample decoder does not add STRIPT to the T value of a symbol
+  instance (6.4.5). The instances of TT8 are thus at row 0.
+- On a coloured page, the sample decoder does not draw the generic
+  regions that are not coloured. The generic region of TT8 then has no
+  effect on its bitmap.
 
 The sample decoder has the same faults, so the streams decode with it.
-The decoder of D-Modem accepts the first two faults, because they do not
+The decoder of D-Modem accepts three faults, because they do not
 make a valid stream ambiguous:
 
 - If the export runs are not valid, the dictionary exports all its
@@ -290,10 +377,20 @@ make a valid stream ambiguous:
 - If a text region refers to no segments and does not decode, the
   decoder decodes it again with the symbol dictionaries that came
   before it (of its page or of no page).
+- If a colour section has 3 components or more, the decoder uses the
+  values as the RGB colours of the instances. The external operator of
+  a coloured region has no effect.
 
-The decoder does not accept the other three faults. To accept them,
+The decoder does not accept the other faults. To accept them,
 it would have to guess, and a guess can change the decoding of a valid
 stream. jbig2dec 0.20 decodes none of the 8 small streams correctly.
+
+TT8 does not decode, because its text region has no IAIT. A check
+outside the tests decoded TT8 with a changed decoder that does not
+read IAIT. The 50 coloured pels that the bitmap of TT8 shows (rows 4
+to 7 of the decoded page) had the colours of the reference bitmap, at
+4 rows below their location in the reference bitmap (the IAIT fault
+of the sample decoder).
 
 ## Corrections (2026-11)
 
@@ -324,3 +421,12 @@ The test `Jbig2.RefinementTpgrContext` checks this correction.
 
 The tests `Jbig2.ExtendedTemplate` and `Jbig2.SampleSoftwareFaults`
 check these corrections.
+
+| Error | Correction |
+|---|---|
+| The decoder did not decode the colour extension (Amendment 3). A colour palette segment had no effect, and a coloured region did not decode (its colour data was read as coded data). | The decoder reads colour palette segments, GBFGCOLID and the colour section. It keeps the colour of each pel and of each symbol instance. |
+| The encoder could not make the extended template or coloured pages. | The options `ext_template` and `colour` add these items. |
+
+The tests `Jbig2.ColourRoundTrip`, `Jbig2.ColourPalette`,
+`Jbig2.SampleSoftwareColour` and `Jbig2.EncoderExtendedTemplate` check
+these corrections.

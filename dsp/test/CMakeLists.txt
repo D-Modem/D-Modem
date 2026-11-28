@@ -161,7 +161,7 @@ dmodem_gtest(t43_test LABELS quick)
 dmodem_test_exe(t44_test t44_test.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t43.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t4.cpp)
 dmodem_gtest(t44_test LABELS quick)
 # jbig2.h: T.88 (JBIG2) coding
-dmodem_test_exe(jbig2_test jbig2_test.cpp ${S}/jbig2.cpp ${S}/t4.cpp)
+dmodem_test_exe(jbig2_test jbig2_test.cpp ${S}/jbig2.cpp ${S}/t45.cpp ${S}/t4.cpp)
 dmodem_gtest(jbig2_test LABELS quick)
 
 # t45.h: T.45's run-length colour encoding
