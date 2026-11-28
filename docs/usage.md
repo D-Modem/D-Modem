@@ -73,6 +73,9 @@ efax reads a TIFF page up to its RTC, as efix writes them. A fax call changes
 to T.38 when the other end asks for it, or one second after dmodemd
 answered the call. The software uses the same commands and gets the same results, but the call uses its
 UDPTL instead of its audio. `SIP_T38=no` keeps faxes on the audio.
+dmodemd also accepts T.38 over TCP and over RTP when the other end asks
+for it. `SIP_T38=tcp` or `SIP_T38=rtp` makes dmodemd ask for T.38 over
+TCP or over RTP instead of UDPTL.
 
 ## Media: V.152 and SRTP
 In its offers, dmodemd marks the G.711 formats as voice band data
