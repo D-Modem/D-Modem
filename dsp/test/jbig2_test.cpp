@@ -1,0 +1,623 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Copyright (C) 2026 D-Modem Authors
+ *
+ *    jbig2_test.cpp - dsp/jbig2.h: the test sequences of T.88 Annex H
+ *                     (the MQ coder of H.2, the data stream of H.1),
+ *                     the Huffman tables of Annex B, the symbol ID
+ *                     table example of 7.4.3.1.7, encoder round trips
+ *                     and data that is not valid
+ *
+ */
+
+#include <random>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "jbig2.h"
+#include "t4.h"
+
+using namespace dsp;
+
+typedef std::vector<unsigned char> Bytes;
+
+/* the data stream of T.88 Annex H.1: a symbol dictionary for no page
+   and three pages (the first coded with Huffman and MMR, the second with
+   arithmetic coding, the third with refinement and aggregation) */
+static const unsigned char annex_h[] = {
+	0x97, 0x4a, 0x42, 0x32, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x00, 0x00, 0x00,
+	0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x18,
+	0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0xe9, 0xcb,
+	0xf4, 0x00, 0x26, 0xaf, 0x04, 0xbf, 0xf0, 0x78, 0x2f, 0xe0, 0x00, 0x40,
+	0x00, 0x00, 0x00, 0x01, 0x30, 0x00, 0x01, 0x00, 0x00, 0x00, 0x13, 0x00,
+	0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01,
+	0x01, 0x00, 0x00, 0x00, 0x1c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00,
+	0x00, 0x00, 0x02, 0xe5, 0xcd, 0xf8, 0x00, 0x79, 0xe0, 0x84, 0x10, 0x81,
+	0xf0, 0x82, 0x10, 0x86, 0x10, 0x79, 0xf0, 0x00, 0x80, 0x00, 0x00, 0x00,
+	0x03, 0x07, 0x42, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x31, 0x00, 0x00,
+	0x00, 0x25, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00,
+	0x00, 0x01, 0x00, 0x0c, 0x09, 0x00, 0x10, 0x00, 0x00, 0x00, 0x05, 0x01,
+	0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x0c, 0x40, 0x07, 0x08, 0x70, 0x41, 0xd0, 0x00,
+	0x00, 0x00, 0x04, 0x27, 0x00, 0x01, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00,
+	0x00, 0x36, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00,
+	0x00, 0x0b, 0x00, 0x01, 0x26, 0xa0, 0x71, 0xce, 0xa7, 0xff, 0xff, 0xff,
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+	0xff, 0xff, 0xff, 0xff, 0xf8, 0xf0, 0x00, 0x00, 0x00, 0x05, 0x10, 0x01,
+	0x01, 0x00, 0x00, 0x00, 0x2d, 0x01, 0x04, 0x04, 0x00, 0x00, 0x00, 0x0f,
+	0x20, 0xd1, 0x84, 0x61, 0x18, 0x45, 0xf2, 0xf9, 0x7c, 0x8f, 0x11, 0xc3,
+	0x9e, 0x45, 0xf2, 0xf9, 0x7d, 0x42, 0x85, 0x0a, 0xaa, 0x84, 0x62, 0x2f,
+	0xee, 0xec, 0x44, 0x62, 0x22, 0x35, 0x2a, 0x0a, 0x83, 0xb9, 0xdc, 0xee,
+	0x77, 0x80, 0x00, 0x00, 0x00, 0x06, 0x17, 0x20, 0x05, 0x01, 0x00, 0x00,
+	0x00, 0x57, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x24, 0x00, 0x00,
+	0x00, 0x10, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08,
+	0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x04, 0x00, 0x00, 0x00, 0xaa, 0xaa, 0xaa, 0xaa, 0x80, 0x08, 0x00, 0x80,
+	0x36, 0xd5, 0x55, 0x6b, 0x5a, 0xd4, 0x00, 0x40, 0x04, 0x2e, 0xe9, 0x52,
+	0xd2, 0xd2, 0xd2, 0x8a, 0xa5, 0x4a, 0x00, 0x20, 0x02, 0x23, 0xe0, 0x95,
+	0x24, 0xb4, 0x92, 0x8a, 0x4a, 0x92, 0x54, 0x92, 0xd2, 0x4a, 0x29, 0x2a,
+	0x49, 0x40, 0x04, 0x00, 0x40, 0x00, 0x00, 0x00, 0x07, 0x31, 0x00, 0x01,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x30, 0x00, 0x02, 0x00,
+	0x00, 0x00, 0x13, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x38, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x09, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x1b, 0x08, 0x00, 0x02,
+	0xff, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x4f, 0xe7, 0x8c,
+	0x20, 0x0e, 0x1d, 0xc7, 0xcf, 0x01, 0x11, 0xc4, 0xb2, 0x6f, 0xff, 0xac,
+	0x00, 0x00, 0x00, 0x0a, 0x07, 0x40, 0x00, 0x09, 0x02, 0x00, 0x00, 0x00,
+	0x1f, 0x00, 0x00, 0x00, 0x25, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
+	0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x0c, 0x08, 0x00, 0x00, 0x00, 0x05,
+	0x8d, 0x6e, 0x5a, 0x12, 0x40, 0x85, 0xff, 0xac, 0x00, 0x00, 0x00, 0x0b,
+	0x27, 0x00, 0x02, 0x00, 0x00, 0x00, 0x23, 0x00, 0x00, 0x00, 0x36, 0x00,
+	0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x0b, 0x00,
+	0x08, 0x03, 0xff, 0xfd, 0xff, 0x02, 0xfe, 0xfe, 0xfe, 0x04, 0xee, 0xed,
+	0x87, 0xfb, 0xcb, 0x2b, 0xff, 0xac, 0x00, 0x00, 0x00, 0x0c, 0x10, 0x01,
+	0x02, 0x00, 0x00, 0x00, 0x1c, 0x06, 0x04, 0x04, 0x00, 0x00, 0x00, 0x0f,
+	0x90, 0x71, 0x6b, 0x6d, 0x99, 0xa7, 0xaa, 0x49, 0x7d, 0xf2, 0xe5, 0x48,
+	0x1f, 0xdc, 0x68, 0xbc, 0x6e, 0x40, 0xbb, 0xff, 0xac, 0x00, 0x00, 0x00,
+	0x0d, 0x17, 0x20, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x3e, 0x00, 0x00, 0x00,
+	0x20, 0x00, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
+	0x0f, 0x00, 0x02, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x09, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x87,
+	0xcb, 0x82, 0x1e, 0x66, 0xa4, 0x14, 0xeb, 0x3c, 0x4a, 0x15, 0xfa, 0xcc,
+	0xd6, 0xf3, 0xb1, 0x6f, 0x4c, 0xed, 0xbf, 0xa7, 0xbf, 0xff, 0xac, 0x00,
+	0x00, 0x00, 0x0e, 0x31, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x0f, 0x30, 0x00, 0x03, 0x00, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00,
+	0x25, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x01, 0x00, 0x00,
+	0x00, 0x00, 0x16, 0x08, 0x00, 0x02, 0xff, 0x00, 0x00, 0x00, 0x01, 0x00,
+	0x00, 0x00, 0x01, 0x4f, 0xe7, 0x8d, 0x68, 0x1b, 0x14, 0x2f, 0x3f, 0xff,
+	0xac, 0x00, 0x00, 0x00, 0x11, 0x00, 0x21, 0x10, 0x03, 0x00, 0x00, 0x00,
+	0x20, 0x08, 0x02, 0x02, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00,
+	0x03, 0x00, 0x00, 0x00, 0x02, 0x4f, 0xe9, 0xd7, 0xd5, 0x90, 0xc3, 0xb5,
+	0x26, 0xa7, 0xfb, 0x6d, 0x14, 0x98, 0x3f, 0xff, 0xac, 0x00, 0x00, 0x00,
+	0x12, 0x07, 0x20, 0x11, 0x03, 0x00, 0x00, 0x00, 0x25, 0x00, 0x00, 0x00,
+	0x25, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x8c, 0x12, 0x00, 0x00, 0x00, 0x04, 0xa9, 0x5c, 0x8b, 0xf4,
+	0xc3, 0x7d, 0x96, 0x6a, 0x28, 0xe5, 0x76, 0x8f, 0xff, 0xac, 0x00, 0x00,
+	0x00, 0x13, 0x31, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x14, 0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+/* pages 1 and 2 of Annex H (Figure H.1), as jbig2dec 0.20 decodes them */
+static const char *const page12[] = {
+	"................................................................",
+	".....####....####...####....####....####........................",
+	"....#....#.......#..#...#.......#..#....#.......................",
+	"....#........#####..#...#...#####..#............................",
+	"....#.......#....#..#...#..#....#..#............................",
+	"....#....#..#....#..####...#....#..#....#.......................",
+	".....####....#####..#.......#####...####........................",
+	"....................#...........................................",
+	"....................#...........................................",
+	"................................................................",
+	"................................................................",
+	"....######################################################......",
+	"....######################################################......",
+	"....##..................................................##......",
+	"....##..................................................##......",
+	"....##................................#...#...#.........##......",
+	"....##................#..##..##..##..##.###.###.........##......",
+	"....##........................#..##..##..##..##.........##......",
+	"....##.......................................#..........##......",
+	"....##............................#...#...#...#.........##......",
+	"....##............#..##..##..##..##.###.###.###.........##......",
+	"....##....................#..##..##..##..##..###........##......",
+	"....##...................................#...#..........##......",
+	"....##........................#...#...#...#..##.........##......",
+	"....##...........##..##..##..##.###.###.###.###.........##......",
+	"....##................#..##..##..##..##..#######........##......",
+	"....##...............................#...#...#..........##......",
+	"....##....................#...#...#...#..##..##.........##......",
+	"....##...........##..##..##.###.###.###.###.###.........##......",
+	"....##............#..##..##..##..##..###########........##......",
+	"....##...........................#...#...#...##.........##......",
+	"....##................#...#...#...#..##..##..##.........##......",
+	"....##...........##..##.###.###.###.###.###.####........##......",
+	"....##...........##..##..##..##..###############........##......",
+	"....##.......................#...#...#...##..##.........##......",
+	"....##............#...#...#...#..##..##..##.###.........##......",
+	"....##...........##.###.###.###.###.###.########........##......",
+	"....##...........##..##..##..###################........##......",
+	"....##...................#...#...#...##..##..##.........##......",
+	"....##............#...#...#..##..##..##.###.####........##......",
+	"....##..........###.###.###.###.###.############........##......",
+	"....##...........##..##..#######################........##......",
+	"....##...............#...#...#...##..##..##..##.........##......",
+	"....##............#...#..##..##..##.###.########........##......",
+	"....##..........###.###.###.###.################........##......",
+	"....##...........##..###########################........##......",
+	"....##...........#...#...#...##..##..##..##..###........##......",
+	"....##............#..##..##..##.###.############........##......",
+	"....##..........###.###.###.####################........##......",
+	"....##...........###############################........##......",
+	"....##...........#...#...##..##..##..##..#######........##......",
+	"....##..................................................##......",
+	"....##..................................................##......",
+	"....######################################################......",
+	"....######################################################......",
+	"................................................................",
+};
+
+/* page 3 of Annex H */
+static const char *const page3[] = {
+	".####....####...####....####....####.",
+	"#....#.......#..#...#.......#..#....#",
+	"#........#####..#...#...#####..#.....",
+	"#.......#....#..#...#..#....#..#.....",
+	"#....#..#....#..####...#....#..#....#",
+	".####....#####..#.......#####...####.",
+	"................#....................",
+	"................#....................",
+};
+
+/* bm as rows of '.' and '#' */
+static std::vector<std::string> rows_of(const Jbig2Bitmap &bm)
+{
+	std::vector<std::string> v;
+	for (s32 y = 0; y < bm.h; y++) {
+		std::string r;
+		for (s32 x = 0; x < bm.w; x++)
+			r += bm.at(x, y) ? '#' : '.';
+		v.push_back(r);
+	}
+	return v;
+}
+
+/* the rows of an expected page */
+static std::vector<std::string> rows_of(const char *const *rows, size_t n)
+{
+	return std::vector<std::string>(rows, rows + n);
+}
+
+/* the three pages of the Annex H.1 data stream */
+TEST(Jbig2, AnnexH)
+{
+	Jbig2Decoder d;
+	ASSERT_EQ(d.decode(annex_h, sizeof(annex_h)), 0);
+	ASSERT_EQ(d.pages.size(), 3u);
+	for (size_t i = 0; i < 3; i++) {
+		EXPECT_EQ(d.pages[i].number, i + 1);
+		EXPECT_TRUE(d.pages[i].done);
+	}
+	EXPECT_EQ(rows_of(d.pages[0].bitmap), rows_of(page12, 56));
+	EXPECT_EQ(rows_of(d.pages[1].bitmap), rows_of(page12, 56));
+	EXPECT_EQ(rows_of(d.pages[2].bitmap), rows_of(page3, 8));
+	/* pages 1 and 2 have generic and halftone regions; page 3 has
+	   text only */
+	EXPECT_FALSE(d.pages[0].text_only);
+	EXPECT_TRUE(d.pages[2].text_only);
+	EXPECT_FALSE(d.pages[2].instances.empty());
+}
+
+/* the MQ coder test sequence of T.88 H.2: 256 decisions in one context */
+TEST(Jbig2, MqAnnexH2)
+{
+	const Bytes in = {
+		0x00, 0x02, 0x00, 0x51, 0x00, 0x00, 0x00, 0xc0, 0x03, 0x52, 0x87,
+		0x2a, 0xaa, 0xaa, 0xaa, 0xaa, 0x82, 0xc0, 0x20, 0x00, 0xfc, 0xd7,
+		0x9e, 0xf6, 0xbf, 0x7f, 0xed, 0x90, 0x4f, 0x46, 0xa3, 0xbf
+	};
+	const Bytes coded = {
+		0x84, 0xc7, 0x3b, 0xfc, 0xe1, 0xa1, 0x43, 0x04, 0x02, 0x20, 0x00,
+		0x00, 0x41, 0x0d, 0xbb, 0x86, 0xf4, 0x31, 0x7f, 0xff, 0x88, 0xff,
+		0x37, 0x47, 0x1a, 0xdb, 0x6a, 0xdf, 0xff, 0xac
+	};
+	Bytes bits, out, back;
+	std::vector<u32> cx(256, 0);
+	for (unsigned char c : in)
+		for (int k = 7; k >= 0; k--)
+			bits.push_back((c >> k) & 1);
+	jbig2_mq_encode(bits.data(), cx.data(), bits.size(), 1, &out);
+	EXPECT_EQ(out, coded);
+	jbig2_mq_decode(coded.data(), coded.size(), cx.data(), cx.size(), 1, &back);
+	EXPECT_EQ(back, bits);
+}
+
+/* codes of the standard tables, as Annex B lists them */
+TEST(Jbig2, HuffmanTables)
+{
+	struct {
+		s16 table;
+		s32 value;
+		s16 oob;
+		const char *code;
+	} t[] = {
+		{1, 15, 0, "01111"},
+		{1, 65808, 0, "11100000000000000000000000000000000"},
+		{2, 2, 0, "110"},
+		{2, 0, 1, "111111"},
+		{3, -256, 0, "1111111000000000"},
+		{3, -257, 0, "1111111100000000000000000000000000000000"},
+		{3, 0, 1, "111110"},
+		{6, -1024, 0, "1000000000000"},
+		{6, 0, 0, "000000000"},
+		{6, -2049, 0, "11111000000000000000000000000000000000"},
+		{8, 2, 0, "11010"},
+		{8, 0, 1, "01"},
+		{8, -3, 0, "111111101"},
+		{9, 0, 1, "00"},
+		{10, 5, 0, "11111101"},
+		{10, 0, 1, "10"},
+		{11, 4, 0, "1100"},
+		{12, 10, 0, "1111010"},
+		{13, 7, 0, "101000"},
+		{14, 2, 0, "111"},
+		{15, -2, 0, "1100"},
+		{15, 25, 0, "1111111" "00000000000000000000000000000000"},
+	};
+	for (auto &c : t) {
+		s32 v = 0;
+		EXPECT_EQ(jbig2_std_code(c.table, c.value, c.oob), c.code)
+			<< "B." << c.table << " " << c.value;
+		EXPECT_EQ(jbig2_std_decode(c.table, c.code, &v), c.oob ? 1 : 0);
+		if (!c.oob) {
+			EXPECT_EQ(v, c.value);
+		}
+	}
+	/* every value from -3000 to 3000 that a table codes comes back */
+	for (s16 table = 1; table <= 15; table++)
+		for (s32 v = -3000; v <= 3000; v++) {
+			std::string code = jbig2_std_code(table, v, 0);
+			s32 back = 0;
+			if (code.empty())
+				continue;
+			ASSERT_EQ(jbig2_std_decode(table, code, &back), 0);
+			ASSERT_EQ(back, v) << "B." << table;
+		}
+	/* B.14 codes only -2 to 2; B.4 does not code 0 */
+	EXPECT_TRUE(jbig2_std_code(14, 3, 0).empty());
+	EXPECT_TRUE(jbig2_std_code(4, 0, 0).empty());
+}
+
+/* the symbol ID Huffman table of the examples in 7.4.3.1.7 */
+TEST(Jbig2, SymbolIdTable)
+{
+	const Bytes coded = {
+		0x50, 0x03, 0x35, 0x32, 0x53, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x35, 0x0f,
+		0x8b, 0x30, 0x9e, 0xb8, 0x5f, 0x1d, 0xd2, 0x83, 0x00
+	};
+	const Bytes lens = {
+		0, 0, 0, 9, 6, 6, 6, 6, 3, 4, 4, 4, 4, 4, 4, 0,
+		7, 9, 8, 7, 5, 5, 5, 5, 5, 5, 3, 6, 7, 4, 7, 7
+	};
+	Bytes back, enc;
+	EXPECT_EQ(jbig2_symcodes_decode(coded.data(), coded.size(), 32, &back),
+		  (long)coded.size());
+	EXPECT_EQ(back, lens);
+	/* the encoder makes the runs of Example 2 (Table 30); its Huffman
+	   code for the run codes can be another one of the same size */
+	jbig2_symcodes_encode(lens, &enc);
+	EXPECT_EQ(enc.size(), coded.size());
+	EXPECT_EQ(jbig2_symcodes_decode(enc.data(), enc.size(), 32, &back),
+		  (long)enc.size());
+	EXPECT_EQ(back, lens);
+	/* long runs of 0 and of one length */
+	Bytes l2(300, 0);
+	for (size_t i = 150; i < 300; i++)
+		l2[i] = 9 + (i > 290);
+	l2[10] = 2;
+	l2[11] = 3;
+	l2[12] = 3;
+	jbig2_symcodes_encode(l2, &enc);
+	EXPECT_GT(jbig2_symcodes_decode(enc.data(), enc.size(), 300, &back), 0);
+	EXPECT_EQ(back, l2);
+}
+
+/* MMR rows of t4.h, as JBIG2 uses them: a round trip, with and without
+   an EOFB, and the octets that the decoder reads */
+TEST(Jbig2, MmrRows)
+{
+	std::mt19937 rng(7);
+	const s32 w = 203, h = 61;
+	size_t stride = T4_STRIDE(w), used = 0;
+	Bytes bits(stride * h, 0), coded, back;
+	for (s32 y = 0; y < h; y++)
+		for (s32 x = 0; x < w; x++) {
+			/* runs that change from row to row a little */
+			s32 band = (x + y / 3 + (s32)(rng() % 3)) / 9;
+			if ((band & 1) && rng() % 8)
+				bits[stride * y + x / 8] |= 0x80 >> (x % 8);
+		}
+	for (s16 eofb = 0; eofb <= 1; eofb++) {
+		t4_mmr_encode(bits.data(), w, h, eofb, &coded);
+		ASSERT_FALSE(coded.empty());
+		EXPECT_EQ(t4_mmr_decode(coded.data(), coded.size(), w, h, &back,
+					&used), h);
+		EXPECT_EQ(back, bits);
+		EXPECT_EQ(used, coded.size());
+		/* more data after it: the decoder stops at the EOFB */
+		Bytes more = coded;
+		more.push_back(0xff);
+		more.push_back(0x12);
+		EXPECT_EQ(t4_mmr_decode(more.data(), more.size(), w, h, &back,
+					&used), h);
+		if (eofb) {
+			EXPECT_EQ(used, coded.size());
+		}
+	}
+	/* fewer rows in the data than asked for: the rest is white */
+	t4_mmr_encode(bits.data(), w, 10, 1, &coded);
+	EXPECT_EQ(t4_mmr_decode(coded.data(), coded.size(), w, h, &back, &used), 10);
+	EXPECT_EQ(Bytes(back.begin(), back.begin() + stride * 10),
+		  Bytes(bits.begin(), bits.begin() + stride * 10));
+	EXPECT_EQ(Bytes(back.begin() + stride * 10, back.end()),
+		  Bytes(stride * (h - 10), 0));
+	EXPECT_EQ(t4_mmr_decode(coded.data(), coded.size(), 0, h, &back, &used), -1);
+}
+
+/* a page of text-like marks: a few glyph shapes, used again and again,
+   and a frame */
+static Jbig2Bitmap text_page(s32 w, s32 h, unsigned seed)
+{
+	std::mt19937 rng(seed);
+	Jbig2Bitmap bm;
+	std::vector<Jbig2Bitmap> glyphs;
+	bm.init(w, h, 0);
+	for (int g = 0; g < 12; g++) {
+		Jbig2Bitmap gl;
+		s32 gw = 3 + rng() % 9, gh = 5 + rng() % 9;
+		gl.init(gw, gh, 0);
+		for (auto &p : gl.px)
+			p = rng() % 3 == 0;
+		gl.px[0] = 1;
+		glyphs.push_back(gl);
+	}
+	for (s32 y = 4; y + 16 < h; y += 17)
+		for (s32 x = 3; x + 14 < w;) {
+			const Jbig2Bitmap &g = glyphs[rng() % glyphs.size()];
+			s32 base = y + 13 + (s32)(rng() % 3) - 1;
+			for (s32 j = 0; j < g.h; j++)
+				for (s32 i = 0; i < g.w; i++)
+					if (g.px[(size_t)j * g.w + i])
+						bm.px[(size_t)(base - g.h + 1 + j) * w + x + i] = 1;
+			x += g.w + 1 + (s32)(rng() % 3);
+		}
+	for (s32 x = 0; x < w; x++)
+		bm.px[(size_t)(h - 1) * w + x] = 1;
+	for (s32 y = 0; y < h; y++)
+		bm.px[(size_t)y * w] = 1;
+	return bm;
+}
+
+/* the pages that the encoder makes decode to the same bitmap, with the
+   same symbol instances, in all its variants */
+TEST(Jbig2, EncoderRoundTrip)
+{
+	Jbig2Bitmap bm = text_page(300, 170, 3);
+	for (s16 huff = 0; huff <= 1; huff++)
+		for (s16 text = 0; text <= 1; text++)
+			for (s16 file = 0; file <= 1; file++) {
+				Jbig2EncOptions o;
+				std::vector<Jbig2Instance> inst;
+				Bytes out;
+				Jbig2Decoder d;
+				o.huffman = huff;
+				o.text = text;
+				o.file = file;
+				o.xres = o.yres = 7874;
+				ASSERT_EQ(jbig2_encode(bm, o, &out, &inst), 0);
+				ASSERT_EQ(d.decode(out.data(), out.size()), 0)
+					<< huff << text << file;
+				ASSERT_EQ(d.pages.size(), 1u);
+				const Jbig2Page &p = d.pages[0];
+				EXPECT_TRUE(p.done);
+				EXPECT_EQ(p.xres, 7874u);
+				EXPECT_EQ(p.bitmap.w, bm.w);
+				EXPECT_EQ(p.bitmap.h, bm.h);
+				EXPECT_TRUE(p.bitmap.px == bm.px) << huff << text << file;
+				EXPECT_EQ((bool)p.text_only, (bool)text);
+				ASSERT_EQ(p.instances.size(), inst.size());
+				for (size_t i = 0; i < inst.size(); i++) {
+					EXPECT_EQ(p.instances[i].x, inst[i].x);
+					EXPECT_EQ(p.instances[i].y, inst[i].y);
+					EXPECT_TRUE(p.instances[i].bm->px == inst[i].bm->px);
+				}
+				if (text) {
+					EXPECT_GT(inst.size(), 100u);
+				}
+				/* symbol coding is the smaller */
+				if (text) {
+					Jbig2EncOptions g = o;
+					Bytes gen;
+					g.text = 0;
+					jbig2_encode(bm, g, &gen);
+					EXPECT_LT(out.size(), gen.size()) << huff;
+				}
+			}
+}
+
+/* pages of one pel, of white only, of black only, and stripes of 1 row */
+TEST(Jbig2, EncoderEdges)
+{
+	const s32 sizes[][2] = {{1, 1}, {1, 9}, {37, 1}, {64, 64}};
+	for (auto &sz : sizes)
+		for (unsigned char v = 0; v <= 1; v++)
+			for (s16 huff = 0; huff <= 1; huff++) {
+				Jbig2Bitmap bm;
+				Jbig2EncOptions o;
+				Bytes out;
+				Jbig2Decoder d;
+				bm.init(sz[0], sz[1], v);
+				o.huffman = huff;
+				o.stripe = sz[1] > 4 ? 3 : 0;
+				ASSERT_EQ(jbig2_encode(bm, o, &out), 0);
+				ASSERT_EQ(d.decode(out.data(), out.size()), 0);
+				ASSERT_EQ(d.pages.size(), 1u);
+				EXPECT_TRUE(d.pages[0].bitmap.px == bm.px);
+			}
+	Jbig2Bitmap none;
+	Bytes out;
+	EXPECT_EQ(jbig2_encode(none, Jbig2EncOptions(), &out), -1);
+}
+
+/* the segments of a sequential stream (no file header), as (header,
+   data) pairs */
+static std::vector<std::pair<Bytes, Bytes>> segments_of(const Bytes &s)
+{
+	std::vector<std::pair<Bytes, Bytes>> v;
+	size_t p = 0;
+	while (p < s.size()) {
+		size_t h = p + 5;
+		u32 number = (u32)s[p] << 24 | s[p + 1] << 16 | s[p + 2] << 8 | s[p + 3];
+		u32 nref = s[h] >> 5, len;
+		h += 1 + nref * (number <= 256 ? 1 : number <= 65536 ? 2 : 4);
+		h += (s[p + 4] & 0x40) ? 4 : 1;
+		len = (u32)s[h] << 24 | s[h + 1] << 16 | s[h + 2] << 8 | s[h + 3];
+		h += 4;
+		v.push_back({Bytes(s.begin() + p, s.begin() + h),
+			     Bytes(s.begin() + h, s.begin() + h + len)});
+		p = h + len;
+	}
+	return v;
+}
+
+/* the random-access organisation (D.2), and a page whose height is only
+   known from its end of stripe segments */
+TEST(Jbig2, Organisations)
+{
+	Jbig2Bitmap bm = text_page(120, 90, 5);
+	Jbig2EncOptions o;
+	Bytes seq, ra;
+	o.stripe = 20;
+	ASSERT_EQ(jbig2_encode(bm, o, &seq), 0);
+	/* the segments without the file header (13 octets) */
+	seq.erase(seq.begin(), seq.begin() + 13);
+	auto segs = segments_of(seq);
+	ASSERT_GT(segs.size(), 4u);
+	/* D.2: the file header with bit 0 clear, all headers, all data */
+	static const unsigned char id[] = {0x97, 0x4a, 0x42, 0x32, 0x0d, 0x0a, 0x1a, 0x0a};
+	ra.assign(id, id + 8);
+	ra.push_back(0x00);
+	ra.insert(ra.end(), {0, 0, 0, 1});
+	for (auto &s : segs)
+		ra.insert(ra.end(), s.first.begin(), s.first.end());
+	for (auto &s : segs)
+		ra.insert(ra.end(), s.second.begin(), s.second.end());
+	{
+		Jbig2Decoder d;
+		ASSERT_EQ(d.decode(ra.data(), ra.size()), 0);
+		ASSERT_EQ(d.pages.size(), 1u);
+		EXPECT_TRUE(d.pages[0].bitmap.px == bm.px);
+	}
+	/* the page height not known (0xFFFFFFFF) */
+	Bytes unk = seq;
+	size_t at = segs[0].first.size() + 4;
+	unk[at] = unk[at + 1] = unk[at + 2] = unk[at + 3] = 0xff;
+	{
+		Jbig2Decoder d;
+		ASSERT_EQ(d.decode(unk.data(), unk.size()), 0);
+		ASSERT_EQ(d.pages.size(), 1u);
+		EXPECT_EQ(d.pages[0].bitmap.h, bm.h);
+		EXPECT_TRUE(d.pages[0].bitmap.px == bm.px);
+	}
+	/* the segments given one call each */
+	{
+		Jbig2Decoder d;
+		for (auto &s : segs) {
+			Bytes one = s.first;
+			one.insert(one.end(), s.second.begin(), s.second.end());
+			ASSERT_EQ(d.decode(one.data(), one.size()), 0);
+		}
+		ASSERT_EQ(d.pages.size(), 1u);
+		EXPECT_TRUE(d.pages[0].bitmap.px == bm.px);
+	}
+}
+
+/* data that is not valid: cut short, or with octets changed. The decoder
+   must not fail in a bad way (the address sanitizer checks this). */
+TEST(Jbig2, NotValid)
+{
+	std::mt19937 rng(11);
+	std::vector<Bytes> streams;
+	streams.push_back(Bytes(annex_h, annex_h + sizeof(annex_h)));
+	Jbig2Bitmap bm = text_page(80, 60, 9);
+	for (s16 huff = 0; huff <= 1; huff++)
+		for (s16 text = 0; text <= 1; text++) {
+			Jbig2EncOptions o;
+			Bytes out;
+			o.huffman = huff;
+			o.text = text;
+			jbig2_encode(bm, o, &out);
+			streams.push_back(out);
+		}
+	for (const Bytes &s : streams) {
+		for (size_t n = 0; n < s.size(); n += 1 + s.size() / 97) {
+			Jbig2Decoder d;
+			d.decode(s.data(), n);
+		}
+		for (int k = 0; k < 150; k++) {
+			Bytes b = s;
+			int changes = 1 + rng() % 4;
+			for (int c = 0; c < changes; c++)
+				b[rng() % b.size()] = (unsigned char)rng();
+			Jbig2Decoder d;
+			d.decode(b.data(), b.size());
+		}
+	}
+	Jbig2Decoder d;
+	EXPECT_EQ(d.decode(nullptr, 0), 0);
+	const Bytes junk = {0x97, 0x4a, 0x42, 0x32, 0x0d, 0x0a, 0x1a, 0x0a, 0x01};
+	EXPECT_EQ(d.decode(junk.data(), junk.size()), -1);
+}
+
+/* a dictionary that two pages share: given to the decoder first, it
+   makes the pages smaller, and they decode the same */
+TEST(Jbig2, SharedDictionary)
+{
+	Jbig2Bitmap a = text_page(200, 80, 21), b = text_page(200, 80, 21);
+	/* b: the same glyphs, other lines */
+	for (s32 y = 0; y < 40; y++)
+		for (s32 x = 0; x < 200; x++)
+			std::swap(b.px[(size_t)y * 200 + x], b.px[(size_t)(y + 40) * 200 + x]);
+	for (s16 huff = 0; huff <= 1; huff++) {
+		Jbig2Dict dict;
+		Bytes shared, pa, pb, alone;
+		ASSERT_EQ(jbig2_encode_dict({&a, &b}, huff, &dict, &shared), 0);
+		ASSERT_FALSE(dict.syms.empty());
+		Jbig2EncOptions o;
+		o.huffman = huff;
+		o.file = 0;
+		jbig2_encode(a, o, &alone);
+		o.dict = &dict;
+		std::vector<Jbig2Instance> ia;
+		ASSERT_EQ(jbig2_encode(a, o, &pa, &ia), 0);
+		ASSERT_EQ(jbig2_encode(b, o, &pb), 0);
+		EXPECT_LT(pa.size(), alone.size());
+		for (const Bytes *pg : {&pa, &pb}) {
+			Jbig2Decoder d;
+			ASSERT_EQ(d.decode(shared.data(), shared.size()), 0);
+			ASSERT_EQ(d.decode(pg->data(), pg->size()), 0);
+			ASSERT_EQ(d.pages.size(), 1u);
+			EXPECT_TRUE(d.pages[0].bitmap.px == (pg == &pa ? a.px : b.px));
+			if (pg == &pa) {
+				EXPECT_EQ(d.pages[0].instances.size(), ia.size());
+			}
+		}
+		/* without the dictionary the page does not decode */
+		Jbig2Decoder d;
+		EXPECT_EQ(d.decode(pa.data(), pa.size()), -1);
+	}
+}

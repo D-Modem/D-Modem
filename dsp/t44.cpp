@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (C) 2026 D-Modem Authors
  *
- *    t44.cpp - ITU-T T.44 mixed raster content, modes 1 to 3 (T.4
- *              Annex H, T.44 Annex A)
+ *    t44.cpp - ITU-T T.44 mixed raster content, modes 1 to 4 (T.4
+ *              Annex H, T.44 Annexes A and B)
  *
  * A page is ff d8 and the start of page (SOP: ff ed, its length,
  * "MRC" 0, the version, the mode, the mask's and the image layers'
@@ -29,6 +29,16 @@
  * The image layers are drawn from 1 up: each through the mask below it
  * (where the mask is 1), or over its area when it has no mask.
  *
+ * Mode 4 (Annex B) is mode 2 with more segments.  An SDMc (ff ed,
+ * "MRC" 3, an ID, the scope, the data) creates shared data, and an
+ * SDMd ("MRC" 4: use, forget) tells which a layer uses.  Between a
+ * layer's SLC and EOH, a JB2e ("MRC" 12) gives the JBIG2 options and a
+ * CLIe ("MRC" 13) the colour interpreter of a T.45 image (with a
+ * G3FAX6 palette for interpreters 32 and 33).  A JBIG2 mask is a T.88
+ * page (embedded organisation, the shared data first).  A T.45 image
+ * over a JBIG2 mask of text only, with as many values as the mask has
+ * symbol instances, is colour tags (B.5.2): each symbol in its colour.
+ *
  * Colours are T.42's CIELAB octets.
  *
  * Our stripes: the mask has the dark pels at an edge (text and lines),
@@ -36,7 +46,11 @@
  * the background the rest (one colour, or a JPEG at image_dpi; a
  * stripe without text has the background alone, at the mask's
  * resolution).  In mode 3, text of a few flat colours has a mask and
- * a colour for each colour, and no foreground JPEG.
+ * a colour for each colour, and no foreground JPEG.  In mode 4 the
+ * masks are JBIG2 (T.89 profiles 1 and 2), the symbols of two or more
+ * stripes in a dictionary that the page shares, and text of flat
+ * colours has colour tags (one T.45 CIELAB value for each symbol)
+ * and no foreground JPEG.
  *
  */
 
@@ -44,12 +58,15 @@
 #include <string.h>
 
 #include <algorithm>
+#include <map>
 
 #include "jbig.h"
+#include "jbig2.h"
 #include "jpeg.h"
 #include "t4.h"
 #include "t43.h"
 #include "t44.h"
+#include "t45.h"
 
 namespace dsp {
 
@@ -65,6 +82,10 @@ namespace {
 #define ID_SOP          0
 #define ID_SOST         1
 #define ID_SLC          2
+#define ID_SDMC         3       /* mode 4: create shared data (B.6.4.1) */
+#define ID_SDMD         4       /* ... its disposition (B.6.4.2) */
+#define ID_JB2E         12      /* ... the JBIG2 options (B.6.3) */
+#define ID_CLIE         13      /* ... the colour interpreter (B.6.5.1) */
 #define ID_EOH          255
 #define MAX_WIDTH       4864    /* A3 at 400 pels an inch */
 #define MAX_LAYER       28      /* the layers a type of stripe of 4
@@ -83,6 +104,18 @@ namespace {
 #define BIT_MMR         2
 #define BIT_JBIG        3
 #define BIT_JBIG2       4
+#define BIT_T45_LAB     2       /* Table 2: T.45 with T.42/LAB */
+#define BIT_T45_YCC     5       /* ... with T.42/YCC */
+#define T88_TAGS        0x40    /* JB2e: colour tags follow (Table B.1) */
+#define CLI_LAB8        0       /* CLIe interpreters (Table B.4) */
+#define CLI_LAB12       1
+#define CLI_YCC8        2
+#define CLI_YCC12       3
+#define CLI_RGB1        16
+#define CLI_CMY1        17
+#define CLI_CMYK1       18
+#define CLI_PAL_LAB     32
+#define CLI_PAL_YCC     33
 
 #define MASK_DARK       128     /* a mask pel: its lightness below */
 #define MASK_EDGE       80      /* ... and lighter by this near it */
@@ -96,6 +129,8 @@ namespace {
 #define COLOUR_NEAR     48      /* ... a pel of a colour: its samples
 				   this near the colour's (the sum of
 				   the differences) */
+#define COLOUR_SAME     6       /* mode 4: a tag as the one before it:
+				   each sample within this of it */
 
 /* the CIELAB octets of white and black (T.44 9.3) */
 const unsigned char lab_white[3] = {0xff, 0x80, 0x60};
@@ -370,6 +405,7 @@ struct EncLayer {
 	u32 off[2] = {0, 0};
 	u32 w = 0, h = 0;               /* in mask pels */
 	unsigned char base[3] = {0, 0, 0};
+	std::vector<unsigned char> extra; /* mode 4: segments after the SLC */
 	std::vector<unsigned char> data;
 };
 
@@ -436,7 +472,7 @@ s16 text_colours(const T44Image &img, const std::vector<unsigned char> &mask, u3
 	return k;
 }
 
-/* the SOP, mode 1's or modes 2 and 3's */
+/* the SOP, mode 1's or modes 2 and up's */
 void put_sop(std::vector<unsigned char> *out, s16 mode, s16 coder, s16 res, u32 w)
 {
 	out->push_back(0xff);
@@ -507,6 +543,7 @@ void put_stripe_slc(std::vector<unsigned char> *out, std::vector<EncLayer> ls)
 		out->insert(out->end(), l.base, l.base + 3);
 		put32(out, l.off[0]);
 		put32(out, l.off[1]);
+		out->insert(out->end(), l.extra.begin(), l.extra.end());
 		segment(out, EOH_LEN, ID_EOH);
 		put32(out, (u32)l.data.size());
 		out->insert(out->end(), l.data.begin(), l.data.end());
@@ -517,6 +554,117 @@ void put_stripe_slc(std::vector<unsigned char> *out, std::vector<EncLayer> ls)
 void lab_of(const unsigned char *mean, s16 nc, unsigned char *lab)
 {
 	to_lab(mean, nc, lab, 1);
+}
+
+/* mode 4: an SDMc segment (B.6.4.1) that creates the shared data d
+   with the identifier sid, for the page (scope 1).  The optional
+   4-octet length is used when 2 octets are not sufficient */
+void put_sdmc(std::vector<unsigned char> *out, u32 sid, const std::vector<unsigned char> &d)
+{
+	const u64 len = 2 + 4 + 4 + 1 + (u64)d.size();
+	if (len <= 0xffff) {
+		segment(out, (u32)len, ID_SDMC);
+	} else {
+		segment(out, 0, ID_SDMC);
+		put32(out, (u32)(len + 4));
+	}
+	put32(out, sid);
+	out->push_back(1);                  /* the scope: the page */
+	out->insert(out->end(), d.begin(), d.end());
+}
+
+/* mode 4: an SDMd segment (B.6.4.2) with the disposition disp (bit 0
+   use, bit 1 forget) of the shared data sid */
+void put_sdmd(std::vector<unsigned char> *out, unsigned char disp, u32 sid)
+{
+	segment(out, 2 + 4 + 1 + 2 + 4, ID_SDMD);
+	out->push_back(disp);
+	put16(out, 1);
+	put32(out, sid);
+}
+
+/* mode 4: a JB2e segment (B.6.3) with the T88Options bits opts */
+void put_jb2e(std::vector<unsigned char> *out, u32 opts)
+{
+	std::vector<unsigned char> t;
+	put_coders(&t, opts);
+	segment(out, (u32)(2 + 4 + t.size()), ID_JB2E);
+	out->insert(out->end(), t.begin(), t.end());
+}
+
+/* mode 4: a CLIe segment (B.6.5.1) with the colour interpreter cli */
+void put_clie(std::vector<unsigned char> *out, unsigned char cli)
+{
+	segment(out, 2 + 4 + 1, ID_CLIE);
+	out->push_back(cli);
+}
+
+/* mode 4: the rows y0 to y0 + rows of the mask as a JBIG2 bitmap */
+void mask_bitmap(const std::vector<unsigned char> &mask, u32 w, u32 y0, u32 rows, Jbig2Bitmap *bm)
+{
+	bm->init((s32)w, (s32)rows, 0);
+	memcpy(bm->px.data(), &mask[(size_t)y0 * w], (size_t)w * rows);
+}
+
+/* mode 4: the colour tags (B.5.2) of the symbol instances ins of the
+   stripe from row y0 (rows lines): for each one the mean colour of the
+   image under its black pels, as T.45 CIELAB values (one component, L,
+   for grey).  A value is the one before it when its mean is within
+   COLOUR_SAME of that one's, which makes the runs longer.  false when
+   an instance is not of one colour (FG_FLAT) */
+bool tag_colours(const T44Image &img, u32 y0, u32 rows, const std::vector<Jbig2Instance> &ins,
+		 T45Values *v)
+{
+	const s16 nc = img.comps == 3 ? 3 : 1;
+	unsigned char last[3] = {0, 0, 0}, lab[3];
+	bool have = false;
+	v->ncomp = nc;
+	v->complen = 1;
+	v->vals.clear();
+	for (const Jbig2Instance &s : ins) {
+		u64 sum[3] = {0, 0, 0}, cnt = 0;
+		auto each = [&](auto f) {
+			for (s32 y = 0; y < s.bm->h; y++)
+				for (s32 x = 0; x < s.bm->w; x++) {
+					const s64 px = (s64)s.x + x, py = (s64)s.y + y;
+					if (!s.bm->at(x, y) || px < 0 || py < 0 || px >= img.width ||
+					    py >= rows)
+						continue;
+					f(&img.pix[(((size_t)y0 + py) * img.width + px) * nc]);
+				}
+		};
+		each([&](const unsigned char *p) {
+			for (s16 k = 0; k < nc; k++)
+				sum[k] += p[k];
+			cnt++;
+		});
+		unsigned char mean[3] = {0, 0, 0};
+		if (cnt) {
+			for (s16 k = 0; k < nc; k++)
+				mean[k] = (unsigned char)((sum[k] + cnt / 2) / cnt);
+			u64 dev[3] = {0, 0, 0};
+			each([&](const unsigned char *p) {
+				for (s16 k = 0; k < nc; k++)
+					dev[k] += (u64)abs((s32)p[k] - (s32)mean[k]);
+			});
+			for (s16 k = 0; k < nc; k++)
+				if (dev[k] > (u64)FG_FLAT * cnt)
+					return false;
+		} else if (have) {
+			memcpy(mean, last, 3);
+		}
+		bool same = have;
+		for (s16 k = 0; k < nc && same; k++)
+			same = abs((s32)mean[k] - (s32)last[k]) <= COLOUR_SAME;
+		if (!same) {
+			memcpy(last, mean, 3);
+			have = true;
+		}
+		lab_of(last, nc, lab);
+		for (s16 k = 0; k < nc; k++)
+			v->vals.push_back(lab[k]);
+	}
+	return true;
 }
 
 /* an image layer decoded into CIELAB octets: its size, resolution;
@@ -681,7 +829,237 @@ struct SlcLayer {
 	Layer img;                      /* an image layer's pels */
 	std::vector<unsigned char> bits; /* a mask's */
 	u32 bw = 0, bh = 0;
+	/* mode 4 (Annex B) */
+	u32 t88 = 0;                    /* the JB2e's T88Options */
+	s16 cli = -1;                   /* the CLIe's interpreter, -1: none */
+	std::vector<unsigned char> palette; /* G3FAX6: 3 octets an entry */
+	std::vector<Jbig2Instance> instances; /* a JBIG2 mask's symbols */
+	bool text_only = false;         /* ... and it has text regions only */
 };
+
+/* mode 4's shared data (B.6.4): the data of each ID, the IDs that the
+   next layer uses, and those to forget after it */
+struct Shared {
+	std::map<u32, std::vector<unsigned char>> data;
+	std::vector<u32> use, forget_after;
+};
+
+/* the most octets of shared data that the decoder keeps */
+#define SHARED_MAX      (16u << 20)
+
+/* an SDMc or SDMd segment (its identifier id, its parameters from q to
+   gend) into sh */
+void shared_segment(const unsigned char *data, size_t q, size_t gend, unsigned char id, Shared *sh)
+{
+	if (id == ID_SDMC) {
+		/* ID, scope, the shared data stream */
+		if (q + 5 > gend)
+			return;
+		size_t total = gend - q - 5;
+		for (auto &d : sh->data)
+			total += d.second.size();
+		if (total > SHARED_MAX)
+			return;
+		sh->data[get32(data + q)].assign(data + q + 5, data + gend);
+		return;
+	}
+	/* SDMd: the disposition (bit 0 use, bit 1 forget), the count, the
+	   IDs */
+	if (q + 3 > gend)
+		return;
+	const unsigned char disp = data[q];
+	const u32 n = get16(data + q + 1);
+	for (u32 k = 0; k < n && q + 3 + 4 * (size_t)k + 4 <= gend; k++) {
+		const u32 sid = get32(data + q + 3 + 4 * k);
+		if (disp & 1)
+			sh->use.push_back(sid);
+		if ((disp & 2) && (disp & 1))
+			sh->forget_after.push_back(sid);
+		else if (disp & 2)
+			sh->data.erase(sid);
+	}
+}
+
+/* the end of a layer's data: the IDs that it used are done, and those
+   to forget after it forgotten */
+void shared_done(Shared *sh)
+{
+	for (u32 sid : sh->forget_after)
+		sh->data.erase(sid);
+	sh->use.clear();
+	sh->forget_after.clear();
+}
+
+/* a G3FAX6 colour palette (B.6.5.4.1) at data[pos] (its ff e3) into
+   pal: 3 octets an entry (the 8 most significant bits of 12 bit ones);
+   false when it is not one */
+bool palette_in(const unsigned char *data, size_t len, size_t pos, std::vector<unsigned char> *pal)
+{
+	if (pos + 22 > len || data[pos] != 0xff || data[pos + 1] != APP3 || data[pos + 6] != 'G' ||
+	    (data[pos + 7] != '3' && data[pos + 7] != '4') || memcmp(data + pos + 8, "FAX", 3) != 0 ||
+	    data[pos + 11] != 6)
+		return false;
+	const u32 sl = get32(data + pos + 2), table = get16(data + pos + 12);
+	const u32 n = get32(data + pos + 14), mb = table == 4 ? 2 : 1;
+	if (sl > len - pos - 2 || n > 65536 || 16 + (u64)3 * n * mb > sl)
+		return false;
+	pal->resize((size_t)n * 3);
+	for (size_t i = 0; i < (size_t)n * 3; i++)
+		(*pal)[i] = mb == 2 ? (unsigned char)(get16(data + pos + 18 + 2 * i) >> 4)
+			: data[pos + 18 + i];
+	return true;
+}
+
+/* n pels of T.42/YCC octets (taken as sYCC: the BT.601 matrix, full
+   range) to CIELAB octets */
+void ycc_to_lab(const unsigned char *ycc, unsigned char *lab, size_t n)
+{
+	std::vector<unsigned char> rgb(n * 3);
+	for (size_t i = 0; i < n; i++) {
+		const double y = ycc[i * 3], cb = ycc[i * 3 + 1] - 128.0, cr = ycc[i * 3 + 2] - 128.0;
+		const double c[3] = {y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb};
+		for (s16 k = 0; k < 3; k++)
+			rgb[i * 3 + k] = (unsigned char)std::min(255.0, std::max(0.0, c[k] + 0.5));
+	}
+	t42_rgb_to_lab(rgb.data(), lab, n);
+}
+
+/* colour value i of v as CIELAB octets, by the colour interpreter cli
+   (Table B.4; -1 as 0) and the palette pal */
+void cval_lab(const T45Values &v, size_t i, s16 cli, const std::vector<unsigned char> &pal,
+	      unsigned char *lab)
+{
+	const s16 nc = v.ncomp;
+	const u32 *c = &v.vals[i * nc];
+	unsigned char t[3];
+	auto comp = [&](s16 k, s16 shift) {
+		return (unsigned char)std::min<u32>(255, (k < nc ? c[k] : 0) >> shift);
+	};
+	switch (cli) {
+	case CLI_YCC8:
+	case CLI_YCC12:
+		if (nc < 3) {
+			t[0] = comp(0, cli == CLI_YCC12 ? 4 : 0);
+			t42_grey_to_l(t, lab, 1);
+			lab[1] = 0x80;
+			lab[2] = 0x60;
+			return;
+		}
+		for (s16 k = 0; k < 3; k++)
+			t[k] = comp(k, cli == CLI_YCC12 ? 4 : 0);
+		ycc_to_lab(t, lab, 1);
+		return;
+	case CLI_RGB1:
+	case CLI_CMY1:
+	case CLI_CMYK1: {
+		/* one bit a primary: the components, or (NCOMP 1) the bits
+		   of one value, the first primary in the highest */
+		const s16 np = cli == CLI_CMYK1 ? 4 : 3;
+		bool on[4];
+		for (s16 k = 0; k < np; k++)
+			on[k] = nc >= np ? c[k] != 0 : ((c[0] >> (np - 1 - k)) & 1) != 0;
+		for (s16 k = 0; k < 3; k++) {
+			const bool lit = cli == CLI_RGB1 ? on[k] : !on[k] && !(np == 4 && on[3]);
+			t[k] = lit ? 255 : 0;
+		}
+		t42_rgb_to_lab(t, lab, 1);
+		return;
+	}
+	case CLI_PAL_LAB:
+	case CLI_PAL_YCC: {
+		const size_t e = c[0];
+		if ((e + 1) * 3 > pal.size()) {
+			memcpy(lab, lab_black, 3);
+			return;
+		}
+		if (cli == CLI_PAL_YCC)
+			ycc_to_lab(&pal[e * 3], lab, 1);
+		else
+			memcpy(lab, &pal[e * 3], 3);
+		return;
+	}
+	default:
+		/* CIELAB, 8 or 12 bits a component; one component: L */
+		lab[0] = comp(0, cli == CLI_LAB12 ? 4 : 0);
+		lab[1] = nc >= 3 ? comp(1, cli == CLI_LAB12 ? 4 : 0) : 0x80;
+		lab[2] = nc >= 3 ? comp(2, cli == CLI_LAB12 ? 4 : 0) : 0x60;
+		return;
+	}
+}
+
+/* a JBIG2 (T.88) mask: the shared data streams first, then len octets
+   at d, to l's pels (w by at most h) and its symbol instances.  -1 when
+   it is none, 1 when it ended early, else 0 */
+s16 jbig2_mask_in(const unsigned char *d, size_t len, const Shared &sh, u32 w, u32 h, SlcLayer *l)
+{
+	Jbig2Decoder jd;
+	for (u32 sid : sh.use) {
+		auto it = sh.data.find(sid);
+		if (it != sh.data.end())
+			jd.decode(it->second.data(), it->second.size());
+	}
+	const s16 r = jd.decode(d, len);
+	if (jd.pages.empty() || w == 0 || w > MAX_WIDTH)
+		return -1;
+	const Jbig2Page &pg = jd.pages[0];
+	l->bw = w;
+	l->bh = std::min<u32>(h, (u32)pg.bitmap.h);
+	l->bits.assign((size_t)l->bw * l->bh, 0);
+	for (u32 y = 0; y < l->bh; y++)
+		for (u32 x = 0; x < l->bw; x++)
+			l->bits[(size_t)y * l->bw + x] = pg.bitmap.at((s32)x, (s32)y);
+	l->instances = pg.instances;
+	l->text_only = pg.text_only != 0;
+	return r < 0 || !pg.done || l->bh < h ? 1 : 0;
+}
+
+/* a T.45 image layer (B.6.5) at d into l: with mask (the layer below,
+   a JBIG2 mask of text only, its symbols as many as the colour values)
+   the colour tags of B.5.2, each symbol drawn in its colour in the
+   mask's area; else the values in raster order, w by h pels at res.
+   false when it is none */
+bool t45_layer_in(const unsigned char *d, size_t len, const SlcLayer *mask, u32 w, u32 h, s16 res,
+		  SlcLayer *l)
+{
+	T45Values v;
+	if (t45_decode(d, len, &v, nullptr, (size_t)MAX_WIDTH * 65536) < 0 || v.ncomp < 1)
+		return false;
+	const s16 cli = l->cli >= 0 ? l->cli : l->bit == BIT_T45_YCC ? CLI_YCC8 : CLI_LAB8;
+	const size_t n = v.count();
+	const bool tags = mask && mask->coded && mask->bit == BIT_JBIG2 && mask->text_only &&
+		mask->instances.size() == n && mask->bw;
+	Layer &img = l->img;
+	img.w = tags ? mask->bw : w;
+	img.h = tags ? mask->bh : h;
+	img.dpi = tags && mask->res > 0 && mask->res <= res ? mask->res : res;
+	img.lab.resize((size_t)img.w * img.h * 3);
+	for (size_t i = 0; i < (size_t)img.w * img.h; i++)
+		memcpy(&img.lab[i * 3], l->base, 3);
+	unsigned char lab[3];
+	if (tags) {
+		for (size_t i = 0; i < n; i++) {
+			const Jbig2Instance &s = mask->instances[i];
+			cval_lab(v, i, cli, l->palette, lab);
+			for (s32 y = 0; y < s.bm->h; y++)
+				for (s32 x = 0; x < s.bm->w; x++) {
+					const s64 px = (s64)s.x + x, py = (s64)s.y + y;
+					if (!s.bm->at(x, y) || px < 0 || py < 0 || px >= img.w || py >= img.h)
+						continue;
+					memcpy(&img.lab[((size_t)py * img.w + px) * 3], lab, 3);
+				}
+		}
+		l->off[0] = mask->off[0];
+		l->off[1] = mask->off[1];
+		l->w = l->h = 0;
+	} else {
+		for (size_t i = 0; i < n && i < (size_t)img.w * img.h; i++) {
+			cval_lab(v, i, cli, l->palette, lab);
+			memcpy(&img.lab[i * 3], lab, 3);
+		}
+	}
+	img.ok = true;
+	return true;
+}
 
 /* the parameters of the SLC at data[p] (after its identifier) up to
    end; false when they are not whole */
@@ -766,6 +1144,7 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 		std::vector<unsigned char> *lab, u32 *rows, bool *early)
 {
 	std::vector<SlcLayer> ls;       /* the stripe's, by number */
+	Shared shared;                  /* mode 4's shared data */
 	bool in_stripe = false, first = true, part = false;
 	u32 sh = 0;
 	*early = true;
@@ -805,6 +1184,11 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 			break;
 		const unsigned char id = data[pos + 7];
 		size_t gend = pos + 2 + gl;
+		if (id == ID_SDMC || id == ID_SDMD) {
+			shared_segment(data, q, gend, id, &shared);
+			pos = gend;
+			continue;
+		}
 		if (id == ID_SOST) {
 			finish();
 			ls.assign(MAX_LAYER + 2, SlcLayer());
@@ -835,15 +1219,34 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 			while (pos < len && data[pos] != 0xff)
 				pos++;
 			size_t el, eq;
-			if (pos + 8 <= len && data[pos + 1] == APP13 && !memcmp(data + pos + 4, "MRC", 3) &&
-			    data[pos + 7] == ID_EOH) {
+			const bool mrc = pos + 8 <= len && data[pos + 1] == APP13 &&
+				!memcmp(data + pos + 4, "MRC", 3);
+			if (mrc && data[pos + 7] == ID_EOH) {
 				if (!seg_head(data, len, pos, &el, &eq) || eq + 4 > pos + 2 + el)
 					break;
 				dl = get32(data + eq);
 				pos += 2 + el;
 				eoh = true;
-			} else if (!skip_segment(data, len, pos, &pos)) {
-				break;
+			} else if (mrc && (data[pos + 7] == ID_SDMC || data[pos + 7] == ID_SDMD ||
+					   data[pos + 7] == ID_JB2E || data[pos + 7] == ID_CLIE)) {
+				/* mode 4's segments of the layer */
+				if (!seg_head(data, len, pos, &el, &eq))
+					break;
+				const size_t ee = pos + 2 + el;
+				if (data[pos + 7] == ID_JB2E) {
+					size_t t = eq;
+					coders(data, ee, &t, &l.t88);
+				} else if (data[pos + 7] == ID_CLIE) {
+					if (eq < ee)
+						l.cli = data[eq];
+				} else {
+					shared_segment(data, eq, ee, data[pos + 7], &shared);
+				}
+				pos = ee;
+			} else {
+				palette_in(data, len, pos, &l.palette);
+				if (!skip_segment(data, len, pos, &pos))
+					break;
 			}
 		}
 		if (!eoh)
@@ -853,13 +1256,27 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 			part = true;
 		}
 		if (l.coded && sh) {
-			if (l.image) {
+			if (l.image && (l.bit == BIT_T45_LAB || l.bit == BIT_T45_YCC)) {
+				/* T.45: colour tags, or a raster of values */
+				const SlcLayer *m = number >= 3 && ls[number - 1].there ? &ls[number - 1] : nullptr;
+				if (!t45_layer_in(data + pos, dl, m, width, sh, res, &l))
+					break;
+			} else if (l.image) {
 				size_t used = 0;
 				if (!image_in(data + pos, dl, max_rows, &l.img, &used))
 					break;
 				if (l.res > 0)
 					l.img.dpi = l.res;      /* (the SLC's) */
 				part |= l.img.early;
+			} else if (l.bit == BIT_JBIG2) {
+				s16 r = l.res > 0 && l.res <= res ? l.res : res;
+				u32 mw = number == 2 ? width : l.w;
+				u32 h = number == 2 ? sh : l.h;
+				u32 pw = (u32)((u64)mw * r / res), ph = (u32)(((u64)h * r + res - 1) / res);
+				s16 m = jbig2_mask_in(data + pos, dl, shared, pw, ph, &l);
+				if (m < 0)
+					break;
+				part |= m > 0 && number == 2;
 			} else {
 				/* the mask's pels: its width and height at its
 				   resolution */
@@ -874,6 +1291,7 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 			}
 		}
 		pos += dl;
+		shared_done(&shared);
 		ls[number] = std::move(l);
 	}
 	if (in_stripe && sh)
@@ -999,9 +1417,10 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 {
 	const u32 w = img.width, h = img.height;
 	const s16 nc = img.comps == 3 ? 3 : 1;
-	const s16 mode = opt.mode >= 1 && opt.mode <= 3 ? opt.mode : 1;
-	const s16 coder = opt.mask_coder == T44_MASK_MH ? T44_MASK_MH : T44_MASK_JBIG;
-	const s16 bit = coder == T44_MASK_MH ? BIT_MH : BIT_JBIG;
+	const s16 mode = opt.mode >= 1 && opt.mode <= 4 ? opt.mode : 1;
+	const s16 coder = mode == 4 ? T44_MASK_JBIG2 :
+		opt.mask_coder == T44_MASK_MH ? T44_MASK_MH : T44_MASK_JBIG;
+	const s16 bit = mode == 4 ? BIT_JBIG2 : coder == T44_MASK_MH ? BIT_MH : BIT_JBIG;
 	const s16 res = img.dpi > 0 ? img.dpi : 200;
 	s16 idpi = opt.image_dpi > 0 && opt.image_dpi <= res && res % opt.image_dpi == 0 ?
 		opt.image_dpi : res;
@@ -1013,7 +1432,32 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 	put_sop(out, mode, coder, res, w);
 
 	const u32 sh = opt.stripe ? opt.stripe : 256;
-	bool any_mask = false, any_image = false;
+	bool any_mask = false;
+	u32 image_coders = 0;
+	/* mode 4: the symbols of two or more stripes in a dictionary that
+	   the stripes share (B.6.4) */
+	Jbig2Dict dict;
+	Jbig2EncOptions jo;
+	if (mode == 4) {
+		jo.huffman = 1;                 /* T.89 profiles 1 and 2 */
+		jo.file = 0;
+		jo.xres = jo.yres = (u32)(((u32)res * 10000 + 127) / 254);
+		std::vector<Jbig2Bitmap> sb((h + sh - 1) / sh);
+		std::vector<const Jbig2Bitmap *> pages;
+		for (size_t k = 0; k < sb.size(); k++) {
+			const u32 y0 = (u32)k * sh;
+			mask_bitmap(mask, w, y0, std::min(sh, h - y0), &sb[k]);
+			pages.push_back(&sb[k]);
+		}
+		std::vector<unsigned char> sd;
+		if (pages.size() >= 2 && jbig2_encode_dict(pages, 1, &dict, &sd) == 0 &&
+		    !dict.syms.empty()) {
+			put_sdmc(out, opt.shared_id, sd);
+			jo.dict = &dict;
+		} else {
+			dict.syms.clear();
+		}
+	}
 	for (u32 y0 = 0; y0 < h; y0 += sh) {
 		const u32 rows = std::min(sh, h - y0);
 		unsigned char fgm[3] = {0, 0, 0}, bgm[3] = {255, 255, 255};
@@ -1092,6 +1536,31 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 					more.push_back(std::move(lm));
 					more.push_back(std::move(li));
 				}
+			} else if (mode == 4) {
+				/* a JBIG2 mask, and for text of flat colours
+				   a foreground of colour tags (B.5.2) */
+				Jbig2Bitmap bm;
+				std::vector<Jbig2Instance> ins;
+				T45Values tags;
+				mask_bitmap(mask, w, y0, rows, &bm);
+				jbig2_encode(bm, jo, &l2.data, &ins);
+				const bool tagged = any_fg && !fg_flat && !ins.empty() &&
+					tag_colours(img, y0, rows, ins, &tags);
+				if (jo.dict)
+					put_sdmd(&l2.extra, 1, opt.shared_id);
+				put_jb2e(&l2.extra, tagged ? 0x43 : 0x03);
+				if (tagged) {
+					l3.coded = true;
+					l3.bit = BIT_T45_LAB;
+					l3.res = 0;
+					l3.w = l3.h = 0;
+					put_clie(&l3.extra, CLI_LAB8);
+					t45_encode(tags, &l3.data);
+				} else if (any_fg && !fg_flat) {
+					l3.coded = true;
+					l3.res = idpi;
+					image_layer(img, mask, y0, rows, 1, f, fgm, opt, idpi, &l3.data);
+				}
 			} else {
 				code_bitmap(mask.data(), w, 0, y0, w, rows, bit, &l2.data);
 				if (any_fg && !fg_flat) {
@@ -1116,15 +1585,17 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 			put_stripe_slc(out, ls);
 		for (const EncLayer &l : ls) {
 			any_mask |= l.coded && !l.image;
-			any_image |= l.coded && l.image;
+			if (l.coded && l.image)
+				image_coders |= 1u << l.bit;
 		}
 	}
-	/* the SOP's coders: 0 for a layer that no stripe codes (T.44
-	   9.2.1) */
+	/* the SOP's coders: those that the stripes use, 0 for a layer that
+	   no stripe codes (T.44 9.2.1) */
 	if (!any_mask)
 		(*out)[SOP_MASK_CODER] = 0;
-	if (!any_image)
-		(*out)[SOP_MASK_CODER + 1] = 0;
+	(*out)[SOP_MASK_CODER + 1] = (unsigned char)image_coders;
+	if (!dict.syms.empty())
+		put_sdmd(out, 2, opt.shared_id);        /* forget it */
 	out->push_back(0xff);
 	out->push_back(M_EOI);
 	out->push_back(0xff);
@@ -1147,8 +1618,8 @@ s16 t44_decode(const unsigned char *data, size_t len, u32 max_rows, T44Image *im
 	if (p + 2 > end)
 		return -1;
 	const s16 mode = data[p + 1];
-	if (mode < 1 || mode > 3)
-		return -1;              /* (mode 4: shared data, JBIG2) */
+	if (mode < 1 || mode > 4)
+		return -1;
 	p += 2;
 	u32 mask_coders, image_coders;
 	if (!coders(data, end, &p, &mask_coders) || !coders(data, end, &p, &image_coders) || p + 6 > end)

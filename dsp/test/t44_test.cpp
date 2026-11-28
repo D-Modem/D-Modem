@@ -11,7 +11,10 @@
  *                   segments), and damaged pages; modes 2 and 3
  *                   (Annex A): the SLC form of each layer, text of a
  *                   few colours as a mask and a colour each, and an
- *                   N-layer page written by hand
+ *                   N-layer page written by hand; mode 4 (Annex B):
+ *                   JBIG2 masks with a shared dictionary, colour tags
+ *                   (T.45), each colour interpreter, the shared data's
+ *                   use and forget, and damaged pages
  *
  */
 
@@ -26,10 +29,12 @@
 #include <gtest/gtest.h>
 
 #include "jbig.h"
+#include "jbig2.h"
 #include "jpeg.h"
 #include "t4.h"
 #include "t43.h"
 #include "t44.h"
+#include "t45.h"
 
 using namespace dsp;
 
@@ -171,6 +176,36 @@ void slc(Bytes *o, unsigned char number, bool coded, bool image, unsigned char b
 	o->insert(o->end(), {0xff, 0xed, 0x00, 10, 'M', 'R', 'C', 0xff});
 	put32(o, (u32)data.size());
 	o->insert(o->end(), data.begin(), data.end());
+}
+
+/* an MRC segment by hand: "MRC" id and its parameters */
+Bytes mrc(unsigned char id, const Bytes &params)
+{
+	Bytes o = {0xff, 0xed};
+	put16(&o, (u32)(2 + 4 + params.size()));
+	o.insert(o.end(), {'M', 'R', 'C', id});
+	o.insert(o.end(), params.begin(), params.end());
+	return o;
+}
+
+/* the number of MRC id segments in a page */
+size_t mrc_count(const Bytes &b, unsigned char id)
+{
+	size_t n = 0;
+	for (size_t i = 0; i + 8 < b.size(); i++)
+		n += b[i] == 0xff && b[i + 1] == 0xed && !memcmp(&b[i + 4], "MRC", 3) && b[i + 7] == id;
+	return n;
+}
+
+/* the coder octet of the first SLC of layer number in a page, -1 if
+   there is none */
+int slc_coder(const Bytes &b, int number)
+{
+	for (size_t i = 0; i + 11 < b.size(); i++)
+		if (b[i] == 0xff && b[i + 1] == 0xed && b[i + 2] == 0 && b[i + 3] == 30 &&
+		    !memcmp(&b[i + 4], "MRC\x02", 4) && b[i + 8] == number)
+			return b[i + 10];
+	return -1;
 }
 
 /* each SLC of a page: its layer number, in their order */
@@ -489,10 +524,10 @@ TEST(T44, HandWritten)
 				ASSERT_NEAR(at(x, 24 + y)[c], x >= 16 ? rgb_grey[c] : rgb_blue[c], x >= 16 ? 3 : 0)
 					<< x << "," << y;
 
-	/* mode 4 (shared data, JBIG2) is not taken */
-	Bytes m4 = o;
-	m4[11] = 4;
-	EXPECT_EQ(t44_decode(m4.data(), m4.size(), 10000, &d), -1);
+	/* a mode after 4 is not taken */
+	Bytes m5 = o;
+	m5[11] = 5;
+	EXPECT_EQ(t44_decode(m5.data(), m5.size(), 10000, &d), -1);
 	m.release();
 }
 
@@ -797,6 +832,356 @@ TEST(T44, Mode3Damaged)
 	EXPECT_GT(d.height, 0u);
 	EXPECT_LT(d.height, 400u);
 	std::mt19937 rng(9);
+	for (int k = 0; k < 300; k++) {
+		Bytes b = out;
+		for (int e = 0; e < 1 + k % 5; e++)
+			b[rng() % b.size()] = (unsigned char)rng();
+		s16 r = t44_decode(b.data(), b.size(), 1000, &d);
+		if (r >= 0) {
+			EXPECT_LE(d.height, 1000u);
+			EXPECT_EQ(d.pix.size(), (size_t)d.width * d.height * d.comps);
+		}
+	}
+}
+
+/* mode 4: text in black and dark red (flat colours) as JBIG2 masks with
+   a dictionary that the stripes share, and colour tags for the
+   foreground; the text as sharp as in mode 3, in grey too */
+TEST(T44, Mode4ColourTags)
+{
+	std::vector<unsigned char> text;
+	T44Image img = page(3, 1728, 512, false, &text);
+	T44Options o3, o4;
+	o3.mode = 3;
+	o4.mode = 4;
+	Bytes b3, b4;
+	t44_encode(img, o3, &b3);
+	t44_encode(img, o4, &b4);
+	EXPECT_EQ(b4[11], 4);
+	EXPECT_EQ(b4[12], T44_MASK_JBIG2);
+	EXPECT_EQ(b4[13], T44_IMAGE_T45);
+	EXPECT_EQ(mrc_count(b4, 3), 1u);        /* the SDMc */
+	EXPECT_EQ(mrc_count(b4, 4), 3u);        /* use in 2 stripes, forget */
+	EXPECT_EQ(mrc_count(b4, 12), 2u);       /* a JB2e a mask */
+	EXPECT_EQ(mrc_count(b4, 13), 2u);       /* a CLIe a foreground */
+	EXPECT_EQ(slc_coder(b4, 2), 4);         /* JBIG2 */
+	EXPECT_EQ(slc_coder(b4, 3), 2);         /* T.45 */
+	std::vector<int> n = slc_numbers(b4);
+	EXPECT_EQ(n, std::vector<int>({2, 1, 3, 2, 1, 3}));
+	T44Image d4;
+	ASSERT_EQ(t44_decode(b4.data(), b4.size(), 10000, &d4), 0);
+	ASSERT_EQ(d4.comps, 3);
+	ASSERT_EQ(d4.height, 512u);
+	unsigned char red[3] = {150, 0, 0}, lab[3], red2[3];
+	t42_rgb_to_lab(red, lab, 1);
+	t42_lab_to_rgb(lab, red2, 1);
+	size_t bad = 0;
+	for (size_t i = 0; i < text.size(); i++)
+		for (int c = 0; c < 3; c++) {
+			int want = img.pix[i * 3 + c];
+			if (want == 150 || (img.pix[i * 3] == 150 && c))
+				want = red2[c];
+			bad += abs((int)d4.pix[i * 3 + c] - want) > 2;
+		}
+	EXPECT_EQ(bad, 0u);
+	printf("two text colours: mode 3 %zu octets, mode 4 %zu\n", b3.size(), b4.size());
+	EXPECT_LT(b4.size(), b3.size());
+
+	/* grey: one component a tag */
+	T44Image g = page(1, 1728, 300, false, &text);
+	Bytes bg;
+	t44_encode(g, o4, &bg);
+	T44Image dg;
+	ASSERT_EQ(t44_decode(bg.data(), bg.size(), 10000, &dg), 0);
+	ASSERT_EQ(dg.comps, 1);
+	bad = 0;
+	for (size_t i = 0; i < text.size(); i++)
+		bad += abs((int)dg.pix[i] - (int)g.pix[i]) > 2;
+	EXPECT_EQ(bad, 0u);
+
+	/* one stripe: no shared dictionary */
+	T44Options one = o4;
+	one.stripe = 512;
+	Bytes b1;
+	t44_encode(img, one, &b1);
+	EXPECT_EQ(mrc_count(b1, 3), 0u);
+	EXPECT_EQ(mrc_count(b1, 4), 0u);
+	ASSERT_EQ(t44_decode(b1.data(), b1.size(), 10000, &d4), 0);
+}
+
+/* mode 4 over a picture: the background JPEG stays; text of a colour
+   that changes along it has a JPEG foreground, not colour tags */
+TEST(T44, Mode4Foregrounds)
+{
+	std::vector<unsigned char> text;
+	T44Image pic = page(3, 1728, 300, true, &text);
+	T44Options o4;
+	o4.mode = 4;
+	Bytes b;
+	t44_encode(pic, o4, &b);
+	EXPECT_EQ(b[13], T44_IMAGE_JPEG | T44_IMAGE_T45);
+	EXPECT_EQ(slc_coder(b, 3), 2);
+	T44Image d;
+	ASSERT_EQ(t44_decode(b.data(), b.size(), 10000, &d), 0);
+	Bytes p, op;
+	for (size_t i = 0; i < text.size(); i++)
+		if (!text[i])
+			for (int c = 0; c < 3; c++)
+				p.push_back(d.pix[i * 3 + c]), op.push_back(pic.pix[i * 3 + c]);
+	EXPECT_GT(psnr(op, p), 40);
+
+	/* the text's red 0, 40, 80 or 120 by the column: not one colour
+	   in a symbol */
+	T44Image ramp = page(3, 1728, 300, false, &text);
+	for (size_t i = 0; i < text.size(); i++)
+		if (text[i])
+			ramp.pix[i * 3] = (unsigned char)(i % 4 * 40);
+	T44Options o2;
+	o2.mode = 2;
+	Bytes b2;
+	t44_encode(ramp, o2, &b2);
+	t44_encode(ramp, o4, &b);
+	EXPECT_EQ(b[13], T44_IMAGE_JPEG);
+	EXPECT_EQ(slc_coder(b, 3), 0);
+	EXPECT_EQ(mrc_count(b, 13), 0u);
+	ASSERT_EQ(t44_decode(b.data(), b.size(), 10000, &d), 0);
+	T44Image d2;
+	ASSERT_EQ(t44_decode(b2.data(), b2.size(), 10000, &d2), 0);
+	/* the foreground as in mode 2 */
+	Bytes t, t2, ot;
+	for (size_t i = 0; i < text.size(); i++)
+		if (text[i])
+			for (int c = 0; c < 3; c++) {
+				t.push_back(d.pix[i * 3 + c]);
+				t2.push_back(d2.pix[i * 3 + c]);
+				ot.push_back(ramp.pix[i * 3 + c]);
+			}
+	EXPECT_GT(psnr(ot, t), psnr(ot, t2) - 0.5);
+}
+
+/* a mode 4 page as another coder may write it: stripes of 16 lines,
+   64 pels wide, three squares of 8 pels in a JBIG2 mask, their colour
+   tags in each colour interpreter of Table B.4 */
+TEST(T44, Mode4HandWritten)
+{
+	const u32 w = 64, sh = 16;
+	Jbig2Bitmap bm;
+	bm.init((s32)w, (s32)sh, 0);
+	const u32 sx[3] = {4, 24, 44};
+	for (u32 k = 0; k < 3; k++)
+		for (u32 y = 4; y < 12; y++)
+			for (u32 x = sx[k]; x < sx[k] + 8; x++)
+				bm.px[(size_t)y * w + x] = 1;
+	Jbig2EncOptions jo;
+	jo.huffman = 1;
+	jo.file = 0;
+	jo.stripe = (s32)sh;
+	Bytes jb;
+	std::vector<Jbig2Instance> ins;
+	ASSERT_EQ(jbig2_encode(bm, jo, &jb, &ins), 0);
+	ASSERT_EQ(ins.size(), 3u);
+	/* the square of each instance */
+	auto square = [&](size_t i) { return ins[i].x < 20 ? 0 : ins[i].x < 40 ? 1 : 2; };
+
+	/* a stripe: layer 2 the JBIG2 mask, layer 3 the tags (vals: for
+	   each square) in interpreter cli, extra segments after its CLIe */
+	auto stripe = [&](Bytes *o, const Bytes &mask, s16 ncomp, const std::vector<u32> &vals,
+			  int cli, const Bytes &mask_extra, const Bytes &extra) {
+		sost_a(o, 0x07);
+		Bytes e2 = mask_extra, e3;
+		Bytes j = mrc(12, {0x43});
+		e2.insert(e2.end(), j.begin(), j.end());
+		if (cli >= 0)
+			e3 = mrc(13, {(unsigned char)cli});
+		e3.insert(e3.end(), extra.begin(), extra.end());
+		T45Values v;
+		v.ncomp = ncomp;
+		v.complen = 1;
+		for (size_t i = 0; i < ins.size(); i++)
+			for (s16 c = 0; c < ncomp; c++)
+				v.vals.push_back(vals[square(i) * ncomp + c]);
+		Bytes t;
+		t45_encode(v, &t);
+		slc(o, 2, true, false, 4, 200, w, sh, black, 0, 0, mask, e2);
+		slc(o, 1, false, true, 0, 200, w, sh, white, 0, 0, Bytes());
+		slc(o, 3, true, true, 2, 0, 0, 0, black, 0, 0, t, e3);
+	};
+	auto rgb = [](const unsigned char *lab) {
+		static unsigned char c[3];
+		t42_lab_to_rgb(lab, c, 1);
+		return c;
+	};
+	/* expect the squares in these sRGB colours, white around */
+	auto check = [&](const T44Image &d, u32 y0, const unsigned char want[3][3], int tol) {
+		ASSERT_GE(d.height, y0 + sh);
+		for (u32 y = 0; y < sh; y++)
+			for (u32 x = 0; x < w; x++) {
+				int k = -1;
+				for (int q = 0; q < 3; q++)
+					if (x >= sx[q] && x < sx[q] + 8 && y >= 4 && y < 12)
+						k = q;
+				for (int c = 0; c < 3; c++) {
+					int v = d.comps == 3 ? d.pix[(((size_t)y0 + y) * w + x) * 3 + c]
+						: d.pix[((size_t)y0 + y) * w + x];
+					ASSERT_NEAR(v, k < 0 ? 255 : want[k][c], k < 0 ? 0 : tol)
+						<< x << "," << y0 + y;
+				}
+			}
+	};
+
+	/* CIELAB 8 bit (no CLIe: the default) */
+	{
+		const unsigned char l[3][3] = {{0x40, 0xc0, 0x80}, {0x80, 0x50, 0x90}, {0x30, 0x80, 0x20}};
+		Bytes o = sop(4, T44_MASK_JBIG2, T44_IMAGE_T45, 200, w);
+		stripe(&o, jb, 3, {0x40, 0xc0, 0x80, 0x80, 0x50, 0x90, 0x30, 0x80, 0x20}, -1, Bytes(),
+		       Bytes());
+		o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+		T44Image d;
+		ASSERT_EQ(t44_decode(o.data(), o.size(), 10000, &d), 0);
+		unsigned char want[3][3];
+		for (int k = 0; k < 3; k++)
+			memcpy(want[k], rgb(l[k]), 3);
+		check(d, 0, want, 1);
+	}
+	/* one bit a primary: RGB (NCOMP 1, red the highest bit), CMY,
+	   CMYK */
+	{
+		Bytes o = sop(4, T44_MASK_JBIG2, T44_IMAGE_T45, 200, w);
+		stripe(&o, jb, 1, {4, 2, 1}, 16, Bytes(), Bytes());          /* red, green, blue */
+		stripe(&o, jb, 3, {0, 1, 1, 1, 0, 1, 1, 1, 0}, 17, Bytes(), Bytes()); /* red, green, blue */
+		stripe(&o, jb, 4, {0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0}, 18, Bytes(), Bytes()); /* black, blue, red */
+		o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+		T44Image d;
+		ASSERT_EQ(t44_decode(o.data(), o.size(), 10000, &d), 0);
+		ASSERT_EQ(d.height, 3 * sh);
+		const unsigned char p[5][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {0, 0, 0}, {0, 0, 0}};
+		unsigned char lab[3], want[3][3];
+		for (int k = 0; k < 3; k++) {
+			t42_rgb_to_lab(p[k], lab, 1);
+			memcpy(want[k], rgb(lab), 3);
+		}
+		check(d, 0, want, 1);
+		check(d, sh, want, 1);
+		unsigned char cmyk[3][3];
+		for (int k = 0; k < 3; k++) {
+			const unsigned char *src = k == 0 ? p[3] : k == 1 ? p[2] : p[0];
+			t42_rgb_to_lab(src, lab, 1);
+			memcpy(cmyk[k], rgb(lab), 3);
+		}
+		check(d, 2 * sh, cmyk, 1);
+	}
+	/* a palette (G3FAX6) of CIELAB entries, and YCC */
+	{
+		const unsigned char l[3][3] = {{0x40, 0xc0, 0x80}, {0x80, 0x50, 0x90}, {0x30, 0x80, 0x20}};
+		Bytes pal = {0xff, 0xe3};
+		put32(&pal, 16 + 9);
+		pal.insert(pal.end(), {'G', '3', 'F', 'A', 'X', 6});
+		put16(&pal, 1);
+		put32(&pal, 3);
+		for (int k = 2; k >= 0; k--)
+			pal.insert(pal.end(), l[k], l[k] + 3);          /* entry 0: l[2] */
+		Bytes o = sop(4, T44_MASK_JBIG2, T44_IMAGE_T45, 200, w);
+		stripe(&o, jb, 1, {2, 1, 0}, 32, Bytes(), pal);
+		stripe(&o, jb, 3, {128, 128, 128, 200, 128, 128, 50, 128, 128}, 2, Bytes(), Bytes());
+		o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+		T44Image d;
+		ASSERT_EQ(t44_decode(o.data(), o.size(), 10000, &d), 0);
+		unsigned char want[3][3];
+		for (int k = 0; k < 3; k++)
+			memcpy(want[k], rgb(l[k]), 3);
+		check(d, 0, want, 1);
+		/* YCC of greys: Y the grey */
+		const unsigned char greys[3] = {128, 200, 50};
+		unsigned char ycc[3][3], lab[3];
+		for (int k = 0; k < 3; k++) {
+			unsigned char gg[3] = {greys[k], greys[k], greys[k]};
+			t42_rgb_to_lab(gg, lab, 1);
+			memcpy(ycc[k], rgb(lab), 3);
+		}
+		check(d, sh, ycc, 2);
+	}
+	/* shared data: a dictionary of the squares, used by two stripes;
+	   forgotten after the first, the second is none */
+	{
+		Jbig2Dict dict;
+		Bytes sd;
+		ASSERT_EQ(jbig2_encode_dict({&bm, &bm}, 1, &dict, &sd), 0);
+		ASSERT_FALSE(dict.syms.empty());
+		Jbig2EncOptions js = jo;
+		js.dict = &dict;
+		Bytes jm;
+		std::vector<Jbig2Instance> ins2;
+		ASSERT_EQ(jbig2_encode(bm, js, &jm, &ins2), 0);
+		ASSERT_EQ(ins2.size(), 3u);
+		EXPECT_LT(jm.size(), jb.size());
+		Bytes c = {0, 0, 0, 7, 1};
+		c.insert(c.end(), sd.begin(), sd.end());
+		const Bytes sdmc = mrc(3, c), use = mrc(4, {1, 0, 1, 0, 0, 0, 7}),
+			forget = mrc(4, {2, 0, 1, 0, 0, 0, 7}), both = mrc(4, {3, 0, 1, 0, 0, 0, 7});
+		const std::vector<u32> grey3 = {0x40, 0x80, 0x60, 0x40, 0x80, 0x60, 0x40, 0x80, 0x60};
+		auto page4 = [&](const Bytes &between, const Bytes &first_use) {
+			Bytes o = sop(4, T44_MASK_JBIG2, T44_IMAGE_T45, 200, w);
+			o.insert(o.end(), sdmc.begin(), sdmc.end());
+			stripe(&o, jm, 3, grey3, 0, first_use, Bytes());
+			o.insert(o.end(), between.begin(), between.end());
+			stripe(&o, jm, 3, grey3, 0, use, Bytes());
+			o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+			return o;
+		};
+		/* the rows of a stripe all white */
+		auto white_rows = [&](const T44Image &d, u32 y0) {
+			for (size_t i = (size_t)y0 * w * d.comps; i < (size_t)(y0 + sh) * w * d.comps; i++)
+				if (d.pix[i] != 255)
+					return false;
+			return true;
+		};
+		T44Image d;
+		Bytes o = page4(Bytes(), use);
+		ASSERT_EQ(t44_decode(o.data(), o.size(), 10000, &d), 0);
+		ASSERT_EQ(d.height, 2 * sh);
+		EXPECT_EQ(d.comps, 1);
+		EXPECT_FALSE(white_rows(d, 0));
+		EXPECT_FALSE(white_rows(d, sh));
+		/* forgotten: the second mask cannot be decoded, its stripe
+		   is the background and the page ends there */
+		o = page4(forget, use);
+		ASSERT_EQ(t44_decode(o.data(), o.size(), 10000, &d), 1);
+		ASSERT_EQ(d.height, 2 * sh);
+		EXPECT_FALSE(white_rows(d, 0));
+		EXPECT_TRUE(white_rows(d, sh));
+		o = page4(Bytes(), both);
+		ASSERT_EQ(t44_decode(o.data(), o.size(), 10000, &d), 1);
+		ASSERT_EQ(d.height, 2 * sh);
+		EXPECT_FALSE(white_rows(d, 0));
+		EXPECT_TRUE(white_rows(d, sh));
+		/* not used: the first mask refers to a dictionary that it
+		   has not */
+		o = page4(Bytes(), Bytes());
+		ASSERT_EQ(t44_decode(o.data(), o.size(), 10000, &d), 1);
+		ASSERT_EQ(d.height, sh);
+		EXPECT_TRUE(white_rows(d, 0));
+	}
+}
+
+/* damaged mode 4 pages: cut short (the stripes so far), changed at
+   random; never more than max_rows */
+TEST(T44, Mode4Damaged)
+{
+	std::vector<unsigned char> text;
+	T44Image img = page(3, 400, 400, true, &text);
+	T44Options o;
+	o.stripe = 100;
+	o.mode = 4;
+	Bytes out;
+	t44_encode(img, o, &out);
+	T44Image d;
+	ASSERT_EQ(t44_decode(out.data(), out.size(), 10000, &d), 0);
+	EXPECT_EQ(t44_decode(out.data(), out.size(), 150, &d), 1);
+	EXPECT_EQ(d.height, 150u);
+	ASSERT_EQ(t44_decode(out.data(), out.size() / 2, 10000, &d), 1);
+	EXPECT_GT(d.height, 0u);
+	EXPECT_LT(d.height, 400u);
+	std::mt19937 rng(11);
 	for (int k = 0; k < 300; k++) {
 		Bytes b = out;
 		for (int e = 0; e < 1 + k % 5; e++)
