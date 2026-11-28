@@ -1251,8 +1251,9 @@ TEST(T44, Ycc)
 			t44_encode(img, ycc, &by);
 			EXPECT_EQ(by[13] & 0x07, 0) << "mode " << mode;
 			EXPECT_NE(by[13] & T44_IMAGE_JPEG_YCC, 0) << "mode " << mode;
-			if (mode >= 2)
+			if (mode >= 2) {
 				EXPECT_EQ(slc_coder(by, 1), 3) << "mode " << mode;
+			}
 			T44Image dl, dy;
 			ASSERT_EQ(t44_decode(bl.data(), bl.size(), 10000, &dl), 0);
 			ASSERT_EQ(t44_decode(by.data(), by.size(), 10000, &dy), 0);
