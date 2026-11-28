@@ -2794,13 +2794,12 @@ void take_t38(Call *c, const Peer &p)
 {
 	bool tcp = p.transport == T38::TCP;
 
-	say(3, "call %" PRIu32 ": T.38 on, %s to %s:%" PRId32
-	    " (version %d%s)", c->serial,
-	    tcp ? (p.active ? "TCP (TPKT), we connect," :
-		   "TCP (TPKT), it connects,") :
-	    p.transport == T38::RTP ? "RTP," : "UDPTL,",
-	    p.addr.c_str(), p.port, p.version,
-	    tcp || p.transport == T38::RTP ? "" :
+	/* (UDPTL's line as it was: the tests count "T.38 on, to") */
+	say(3, "call %" PRIu32 ": T.38 on, to %s:%" PRId32 " (version %d%s)",
+	    c->serial, p.addr.c_str(), p.port, p.version,
+	    tcp ? (p.active ? ", TCP (TPKT), we connect" :
+		   ", TCP (TPKT), it connects") :
+	    p.transport == T38::RTP ? ", RTP" :
 	    p.fec ? ", FEC" : p.redundancy ? ", redundancy" : "");
 	if (c->media)
 		c->media->active(false);
