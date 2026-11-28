@@ -5,7 +5,8 @@
  *    dmodem_fax.cpp - fax calls of the library (dmodem.h): a T.30 fax
  *                   machine (dsp/t30.cpp) that sends a TIFF file or
  *                   receives into one, on audio or over T.38 (its IFP
- *                   packets in UDPTL, dsp/t38.cpp); fax detection (a
+ *                   packets in UDPTL, RTP or TPKT, dsp/t38.cpp); fax
+ *                   detection (a
  *                   fax machine's CNG, dsp.h's CngDetect)
  *
  */
@@ -55,6 +56,10 @@ struct dmodem_fax {
 	s32 t38_max_datagram;
 	UdptlTx tx;
 	UdptlRx rx;
+	s32 t38_transport;              /* enum dmodem_t38_transport */
+	RtpT38Tx rtp_tx;
+	RtpT38Rx rtp_rx;
+	TpktRx tpkt_rx;
 	void (*t38_send)(void *ctx, const unsigned char *pkt, s32 len);
 	void *t38_ctx;
 };
@@ -172,8 +177,8 @@ static void page_received(void *ctx, T4Page *p)
 		f->pages_written++;
 }
 
-/* an IFP packet of T.30's: in UDPTL (or as it is, with t38_ifp) to
-   t38_send */
+/* an IFP packet of T.30's: in UDPTL, RTP or TPKT (or as it is, with
+   t38_ifp) to t38_send */
 static void t38_tx(void *ctx, const struct t38_ifp *p)
 {
 	struct dmodem_fax *f = static_cast<dmodem_fax*>(ctx);
@@ -189,7 +194,12 @@ static void t38_tx(void *ctx, const struct t38_ifp *p)
 			f->t38_send(f->t38_ctx, ifp, n);
 		return;
 	}
-	m = f->tx.packet(ifp, n, pkt, max);
+	if (f->t38_transport == DMODEM_T38_RTP)
+		m = static_cast<s16>(f->rtp_tx.packet(ifp, n, pkt, max));
+	else if (f->t38_transport == DMODEM_T38_TPKT)
+		m = static_cast<s16>(t38_tpkt_encode(ifp, n, pkt, sizeof(pkt)));
+	else
+		m = static_cast<s16>(f->tx.packet(ifp, n, pkt, max));
 	if (m > 0 && f->t38_send)
 		f->t38_send(f->t38_ctx, pkt, m);
 }
@@ -281,13 +291,19 @@ struct dmodem_fax *dmodem_fax_create(const struct dmodem_fax_config *cfg)
 			   cfg->t38_redundancy > 0 ? cfg->t38_redundancy : 3);
 		f->rx.init();
 		f->t38_ifp = cfg->t38_ifp;
+		f->t38_transport = cfg->t38_transport;
+		f->rtp_tx.init(static_cast<s16>(cfg->t38_rtp_pt & 0x7f),
+			       cfg->t38_rtp_ssrc);
+		f->rtp_rx.init(static_cast<s16>(cfg->t38_rtp_pt & 0x7f));
+		f->tpkt_rx.init();
 		f->t38_send = cfg->t38_send;
 		f->t38_ctx = cfg->t38_ctx;
 		c.t38 = 1;
 		c.t38_tx = t38_tx;
 		/* an IFP packet's headers: its type and count, and each
 		   field's type and length (a data field and the end's) */
-		c.t38_max_data = f->t38_max_datagram - (f->t38_ifp ? 12 : 16);
+		c.t38_max_data = f->t38_max_datagram - (f->t38_ifp ? 12 :
+			f->t38_transport == DMODEM_T38_RTP ? 12 + RTP_HEADER : 16);
 	}
 	f->t30 = t30_create(&c);
 	if (!f->t30) {
@@ -348,20 +364,25 @@ void dmodem_fax_hangup(struct dmodem_fax *f)
 	t30_hangup(f->t30);
 }
 
-/* a UDPTL packet: its IFP packets to T.30, in their order (an IFP
-   packet: to T.30) */
+/* a UDPTL or RTP packet, or octets of the TPKT stream: their IFP
+   packets to T.30, in their order (an IFP packet: to T.30) */
 void dmodem_fax_t38_rx(struct dmodem_fax *f, const unsigned char *pkt,
 		       s32 len)
 {
 	if (f->t38_ifp)
 		t38_ifp_in(f, pkt, len, 0);
+	else if (f->t38_transport == DMODEM_T38_RTP)
+		f->rtp_rx.packet(pkt, len, t38_ifp_in, f);
+	else if (f->t38_transport == DMODEM_T38_TPKT)
+		f->tpkt_rx.data(pkt, len, t38_ifp_in, f);
 	else
 		f->rx.packet(pkt, len, t38_ifp_in, f);
 }
 
-/* T.38's time going by */
+/* T.38's time going by (the RTP timestamp with it) */
 void dmodem_fax_t38_time(struct dmodem_fax *f, s32 n)
 {
+	f->rtp_tx.ts += static_cast<u32>(n);
 	t30_t38_time(f->t30, n);
 }
 

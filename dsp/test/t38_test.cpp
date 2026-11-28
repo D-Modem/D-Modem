@@ -409,9 +409,114 @@ TEST(T38Udptl, FecOtherOrder)
 	EXPECT_EQ(rx.fec_order, 2);
 }
 
+/* TPKT (7.1.3, RFC 1006): the header of 4 octets before each IFP
+   packet; the packets back from the stream in pieces of any size, the
+   stream given up on a header of an other version */
+TEST(T38Tpkt, Stream)
+{
+	unsigned char buf[600];
+	Bytes stream;
+	int n;
+
+	const unsigned char ind[] = { 0x06 };
+	n = t38_tpkt_encode(ind, 1, buf, sizeof(buf));
+	EXPECT_EQ(Bytes(buf, buf + n), Bytes({ 0x03, 0x00, 0x00, 0x05, 0x06 }));
+	EXPECT_EQ(t38_tpkt_encode(ind, 1, buf, 4), -1);
+	for (int k = 0; k < 10; k++) {
+		Bytes b = test_ifp(k);
+		n = t38_tpkt_encode(b.data(), (int)b.size(), buf, sizeof(buf));
+		ASSERT_EQ(n, (int)b.size() + 4);
+		stream.insert(stream.end(), buf, buf + n);
+	}
+	for (size_t piece : { (size_t)1, (size_t)3, (size_t)7, stream.size() }) {
+		TpktRx rx;
+		Got g;
+		rx.init();
+		for (size_t at = 0; at < stream.size(); at += piece)
+			ASSERT_EQ(rx.data(stream.data() + at,
+					  (int)std::min(piece, stream.size() - at),
+					  got, &g), 0);
+		ASSERT_EQ(g.ifp.size(), 10u) << piece;
+		for (int k = 0; k < 10; k++) {
+			EXPECT_EQ(g.ifp[k], test_ifp(k));
+			EXPECT_EQ(g.seq[k], (unsigned)k);
+		}
+	}
+	TpktRx rx;
+	Got g;
+	const unsigned char other[] = { 0x02, 0x00, 0x00, 0x05, 0x06 };
+	rx.init();
+	EXPECT_EQ(rx.data(other, sizeof(other), got, &g), -1);
+	EXPECT_EQ(rx.data(stream.data(), (int)stream.size(), got, &g), -1);
+	EXPECT_TRUE(g.ifp.empty());
+}
+
+/* RTP (9.2): the header (version 2, marker 0, the payload type, the
+   sequence number, the timestamp, the SSRC), then the IFP packet; on
+   receipt the CSRCs, an extension and padding skipped, a gap given as
+   lost, a packet again or of an other payload type not used */
+TEST(T38Rtp, Packets)
+{
+	RtpT38Tx tx;
+	RtpT38Rx rx;
+	Got g;
+	unsigned char buf[600];
+	std::vector<Bytes> sent;
+	int n;
+
+	tx.init(96, 0x11223344, 0xfffe, 8000);
+	const unsigned char ind[] = { 0x06 };
+	n = tx.packet(ind, 1, buf, sizeof(buf));
+	EXPECT_EQ(Bytes(buf, buf + n),
+		  Bytes({ 0x80, 0x60, 0xff, 0xfe, 0x00, 0x00, 0x1f, 0x40, 0x11,
+			  0x22, 0x33, 0x44, 0x06 }));
+	EXPECT_EQ(tx.packet(ind, 1, buf, 12), -1);
+	sent.push_back(Bytes(buf, buf + n));
+	for (int k = 1; k < 6; k++) {
+		Bytes b = test_ifp(k);
+		tx.ts += 160;
+		n = tx.packet(b.data(), (int)b.size(), buf, sizeof(buf));
+		sent.push_back(Bytes(buf, buf + n));
+	}
+	/* packet 2 with a CSRC, an extension of a word and 3 octets of
+	   padding */
+	Bytes &p2 = sent[2];
+	Bytes x(p2.begin(), p2.begin() + 12);
+	x[0] |= 0x30 | 1;
+	x.insert(x.end(), { 1, 2, 3, 4, 0xbe, 0xde, 0x00, 0x01, 9, 9, 9, 9 });
+	x.insert(x.end(), p2.begin() + 12, p2.end());
+	x.insert(x.end(), { 0, 0, 3 });
+	p2 = x;
+
+	rx.init(96);
+	for (int k : { 0, 1, 2, 2, 5, 4 })
+		ASSERT_EQ(rx.packet(sent[k].data(), (int)sent[k].size(), got,
+				    &g), 0);
+	ASSERT_EQ(g.ifp.size(), 6u);
+	EXPECT_EQ(g.ifp[0], Bytes({ 0x06 }));
+	EXPECT_EQ(g.ifp[1], test_ifp(1));
+	EXPECT_EQ(g.ifp[2], test_ifp(2));
+	EXPECT_TRUE(g.ifp[3].empty());
+	EXPECT_TRUE(g.ifp[4].empty());
+	EXPECT_EQ(g.ifp[5], test_ifp(5));
+	for (int k = 0; k < 6; k++)
+		EXPECT_EQ(g.seq[k], (0xfffeu + k) & 0xffff);
+
+	Bytes other = sent[0];
+	other[1] = 0;                   /* PCMU */
+	EXPECT_EQ(rx.packet(other.data(), (int)other.size(), got, &g), 1);
+	const unsigned char v1[] = { 0x40, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6 };
+	EXPECT_EQ(rx.packet(v1, sizeof(v1), got, &g), -1);
+	EXPECT_EQ(rx.packet(v1, 12, got, &g), -1);
+	EXPECT_EQ(g.ifp.size(), 6u);
+}
+
 /*
  *    two of our machines over T.38
  */
+
+/* the transport of a Net */
+enum Transport { UDPTL, RTP, TPKT };
 
 struct Net {
 	int version;
@@ -427,6 +532,7 @@ struct Net {
 			   gap in the sequence numbers */
 	bool fec;       /* FEC of depth packets each instead of the
 			   redundancy */
+	int transport;  /* enum Transport */
 };
 
 /* n, for the test's name: the version, ECM, the rate, the loss and the
@@ -435,10 +541,12 @@ static void PrintTo(const Net &n, std::ostream *os)
 {
 	*os << "v" << n.version << (n.ecm ? " ecm " : " ") << n.bps
 	    << " lose " << n.lose << " depth " << n.depth << " burst "
-	    << n.burst << (n.relay ? " relay" : "") << (n.fec ? " fec" : "");
+	    << n.burst << (n.relay ? " relay" : "") << (n.fec ? " fec" : "")
+	    << (n.transport == RTP ? " rtp" : n.transport == TPKT ? " tpkt" : "");
 }
 
-/* one side: its document, its T.30 machine, and UDPTL each way */
+/* one side: its document, its T.30 machine, and UDPTL (or RTP, or TPKT)
+   each way */
 struct Side {
 	TiffIn in;
 	TiffOut out;
@@ -448,6 +556,10 @@ struct Side {
 	bool relay;
 	UdptlTx tx;
 	UdptlRx rx;
+	int transport = UDPTL;
+	RtpT38Tx rtp_tx;
+	RtpT38Rx rtp_rx;
+	TpktRx tpkt_rx;
 	std::deque<Bytes> *line;        /* to the other side */
 	/* instead of the TIFF files (if not null): the pages and files to
 	   send, those received */
@@ -497,7 +609,17 @@ static void side_tx(void *ctx, const struct t38_ifp *p)
 		s->losing--;
 	if (lost && s->relay)
 		return;
-	m = s->tx.packet(ifp, n, pkt, sizeof(pkt));
+	if (s->transport == TPKT) {
+		/* (TCP loses nothing; its octets come in pieces of 5) */
+		m = t38_tpkt_encode(ifp, n, pkt, sizeof(pkt));
+		ASSERT_GT(m, 0);
+		for (int k = 0; k < m; k += 5)
+			s->line->push_back(Bytes(pkt + k,
+						 pkt + std::min(m, k + 5)));
+		return;
+	}
+	m = s->transport == RTP ? s->rtp_tx.packet(ifp, n, pkt, sizeof(pkt)) :
+		s->tx.packet(ifp, n, pkt, sizeof(pkt));
 	ASSERT_GT(m, 0);
 	if (lost || (s->lose && ++s->sent % s->lose == 0))
 		return;
@@ -515,6 +637,21 @@ static void side_rx(void *ctx, const unsigned char *ifp, s16 len, u16)
 	}
 	ASSERT_EQ(t38_ifp_decode(&p, s->version, ifp, len), 0);
 	t30_t38_rx(s->t30, &p);
+}
+
+/* a packet (or, on TPKT, octets of the stream) off the line, to the
+   side's transport */
+static void side_in(Side *s, const Bytes &p)
+{
+	if (s->transport == TPKT) {
+		ASSERT_EQ(s->tpkt_rx.data(p.data(), (int)p.size(), side_rx, s),
+			  0);
+	} else if (s->transport == RTP) {
+		ASSERT_EQ(s->rtp_rx.packet(p.data(), (int)p.size(), side_rx, s),
+			  0);
+	} else {
+		ASSERT_EQ(s->rx.packet(p.data(), (int)p.size(), side_rx, s), 0);
+	}
 }
 
 class T38Pair : public testing::TestWithParam<Net> {};
@@ -546,6 +683,10 @@ TEST_P(T38Pair, SendsTheDocument)
 		s->burst = net.burst;
 		s->fast = s->losing = 0;
 		s->relay = net.relay;
+		s->transport = net.transport;
+		s->rtp_tx.init(96, s == &a ? 0x1234 : 0x5678, 1000, 0);
+		s->rtp_rx.init(96);
+		s->tpkt_rx.init();
 		s->tx.init(!net.depth ? T38_EC_NONE :
 			   net.fec ? T38_EC_FEC : T38_EC_REDUNDANCY,
 			   net.depth);
@@ -576,9 +717,11 @@ TEST_P(T38Pair, SendsTheDocument)
 		to_b.swap(ab);
 		to_a.swap(ba);
 		for (const Bytes &p : to_b)
-			b.rx.packet(p.data(), (int)p.size(), side_rx, &b);
+			side_in(&b, p);
 		for (const Bytes &p : to_a)
-			a.rx.packet(p.data(), (int)p.size(), side_rx, &a);
+			side_in(&a, p);
+		for (Side *s : { &a, &b })
+			s->rtp_tx.ts += 160;
 		t30_t38_time(a.t30, 160);
 		t30_t38_time(b.t30, 160);
 		t30_get_status(a.t30, &sa);
@@ -618,8 +761,14 @@ INSTANTIATE_TEST_SUITE_P(Nets, T38Pair, testing::Values(
 	/* FEC: each packet lost comes back */
 	Net{ 2, false, 14400, 5, 3, 0, false, true },
 	Net{ 0, true, 9600, 4, 3, 0, false, true },
-	Net{ 2, true, 14400, 0, 3, 40, false, true }),
-	/* v<version>[_ecm]_<bps>[_lose<n>][_burst<n>][_relay][_fec] */
+	Net{ 2, true, 14400, 0, 3, 40, false, true },
+	/* RTP, TPKT on TCP */
+	Net{ 2, false, 14400, 0, 0, 0, false, false, RTP },
+	Net{ 3, true, 14400, 0, 0, 0, false, false, RTP },
+	Net{ 1, false, 9600, 0, 0, 0, false, false, TPKT },
+	Net{ 3, true, 14400, 0, 0, 0, false, false, TPKT }),
+	/* v<version>[_ecm]_<bps>[_lose<n>][_burst<n>][_relay][_fec]
+	   [_rtp|_tpkt] */
 	[](const testing::TestParamInfo<Net> &i) {
 		return "v" + std::to_string(i.param.version) +
 			(i.param.ecm ? "_ecm_" : "_") +
@@ -629,7 +778,9 @@ INSTANTIATE_TEST_SUITE_P(Nets, T38Pair, testing::Values(
 			(i.param.burst ? "_burst" + std::to_string(i.param.burst) :
 			 std::string()) +
 			(i.param.relay ? "_relay" : "") +
-			(i.param.fec ? "_fec" : "");
+			(i.param.fec ? "_fec" : "") +
+			(i.param.transport == RTP ? "_rtp" :
+			 i.param.transport == TPKT ? "_tpkt" : "");
 	});
 
 /* binary files over T.38 with ECM, packets lost in bursts the
