@@ -252,6 +252,8 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 rate;                       /* index in rates[] */
 	s16 fine, mr, min_ms;
 	s16 width;                      /* the pages' (DCS bits 17, 18) */
+	s16 length;                     /* ... their length (bits 19, 20):
+					   0 A4, 1 B4, 2 unlimited */
 	s16 unc;                        /* the uncompressed mode (T.4 Table 5:
 					   DIS and DCS bit 26) */
 	char remote_ident[21];
@@ -271,6 +273,8 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	   PIP or PIN; agreed (t30_status' interrupt); receiving, the
 	   PRI-Q that waits for the host */
 	s16 pri_req, pri_sent, interrupt, pri_fcf;
+	enum state pri_next;            /* ECM: the state after our answer
+					   to the PPS-PRI-Q that waits */
 	s16 cng;                        /* S_CNG with the tone */
 	s16 need_retrain;
 	/* the X bit of our frames: we called (received the DIS) */
@@ -309,7 +313,8 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 					   only */
 	s16 t43;                        /* in T.43 (lossless JBIG): 1 grey,
 					   2 colour (with ECM only) */
-	s16 mrc;                        /* in T.44 (MRC): 1 grey, 2 colour */
+	s16 mrc;                        /* in T.44 (MRC): 1 grey, 2 colour,
+					   3 black and white (MRCbw) */
 	s16 mrc_mode;                   /* ... its T.44 mode (1 to 4) */
 	s16 jpeg_bits;                  /* the JPEG's bits a component (8,
 					   12) */
@@ -472,13 +477,16 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 page_t43(const T4Page &p) const;
 	s16 page_mrc(const T4Page &p) const;
 	s16 dis_mrc_mode() const;
+	s16 dis_mrcbw_mode() const;
 	s16 mrc_max() const;
 	s16 page_bft(const T4Page &p) const;
 	bool left_out(const T4Page &p);
 	void got_pps(const unsigned char *fif, s16 len);
 	void ecm_respond(s16 fcf, const unsigned char *fif, s16 len,
 			 enum state next_);
-	enum state ecm_page_end(s16 fcf2);
+	enum state ecm_page_end(s16 fcf2, bool pri = false);
+	void ecm_post_respond(s16 fcf2, enum state next_, bool pri);
+	void ecm_pri_response();
 	float tone(float freq);
 	float tx_sample();
 	void rx_sample(float x);
@@ -576,6 +584,14 @@ static s16 dcs_width(const unsigned char *fif, s16 len)
 {
 	s16 b17 = get_bit(fif, len, 17), b18 = get_bit(fif, len, 18);
 	return b17 && !b18 ? T4_WIDTH_B4 : !b17 && b18 ? T4_WIDTH_A3 : T4_WIDTH;
+}
+
+/* the recording length a DCS gives (bits 19 and 20: 0 0 A4, 1 0 B4,
+   0 1 unlimited; 1 1 is invalid: A4): 0 A4, 1 B4, 2 unlimited */
+static s16 dcs_length(const unsigned char *fif, s16 len)
+{
+	s16 b19 = get_bit(fif, len, 19), b20 = get_bit(fif, len, 20);
+	return b20 && !b19 ? 2 : b19 && !b20 ? 1 : 0;
 }
 
 /* the minimum scan line time a DIS asks for (bits 21-23), ms */
@@ -881,8 +897,12 @@ void T30::send_dis_dtc(s16 dtc)
 	else if (cfg.wide)
 		set_bit(fif, 18);               /* A4, B4 and A3 (bits 17 and
 						   18: 0 1) */
-	set_bit(fif, 20);                       /* unlimited length (bits
-						   19 and 20: 0 1) */
+	/* the length (bits 19 and 20): unlimited (0 1), or as
+	   cfg.rec_length says: A4 (0 0), A4 and B4 (1 0) */
+	if (cfg.rec_length == 2)
+		set_bit(fif, 19);
+	else if (cfg.rec_length != 1)
+		set_bit(fif, 20);
 	set_bit(fif, 21), set_bit(fif, 22), set_bit(fif, 23);   /* 0 ms */
 	set_bit(fif, 24);                       /* a fourth octet */
 	set_bit(fif, 26);                       /* the uncompressed mode */
@@ -891,7 +911,7 @@ void T30::send_dis_dtc(s16 dtc)
 		set_bit(fif, 27);               /* error correction mode */
 		set_bit(fif, 31);               /* T.6 (MMR), with ECM */
 		len = 4;
-		if (!cfg.no_t85 || !cfg.no_colour || cfg.bft) {
+		if (!cfg.no_t85 || !cfg.no_colour || !cfg.no_mrc || cfg.bft) {
 			t85_octets(fif);
 			len = 10;
 		}
@@ -908,37 +928,39 @@ void T30::send_dis_dtc(s16 dtc)
 				set_bit(fif, 36);       /* T.43 */
 				set_bit(fif, 37);       /* plane interleave too */
 			}
-			if (!cfg.no_mrc) {
-				/* T.44 up to mode 4 (or mrc_max; bits 92-94:
-				   0, 0, 1;
-				   Note 50: bit 94 the MSB), stripes as long
-				   as the page (bit 95), T.45 (bit 116), the
-				   SharedDataMemory level 1 (bits 117-118:
-				   0, 1: 1 Mbyte, which keeps the senders'
-				   dictionaries small), and T.89
-				   profiles 2 and 3 of JBIG2 (bits 124-126:
-				   1, 0, 0) */
-				s16 m = mrc_max();
-				set_bit(fif, 80);
-				set_bit(fif, 88);
-				if (m & 1)
-					set_bit(fif, 92);
-				if (m & 2)
-					set_bit(fif, 93);
-				if (m & 4)
-					set_bit(fif, 94);
-				set_bit(fif, 95);
-				len = 12;
-				if (m >= 4) {
-					set_bit(fif, 96);
-					set_bit(fif, 104);
-					set_bit(fif, 112);
+		}
+		if (!cfg.no_mrc) {
+			/* T.44 up to mode 4 (or mrc_max; bits 92-94: 0, 0,
+			   1; Note 50: bit 94 the MSB), stripes as long as
+			   the page (bit 95), MRCbw (bit 115: black and
+			   white pages, T.4 H.5.5, also without colour),
+			   T.45 (bit 116, with colour), the SharedDataMemory
+			   level 1 (bits 117-118: 0, 1: 1 Mbyte, which keeps
+			   the senders' dictionaries small), and T.89
+			   profiles 2 and 3 of JBIG2 (bits 124-126: 1, 0,
+			   0) */
+			s16 m = mrc_max();
+			set_bit(fif, 80);
+			set_bit(fif, 88);
+			if (m & 1)
+				set_bit(fif, 92);
+			if (m & 2)
+				set_bit(fif, 93);
+			if (m & 4)
+				set_bit(fif, 94);
+			set_bit(fif, 95);
+			set_bit(fif, 96);
+			set_bit(fif, 104);
+			set_bit(fif, 112);
+			set_bit(fif, 115);
+			len = 15;
+			if (m >= 4) {
+				if (!cfg.no_colour)
 					set_bit(fif, 116);
-					set_bit(fif, 118);
-					set_bit(fif, 120);
-					set_bit(fif, 124);
-					len = 16;
-				}
+				set_bit(fif, 118);
+				set_bit(fif, 120);
+				set_bit(fif, 124);
+				len = 16;
 			}
 		}
 		if (!cfg.no_t85) {
@@ -1101,7 +1123,8 @@ void T30::dcs_coding(const unsigned char *fif, s16 len)
 	s16 mode = get_bit(fif, len, 92) | get_bit(fif, len, 93) << 1 |
 		get_bit(fif, len, 94) << 2;
 	bft = ecm_on && cfg.bft && get_bit(fif, len, 53);
-	mrc = ecm_on && !bft && mode ? 1 + get_bit(fif, len, 69) : 0;
+	/* (bit 68 0: MRCbw, T.4 H.5.5) */
+	mrc = ecm_on && !bft && mode ? get_bit(fif, len, 68) ? 1 + get_bit(fif, len, 69) : 3 : 0;
 	mrc_mode = mrc ? mode : 0;
 	jpeg_ycc = ecm_on && !bft && !mrc && get_bit(fif, len, 127);
 	jpeg = jpeg_ycc ? 2 : ecm_on && !bft && !mrc && get_bit(fif, len, 68) ?
@@ -1116,7 +1139,8 @@ void T30::dcs_coding(const unsigned char *fif, s16 len)
 /* the coding, for the log */
 const char *T30::coding_name() const
 {
-	return bft ? "binary file" : mrc == 2 ? "T.44 colour" : mrc ? "T.44 grey" :
+	return bft ? "binary file" : mrc == 3 ? "T.44 black and white" : mrc == 2 ? "T.44 colour" :
+		mrc ? "T.44 grey" :
 		jpeg_ycc ? "JPEG sYCC" : jpeg == 2 ? "JPEG colour" : jpeg ? "JPEG grey" :
 		t43 == 2 ? "T.43 colour" : t43 ? "T.43 grey" :
 		t85 ? "T.85" : mmr ? "MMR" : mr ? "MR" : "MH";
@@ -1135,6 +1159,7 @@ void T30::got_dcs(const unsigned char *fif, s16 len)
 		fine = get_bit(fif, len, 15);
 		mr = get_bit(fif, len, 16);
 		width = dcs_width(fif, len);
+		length = dcs_length(fif, len);
 		ecm_on = cfg.ecm && get_bit(fif, len, 27);
 		dcs_coding(fif, len);
 		ecm_size = get_bit(fif, len, 28) ? 64 : 256;
@@ -1172,6 +1197,7 @@ void T30::got_dcs(const unsigned char *fif, s16 len)
 	fine = get_bit(fif, len, 15);
 	mr = get_bit(fif, len, 16);
 	width = dcs_width(fif, len);
+	length = dcs_length(fif, len);
 	ecm_on = cfg.ecm && get_bit(fif, len, 27);
 	dcs_coding(fif, len);
 	ecm_size = get_bit(fif, len, 28) ? 64 : 256;
@@ -1305,6 +1331,21 @@ void T30::rx_message()
 		ecm_rx_frames = -1;
 		ecm_rx_redo = 0;
 		ecm_block++;
+		if (fif_len >= 1 && (fif[0] & 0xfe) != FCF_NULL && pri_req) {
+			/* the host's interrupt: PIN (Figure 5-2q) */
+			s16 f2 = fif[0] & 0xfe;
+			enum state next_ = ecm_page_end(f2);
+			pri_req = 0;
+			if (is_pri(f2)) {
+				interrupt = 2;
+				ecm_respond(FCF_PIN, nullptr, 0, S_PRI);
+			} else {
+				pri_sent = 1;
+				ecm_respond(FCF_PIN, nullptr, 0,
+					    next_ == S_CED ? S_WAIT_DCS : next_);
+			}
+			break;
+		}
 		ecm_respond(FCF_ERR, nullptr, 0,
 			    fif_len >= 1 && (fif[0] & 0xfe) != FCF_NULL ?
 			    ecm_page_end(fif[0] & 0xfe) : S_RX_ECM);
@@ -1512,6 +1553,7 @@ void T30::send_dcs()
 		set_bit(fif, 20);
 	else if (get_bit(dis, dis_len, 19))
 		set_bit(fif, 19);
+	length = dcs_length(fif, 3);
 	/* with ECM the rows need no fill */
 	dcs_min_ms(fif, ecm_on ? 0 : min_ms);
 	if (ecm_on) {
@@ -1527,10 +1569,13 @@ void T30::send_dcs()
 			   images in JPEG (T.30 J.6: the coders used, all of
 			   them) */
 			t85_octets(fif);
-			set_bit(fif, 68);
-			if (mrc == 2)
-				set_bit(fif, 69);
-			set_bit(fif, 70);
+			if (mrc != 3) {
+				/* (MRCbw: no image coders; bit 115 0) */
+				set_bit(fif, 68);
+				if (mrc == 2)
+					set_bit(fif, 69);
+				set_bit(fif, 70);
+			}
 			if (get_bit(dis, dis_len, 78))
 				set_bit(fif, 78);
 			set_bit(fif, 80);
@@ -1551,7 +1596,8 @@ void T30::send_dcs()
 				set_bit(fif, 96);
 				set_bit(fif, 104);
 				set_bit(fif, 112);
-				set_bit(fif, 116);
+				if (mrc != 3)
+					set_bit(fif, 116);
 				set_bit(fif, 118);
 				set_bit(fif, 120);
 				set_bit(fif, 125);
@@ -1778,7 +1824,7 @@ void T30::page_settings()
 		get_bit(dis, dis_len, 71) ? 12 : 8;
 	t43 = page_t43(page);
 	mrc = page_mrc(page);
-	mrc_mode = mrc ? dis_mrc_mode() : 0;
+	mrc_mode = mrc == 3 ? dis_mrcbw_mode() : mrc ? dis_mrc_mode() : 0;
 	if (bft)
 		return;
 	if (jpeg || t43 || mrc) {
@@ -1911,6 +1957,44 @@ void T30::sender_message()
 		}
 		break;
 	case S_WAIT_PPS_RESP:
+		if (ecm_last && (fcf == FCF_PIP || fcf == FCF_PIN) &&
+		    (cfg.interrupts || pri_sent)) {
+			/* a procedure interrupt (T.30 A.6.2): ours that it
+			   took, or its own (then our PPS-PRI-Q says we take
+			   it) */
+			unsigned char f[4];
+			f[0] = static_cast<unsigned char>(pri_of(last_post) | x_bit);
+			f[1] = static_cast<unsigned char>(ecm_page);
+			f[2] = static_cast<unsigned char>(ecm_block);
+			f[3] = static_cast<unsigned char>(ecm_frames - 1);
+			interrupt = fcf == FCF_PIP ? 1 : 2;
+			tries = 0;
+			rnr_count = 0;
+			if (fcf == FCF_PIP) {
+				/* (the page went; T30_EV_INTERRUPT says
+				   so) */
+				if (bft)
+					files++;
+				else
+					pages++;
+				ecm_page++;
+				page_tries = 0;
+				next_page_or_end();
+			}
+			if (pri_sent) {
+				pri_sent = 0;
+				suspend();
+			} else {
+				new_frames();
+				add_frame(FCF_PPS, f, 4);
+				send_frames(S_PRI);
+			}
+			break;
+		}
+		if (fcf == FCF_PIP)
+			fcf = FCF_MCF;  /* (an interrupt we do not take) */
+		if (fcf == FCF_MCF)
+			pri_sent = 0;
 		if (fcf == FCF_MCF) {
 			tries = 0;
 			rnr_count = 0;
@@ -2209,6 +2293,7 @@ void T30::start_ecm_page()
 		page_t44_image(page, mrc, &img);
 		o.mask_coder = get_bit(dis, dis_len, 78) ? T44_MASK_JBIG : T44_MASK_MH;
 		o.mode = mrc_mode;
+		o.bw = mrc == 3;
 		o.shared_id = static_cast<u32>(pages + 1);
 		t44_encode(img, o, &ecm_doc);
 	} else if (jpeg) {
@@ -2381,8 +2466,14 @@ void T30::send_pps()
 			return;
 		}
 		last_post = c;
+		/* the host's interrupt: PPS-PRI-Q, at the end of the page
+		   only (T.30 A.6.1) */
+		if (pri_req) {
+			pri_sent = 1;
+			pri_req = 0;
+		}
 	}
-	fif[0] = ecm_last ? static_cast<unsigned char>(last_post |
+	fif[0] = ecm_last ? static_cast<unsigned char>((pri_sent ? pri_of(last_post) : last_post) |
 						       x_bit) :
 			    FCF_NULL;
 	fif[1] = static_cast<unsigned char>(ecm_page);
@@ -2490,8 +2581,9 @@ void T30::ecm_respond(s16 fcf, const unsigned char *fif, s16 len,
 }
 
 /* the page is complete (PPS or EOR with MPS, EOP, EOM): to the page's
-   receiver; the state after our answer */
-enum state T30::ecm_page_end(s16 fcf2)
+   receiver; the state after our answer.  pri: a PRI-Q that the host
+   answers (T30_EV_POST 3 to 5) */
+enum state T30::ecm_page_end(s16 fcf2, bool pri)
 {
 	T4Page *p = &rx_page;
 	bool came = false;
@@ -2534,8 +2626,8 @@ enum state T30::ecm_page_end(s16 fcf2)
 	ecm_block = 0;
 	if (came)
 		host_event(T30_EV_POST,
-			   fcf2 == FCF_MPS || fcf2 == FCF_PRI_MPS ? 0 :
-			   fcf2 == FCF_EOM || fcf2 == FCF_PRI_EOM ? 1 : 2);
+			   (fcf2 == FCF_MPS || fcf2 == FCF_PRI_MPS ? 0 :
+			    fcf2 == FCF_EOM || fcf2 == FCF_PRI_EOM ? 1 : 2) + (pri ? 3 : 0));
 	if (fcf2 == FCF_MPS || fcf2 == FCF_PRI_MPS)
 		return S_RX_PAGE;
 	if (fcf2 == FCF_EOP || fcf2 == FCF_PRI_EOP) {
@@ -2633,14 +2725,21 @@ void T30::t43_page()
 void T30::mrc_page()
 {
 	T44Image img;
-	s16 r = t44_decode(doc_rx.data(), doc_rx.size(), T43_MAX_ROWS, &img);
+	s16 r = t44_decode(doc_rx.data(), doc_rx.size(), T43_MAX_ROWS, &img, mrc == 3);
 	DSP_DBG("t30: T.44 page of %zu octets: %u by %u, %d components %s\n",
 		doc_rx.size(), img.width, img.height, img.comps,
 		r == 0 ? "" : r > 0 ? "(cut short)" : "(no MRC)");
 	rx_page.release();
 	rx_page.init(T4_WIDTH, 1);
-	if (r >= 0 && img.width && img.height)
+	if (r >= 0 && img.width && img.height) {
 		rx_page.set_pix(img.pix.data(), img.comps, img.width, img.height);
+		if (mrc == 3) {
+			/* MRCbw: a black and white page (its rows, from
+			   the 0 and 255 of t44_decode) */
+			rx_page.comps = 0;
+			rx_page.pix.clear();
+		}
+	}
 	if (r)
 		rx_page.bad_rows = rx_page.rows ? 1 : 0;
 	doc_rx.clear();
@@ -2693,7 +2792,8 @@ s16 T30::page_jpeg(const T4Page &p) const
 }
 
 /* the page as a T.44 image: its colour (or, mode 1, grey) at 200 pels
-   an inch */
+   an inch; a black and white page (MRCbw) as 0 and 255, each row two
+   times at standard resolution */
 static void page_t44_image(const T4Page &page, s16 mode, T44Image *img)
 {
 	img->width = static_cast<u32>(page.width);
@@ -2706,6 +2806,15 @@ static void page_t44_image(const T4Page &page, s16 mode, T44Image *img)
 		img->comps = 1;
 		page_grey(page, &img->pix);
 	}
+	if (!page.comps && !page.fine) {
+		const size_t w = img->width;
+		std::vector<unsigned char> two(img->pix.size() * 2);
+		for (size_t y = 0; y < img->height; y++)
+			for (s16 k = 0; k < 2; k++)
+				memcpy(&two[(y * 2 + k) * w], &img->pix[y * w], w);
+		img->pix.swap(two);
+		img->height *= 2;
+	}
 }
 
 /* how a page would go in T.44 instead (its text sharp in the mask, the
@@ -2714,7 +2823,10 @@ static void page_t44_image(const T4Page &page, s16 mode, T44Image *img)
    no text: JPEG, if any; one of few colours goes in T.43) */
 s16 T30::page_mrc(const T4Page &p) const
 {
-	if (!p.comps || !ecm_on || cfg.no_colour || cfg.no_mrc || cfg.host ||
+	if (!p.comps)
+		return ecm_on && cfg.mrcbw && !cfg.no_mrc && !cfg.host && p.file.empty() &&
+			p.rows && get_bit(dis, dis_len, 15) && dis_mrcbw_mode() ? 3 : 0;
+	if (!ecm_on || cfg.no_colour || cfg.no_mrc || cfg.host ||
 	    !get_bit(dis, dis_len, 68) || !get_bit(dis, dis_len, 15) ||
 	    !(get_bit(dis, dis_len, 92) | get_bit(dis, dis_len, 93) |
 	      get_bit(dis, dis_len, 94)) || page_t43(p))
@@ -2761,6 +2873,28 @@ s16 T30::dis_mrc_mode() const
 		get_bit(dis, dis_len, 125) << 1 | get_bit(dis, dis_len, 126);
 	if (m >= 4 && get_bit(dis, dis_len, 116) &&
 	    (get_bit(dis, dis_len, 117) | get_bit(dis, dis_len, 118)) &&
+	    (prof == 2 || prof == 4))
+		return 4;
+	return m < 3 ? m : 3;
+}
+
+/* the T.44 mode that we send black and white pages in (MRCbw, T.4
+   H.5.5): 0 when the remote has no DIS bit 115, else its mode as
+   mrc_max() permits, 4 only with a SharedDataMemory level and T.89
+   profile 2 (no T.45: no image layers), else 3 at most */
+s16 T30::dis_mrcbw_mode() const
+{
+	if (!get_bit(dis, dis_len, 115))
+		return 0;
+	s16 m = get_bit(dis, dis_len, 92) | get_bit(dis, dis_len, 93) << 1 |
+		get_bit(dis, dis_len, 94) << 2;
+	if (m > mrc_max())
+		m = mrc_max();
+	if (m <= 1)
+		return m;
+	s16 prof = get_bit(dis, dis_len, 124) << 2 |
+		get_bit(dis, dis_len, 125) << 1 | get_bit(dis, dis_len, 126);
+	if (m >= 4 && (get_bit(dis, dis_len, 117) | get_bit(dis, dis_len, 118)) &&
 	    (prof == 2 || prof == 4))
 		return 4;
 	return m < 3 ? m : 3;
@@ -2864,13 +2998,23 @@ void T30::got_pps(const unsigned char *fif, s16 len)
 	n = fif[3] + 1;
 	DSP_DBG("t30: PPS %02x page %d block %d, %d frames\n", fcf2, page_no,
 		block, n);
+	if (pri_sent && is_pri(fcf2) && (last_resp == FCF_PIP || last_resp == FCF_PIN)) {
+		/* our PIP or PIN, and its PPS-PRI-Q: it takes the
+		   interrupt (T.30 A.6.2) */
+		pri_sent = 0;
+		interrupt = last_resp == FCF_PIP ? 1 : 2;
+		stop_fast();
+		suspend();
+		return;
+	}
 	if (page_no != (ecm_page & 0xff) || block != (ecm_block & 0xff)) {
-		/* the sender missed our MCF to the last block: again */
-		if (last_resp == FCF_MCF &&
+		/* the sender missed our MCF (or PIP) to the last block:
+		   again */
+		if ((last_resp == FCF_MCF || last_resp == FCF_PIP) &&
 		    ((page_no == (ecm_page & 0xff) &&
 		      block == ((ecm_block - 1) & 0xff)) ||
 		     (page_no == ((ecm_page - 1) & 0xff) && ecm_block == 0))) {
-			ecm_respond(FCF_MCF, nullptr, 0, last_resp_next);
+			ecm_respond(last_resp, nullptr, 0, last_resp_next);
 			return;
 		}
 		DSP_DBG("t30: PPS for page %d block %d, not %d/%d\n",
@@ -2920,9 +3064,50 @@ void T30::got_pps(const unsigned char *fif, s16 len)
 		ecm_respond(FCF_MCF, nullptr, 0, S_RX_ECM);
 		return;
 	}
-	/* the frames came without errors: MCF, whatever the page */
-	enum state next_ = ecm_page_end(fcf2);
-	ecm_respond(FCF_MCF, nullptr, 0, next_);
+	/* the frames came without errors: MCF, whatever the page; for
+	   a PPS-PRI-Q the host (the operator) says first, T3 at most
+	   (Figure 5-2p); the host's own interrupt: PIP */
+	const bool pri = is_pri(fcf2) && cfg.interrupts;
+	enum state next_ = ecm_page_end(fcf2, pri);
+	if (pri) {
+		pri_fcf = fcf2;
+		pri_next = next_;
+		host_wait(T30_WAIT_RESPONSE, &T30::ecm_pri_response);
+		start_timer(T3_MS);
+		return;
+	}
+	ecm_post_respond(fcf2, next_, pri_req != 0);
+}
+
+/* the host's answer to a PPS-PRI-Q (or T3 went by): PIP if it asked
+   for the interrupt, else MCF */
+void T30::ecm_pri_response()
+{
+	ecm_post_respond(pri_fcf, pri_next, pri_req != 0);
+}
+
+/* our response to the page's last PPS (its fcf2) with ECM: pri, PIP
+   (PIN for a page that did not decode): after a PPS-PRI-Q the
+   interrupt, else the sender's PPS-PRI-Q may follow (T.30 A.6.2); else
+   MCF; then next_ */
+void T30::ecm_post_respond(s16 fcf2, enum state next_, bool pri)
+{
+	pri_req = 0;
+	pri_sent = 0;
+	if (!pri) {
+		ecm_respond(FCF_MCF, nullptr, 0, next_);
+		return;
+	}
+	const s16 resp = page_ok ? FCF_PIP : FCF_PIN;
+	page_ok = 0;
+	if (is_pri(fcf2)) {
+		interrupt = resp == FCF_PIP ? 1 : 2;
+		ecm_respond(resp, nullptr, 0, S_PRI);
+		return;
+	}
+	pri_sent = 1;
+	/* (EOM: its PPS-PRI-EOM, or our DIS after T4) */
+	ecm_respond(resp, nullptr, 0, next_ == S_CED ? S_WAIT_DCS : next_);
 }
 
 
@@ -3860,6 +4045,7 @@ T30 *t30_create(const struct t30_config *cfg)
 	t->srate = cfg->srate ? cfg->srate : 8000;
 	t->t38_last_ind = -1;
 	t->width = T4_WIDTH;
+	t->length = 2;
 	t30_set_nsf(t, cfg->nsf, cfg->nsf_len);
 	if (!t->cfg.max_bps)
 		t->cfg.max_bps = 14400;
@@ -3956,6 +4142,7 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	s->t85 = t->t85;
 	s->mr = t->mr && !t->mmr && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->width = t->width;
+	s->length = t->length;
 	s->unc = t->unc && (t->mr || t->mmr) && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->mmr = t->mmr && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->jpeg = t->jpeg;
@@ -3984,6 +4171,7 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	s->remote_fine = t->remote_fine;
 	s->remote_ecm = t->remote_ecm;
 	s->remote_width = t->dis_len ? t->remote_width_of() : 0;
+	s->remote_length = t->dis_len ? dcs_length(t->dis, t->dis_len) : 2;
 	s->remote_poll = t->remote_poll;
 	s->sending = t->cfg.sending;
 }

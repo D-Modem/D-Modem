@@ -61,6 +61,10 @@ struct T44Options {
 					   that the stripes share, and text
 					   of flat colours as a T.45 colour
 					   for each symbol, Annex B) */
+	s16 bw = 0;                     /* 1: MRCbw (T.4 H.5.5): the mask
+					   alone (a pel darker than the
+					   middle grey), black on white;
+					   no image layers */
 	u32 shared_id = 1;              /* mode 4: the ID of the shared
 					   dictionary (B.6.4.1); a document
 					   gives each page its own */
@@ -79,8 +83,10 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 /* an MRC page (modes 1 to 4; the coders of Tables 1 and 2 but T.42
    with YCC) to an image of at most max_rows lines: grey if all of it is,
    else sRGB.  0 when whole, 1 when it ended early (the stripes so far),
-   -1 when it is none */
-s16 t44_decode(const unsigned char *data, size_t len, u32 max_rows, T44Image *img);
+   -1 when it is none; bw (MRCbw, T.4 H.5.5): the odd (image) layers
+   ignored, the masks' pels black and the rest white */
+s16 t44_decode(const unsigned char *data, size_t len, u32 max_rows, T44Image *img,
+	       bool bw = false);
 
 } // namespace dsp
 

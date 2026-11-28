@@ -4178,6 +4178,7 @@ gives the parameters of the last session.  At the start, the values are
 \p{vr} & 0 normal, 1 fine resolution. \\ \hline
 \p{br} & 0 to 5: \std{2400}, \std{4800}, \std{7200}, \std{9600}, \std{12000}, \std{14400} bit/s.  6 to 13: also \std{V.34} half-duplex (\std{T.30} Annex F), \std{16800} to \std{33600} bit/s, only with error correction mode.  \std{V.8} offers it at the start of the call.  If the remote modem does not have it, it uses \std{V.17} and the other modulations.  A caller that polls sets \cmdl[plusFLP]{+FSP=1} before it dials, so that \std{V.8} tells this.  \cmdl[plusFCC]{+FCS} then gives the \std{V.34} rate. \\ \hline
 \p{wd} & The widest page: 0 A4 (1728 pels), 1 B4 (2048 pels), 2 A3 (2432 pels).  The DIS offers it.  The session has the widest page that the two fax machines accept.  \cmdr{+FIS:} gives the remote's, and \cmdr{+FCS:} the session's. \\ \hline
+\p{ln} & The longest page: 0 A4 (297 mm), 1 B4 (364 mm), 2 unlimited.  The DIS offers it.  \cmdr{+FIS:} gives the remote's, and \cmdr{+FCS:} the session's. \\ \hline
 \p{ec} & 0 none, 1 or 2 error correction mode. \\ \hline
 others & The modem accepts them in their ranges. \\ \hline
 \end{vtable}
@@ -4194,7 +4195,8 @@ them).  A receiving modem then reports \cmdr{+FET:3}, \cmdr{+FET:4} or
 or 5.  When the two modems agree, they report \cmdr{+FVO} and stay
 off-hook.  Then \cmdr{ATA} sends the DIS again and \cmdr{ATD} waits
 for the DIS of the remote (phase B again).  \cmdr{ATH} ends the call.
-This command is in \std{Class 2.0} only.
+With error correction mode, the request is in the PPS of the last
+block of the page.  This command is in \std{Class 2.0} only.
 \begin{syntax}
 \item +FIE=\p{n}, +FIE?, +FIE=? (give \cmd{(0,1)})
 \end{syntax}
@@ -4226,13 +4228,13 @@ they are not the format of the session.  If the data has no code, the
 format is that of the session.
 \begin{syntax}
 \item +FFC=\p{vrc},\p{dfc},\p{lnc},\p{wdc}
-\item +FFC?, +FFC=? (give \cmd{(0-3),(0-2),(0,1),(0-2)})
+\item +FFC?, +FFC=? (give \cmd{(0-3),(0-2),(0-3),(0-2)})
 \end{syntax}
 \begin{vtable}{2}{|C{0.1\textwidth}|L{0.76\textwidth}|}{+FFC Values}
   {\thd{Value} & \thd{Meaning}}
 \p{vrc} & The resolution (\cmd{<DLE>a}, \cmd{<DLE>b}).  0 (the \emph{default}) ignores the code.  1 ends the call (\cmdr{+FHS:41}).  2 or 3 converts the page: it sends each normal row two times, or each second fine row. \\ \hline
 \p{dfc} & The coding (\cmd{<DLE>k} to \cmd{<DLE>n}).  0 ignores the code: the data is MH.  1 ends the call for a code that is not MH (\cmdr{+FHS:47}).  2 reads MR, MR with uncompressed rows, and MMR data. \\ \hline
-\p{lnc} & The length (\cmd{<DLE>c} to \cmd{<DLE>e}).  The session has no length limit, so the modem does not change the page. \\ \hline
+\p{lnc} & The length (\cmd{<DLE>c} A4, \cmd{<DLE>d} B4, \cmd{<DLE>e} unlimited).  0 ignores the code.  1 ends the call for a length that is longer than the length of the session (\cmdr{+FHS:46}).  2 or 3 divides a page that is longer than the length of the session (297 or 364 mm) into partial pages.  The DTE sees one page. \\ \hline
 \p{wdc} & The width (\cmd{<DLE>f} to \cmd{<DLE>j}).  0 ignores the code.  1 ends the call (\cmdr{+FHS:45}).  2 converts the page to the width of the session: it puts a narrower page in the centre, and makes a wider page smaller. \\ \hline
 \end{vtable}
 \end{command}

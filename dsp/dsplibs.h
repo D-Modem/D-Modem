@@ -166,6 +166,8 @@ struct fax2_settings {
 				   correction), error correction mode */
 	unsigned wd;            /* +FIS: the widest page, 0 A4 (1728 pels),
 				   1 B4, 2 A3 */
+	unsigned ln;            /* +FIS: the longest, 0 A4, 1 B4, 2
+				   unlimited */
 	unsigned ffc[4];        /* +FFC: vrc, dfc, lnc, wdc (T.32 Table
 				   28) */
 	unsigned ie;            /* +FIE: the remote's procedure interrupts
