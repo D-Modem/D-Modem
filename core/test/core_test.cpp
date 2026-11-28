@@ -2585,6 +2585,146 @@ TEST(Core, Fax2WidthsAndFormatConversion)
 	}
 }
 
+/* T.32 7.10, 8.3.3.8, 8.4.4: A's <DLE><pri> in page 1 asks for a
+   procedure interrupt (PRI-MPS).  B with +FIE=1 reports +FET:3 and
+   sets +FPS to 5; its +FDR then sends PIP and both give +FVO; ATA (B)
+   and ATD (A) go to phase B again for page 2.  B with +FIE=0 reports
+   +FET:0; B with +FIE=1 that sets +FPS=1 sends MCF: page 2 follows at
+   once.  Each time both pages come, and +FHS:00 */
+TEST(Core, Fax2ProcedureInterrupt)
+{
+	auto has = [](const std::string &s, const std::string &x) {
+		return s.find(x) != std::string::npos;
+	};
+	auto type = [](Modem *m, const std::string &l) {
+		m->dte_input(l.data(), l.size());
+	};
+	for (int mode = 0; mode < 3; mode++) {
+		Pair p("");
+		auto until = [&p](auto cond, int ms) {
+			for (int t = 0; t < ms; t += 20) {
+				if (cond())
+					return true;
+				p.step();
+			}
+			return cond();
+		};
+		auto ok_after = [](const std::string &s, const std::string &x) {
+			size_t k = s.find(x);
+			return k != std::string::npos &&
+				s.find("OK\r\n", k) != std::string::npos;
+		};
+		auto send = [&](const std::string &d) {
+			size_t sent = 0;
+			while (sent < d.size()) {
+				int n = p.a->dte_space();
+				if (n > (int)(d.size() - sent))
+					n = d.size() - sent;
+				sent += p.a->dte_input(d.data() + sent, n);
+				p.step();
+			}
+		};
+		std::string tag = "mode " + std::to_string(mode);
+		type(p.a, "AT+FCLASS=2.0;+FNR=1,1,1,0\r");
+		type(p.b, std::string("AT+FCLASS=2.0;+FNR=1,1,1,0;+FIE=") +
+		     (mode == 1 ? "0" : "1") + "\r");
+		p.step();
+		p.got_a.clear();
+		p.got_b.clear();
+		type(p.b, "ATA\r");
+		type(p.a, "ATD\r");
+		ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); }, 30000))
+			<< tag << " A [" << p.got_a << "]";
+		p.got_a.clear();
+		type(p.a, "AT+FDT\r");
+		ASSERT_TRUE(until([&] {
+			return has(p.got_a, "CONNECT") && has(p.got_b, "OK\r\n");
+		}, 20000)) << tag << " A [" << p.got_a << "] B [" << p.got_b << "]";
+		p.got_b.clear();
+		dsp::T4Page pg1 = fax2_page(150, 1), pg2 = fax2_page(170, 400);
+		std::string d1 = fax2_dte_data(pg1, false);
+		d1.insert(10, "\x10!");
+		send(d1);
+		ASSERT_TRUE(until([&] { return ok_after(p.got_a, "CONNECT"); },
+				  5000)) << tag << " A [" << p.got_a << "]";
+		p.got_a.clear();
+		type(p.a, "AT+FET=0\r");
+		type(p.b, "AT+FDR\r");
+		ASSERT_TRUE(until([&] { return has(p.got_b, "CONNECT"); }, 60000))
+			<< tag << " B [" << p.got_b << "]";
+		type(p.b, "\x12");
+		ASSERT_TRUE(until([&] { return ok_after(p.got_b, "+FET:"); }, 5000))
+			<< tag << " B [" << p.got_b << "]";
+		dsp::T4Page rx = fax2_decode(p.got_b, false, true);
+		EXPECT_TRUE(rx.bits == pg1.bits) << tag;
+		EXPECT_TRUE(has(p.got_b, mode == 1 ? "+FET:0\r\n" : "+FET:3\r\n"))
+			<< tag << p.got_b;
+		p.got_b.clear();
+		type(p.b, "AT+FPS?\r");
+		p.step();
+		EXPECT_EQ(p.got_b, mode == 1 ? "\r\n1\r\n\r\nOK\r\n" :
+			  "\r\n5\r\n\r\nOK\r\n") << tag;
+		p.got_b.clear();
+		if (mode == 2)
+			type(p.b, "AT+FPS=1\r");
+		type(p.b, "AT+FDR\r");
+		if (mode == 0) {
+			ASSERT_TRUE(until([&] { return has(p.got_b, "OK\r\n") &&
+						has(p.got_a, "OK\r\n"); }, 30000))
+				<< tag << " A [" << p.got_a << "] B [" << p.got_b << "]";
+			EXPECT_EQ(p.got_b, "+FVO\r\n\r\nOK\r\n");
+			EXPECT_EQ(p.got_a, "+FVO\r\n\r\nOK\r\n");
+			p.got_a.clear();
+			p.got_b.clear();
+			/* phase B again: B answers, A calls */
+			type(p.b, "ATA\r");
+			type(p.a, "ATD\r");
+			ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); },
+					  30000)) << tag << " A [" << p.got_a << "]";
+			EXPECT_TRUE(has(p.got_a, "+FCO\r\n")) << p.got_a;
+			EXPECT_TRUE(has(p.got_a, "+FIS:")) << p.got_a;
+			p.got_a.clear();
+			type(p.a, "AT+FDT\r");
+			ASSERT_TRUE(until([&] {
+				return has(p.got_a, "CONNECT") &&
+					has(p.got_b, "OK\r\n");
+			}, 20000)) << tag << " A [" << p.got_a << "] B [" << p.got_b << "]";
+			EXPECT_TRUE(has(p.got_b, "+FCS:")) << p.got_b;
+			p.got_b.clear();
+			type(p.b, "AT+FDR\r");
+		} else {
+			ASSERT_TRUE(until([&] { return ok_after(p.got_a, "+FPS"); },
+					  30000)) << tag << " A [" << p.got_a << "]";
+			EXPECT_FALSE(has(p.got_a, "+FVO")) << tag;
+			p.got_a.clear();
+			type(p.a, "AT+FDT\r");
+			ASSERT_TRUE(until([&] { return has(p.got_a, "CONNECT"); },
+					  20000)) << tag << " A [" << p.got_a << "]";
+		}
+		send(fax2_dte_data(pg2, false));
+		ASSERT_TRUE(until([&] { return ok_after(p.got_a, "CONNECT"); },
+				  5000)) << tag << " A [" << p.got_a << "]";
+		p.got_a.clear();
+		type(p.a, "AT+FET=2\r");
+		ASSERT_TRUE(until([&] { return has(p.got_b, "CONNECT"); }, 60000))
+			<< tag << " B [" << p.got_b << "]";
+		type(p.b, "\x12");
+		ASSERT_TRUE(until([&] { return ok_after(p.got_b, "+FET:"); }, 5000))
+			<< tag << " B [" << p.got_b << "]";
+		rx = fax2_decode(p.got_b, false, true);
+		EXPECT_TRUE(rx.bits == pg2.bits) << tag;
+		EXPECT_TRUE(has(p.got_b, "+FET:2\r\n")) << tag << p.got_b;
+		ASSERT_TRUE(until([&] { return ok_after(p.got_a, "+FHS"); }, 30000))
+			<< tag << " A [" << p.got_a << "]";
+		EXPECT_TRUE(has(p.got_a, "+FHS:00")) << tag << p.got_a;
+		p.got_b.clear();
+		type(p.b, "AT+FDR\r");
+		ASSERT_TRUE(until([&] { return has(p.got_b, "OK\r\n"); }, 20000))
+			<< tag << " B [" << p.got_b << "]";
+		EXPECT_EQ(p.got_b, "+FHS:00\r\n\r\nOK\r\n") << tag;
+	}
+}
+
 /* T.32 8.4.2.4, 8.5.1.6: B's +FNS goes in its NSF (A reports +FNF:
    before +FCI:), A's in its NSS (B reports +FNS: before +FTI:), with
    +FNR's nsr; without it, neither report */

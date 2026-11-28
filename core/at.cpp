@@ -1033,6 +1033,9 @@ s16 Modem::at_ampZ(char *p, s16 *len)
 s16 Modem::at_A(char *p, s16 *len)
 {
 	*len = static_cast<s16>(strlen(p));
+	/* class 2.0 after +FVO: phase B again, our DIS (T.32 8.3.2.4) */
+	if (fax_ && fax2_ && fax2_command(FAX2_CMD_RESUME, 1) == 1)
+		return 1;
 	/* #CLS=8's: the line taken for voice (a ringing call answered),
 	   VCON; the handset too if #VLS=1 has it */
 	if (mode_ == MODEM_MODE_VOICE && hash_voice_) {
@@ -1070,6 +1073,10 @@ s16 Modem::at_D(char *p, s16 *len)
 	size_t n;
 
 	*len = static_cast<s16>(strlen(p));
+	/* class 2.0 after +FVO: phase B again, the remote's DIS (T.32
+	   8.3.1.2) */
+	if (fax_ && fax2_ && fax2_command(FAX2_CMD_RESUME, 0) == 1)
+		return 1;
 	dial_rest_[0] = '\0';
 	/* DS=n, DSn: the stored number n (AT&Zn=) */
 	{

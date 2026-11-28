@@ -54,10 +54,17 @@ enum t30_event {
 				   went out */
 	T30_EV_POST,            /* receiving: a page came whole
 				   (page_received() had it); arg the command
-				   after it, 0 MPS, 1 EOM, 2 EOP */
+				   after it, 0 MPS, 1 EOM, 2 EOP; with
+				   interrupts, 3 PRI-MPS, 4 PRI-EOM, 5
+				   PRI-EOP: the machine waits
+				   (T30_WAIT_RESPONSE) */
 	T30_EV_PAGE_SENT,       /* sending: the receiver confirmed a page
 				   (MCF); arg the command after it, as for
 				   T30_EV_POST */
+	T30_EV_INTERRUPT,       /* a procedure interrupt was agreed (T.30
+				   5.3.6.1.6, .7): the machine stops
+				   (T30_WAIT_RESUME); arg 1 after PIP (the
+				   page good), 2 after PIN */
 };
 
 /* what a machine paced by its host waits for, until t30_resume() */
@@ -67,6 +74,11 @@ enum t30_wait {
 	T30_WAIT_PAGE,          /* the page: next_page() said 2, not yet */
 	T30_WAIT_POST,          /* the command after the page: post_page()
 				   said -1, not yet */
+	T30_WAIT_RESPONSE,      /* receiving, after a PRI-Q: t30_interrupt()
+				   for PIP or PIN, else MCF or RTN; T3 (10 s)
+				   at most, then MCF or RTN */
+	T30_WAIT_RESUME,        /* the procedure interrupt: t30_restart() or
+				   t30_abort() */
 };
 
 /* a result as text, for the log */
@@ -173,6 +185,10 @@ struct t30_config {
 	/* the ones we take (T.32 +FAP): bits 49, 47 and 50 of our DIS and
 	   DTC; received, in t30_status */
 	s16 take_sub, take_sep, take_pwd;
+	/* T.32 +FIE: take the remote's procedure interrupts (PRI-Q, and PIP
+	   or PIN to our post-page command): T30_EV_POST's 3 to 5 and
+	   T30_EV_INTERRUPT; else they are MPS, EOM, EOP, MCF and RTN */
+	s16 interrupts;
 	/* T.30 5.3.6.2.4, T.32 +FNS: the FIF of a non-standard frame
 	   (the T.35 country code first, T30_NSF_MAX octets at most): NSF
 	   with our DIS, NSC with our DTC, NSS with our DCS (nsf_len 0:
@@ -256,6 +272,9 @@ struct t30_status {
 	s16 sending;            /* it sends now (a poller receives, the
 				   polled sends) */
 	s16 v34;                /* on V.34 half-duplex (bps its rate) */
+	s16 interrupt;          /* a procedure interrupt: 1 agreed after
+				   PIP, 2 after PIN, 3 our PIP or PIN ended
+				   with DCN; 0 none */
 };
 
 struct T30;
@@ -290,6 +309,15 @@ s16 t30_poll(T30 *t);
    take it) */
 void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm,
 		 s16 width = T4_WIDTH);
+/* host: a procedure interrupt (T.30 5.3.6.1.6, .7; not with ECM):
+   sending, the next post-page command is PRI-MPS, PRI-EOM or PRI-EOP;
+   receiving, the next response is PIP or PIN (at T30_WAIT_RESPONSE: to
+   the PRI-Q that came) */
+void t30_interrupt(T30 *t);
+/* host, at T30_WAIT_RESUME after a procedure interrupt: phase B again
+   (T.32 8.3.1.2, 8.3.2.4): answer, our DIS and then the DCS or DTC;
+   else as the caller, the remote's DIS */
+void t30_restart(T30 *t, s16 answer);
 /* host: the FIF of our next NSF, NSC or NSS (len octets at d, cut to
    T30_NSF_MAX; 0: none), as t30_config's nsf; the machine keeps a copy */
 void t30_set_nsf(T30 *t, const unsigned char *d, s16 len);

@@ -154,6 +154,9 @@ struct Fax2 {
 	   -1 none */
 	int fmt[4] = { -1, -1, -1, -1 };
 	int abort_code = 0;             /* +FHS for a page that +FFC refused */
+	int vo = 0;                     /* a procedure interrupt agreed: 1
+					   after PIP, 2 after PIN (+FVO) */
+	int ps_set = -1;                /* +FPS for FAX2_info(), -1 none */
 	T4Page ready;                   /* decoded, for next_page() */
 	bool have_ready = false;
 
@@ -358,6 +361,8 @@ int Fax2::hangup_code(const struct t30_status &st) const
 	bool tx = st.sending != 0;
 	if (abort_code)
 		return abort_code;
+	if (st.interrupt == 3)
+		return 103;     /* A3: our PIP or PIN, then DCN */
 	if (aborted)
 		return 2;
 	switch (st.result) {
@@ -435,6 +440,9 @@ void Fax2::dte_page()
 		} else if (c == SUB) {
 			data += DLE;
 			data += DLE;
+		} else if (c == '!' && set.cls == 20) {
+			/* <DLE><pri> (8.3.3.8): PRI-Q after the page */
+			t30_interrupt(t30);
 		} else if (c >= 'a' && c <= 'n') {
 			/* a format code: vr a b, ln c to e, wd f to j, df k
 			   to n */
@@ -645,6 +653,15 @@ void Fax2::step(const struct t30_status &st)
 		dte_page();
 		break;
 	case CMD_FET:
+		if (vo && st.waiting == T30_WAIT_RESUME) {
+			/* the procedure interrupt (8.3.3.7): +FVO, and OK
+			   after PIP, ERROR after PIN */
+			text("+FVO");
+			result(vo == 1 ? FAX_STATUS_OK : FAX_STATUS_FRAME_ERROR);
+			ppm = false;
+			start(CMD_NONE);
+			break;
+		}
 		if (page_sent) {
 			char line[48];
 			snprintf(line, sizeof(line), "+%s:1,0,0,0,0",
@@ -667,6 +684,13 @@ void Fax2::step(const struct t30_status &st)
 		}
 		break;
 	case CMD_FDR:
+		if (vo && st.waiting == T30_WAIT_RESUME) {
+			/* our PIP or PIN went (8.3.4.8): +FVO */
+			text("+FVO");
+			result(FAX_STATUS_OK);
+			start(CMD_NONE);
+			break;
+		}
 		if (st.sending && st.waiting == T30_WAIT_DCS) {
 			/* polling: the DTC, then we receive */
 			if (t30_poll(t30) < 0) {
@@ -984,6 +1008,9 @@ void event(void *ctx, s16 ev, s16 arg)
 		}
 		break;
 	case T30_EV_POST:
+		/* a PRI-Q (with +FIE): +FPS says PIP (8.4.4.1); the DTE's
+		   +FDR sends it, or what it set */
+		f->ps_set = arg >= 3 ? 5 : 1;
 		/* the page that came last */
 		for (auto it = f->rx.rbegin(); it != f->rx.rend(); ++it)
 			if (!it->session) {
@@ -991,6 +1018,9 @@ void event(void *ctx, s16 ev, s16 arg)
 					it->post = arg;
 				break;
 			}
+		break;
+	case T30_EV_INTERRUPT:
+		f->vo = arg;
 		break;
 	case T30_EV_PAGE_SENT:
 		f->page_sent = true;
@@ -1058,6 +1088,7 @@ void *FAX2_create(struct modem *m, unsigned caller, unsigned srate,
 				     s->ns_len);
 	/* +FIS's wd: the widths offered (DIS bits 17 and 18) */
 	c.wide = static_cast<s16>(s->wd >= 2 ? 1 : s->wd == 1 ? 2 : 0);
+	c.interrupts = static_cast<s16>(s->ie != 0 && s->cls == 20);
 	/* +FIS's br above 5 (and ECM): V.34 half-duplex offered (T.30
 	   Annex F); V.8 then says whether we send or poll (+FSP) */
 	c.v34 = s->br > 5 && s->ec ? t30_v34() : nullptr;
@@ -1173,7 +1204,31 @@ int FAX2_command(void *obj, unsigned cmd, unsigned param,
 			return -1;
 		f->start(CMD_FDT);
 		break;
+	case FAX2_CMD_RESUME:
+		/* ATA or ATD after +FVO (T.32 8.3.1.2, 8.3.2.4): phase B
+		   again */
+		if (st.waiting != T30_WAIT_RESUME)
+			return -1;
+		f->vo = 0;
+		f->caller = param == 0;
+		f->trained = false;
+		f->ident_told = false;
+		t30_restart(f->t30, static_cast<s16>(param != 0));
+		f->start(CMD_CALL);
+		break;
 	case FAX2_CMD_FDR:
+		/* the response to a PRI-Q: PIP or PIN as +FPS says, else
+		   MCF or RTN; a +FPS of 4 or 5 otherwise asks for the
+		   interrupt (8.3.4.8: after the next page here, since the
+		   machine answers at once) */
+		if (s->ps >= 4 && s->ps <= 5 && f->set.cls == 20) {
+			t30_interrupt(f->t30);
+			f->ps_set = 1;  /* (asked once) */
+		}
+		if (st.waiting == T30_WAIT_RESPONSE) {
+			t30_resume(f->t30);
+			t30_get_status(f->t30, &st);
+		}
 		/* (a caller polls, if the remote has a document) */
 		if (st.sending && !(f->caller &&
 				    st.waiting == T30_WAIT_DCS &&
@@ -1211,6 +1266,8 @@ void FAX2_info(void *obj, struct fax2_info *i)
 	std::memcpy(i->session, f->session, sizeof(i->session));
 	i->session_set = f->session_set;
 	i->hangup = f->hangup;
+	i->ps = f->ps_set;
+	f->ps_set = -1;
 }
 
 /* (dsplibs.h) the line becomes T.38: what goes out starts over on it */

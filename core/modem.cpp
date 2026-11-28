@@ -4851,6 +4851,8 @@ s16 Modem::fax_start()
 		s.ec = f2_is_[5];
 		s.wd = f2_is_[2];
 		fax2_ffc(s.ffc);
+		s.ie = fax2_other("FIE");
+		s.ps = f2_ps_;
 		s.sp = f2_sp_;
 		s.bo = f2_bo_;
 		s.lp = f2_lp_;
@@ -4930,6 +4932,8 @@ void Modem::fax_process(s16 *in, s16 *out, s32 n)
 		}
 		if (i.hangup >= 0)
 			f2_hangup_ = static_cast<s16>(i.hangup);
+		if (i.ps >= 1)
+			f2_ps_ = static_cast<u32>(i.ps);
 	}
 
 	if (st < 0) {
@@ -5083,6 +5087,17 @@ bool Modem::has_fax2() const
 	return DCORE_HAS(FAX2_create);
 }
 
+/* the first value of the class 2 setting name that the modem keeps
+   (+FIE and the like): 0 if never set */
+unsigned Modem::fax2_other(const char *name) const
+{
+	for (const auto &o : f2_other_)
+		if (o.first == name)
+			return static_cast<unsigned>(
+				strtoul(o.second.c_str(), nullptr, 16));
+	return 0;
+}
+
 /* +FFC=<vrc>,<dfc>,<lnc>,<wdc> (T.32 8.5.3.6) into ffc (all 0 if
    never set) */
 void Modem::fax2_ffc(unsigned *ffc) const
@@ -5138,6 +5153,8 @@ s16 Modem::fax2_command(unsigned cmd, unsigned param)
 	s.ec = f2_is_[5];
 	s.wd = f2_is_[2];
 	fax2_ffc(s.ffc);
+	s.ie = fax2_other("FIE");
+	s.ps = f2_ps_;
 	s.bo = f2_bo_;
 	s.nr = fax2_nr();
 	s.ns_len = static_cast<unsigned>(

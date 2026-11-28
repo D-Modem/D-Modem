@@ -108,6 +108,8 @@ enum {
 #define RESPONSE_GAP_MS 75      /* between a message and the answer */
 #define TRIES           3
 #define HOST_MS         30000   /* for the host (t30_config's host) */
+#define T3_MS           8000    /* to alert the operator (5.4.3.3: 5 to
+				   15 s; within the sender's three tries) */
 
 /* error correction mode */
 #define ECM_FRAMES      256     /* in a block at most */
@@ -171,6 +173,7 @@ enum state {
 	S_WAIT_PPS_RESP,        /* MCF, PPR, RNR to our PPS */
 	S_WAIT_CTR,
 	S_HOST,                 /* waiting for the host (t30_resume()) */
+	S_PRI,                  /* (after frames: the procedure interrupt) */
 	/* both */
 	S_GAP,                  /* silence before the next transmission */
 	S_TX_FRAMES,
@@ -195,7 +198,7 @@ static const char *state_name[] = {
 	"wait post-page command", "wait DCN", "receive ECM block",
 	"wait PPS", "CNG", "send TCF", "wait CFR", "send page", "wait MCF",
 	"send ECM block", "wait PPS response", "wait CTR", "wait for the host",
-	"gap", "send frames", "done",
+	"interrupt", "gap", "send frames", "done",
 };
 
 struct frame {
@@ -263,6 +266,11 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 have_page, have_next;
 	s16 page_tries;
 	s16 last_post;                  /* MPS, EOM, EOP */
+	/* procedure interrupts: the host asked for one (t30_interrupt());
+	   our post-page command was a PRI-Q, or (receiving) our response
+	   PIP or PIN; agreed (t30_status' interrupt); receiving, the
+	   PRI-Q that waits for the host */
+	s16 pri_req, pri_sent, interrupt, pri_fcf;
 	s16 cng;                        /* S_CNG with the tone */
 	s16 need_retrain;
 	/* the X bit of our frames: we called (received the DIS) */
@@ -411,6 +419,9 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	void send_page();
 	s16 load_next();
 	void send_post_page();
+	void post_respond(s16 fcf, s16 pri);
+	void pri_response();
+	void suspend();
 	s16 choose();
 	/* one of the modems in mask is permitted (cfg.modems; 0: all) */
 	s16 modem_ok(u16 mask) const
@@ -493,6 +504,19 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 static void set_bit(unsigned char *fif, s16 bit)
 {
 	fif[(bit - 1) / 8] |= 1 << ((bit - 1) % 8);
+}
+
+/* fcf is PRI-MPS, PRI-EOM or PRI-EOP */
+static bool is_pri(s16 fcf)
+{
+	return fcf == FCF_PRI_MPS || fcf == FCF_PRI_EOM || fcf == FCF_PRI_EOP;
+}
+
+/* the PRI-Q of MPS, EOM or EOP */
+static s16 pri_of(s16 fcf)
+{
+	return fcf == FCF_MPS ? FCF_PRI_MPS : fcf == FCF_EOM ? FCF_PRI_EOM :
+		FCF_PRI_EOP;
 }
 
 /* a bit of a FIF of len octets; 0 beyond its end */
@@ -1155,9 +1179,14 @@ void T30::rx_message()
 	fif_len = msg_len[last] > 3 ? msg_len[last] - 3 : 0;
 	DSP_DBG("t30: received fcf %02x (%d frames) in %s\n", fcf, nmsg,
 		state_name[state]);
+	if (state == S_HOST && fcf != FCF_DCN &&
+	    (waiting == T30_WAIT_RESPONSE || waiting == T30_WAIT_RESUME))
+		return;         /* (its PRI-Q again; the interrupt) */
 
 	if (fcf == FCF_DCN) {
 		stop_fast();
+		if (pri_sent && !cfg.sending)
+			interrupt = 3;  /* it did not take our PIP or PIN */
 		if (cfg.sending)
 			finish(T30_ERR_HANGUP);
 		else
@@ -1242,7 +1271,8 @@ void T30::rx_message()
 		   also takes the V.21 command for a carrier): the sender
 		   missed our MCF, and gets it again, as spandsp does (not
 		   RTN, which has it send the page we have once more) */
-		if (post_resp == FCF_MCF && fcf == post_fcf &&
+		if ((post_resp == FCF_MCF || post_resp == FCF_PIP) &&
+		    fcf == post_fcf &&
 		    state == post_state &&
 		    (state != S_RX_PAGE || !page_heard)) {
 			DSP_DBG("t30: the post-page command again: our %02x "
@@ -1253,38 +1283,106 @@ void T30::rx_message()
 				    post_state);
 			break;
 		}
+		if (pri_sent && is_pri(fcf)) {
+			/* our PIP or PIN, and its PRI-Q: it takes the
+			   interrupt */
+			pri_sent = 0;
+			interrupt = post_resp == FCF_PIP ? 1 : 2;
+			stop_fast();
+			suspend();
+			break;
+		}
 		if (state == S_RX_PAGE && rx_page_on) {
 			/* the page ended without our seeing the carrier go */
 			page_done();
 		}
-		if (page_ok)
-			host_event(T30_EV_POST,
-				   fcf == FCF_MPS || fcf == FCF_PRI_MPS ? 0 :
-				   fcf == FCF_EOM || fcf == FCF_PRI_EOM ? 1 :
-				   2);
-		new_frames();
-		add_frame(page_ok ? FCF_MCF : FCF_RTN, nullptr, 0);
-		post_fcf = fcf;
-		post_resp = page_ok ? FCF_MCF : FCF_RTN;
-		if (!page_ok) {
-			post_state = S_WAIT_DCS;
-			send_frames(S_WAIT_DCS);     /* it retrains */
-		} else if (fcf == FCF_MPS || fcf == FCF_PRI_MPS) {
-			post_state = S_RX_PAGE;
-			send_frames(S_RX_PAGE);
-		} else if (fcf == FCF_EOP || fcf == FCF_PRI_EOP) {
-			eop_acked = 1;
-			post_state = S_WAIT_DCN;
-			send_frames(S_WAIT_DCN);
-		} else {
-			post_state = S_WAIT_DCS;     /* after DIS */
-			send_frames(S_CED);          /* EOM: phase B again */
+		{
+			s16 base = fcf == FCF_MPS || fcf == FCF_PRI_MPS ? 0 :
+				fcf == FCF_EOM || fcf == FCF_PRI_EOM ? 1 : 2;
+			s16 pri = is_pri(fcf) && cfg.interrupts && !ecm_on;
+			if (page_ok)
+				host_event(T30_EV_POST, base + (pri ? 3 : 0));
+			if (pri) {
+				/* the host (the operator) says, T3 at most
+				   (Figure 5-2d) */
+				pri_fcf = fcf;
+				host_wait(T30_WAIT_RESPONSE,
+					  &T30::pri_response);
+				start_timer(T3_MS);
+				break;
+			}
 		}
-		page_ok = 0;
+		post_respond(fcf, pri_req && !ecm_on);
 		break;
 	default:
 		break;
 	}
+}
+
+/* the procedure interrupt agreed: the machine stops for the host
+   (T30_WAIT_RESUME, no time limit) */
+void T30::suspend()
+{
+	DSP_DBG("t30: procedure interrupt (%d)\n", interrupt);
+	set_state(S_HOST);
+	waiting = T30_WAIT_RESUME;
+	after_host = nullptr;
+	timer = 0;
+	host_event(T30_EV_INTERRUPT, interrupt);
+}
+
+/* the host's answer to a PRI-Q (or T3 went by): PIP or PIN if it asked
+   for the interrupt (t30_interrupt()), else MCF or RTN */
+void T30::pri_response()
+{
+	post_respond(pri_fcf, pri_req);
+}
+
+/* our response to the post-page command fcf: pri, PIP or PIN (after a
+   PRI-Q, then the interrupt; else the remote's PRI-Q may follow);
+   else MCF, or RTN for a bad page */
+void T30::post_respond(s16 fcf, s16 pri)
+{
+	pri_req = 0;
+	pri_sent = 0;
+	new_frames();
+	if (pri) {
+		add_frame(page_ok ? FCF_PIP : FCF_PIN, nullptr, 0);
+		post_resp = page_ok ? FCF_PIP : FCF_PIN;
+		post_fcf = fcf;
+		if (is_pri(fcf)) {
+			interrupt = page_ok ? 1 : 2;
+			send_frames(S_PRI);
+			page_ok = 0;
+			return;
+		}
+		/* (then as for MCF or RTN, if the remote does not take
+		   it) */
+		pri_sent = 1;
+	} else {
+		add_frame(page_ok ? FCF_MCF : FCF_RTN, nullptr, 0);
+		post_resp = page_ok ? FCF_MCF : FCF_RTN;
+		post_fcf = fcf;
+	}
+	if (!page_ok) {
+		post_state = S_WAIT_DCS;
+		send_frames(S_WAIT_DCS);     /* it retrains */
+	} else if (fcf == FCF_MPS || fcf == FCF_PRI_MPS) {
+		post_state = S_RX_PAGE;
+		send_frames(S_RX_PAGE);
+	} else if (fcf == FCF_EOP || fcf == FCF_PRI_EOP) {
+		eop_acked = 1;
+		post_state = S_WAIT_DCN;
+		send_frames(S_WAIT_DCN);
+	} else if (pri_sent) {
+		/* EOM after our PIP: its PRI-EOM, or our DIS after T4 */
+		post_state = S_WAIT_DCS;
+		send_frames(S_WAIT_DCS);
+	} else {
+		post_state = S_WAIT_DCS;     /* after DIS */
+		send_frames(S_CED);          /* EOM: phase B again */
+	}
+	page_ok = 0;
 }
 
 
@@ -1507,8 +1605,12 @@ void T30::send_post_page()
 		return;
 	}
 	last_post = c;
+	if (pri_req && !ecm_on) {
+		pri_sent = 1;
+		pri_req = 0;
+	}
 	new_frames();
-	add_frame(last_post, nullptr, 0);
+	add_frame(pri_sent ? pri_of(c) : c, nullptr, 0);
 	send_frames(S_WAIT_MCF);
 }
 
@@ -1665,6 +1767,29 @@ void T30::sender_message()
 		}
 		break;
 	case S_WAIT_MCF:
+		if ((fcf == FCF_PIP || fcf == FCF_PIN) &&
+		    (cfg.interrupts || pri_sent)) {
+			/* a procedure interrupt: ours that it took, or its
+			   own (then our PRI-Q says we take it, Figure
+			   5-2c) */
+			interrupt = fcf == FCF_PIP ? 1 : 2;
+			if (fcf == FCF_PIP) {
+				/* (the page went; T30_EV_INTERRUPT says
+				   so) */
+				pages++;
+				next_page_or_end();
+			}
+			if (pri_sent) {
+				pri_sent = 0;
+				suspend();
+			} else {
+				new_frames();
+				add_frame(pri_of(last_post), nullptr, 0);
+				send_frames(S_PRI);
+			}
+			break;
+		}
+		pri_sent = 0;
 		if (fcf == FCF_MCF || fcf == FCF_RTP || fcf == FCF_PIP) {
 			pages++;
 			tries = 0;
@@ -3290,6 +3415,12 @@ void T30::on_timeout()
 			gap_then(0, &T30::send_ctc);
 		break;
 	case S_HOST:
+		if (waiting == T30_WAIT_RESPONSE) {
+			/* T3: no operator, MCF or RTN */
+			pri_req = 0;
+			t30_resume(this);
+			break;
+		}
 		send_dcn(T30_ERR_HOST);
 		break;
 	default:
@@ -3313,6 +3444,8 @@ void T30::tx_done()
 			start_page_rx();
 		} else if (after_tx == S_RX_ECM) {
 			start_ecm_rx();
+		} else if (after_tx == S_PRI) {
+			suspend();
 		} else if (after_tx == S_CED) {
 			gap_then(RESPONSE_GAP_MS, &T30::send_dis);
 		} else {
@@ -3660,6 +3793,7 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	copy_array(s->remote_sub, t->remote_sub);
 	copy_array(s->remote_sep, t->remote_sep);
 	copy_array(s->remote_pwd, t->remote_pwd);
+	s->interrupt = t->interrupt;
 	copy_array(s->remote_nsf, t->remote_nsf);
 	copy_array(s->remote_nss, t->remote_nss);
 	copy_array(s->remote_nsc, t->remote_nsc);
@@ -3766,6 +3900,37 @@ void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm, s16 width)
 	t->cfg.fine = fine;
 	t->cfg.max_bps = max_bps ? max_bps : 14400;
 	t->cfg.ecm = ecm;
+}
+
+/* (t30.h) a procedure interrupt at the next post-page command or
+   response (at once, waiting for the host after a PRI-Q) */
+void t30_interrupt(T30 *t)
+{
+	t->pri_req = 1;
+}
+
+/* (t30.h) phase B again after a procedure interrupt: answer (our DIS)
+   or call (the remote's DIS) */
+void t30_restart(T30 *t, s16 answer)
+{
+	if (t->state != S_HOST || t->waiting != T30_WAIT_RESUME)
+		return;
+	t->waiting = T30_WAIT_NONE;
+	t->interrupt = 0;
+	t->pri_req = t->pri_sent = 0;
+	t->tries = 0;
+	t->restart_v21();
+	if (answer) {
+		t->cfg.sending = 0;
+		t->x_bit = 0;
+		t->gap_then(RESPONSE_GAP_MS, &T30::send_dis);
+	} else {
+		t->cfg.sending = 1;
+		t->x_bit = 1;
+		t->cng = 0;
+		t->set_state(S_CNG);
+		t->start_timer(T1_MS);
+	}
 }
 
 /* (t30.h) the FIF of our next non-standard frame, a copy */

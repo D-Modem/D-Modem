@@ -734,6 +734,7 @@ private:
 	s16 at_FLO(char *p, s16 *len);
 	unsigned fax2_nr() const;
 	void fax2_ffc(unsigned *ffc) const;
+	unsigned fax2_other(const char *name) const;
 	s16 fax2_param_cmd(const struct Fax2Param &t, const std::string &name,
 			      bool query, bool range, bool set, const char *v,
 			      const char *end);

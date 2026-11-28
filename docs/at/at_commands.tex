@@ -4177,6 +4177,23 @@ others & The modem accepts them in their ranges. \\ \hline
 \end{vtable}
 \end{command}
 
+\begin{command}{plusFIE}{+FIE, +FVO}{Procedure Interrupts}
+A procedure interrupt stops the fax procedure after a page, so that the
+operators can talk.  To ask for one, put \cmd{<DLE>!} in the page data
+of \cmdl[plusFDT]{+FDT}.  \cmdl[plusFIE]{+FIE=1} accepts the requests
+of the remote fax machine (0, the \emph{default}: the modem ignores
+them).  A receiving modem then reports \cmdr{+FET:3}, \cmdr{+FET:4} or
+\cmdr{+FET:5} and sets \cmdl[plusFBO]{+FPS} to 5.  The next
+\cmdl[plusFDT]{+FDR} accepts the request if \cmdl[plusFBO]{+FPS} is 4
+or 5.  When the two modems agree, they report \cmdr{+FVO} and stay
+off-hook.  Then \cmdr{ATA} sends the DIS again and \cmdr{ATD} waits
+for the DIS of the remote (phase B again).  \cmdr{ATH} ends the call.
+This command is in \std{Class 2.0} only.
+\begin{syntax}
+\item +FIE=\p{n}, +FIE?, +FIE=? (give \cmd{(0,1)})
+\end{syntax}
+\end{command}
+
 \begin{command}{plusFFC}{+FFC}{Format Conversion}
 What the modem does with the format codes in the page data of
 \cmdl[plusFDT]{+FDT} (\cmd{<DLE>a} to \cmd{<DLE>n}, T.32 Table 9) when
@@ -4201,7 +4218,7 @@ first bit of the page data is the top bit of each octet (0, the
 \emph{default}: the lowest bit).  The modem keeps \cmdl[plusFBO]{+FCR}
 and \cmdl[plusFBO]{+FPS}.  \cmdl[plusFBO]{+FHS?} gives the last hangup
 status.  The modem keeps the other parameters of T.32 (\cmdr{+FNR},
-\cmdr{+FIE}, \cmdr{+FCQ}, \cmdr{+FCT}, \cmdr{+FRY}, \cmdr{+FMS},
+\cmdr{+FCQ}, \cmdr{+FCT}, \cmdr{+FRY}, \cmdr{+FMS},
 \cmdr{+FPP}, \cmdr{+FEA}, \cmdr{+FBU}, \cmdr{+FND} and
 \cmdr{+FRQ}) in their ranges, with the T.32 values at
 the start.  In \std{Class 2.0} their numbers are hexadecimal.  Only
