@@ -4,7 +4,8 @@
  *
  *    jbig2.h - ITU-T T.88 (JBIG2) bi-level image coding: a decoder for
  *           all segment types, and an encoder for the T.89 fax
- *           profiles (symbol coding, Huffman or arithmetic)
+ *           profiles (symbol coding, Huffman or arithmetic; lossy
+ *           symbol matching, refinement and halftone regions)
  *
  */
 
@@ -87,6 +88,11 @@ struct Jbig2Dict {
 	u32 segment = 0;
 };
 
+/* a rectangle of the page, in pels */
+struct Jbig2Area {
+	s32 x = 0, y = 0, w = 0, h = 0;
+};
+
 /* encoder options */
 struct Jbig2EncOptions {
 	/* 1: Huffman coding and MMR (T.89 profiles 1 and 2); 0: arithmetic
@@ -108,7 +114,44 @@ struct Jbig2EncOptions {
 	   page's own dictionary has the others, and the segment numbers
 	   start after its segment. */
 	const Jbig2Dict *dict = nullptr;
+	/* 1: lossy symbol coding (pattern matching and substitution).
+	   Symbols that are almost the same (refer to match) are one
+	   dictionary symbol, and each text region draws that symbol in the
+	   place of the symbols that it replaces. Only with text 1. */
+	s16 lossy = 0;
+	/* the largest difference between two symbols that match, in pels a
+	   1000 pels of the symbol. Each pel that is different counts 1,
+	   and 1 more for each of its 8 neighbours that is different too.
+	   0: the default (60). */
+	s32 match = 0;
+	/* refinement (T.89 profiles 4 and 5), with symbol matching as for
+	   lossy. The page is then lossless.
+	   0: no refinement.
+	   1: the text regions refine each symbol instance that is not the
+	      same as its dictionary symbol.
+	   2: each stripe is an intermediate text region (lossy), then a
+	      generic refinement region changes it to the exact stripe. The
+	      instances of these intermediate regions are not in
+	      instances. */
+	s16 refine = 0;
+	/* 1: find the halftone (dithered) areas of the page and code each
+	   one as a halftone region; 0: only the areas in halftone_areas */
+	s16 halftone = 0;
+	/* the halftone areas to use. If not empty, the encoder does not
+	   find areas. Each area is coded with cells of cell by cell pels
+	   from its top left pel. The area is lossless if it has 256
+	   different cells or fewer. If not, each cell becomes a gray level
+	   (its count of black pels) and an ordered dither pattern of that
+	   level. */
+	std::vector<Jbig2Area> halftone_areas;
+	/* the halftone cell size in pels, 2 to 16; 0: 4 */
+	s32 cell = 0;
 };
+
+/* find the halftone (dithered) areas of bm, on a grid of cell pels
+   (2 to 16): areas gets them. Text and line art are not halftone. */
+void jbig2_find_halftone(const Jbig2Bitmap &bm, s32 cell,
+			 std::vector<Jbig2Area> *areas);
 
 /* encode bm as one page. Returns 0, or -1 if bm cannot be encoded. If
    instances is not NULL, it gets the symbol instances that the text

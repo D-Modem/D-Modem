@@ -6,7 +6,8 @@
  *                     (the MQ coder of H.2, the data stream of H.1),
  *                     the Huffman tables of Annex B, the symbol ID
  *                     table example of 7.4.3.1.7, encoder round trips
- *                     and data that is not valid
+ *                     (lossless, lossy, refinement and halftone) and
+ *                     data that is not valid
  *
  */
 
@@ -619,5 +620,260 @@ TEST(Jbig2, SharedDictionary)
 		/* without the dictionary the page does not decode */
 		Jbig2Decoder d;
 		EXPECT_EQ(d.decode(pa.data(), pa.size()), -1);
+	}
+}
+
+/* a page of glyphs made of strokes (2 or 3 pels wide), as text is.
+   With noise 1, each instance has some of its edge pels changed, so
+   the instances of a glyph are almost the same but not the same. */
+static Jbig2Bitmap stroke_page(s32 w, s32 h, unsigned seed, s16 noise)
+{
+	std::mt19937 rng(seed);
+	Jbig2Bitmap bm;
+	std::vector<Jbig2Bitmap> glyphs;
+	bm.init(w, h, 0);
+	for (int g = 0; g < 10; g++) {
+		Jbig2Bitmap gl;
+		s32 gw = 8 + rng() % 5, gh = 11 + rng() % 4;
+		gl.init(gw, gh, 0);
+		/* a vertical stroke, and two horizontal strokes */
+		s32 sw = 2 + rng() % 2, vx = rng() % (gw - sw);
+		for (s32 j = 0; j < gh; j++)
+			for (s32 i = vx; i < vx + sw; i++)
+				gl.px[(size_t)j * gw + i] = 1;
+		for (int k = 0; k < 2; k++) {
+			s32 hy = rng() % (gh - sw);
+			for (s32 j = hy; j < hy + sw; j++)
+				for (s32 i = 0; i < gw; i++)
+					gl.px[(size_t)j * gw + i] = 1;
+		}
+		glyphs.push_back(gl);
+	}
+	for (s32 y = 4; y + 18 < h; y += 19)
+		for (s32 x = 3; x + 16 < w;) {
+			Jbig2Bitmap g = glyphs[rng() % glyphs.size()];
+			if (noise) {
+				/* change edge pels (pels with a 4-neighbour
+				   of the other colour) */
+				Jbig2Bitmap e = g;
+				for (s32 j = 0; j < g.h; j++)
+					for (s32 i = 0; i < g.w; i++) {
+						unsigned char v = g.at(i, j);
+						if ((g.at(i - 1, j) != v || g.at(i + 1, j) != v ||
+						     g.at(i, j - 1) != v || g.at(i, j + 1) != v) &&
+						    rng() % 100 < 4)
+							e.px[(size_t)j * g.w + i] = !v;
+					}
+				g = e;
+			}
+			for (s32 j = 0; j < g.h; j++)
+				for (s32 i = 0; i < g.w; i++)
+					if (g.px[(size_t)j * g.w + i])
+						bm.px[(size_t)(y + j) * w + x + i] = 1;
+			x += g.w + 3;
+		}
+	return bm;
+}
+
+/* the count of pels that are different in a and b */
+static size_t pels_changed(const Jbig2Bitmap &a, const Jbig2Bitmap &b)
+{
+	size_t n = 0;
+	for (size_t i = 0; i < a.px.size() && i < b.px.size(); i++)
+		n += a.px[i] != b.px[i];
+	return n;
+}
+
+/* lossy symbol coding: fewer symbols, a smaller page, and a decoded
+   page that is the same as the symbols the encoder put on it and almost
+   the same as the original. With refinement the page is exact. */
+TEST(Jbig2, LossySymbols)
+{
+	Jbig2Bitmap bm = stroke_page(400, 200, 5, 1);
+	size_t black = 0;
+	for (unsigned char v : bm.px)
+		black += v;
+	for (s16 huff = 0; huff <= 1; huff++) {
+		Jbig2EncOptions o;
+		Bytes lossless, lossy;
+		std::vector<Jbig2Instance> inst;
+		o.huffman = huff;
+		ASSERT_EQ(jbig2_encode(bm, o, &lossless), 0);
+		o.lossy = 1;
+		ASSERT_EQ(jbig2_encode(bm, o, &lossy, &inst), 0);
+		EXPECT_LT(lossy.size() * 2, lossless.size()) << huff;
+		Jbig2Decoder d;
+		ASSERT_EQ(d.decode(lossy.data(), lossy.size()), 0);
+		ASSERT_EQ(d.pages.size(), 1u);
+		const Jbig2Bitmap &out = d.pages[0].bitmap;
+		size_t changed = pels_changed(out, bm);
+		EXPECT_GT(changed, 0u);
+		EXPECT_LT(changed * 10, black) << huff;
+		/* the decoded page is the instances that the encoder gave */
+		Jbig2Bitmap drawn;
+		drawn.init(bm.w, bm.h, 0);
+		for (auto &i : inst)
+			for (s32 j = 0; j < i.bm->h; j++)
+				for (s32 k = 0; k < i.bm->w; k++)
+					if (i.bm->at(k, j) && i.x + k >= 0 && i.x + k < bm.w &&
+					    i.y + j >= 0 && i.y + j < bm.h)
+						drawn.px[(size_t)(i.y + j) * bm.w + i.x + k] = 1;
+		EXPECT_TRUE(drawn.px == out.px) << huff;
+		ASSERT_EQ(d.pages[0].instances.size(), inst.size());
+		/* a page without noise: lossy coding changes nothing */
+		Jbig2Bitmap clean = stroke_page(400, 200, 5, 0);
+		Jbig2Decoder dc;
+		ASSERT_EQ(jbig2_encode(clean, o, &lossy), 0);
+		ASSERT_EQ(dc.decode(lossy.data(), lossy.size()), 0);
+		EXPECT_TRUE(dc.pages[0].bitmap.px == clean.px);
+		/* a very small match gives a larger page than the default
+		   (match 0) */
+		Bytes strict;
+		o.match = 1;
+		ASSERT_EQ(jbig2_encode(bm, o, &strict), 0);
+		o.match = 0;
+		ASSERT_EQ(jbig2_encode(bm, o, &lossy), 0);
+		EXPECT_GT(strict.size(), lossy.size());
+		/* refinement: in the text regions, or a refinement region a
+		   stripe; both exact */
+		for (s16 refine = 1; refine <= 2; refine++) {
+			Jbig2EncOptions r = o;
+			Bytes ref;
+			std::vector<Jbig2Instance> ri;
+			Jbig2Decoder dr;
+			r.lossy = 0;
+			r.refine = refine;
+			ASSERT_EQ(jbig2_encode(bm, r, &ref, &ri), 0);
+			ASSERT_EQ(dr.decode(ref.data(), ref.size()), 0)
+				<< huff << refine;
+			ASSERT_EQ(dr.pages.size(), 1u);
+			EXPECT_TRUE(dr.pages[0].bitmap.px == bm.px) << huff << refine;
+			EXPECT_LT(ref.size(), lossless.size() * 3 / 2) << huff << refine;
+			if (refine == 1) {
+				ASSERT_EQ(dr.pages[0].instances.size(), ri.size());
+				for (size_t i = 0; i < ri.size(); i++) {
+					EXPECT_EQ(dr.pages[0].instances[i].x, ri[i].x);
+					EXPECT_EQ(dr.pages[0].instances[i].y, ri[i].y);
+					EXPECT_TRUE(dr.pages[0].instances[i].bm->px ==
+						    ri[i].bm->px);
+				}
+			} else {
+				EXPECT_TRUE(ri.empty());
+			}
+		}
+	}
+	/* options that are not valid */
+	Jbig2EncOptions bad;
+	Bytes out;
+	bad.refine = 3;
+	EXPECT_EQ(jbig2_encode(bm, bad, &out), -1);
+	bad.refine = 0;
+	bad.cell = 1;
+	EXPECT_EQ(jbig2_encode(bm, bad, &out), -1);
+	bad.cell = 17;
+	EXPECT_EQ(jbig2_encode(bm, bad, &out), -1);
+}
+
+/* a stroke page with a dithered gray ramp in the area a: ordered
+   (Bayer 4 by 4, from the page origin) if ordered is 1, else random */
+static Jbig2Bitmap halftone_page(const Jbig2Area &a, s16 ordered)
+{
+	static const int bayer4[4][4] = {
+		{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}
+	};
+	std::mt19937 rng(9);
+	Jbig2Bitmap bm = stroke_page(400, 240, 7, 0);
+	for (s32 y = a.y; y < a.y + a.h; y++)
+		for (s32 x = a.x; x < a.x + a.w; x++) {
+			/* the gray level: 0 to 16 from left to right */
+			int g = (x - a.x) * 17 / a.w;
+			unsigned char v = ordered ? bayer4[y & 3][x & 3] < g
+					  : (int)(rng() % 16) < g;
+			bm.px[(size_t)y * bm.w + x] = v;
+		}
+	return bm;
+}
+
+/* halftone regions: an ordered dither is lossless, a random dither
+   keeps the black pels of each cell. The encoder finds the area. */
+TEST(Jbig2, Halftone)
+{
+	const Jbig2Area a = {64, 96, 192, 96};
+	Jbig2Bitmap ordered = halftone_page(a, 1), random = halftone_page(a, 0);
+	/* the area that the encoder finds: the ramp, with its white and
+	   black ends not in it, and none of the text */
+	std::vector<Jbig2Area> found;
+	jbig2_find_halftone(ordered, 4, &found);
+	ASSERT_EQ(found.size(), 1u);
+	EXPECT_GE(found[0].x, a.x);
+	EXPECT_GE(found[0].y, a.y);
+	EXPECT_LE(found[0].x + found[0].w, a.x + a.w);
+	EXPECT_LE(found[0].y + found[0].h, a.y + a.h);
+	EXPECT_GE(found[0].w, a.w / 2);
+	EXPECT_EQ(found[0].h, a.h);
+	jbig2_find_halftone(stroke_page(400, 240, 7, 0), 4, &found);
+	EXPECT_TRUE(found.empty());
+	jbig2_find_halftone(stroke_page(400, 240, 7, 1), 4, &found);
+	EXPECT_TRUE(found.empty());
+	for (s16 huff = 0; huff <= 1; huff++) {
+		Jbig2EncOptions o;
+		Bytes plain, half;
+		o.huffman = huff;
+		ASSERT_EQ(jbig2_encode(ordered, o, &plain), 0);
+		/* the area given, and the area found */
+		for (s16 find = 0; find <= 1; find++) {
+			Jbig2EncOptions h = o;
+			Jbig2Decoder d;
+			if (find)
+				h.halftone = 1;
+			else
+				h.halftone_areas = {a};
+			ASSERT_EQ(jbig2_encode(ordered, h, &half), 0);
+			ASSERT_EQ(d.decode(half.data(), half.size()), 0) << huff << find;
+			ASSERT_EQ(d.pages.size(), 1u);
+			EXPECT_TRUE(d.pages[0].bitmap.px == ordered.px) << huff << find;
+			EXPECT_FALSE(d.pages[0].text_only);
+			EXPECT_LT(half.size(), plain.size()) << huff << find;
+		}
+		/* the text regions also as generic regions */
+		Jbig2EncOptions g = o;
+		Jbig2Decoder dg;
+		g.text = 0;
+		g.halftone_areas = {a};
+		ASSERT_EQ(jbig2_encode(ordered, g, &half), 0);
+		ASSERT_EQ(dg.decode(half.data(), half.size()), 0);
+		EXPECT_TRUE(dg.pages[0].bitmap.px == ordered.px) << huff;
+		/* a random dither: the same black pels in each cell, the
+		   same page outside the area */
+		Jbig2EncOptions r = o;
+		Jbig2Decoder dr;
+		r.halftone_areas = {a};
+		ASSERT_EQ(jbig2_encode(random, r, &half), 0);
+		ASSERT_EQ(dr.decode(half.data(), half.size()), 0);
+		const Jbig2Bitmap &out = dr.pages[0].bitmap;
+		EXPECT_GT(pels_changed(out, random), 0u);
+		for (s32 y = 0; y < random.h; y++)
+			for (s32 x = 0; x < random.w; x++)
+				if (x < a.x || y < a.y || x >= a.x + a.w || y >= a.y + a.h) {
+					ASSERT_EQ(out.at(x, y), random.at(x, y)) << x << " " << y;
+				}
+		for (s32 y = a.y; y < a.y + a.h; y += 4)
+			for (s32 x = a.x; x < a.x + a.w; x += 4) {
+				int n0 = 0, n1 = 0;
+				for (s32 j = 0; j < 4; j++)
+					for (s32 i = 0; i < 4; i++) {
+						n0 += random.at(x + i, y + j);
+						n1 += out.at(x + i, y + j);
+					}
+				ASSERT_EQ(n0, n1) << x << " " << y;
+			}
+		/* an area that goes past the page, and an area of 3 pels */
+		Jbig2EncOptions e = o;
+		Jbig2Decoder de;
+		e.halftone_areas = {{300, 200, 500, 500}, {0, 0, 3, 1}};
+		e.cell = 6;
+		ASSERT_EQ(jbig2_encode(ordered, e, &half), 0);
+		ASSERT_EQ(de.decode(half.data(), half.size()), 0);
+		EXPECT_TRUE(de.pages[0].bitmap.px == ordered.px) << huff;
 	}
 }
