@@ -91,10 +91,53 @@ testing::AssertionResult write_test_doc(const std::string &path, bool light,
 	return testing::AssertionSuccess();
 }
 
-/* (fax_util.h) page by page: rows, resolution and the bits; what differs
-   in the failure's message, and different page counts */
+/* (fax_util.h) a test page centred on a page width pels wide, with a
+   black line across the whole width and a black pel at each edge of
+   every 10th row */
+static void wide_page(T4Page *p, int width, int fine, int seed)
+{
+	T4Page a;
+	test_page(&a, fine, seed, 300);
+	p->init(static_cast<s16>(width), static_cast<s16>(fine));
+	p->fit(&a, 1);
+	a.release();
+	size_t st = T4_STRIDE(width);
+	for (int y = 0; y < p->rows; y++) {
+		unsigned char *r = p->bits.data() + static_cast<size_t>(y) * st;
+		if (y >= 20 && y < 23)
+			memset(r, 0xff, st);
+		if (y % 10 == 0) {
+			r[0] |= 0x80;
+			r[(width - 1) / 8] |= static_cast<unsigned char>(0x80 >> ((width - 1) % 8));
+		}
+	}
+}
+
+/* (fax_util.h) A3 standard, B4 fine, A4 standard */
+testing::AssertionResult write_wide_doc(const std::string &path, int seed)
+{
+	TiffOut t;
+	T4Page p;
+	if (t.open(path.c_str()))
+		return testing::AssertionFailure() << "cannot write " << path;
+	wide_page(&p, T4_WIDTH_A3, 0, seed);
+	t.write_page(&p);
+	p.release();
+	wide_page(&p, T4_WIDTH_B4, 1, seed + 1);
+	t.write_page(&p);
+	p.release();
+	wide_page(&p, T4_WIDTH, 0, seed + 2);
+	t.write_page(&p);
+	p.release();
+	if (t.close())
+		return testing::AssertionFailure() << "cannot write " << path;
+	return testing::AssertionSuccess();
+}
+
+/* (fax_util.h) page by page: width, rows, resolution and the bits; what
+   differs in the failure's message, and different page counts */
 testing::AssertionResult same_pages(const std::string &a,
-				    const std::string &b)
+				    const std::string &b, bool wide)
 {
 	TiffIn ta, tb;
 	T4Page pa, pb;
@@ -104,18 +147,24 @@ testing::AssertionResult same_pages(const std::string &a,
 	if (ta.open(a.c_str()) || tb.open(b.c_str()))
 		return testing::AssertionFailure() << "cannot open " << a <<
 			" or " << b;
+	ta.wide = tb.wide = wide;
 	for (;;) {
 		ra = ta.read_page(&pa);
 		rb = tb.read_page(&pb);
 		if (ra != 1 || rb != 1)
 			break;
 		n++;
-		if (pa.rows != pb.rows || pa.fine != pb.fine ||
-		    memcmp(pa.bits.data(), pb.bits.data(), (size_t)pa.rows * T4_STRIDE(T4_WIDTH))) {
+		size_t st = T4_STRIDE(pa.width);
+		if (pa.width != pb.width) {
+			why += "page " + std::to_string(n) + ": width " +
+				std::to_string(pa.width) + "/" +
+				std::to_string(pb.width) + "; ";
+		} else if (pa.rows != pb.rows || pa.fine != pb.fine ||
+		    memcmp(pa.bits.data(), pb.bits.data(), (size_t)pa.rows * st)) {
 			int y, diff = 0, first = -1;
 			for (y = 0; y < pa.rows && y < pb.rows; y++)
-				if (memcmp(pa.bits.data() + (size_t)y * 216,
-					   pb.bits.data() + (size_t)y * 216, 216)) {
+				if (memcmp(pa.bits.data() + (size_t)y * st,
+					   pb.bits.data() + (size_t)y * st, st)) {
 					if (first < 0)
 						first = y;
 					diff++;

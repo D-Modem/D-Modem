@@ -150,8 +150,11 @@ struct FaxRx {
 	cplx good_eq[QAM_MAX_EQ];       /* recent equalizer with good data */
 	cplx new_eq[QAM_MAX_EQ];
 	float good_gain, new_gain;
+	float good_t_adj, new_t_adj;    /* ... and the timing loop's
+					   integrator (the clock offset) */
 	s16 have_good, have_new;
 	float mem_gain;                 /* its AGC gain in the data */
+	float mem_t_adj;                /* ... its clock offset */
 	s16 use_mem;
 	s16 bridge_hits;        /* V.17 short train: the bridge is there? */
 	u16 bridge;             /* the V.17 bridge word expected (V.33: the
@@ -203,6 +206,8 @@ struct FaxRxMemory {
 	enum fax_mod mod;
 	cplx eq[QAM_MAX_EQ];
 	float agc_gain;
+	float t_adj;                    /* the timing loop's integrator: the
+					   clock offset, samples a symbol */
 	s16 valid;
 };
 

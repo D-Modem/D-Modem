@@ -111,6 +111,7 @@ struct RxItem {
 	bool session;
 	unsigned params[8];
 	char ident[21];
+	char sub[21], pwd[21];          /* SUB and SID with the DCS */
 	T4Page page;
 	s16 post;               /* the command after the page, -1 not yet */
 };
@@ -193,6 +194,7 @@ struct Fax2 {
 	std::string params(const unsigned *v) const;
 	void info(const char *c20, const char *c2, const unsigned *v);
 	void ident(const char *c20, const char *c2, const char *id);
+	void addr(const char *c20, const char *s);
 	int hangup_code(const struct t30_status &st) const;
 	void hangup_line(const struct t30_status &st);
 	void end_command(const struct t30_status &st);
@@ -286,6 +288,14 @@ void Fax2::ident(const char *c20, const char *c2, const char *id)
 		return;
 	if (id && *id)
 		text(std::string("+") + name(c20, c2) + ":\"" + id + "\"");
+}
+
+/* +FSA:"<SUB>", +FPA:"<SEP>" or +FPW:"<PWD>" (T.32 8.4.2.5; class 2.0
+   only, none for none) */
+void Fax2::addr(const char *c20, const char *s)
+{
+	if (set.cls == 20 && s && *s)
+		text(std::string("+") + c20 + ":\"" + s + "\"");
 }
 
 /* the session as +FCS has it (MH, any length, the rows' fill ours) */
@@ -463,6 +473,9 @@ void Fax2::step(const struct t30_status &st)
 					text(std::string("+") +
 					     name("FPO", "FPOLL"));
 			} else {
+				/* T.32 Table 12: PWD, SEP, CIG, DTC */
+				addr("FPW", st.remote_pwd);
+				addr("FPA", st.remote_sep);
 				ident("FPI", "FCIG", st.remote_ident);
 				info("FTC", "FDTC", v);
 			}
@@ -471,6 +484,9 @@ void Fax2::step(const struct t30_status &st)
 		} else if (!caller && !rx.empty() && rx.front().session) {
 			RxItem &it = rx.front();
 			text(std::string("+") + name("FCO", "FCON"));
+			/* T.32 Table 12: PWD, SUB, TSI, DCS */
+			addr("FPW", it.pwd);
+			addr("FSA", it.sub);
 			ident("FTI", "FTSI", it.ident);
 			info("FCS", "FDCS", it.params);
 			ident_told = true;
@@ -832,6 +848,8 @@ void event(void *ctx, s16 ev, s16 arg)
 			it.session = true;
 			f->snapshot(it.params, st);
 			std::memcpy(it.ident, st.remote_ident, sizeof(it.ident));
+			std::memcpy(it.sub, st.remote_sub, sizeof(it.sub));
+			std::memcpy(it.pwd, st.remote_pwd, sizeof(it.pwd));
 			it.post = -1;
 			std::memcpy(f->session, it.params, sizeof(f->session));
 			f->session_set = true;
@@ -897,6 +915,16 @@ void *FAX2_create(struct modem *m, unsigned caller, unsigned srate,
 	c.polled = s->lp != 0;
 	f->set.pi[sizeof(f->set.pi) - 1] = '\0';
 	c.poll_ident = f->set.pi[0] ? f->set.pi : nullptr;
+	/* +FSA, +FPA, +FPW and +FAP (T.32 8.5.1.12, 8.5.1.13) */
+	f->set.sa[sizeof(f->set.sa) - 1] = '\0';
+	f->set.pa[sizeof(f->set.pa) - 1] = '\0';
+	f->set.pw[sizeof(f->set.pw) - 1] = '\0';
+	c.sub = f->set.sa;
+	c.sep = f->set.pa;
+	c.pwd = f->set.pw;
+	c.take_sub = static_cast<s16>(s->ap[0] != 0);
+	c.take_sep = static_cast<s16>(s->ap[1] != 0);
+	c.take_pwd = static_cast<s16>(s->ap[2] != 0);
 	/* +FIS's br above 5 (and ECM): V.34 half-duplex offered (T.30
 	   Annex F); V.8 then says whether we send or poll (+FSP) */
 	c.v34 = s->br > 5 && s->ec ? t30_v34() : nullptr;

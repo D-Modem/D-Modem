@@ -1157,11 +1157,12 @@ private:
 	   1 1200, 2 2400 bit/s), and two more kept */
 	u32 f34_[5] = { 14, 1, 0, 14, 1 };
 	/* class 2 and 2.0 (at_fax2()): +FLI, +FPI, +FCC, +FIS, +FBO, +FCR,
-	   +FPS, +FLP, +FSP;
+	   +FPS, +FLP, +FSP, +FSA, +FPA, +FPW, +FAP;
 	   the last call's +FCS (f2_cs_set_: there was one) and hangup
 	   status (-1: none); the settings it takes and gives back only
 	   (+FNR, +FIE and the like), by name */
-	std::string f2_ident_, f2_pi_;
+	std::string f2_ident_, f2_pi_, f2_sa_, f2_pa_, f2_pw_;
+	u32 f2_ap_[3] = {};
 	u32 f2_cc_[8] = {}, f2_is_[8] = {}, f2_cs_[8] = {};
 	u32 f2_bo_ = 0, f2_cr_ = 1, f2_ps_ = 1, f2_lp_ = 0, f2_sp_ = 0;
 	/* text telephones: the pumps' settings (MDMPRM_TEXT), +MV18S's

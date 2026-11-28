@@ -45,7 +45,7 @@ There is no EOL between the lines, and no fill.
 | Code words | The tables of T.4 (`T.4: technical details`), the same as Tables 1 to 3 of T.6 |
 | Encoder | `T4Page::encode_mmr()`: each line against the line above (a white line above the first), no EOL, EOFB at the end, padded to an octet |
 | On the line | With ECM only. The DIS sets bit 31. A sender sends MMR when bit 31 of the DIS is 1 and no other coding (T.85, T.42, T.43, T.44, T.434) is in use. |
-| Uncompressed mode | Not implemented |
+| Uncompressed mode | Decoded at any point of a line. The encoder codes a full line in it when this is shorter, if the remote accepts it (DIS bit 26). |
 
 The tests `T4Libtiff` (`dsp/test/fax_test.cpp`) decode MMR pages that
 libtiff codes (the `g4` case). The tests

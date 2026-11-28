@@ -643,6 +643,7 @@ s16 FaxRx::init(enum fax_mod mod_, s16 short_train_, s32 srate_, fax_put_bit_t p
 	if (short_train_ && mem && mem->valid && is_v17(mem->mod)) {
 		copy_array(mem_eq, mem->eq);
 		mem_gain = mem->agc_gain;
+		mem_t_adj = mem->t_adj;
 		use_mem = 1;
 	}
 	return 0;
@@ -657,6 +658,7 @@ void FaxRx::save(FaxRxMemory *mem)
 	mem->mod = mod;
 	copy_array(mem->eq, good_eq);
 	mem->agc_gain = good_gain;
+	mem->t_adj = good_t_adj;
 	mem->valid = 1;
 }
 
@@ -722,6 +724,11 @@ void FaxRx::data_start()
 	   the 0.015 gain, 3 of 46 page timings against spandsp, whose
 	   segment 4 is 48 symbols long, lost the first rows of the page.) */
 	qam.kt_p = (short_train ? 0.03f : 0.015f) * qam.sps;
+	/* the integrator took up some of that phase step as a clock offset
+	   it is not (with it, 3 of 10 sample phases of a page from spandsp
+	   lost bits at its start): the long train's clock offset again */
+	if (short_train && use_mem)
+		qam.t_adj = mem_t_adj;
 }
 
 /* a data symbol: the decision (V.17: the Viterbi decoder's, late), the
@@ -840,9 +847,11 @@ void FaxRx::data_symbol()
 		   saved one is the copy before it */
 		copy_array(good_eq, new_eq);
 		good_gain = new_gain;
+		good_t_adj = new_t_adj;
 		have_good = have_new;
 		copy_array(new_eq, qam.eq);
 		new_gain = qam.agc_gain;
+		new_t_adj = qam.t_adj;
 		have_new = 1;
 	}
 }

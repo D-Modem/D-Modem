@@ -101,9 +101,9 @@ element against the line above it (the reference line):
 | Line decoder (`T4Rx`) | MH and MR, from the bits of the line, with the tag bit. A line with an error is a copy of the line above it. Six EOLs with no data between them give RTC. |
 | Maximum line time | A line of more than 13 s (data and fill) ends the call with DCN. |
 | Page decoder (TIFF) | MH without EOLs (TIFF compression 2), T.4 with EOLs (3, MH or MR) and T.6 (4) |
-| Page width | 1728 pels. The DIS offers A4 width only. |
+| Page width | A4 (1728 pels), B4 (2048 pels) and A3 (2432 pels). With `wide` (`t30_config`), the DIS offers all three (bits 17 and 18: 0 1). A sender sends a B4 or A3 page at its width when the remote accepts it. If not, the page is scaled to the widest width that the remote accepts. A change of width between pages gives EOM and a new DCS. `dmodemd` sets `wide`. |
 | Resolutions | Standard and fine (7.7 lines/mm) |
-| Not implemented | The uncompressed mode, widths of more than 1728 pels on the line |
+| Uncompressed mode (Table 5) | The decoders read it in one-dimensional lines, two-dimensional lines and MMR, at any point of a line. The DIS sets bit 26. In MR and MMR, the encoder codes a full line in the uncompressed mode when this is shorter, if the DIS of the remote has bit 26. With `no_unc` (`t30_config`), the encoder does not use it. |
 
 The tests `SpandspT4` (`dsp/test/spandsp_test.cpp`) send MH and MR
 pages from the encoder of spandsp into the line decoder, with and
@@ -119,7 +119,13 @@ the MH, MR and MMR pages that libtiff codes.
 |---|---|
 | The receiver did not limit the time of a scan line. A sender that sent fill without an end kept the call in phase C. | A line of more than 13 s ends the call (3.2). |
 | A call sent pages in MH only. There was no MR encoder (4.2). | `encode_mr()` codes MR. A call sends MR when the remote accepts it. |
+| Only A4 pages went on the line (2.2). B4 and A3 pages were scaled to A4. | The DIS offers B4 and A3, and a call sends and receives pages at these widths. |
+| There was no uncompressed mode (Table 5). A line with this mode was a bad line. | The decoders read the uncompressed mode, and the encoders use it when it is shorter. |
 
 The test `T4.LineTimeLimit` (`dsp/test/fax_test.cpp`) checks the line
 time. `T4.MrAndMmrRoundTrip` and the tests `T30Pair.SendsTheDocument`
-check the MR encoder.
+check the MR encoder. `T4.UncompressedModeRoundTrip`,
+`T4.UncompressedModeMidRow` and `T30Unc.SendsNoise` check the
+uncompressed mode. `T30Wide.SendsA3AndB4`, `T30Wide.NarrowReceiverGetsA4`
+and the `_wide` cases of `Calls/T30Spandsp.SendsTheDocument` check the
+widths.

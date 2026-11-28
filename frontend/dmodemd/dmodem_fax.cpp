@@ -106,7 +106,10 @@ static s16 open_next_file(struct dmodem_fax *f)
 	memcpy(f->path, s, n);
 	f->path[n] = 0;
 	f->next = static_cast<size_t>(s - f->files) + n;
-	return f->in.open(f->path) ? -1 : 0;
+	if (f->in.open(f->path))
+		return -1;
+	f->in.wide = 1;         /* B4 and A3 pages at their width */
+	return 0;
 }
 
 /* T.30's next page to send: 1 with *p filled, 0 when there are no more
@@ -258,6 +261,7 @@ struct dmodem_fax *dmodem_fax_create(const struct dmodem_fax_config *cfg)
 						    DMODEM_FAX_V29 |
 						    DMODEM_FAX_V17));
 	c.ecm = !cfg->no_ecm;
+	c.wide = 1;             /* B4 and A3 (T.4 2.2), sent and received */
 	c.srate = DMODEM_RATE;
 	c.next_page = next_page;
 	c.page_received = page_received;

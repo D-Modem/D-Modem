@@ -169,6 +169,13 @@ struct fax2_settings {
 	unsigned lp;            /* +FLP: a document to be polled (answering:
 				   the DIS says so, a DTC has it sent) */
 	char pi[21];            /* +FPI: our CIG when we poll */
+	/* +FSA, +FPA, +FPW (T.32 8.5.1.13): our SUB with the DCS, SEP with
+	   the DTC, and the password (PWD with the DTC, SID with the DCS);
+	   "": none */
+	char sa[21], pa[21], pw[21];
+	unsigned ap[3];         /* +FAP: SUB, SEP and PWD taken (DIS and
+				   DTC bits 49, 47, 50) and reported (+FSA:,
+				   +FPA:, +FPW:) */
 	unsigned sp;            /* +FSP: calling, we poll (V.8 says so) */
 	unsigned zb;            /* class 6, ZyXEL's #B: 1, receiving, the
 				   DTE's DC2 for the parameters and each

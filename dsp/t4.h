@@ -18,6 +18,8 @@
 namespace dsp {
 
 #define T4_WIDTH        1728    /* A4 at 204 pels per inch */
+#define T4_WIDTH_B4     2048    /* B4 (T.4 2.2) */
+#define T4_WIDTH_A3     2432    /* A3 */
 
 struct T4Bits;
 
@@ -49,11 +51,12 @@ struct T4Page {
 	void encode_mh(T4Bits *out, s16 min_bits, s16 align, s16 rtc) const;
 	/* ... in MR (T.4 4.2): one row in MH, then at most k - 1 rows
 	   coded against the row above (k: 2 at standard resolution, 4 at
-	   fine); a tag bit after each EOL, RTC of six EOL + 1 */
-	void encode_mr(T4Bits *out, s16 k, s16 min_bits, s16 align, s16 rtc) const;
+	   fine); a tag bit after each EOL, RTC of six EOL + 1; unc: a row
+	   in the uncompressed mode (T.4 Table 5) where that is shorter */
+	void encode_mr(T4Bits *out, s16 k, s16 min_bits, s16 align, s16 rtc, s16 unc = 0) const;
 	/* ... in MMR (T.6): all rows coded against the row above, no EOLs,
-	   EOFB at the end, padded to an octet */
-	void encode_mmr(T4Bits *out) const;
+	   EOFB at the end, padded to an octet; unc as encode_mr() */
+	void encode_mmr(T4Bits *out, s16 unc = 0) const;
 	/* a whole page from a buffer: compression as TIFF's (2 MH without
 	   EOLs, 3 T.4 with EOLs, 1D or, t4opts & 1, 2D; 4 T.6), msb_first as
 	   TIFF's FillOrder 1; rows: how many to expect (0: until the end of
@@ -89,6 +92,11 @@ struct T4Bits {
 	   row_changes() gives them */
 	void put_2d(s16 width, const s16 *ref, s16 nref, const s16 *ch, s16 n);
 	s16 line_empty() const;
+	/* the bits of b added at the end */
+	void append(const T4Bits *b);
+	/* a whole row in the uncompressed mode: the entrance (of a two
+	   dimensional row if two_d), its pels, the exit */
+	void put_unc(const unsigned char *row, s16 width, s16 two_d);
 };
 
 /* bit i of b, counting in the order they go out */
@@ -156,6 +164,9 @@ struct TiffIn {
 	s16 big_endian;
 	u32 next_ifd;
 	s16 page;
+	/* B4 and A3 pages (2048 and 2432 pels) kept at their width, not
+	   scaled to T4_WIDTH; set after open() */
+	s16 wide = 0;
 	/* the IFDs read, for a chain that links back; plain data, as it
 	   sits in calloc()ed C structs */
 	u32 ifds[TIFF_MAX_PAGES];
