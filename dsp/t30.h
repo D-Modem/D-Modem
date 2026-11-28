@@ -232,6 +232,10 @@ struct t30_config {
 				   text sharp over a JPEG) */
 	s16 mrc_max;            /* the highest T.44 mode to offer and send
 				   in: 1 to 4 (0: 4) */
+	s16 mrc_ycc;            /* send the T.44 pages with their image
+				   layers in ITU-YCC when the remote
+				   takes them (DIS bit 119), else in
+				   CIELAB */
 	s16 bft;                /* with ECM, offer and send binary files
 				   (T.434: a T4Page with file, which
 				   page_received() then takes too); one
@@ -262,6 +266,7 @@ struct t30_status {
 	s16 t43;                /* in T.43 (JBIG): 1 grey, 2 colour */
 	s16 mrc;                /* in T.44 (MRC): 1 grey, 2 colour */
 	s16 mrc_mode;           /* ... its T.44 mode (1 to 4) */
+	s16 mrc_ycc;            /* ... its image layers in YCC (bit 119) */
 	s16 bft;                /* the page is a binary file (T.434) */
 	s16 files;              /* binary files sent or received (not in
 				   pages) */

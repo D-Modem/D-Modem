@@ -311,6 +311,8 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 					   2 colour (with ECM only) */
 	s16 mrc;                        /* in T.44 (MRC): 1 grey, 2 colour */
 	s16 mrc_mode;                   /* ... its T.44 mode (1 to 4) */
+	s16 mrc_ycc;                    /* ... its image layers in YCC
+					   (bit 119) */
 	s16 jpeg_bits;                  /* the JPEG's bits a component (8,
 					   12) */
 	s16 jpeg_ycc;                   /* ... in sYCC (Annex K), not
@@ -946,9 +948,12 @@ void T30::send_dis_dtc(s16 dtc)
 			set_bit(fif, 79);       /* any L0 */
 		}
 		if (!cfg.no_colour) {
-			/* sYCC JPEG (Annex K) */
+			/* sYCC JPEG (Annex K); T.44 with its image
+			   layers in YCC too (bit 119) */
 			fif_extend(fif, &len, 16);
 			set_bit(fif, 127);
+			if (!cfg.no_mrc)
+				set_bit(fif, 119);
 		}
 	}
 	/* the subaddress, selective polling and password frames we take
@@ -1094,8 +1099,9 @@ void T30::tcf_done()
 }
 
 /* the coding of the DCS's pages (with ECM): a binary file (bit 53),
-   T.44 (bits 92-94, its layers' coders as the other bits say), T.42
-   (bit 68), T.43 (bit 36), T.85 (bit 78), else MH or MR */
+   T.44 (bits 92-94, its layers' coders as the other bits say, bit
+   119 its image layers in YCC), T.42 (bit 68), T.43 (bit 36), T.85
+   (bit 78), else MH or MR */
 void T30::dcs_coding(const unsigned char *fif, s16 len)
 {
 	s16 mode = get_bit(fif, len, 92) | get_bit(fif, len, 93) << 1 |
@@ -1103,6 +1109,7 @@ void T30::dcs_coding(const unsigned char *fif, s16 len)
 	bft = ecm_on && cfg.bft && get_bit(fif, len, 53);
 	mrc = ecm_on && !bft && mode ? 1 + get_bit(fif, len, 69) : 0;
 	mrc_mode = mrc ? mode : 0;
+	mrc_ycc = mrc && get_bit(fif, len, 119);
 	jpeg_ycc = ecm_on && !bft && !mrc && get_bit(fif, len, 127);
 	jpeg = jpeg_ycc ? 2 : ecm_on && !bft && !mrc && get_bit(fif, len, 68) ?
 		1 + get_bit(fif, len, 69) : 0;
@@ -1557,6 +1564,12 @@ void T30::send_dcs()
 				set_bit(fif, 125);
 				len = 16;
 			}
+			if (mrc_ycc) {
+				/* the image layers in YCC (bit 119, Table 2
+				   bits 3 to 5) */
+				fif_extend(fif, &len, 15);
+				set_bit(fif, 119);
+			}
 		} else if (jpeg && jpeg_ycc) {
 			/* sYCC JPEG (Annex K, Note 82: bits 68 to 77 and
 			   the colour resolutions 0) */
@@ -1779,6 +1792,7 @@ void T30::page_settings()
 	t43 = page_t43(page);
 	mrc = page_mrc(page);
 	mrc_mode = mrc ? dis_mrc_mode() : 0;
+	mrc_ycc = mrc && cfg.mrc_ycc && get_bit(dis, dis_len, 119);
 	if (bft)
 		return;
 	if (jpeg || t43 || mrc) {
@@ -2203,12 +2217,15 @@ void T30::start_ecm_page()
 		/* T.434: the BINARY-DATA message as it is */
 		ecm_doc = page.file;
 	} else if (mrc) {
-		/* T.44: the mask in T.85 if the remote has it, else MH */
+		/* T.44: the mask in T.85 if the remote has it, else MH;
+		   the image layers in YCC if we ask for it and the
+		   remote takes it (bit 119) */
 		T44Image img;
 		T44Options o;
 		page_t44_image(page, mrc, &img);
 		o.mask_coder = get_bit(dis, dis_len, 78) ? T44_MASK_JBIG : T44_MASK_MH;
 		o.mode = mrc_mode;
+		o.ycc = mrc_ycc != 0;
 		o.shared_id = static_cast<u32>(pages + 1);
 		t44_encode(img, o, &ecm_doc);
 	} else if (jpeg) {
@@ -3964,6 +3981,7 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	s->t43 = t->t43;
 	s->mrc = t->mrc;
 	s->mrc_mode = t->mrc_mode;
+	s->mrc_ycc = t->mrc ? t->mrc_ycc : 0;
 	s->bft = t->bft;
 	s->files = t->files;
 	s->files_left_out = t->files_left_out;

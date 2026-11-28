@@ -39,7 +39,11 @@
  * over a JBIG2 mask of text only, with as many values as the mask has
  * symbol instances, is colour tags (B.5.2): each symbol in its colour.
  *
- * Colours are T.42's CIELAB octets.
+ * Colours are T.42's CIELAB octets, or ITU-YCC octets (sYCC: Y 0 to
+ * 255, Cb and Cr with 128 as 0) for an image layer whose coder is from
+ * Table 2 bits 3 to 5.  Its base colour is in the same space.  In mode
+ * 1, the colours of the SOSt are in YCC when the SOP gives YCC image
+ * coders only.  The decoder takes each to CIELAB octets.
  *
  * Our stripes: the mask has the dark pels at an edge (text and lines),
  * the foreground their colour (one colour, or a JPEG at image_dpi),
@@ -104,8 +108,14 @@ namespace {
 #define BIT_MMR         2
 #define BIT_JBIG        3
 #define BIT_JBIG2       4
-#define BIT_T45_LAB     2       /* Table 2: T.45 with T.42/LAB */
-#define BIT_T45_YCC     5       /* ... with T.42/YCC */
+#define BIT_JPEG_LAB    0       /* Table 2: T.42 with T.42/LAB */
+#define BIT_T43_LAB     1       /* ... T.43 */
+#define BIT_T45_LAB     2       /* ... T.45 */
+#define BIT_JPEG_YCC    3       /* ... T.42 with T.42/YCC */
+#define BIT_T43_YCC     4       /* ... T.43 */
+#define BIT_T45_YCC     5       /* ... T.45 */
+#define IMAGE_LAB       (T44_IMAGE_JPEG | T44_IMAGE_T43 | T44_IMAGE_T45)
+#define IMAGE_YCC       (T44_IMAGE_JPEG_YCC | T44_IMAGE_T43_YCC | T44_IMAGE_T45_YCC)
 #define T88_TAGS        0x40    /* JB2e: colour tags follow (Table B.1) */
 #define CLI_LAB8        0       /* CLIe interpreters (Table B.4) */
 #define CLI_LAB12       1
@@ -135,6 +145,25 @@ namespace {
 /* the CIELAB octets of white and black (T.44 9.3) */
 const unsigned char lab_white[3] = {0xff, 0x80, 0x60};
 const unsigned char lab_black[3] = {0x00, 0x80, 0x60};
+/* ... and of YCC */
+const unsigned char ycc_white[3] = {0xff, 0x80, 0x80};
+const unsigned char ycc_black[3] = {0x00, 0x80, 0x80};
+
+/* the Table 2 coder bit is one in YCC (bits 3 to 5) */
+bool bit_ycc(u32 bit)
+{
+	return bit >= BIT_JPEG_YCC && bit <= BIT_T45_YCC;
+}
+
+/* T.42's ITU-YCC in 8 bits (6.2.2) */
+T42Colour ycc_colour()
+{
+	T42Colour c;
+	c.space = T42_YCC;
+	c.bits = 8;
+	c.illuminant = T42_D65;
+	return c;
+}
 
 /* a big-endian 16 bit number appended */
 void put16(std::vector<unsigned char> *out, u32 v)
@@ -257,6 +286,33 @@ void to_lab(const unsigned char *s, s16 comps, unsigned char *lab, size_t n)
 	}
 }
 
+/* n pels of T.42/YCC octets to CIELAB octets: through sRGB with
+   T.42's matrix (jpeg.cpp) */
+void ycc_to_lab(const unsigned char *ycc, unsigned char *lab, size_t n)
+{
+	std::vector<u16> s(ycc, ycc + n * 3);
+	std::vector<unsigned char> rgb(n * 3);
+	t42_to_rgb(ycc_colour(), s.data(), rgb.data(), n);
+	t42_rgb_to_lab(rgb.data(), lab, n);
+}
+
+/* sRGB or grey samples to YCC octets (grey: Y, Cb and Cr 128) */
+void to_ycc(const unsigned char *s, s16 comps, unsigned char *ycc, size_t n)
+{
+	if (comps == 3) {
+		std::vector<u16> v(n * 3);
+		t42_from_rgb(ycc_colour(), s, v.data(), n);
+		for (size_t i = 0; i < n * 3; i++)
+			ycc[i] = (unsigned char)v[i];
+		return;
+	}
+	for (size_t i = 0; i < n; i++) {
+		ycc[i * 3] = s[i];
+		ycc[i * 3 + 1] = 0x80;
+		ycc[i * 3 + 2] = 0x80;
+	}
+}
+
 /* the pels of a stripe (rows y0 to y0 + h) where the mask is sel: their
    mean, and whether all are within flat of it (max: the furthest, else
    on average).  false when there are none */
@@ -337,11 +393,17 @@ void image_layer(const T44Image &img, const std::vector<unsigned char> &mask, u3
 	j.width = lw;
 	j.height = lh;
 	j.comps = nc;
-	j.pix.resize(s.size());
-	if (nc == 3)
-		t42_rgb_to_lab(s.data(), j.pix.data(), (size_t)lw * lh);
-	else
-		t42_grey_to_l(s.data(), j.pix.data(), (size_t)lw * lh);
+	if (opt.ycc) {
+		/* Table 2 bit 3: the samples in ITU-YCC */
+		j.colour = ycc_colour();
+		t42_image_from_rgb(&j, s.data());
+	} else {
+		j.pix.resize(s.size());
+		if (nc == 3)
+			t42_rgb_to_lab(s.data(), j.pix.data(), (size_t)lw * lh);
+		else
+			t42_grey_to_l(s.data(), j.pix.data(), (size_t)lw * lh);
+	}
 	JpegOptions jo;
 	jo.quality = opt.quality;
 	jo.dpi = dpi;
@@ -490,9 +552,12 @@ void put_sop(std::vector<unsigned char> *out, s16 mode, s16 coder, s16 res, u32 
 
 /* a stripe in mode 1: the SOSt (the layers with coded data, the
    background's and the foreground's colours, no offsets), the mask,
-   the background, the foreground */
-void put_stripe_mode1(std::vector<unsigned char> *out, const std::vector<EncLayer> &ls, u32 rows)
+   the background, the foreground; the colours in YCC (ycc) or CIELAB */
+void put_stripe_mode1(std::vector<unsigned char> *out, const std::vector<EncLayer> &ls, u32 rows,
+		      bool ycc)
 {
+	const unsigned char *white = ycc ? ycc_white : lab_white;
+	const unsigned char *black = ycc ? ycc_black : lab_black;
 	const EncLayer *l1 = nullptr, *l2 = nullptr, *l3 = nullptr;
 	for (const EncLayer &l : ls)
 		(l.number == 1 ? l1 : l.number == 2 ? l2 : l3) = &l;
@@ -505,8 +570,8 @@ void put_stripe_mode1(std::vector<unsigned char> *out, const std::vector<EncLaye
 		type |= 0x04;
 	segment(out, 2 + 4 + 1 + 3 + 3 + 8 + 8 + 4 + 4, ID_SOST);
 	out->push_back(type);
-	out->insert(out->end(), l1 ? l1->base : lab_white, (l1 ? l1->base : lab_white) + 3);
-	out->insert(out->end(), l3 ? l3->base : lab_black, (l3 ? l3->base : lab_black) + 3);
+	out->insert(out->end(), l1 ? l1->base : white, (l1 ? l1->base : white) + 3);
+	out->insert(out->end(), l3 ? l3->base : black, (l3 ? l3->base : black) + 3);
 	for (s16 k = 0; k < 4; k++)
 		put32(out, 0);                  /* the offsets */
 	put32(out, rows);
@@ -550,10 +615,13 @@ void put_stripe_slc(std::vector<unsigned char> *out, std::vector<EncLayer> ls)
 	}
 }
 
-/* the CIELAB octets of an sRGB or grey mean */
-void lab_of(const unsigned char *mean, s16 nc, unsigned char *lab)
+/* the CIELAB (or, ycc, YCC) octets of an sRGB or grey mean */
+void lab_of(const unsigned char *mean, s16 nc, unsigned char *lab, bool ycc = false)
 {
-	to_lab(mean, nc, lab, 1);
+	if (ycc)
+		to_ycc(mean, nc, lab, 1);
+	else
+		to_lab(mean, nc, lab, 1);
 }
 
 /* mode 4: an SDMc segment (B.6.4.1) that creates the shared data d
@@ -609,11 +677,11 @@ void mask_bitmap(const std::vector<unsigned char> &mask, u32 w, u32 y0, u32 rows
 /* mode 4: the colour tags (B.5.2) of the symbol instances ins of the
    stripe from row y0 (rows lines): for each one the mean colour of the
    image under its black pels, as T.45 CIELAB values (one component, L,
-   for grey).  A value is the one before it when its mean is within
+   for grey), or with ycc as YCC values (grey: Y).  A value is the one before it when its mean is within
    COLOUR_SAME of that one's, which makes the runs longer.  false when
    an instance is not of one colour (FG_FLAT) */
 bool tag_colours(const T44Image &img, u32 y0, u32 rows, const std::vector<Jbig2Instance> &ins,
-		 T45Values *v)
+		 bool ycc, T45Values *v)
 {
 	const s16 nc = img.comps == 3 ? 3 : 1;
 	unsigned char last[3] = {0, 0, 0}, lab[3];
@@ -660,7 +728,7 @@ bool tag_colours(const T44Image &img, u32 y0, u32 rows, const std::vector<Jbig2I
 			memcpy(last, mean, 3);
 			have = true;
 		}
-		lab_of(last, nc, lab);
+		lab_of(last, nc, lab, ycc);
 		for (s16 k = 0; k < nc; k++)
 			v->vals.push_back(lab[k]);
 	}
@@ -677,9 +745,40 @@ struct Layer {
 	bool early = false;
 };
 
-/* a JPEG (ff d8) or T.43 BCIE (ff a8) layer at d into l, *used its
-   octets; false when it is neither */
-bool image_in(const unsigned char *d, size_t len, u32 max_rows, Layer *l, size_t *used)
+/* a T.43 image whose components are YCC (Table 2 bit 4: the colour
+   type's L*, a*, b* are Y, Cb, Cr; a palette's entries too) to CIELAB
+   octets */
+void t43_ycc_to_lab(const T43Image &t, unsigned char *lab)
+{
+	const size_t n = (size_t)t.width * t.height;
+	auto to8 = [](u32 v, s16 bits) {
+		return (unsigned char)(bits >= 8 ? std::min<u32>(255, v >> (bits - 8)) :
+				       bits > 0 ? v * 255 / ((1u << bits) - 1) : 0);
+	};
+	std::vector<unsigned char> ycc(n * 3);
+	if (t.type == T43_GREY) {
+		for (size_t i = 0; i < n; i++) {
+			ycc[i * 3] = to8(t.pix[i], t.bits[0]);
+			ycc[i * 3 + 1] = ycc[i * 3 + 2] = 0x80;
+		}
+	} else if (t.type == T43_PALETTE || t.type == T43_PALETTE12) {
+		const size_t entries = t.palette.size() / 3;
+		for (size_t i = 0; i < n; i++) {
+			const size_t e = t.pix[i] < entries ? t.pix[i] : 0;
+			for (s16 c = 0; c < 3; c++)
+				ycc[i * 3 + c] = entries ? to8(t.palette[e * 3 + c],
+							       t.type == T43_PALETTE12 ? 12 : 8) : 0;
+		}
+	} else {
+		for (size_t i = 0; i < n * 3; i++)
+			ycc[i] = to8(t.pix[i], t.bits[i % 3]);
+	}
+	ycc_to_lab(ycc.data(), lab, n);
+}
+
+/* a JPEG (ff d8) or T.43 BCIE (ff a8) layer at d into l, its samples
+   in YCC (ycc) or CIELAB; *used its octets.  false when it is neither */
+bool image_in(const unsigned char *d, size_t len, u32 max_rows, bool ycc, Layer *l, size_t *used)
 {
 	if (len >= 2 && d[0] == 0xff && d[1] == M_SOI) {
 		JpegImage j;
@@ -692,7 +791,19 @@ bool image_in(const unsigned char *d, size_t len, u32 max_rows, Layer *l, size_t
 		l->early = r > 0;
 		size_t n = (size_t)j.width * j.height;
 		l->lab.resize(n * 3);
-		if (j.comps == 3) {
+		if (ycc || j.colour.bits != 8) {
+			/* YCC (the T.42 conversions; grey: Y), or 12 bits
+			   of CIELAB (its gamut and illuminant) */
+			std::vector<unsigned char> s;
+			if (ycc) {
+				const s16 bits = j.colour.bits;
+				j.colour = ycc_colour();
+				j.colour.bits = bits;
+			}
+			if (!t42_image_to_rgb(j, &s))
+				return false;
+			to_lab(s.data(), j.comps == 3 ? 3 : 1, l->lab.data(), n);
+		} else if (j.comps == 3) {
 			l->lab = std::move(j.pix);
 		} else {
 			for (size_t i = 0; i < n; i++) {
@@ -709,15 +820,20 @@ bool image_in(const unsigned char *d, size_t len, u32 max_rows, Layer *l, size_t
 		s16 r = t43_decode(d, len, max_rows, &t, used);
 		if (r < 0 || !t.width)
 			return false;
-		std::vector<unsigned char> s;
-		s16 comps;
-		t43_to_srgb(t, &s, &comps);
 		l->w = t.width;
 		l->h = t.height;
 		l->dpi = t.dpi;
 		l->early = r > 0;
 		l->lab.resize((size_t)t.width * t.height * 3);
-		to_lab(s.data(), comps, l->lab.data(), (size_t)t.width * t.height);
+		if (ycc && (t.type == T43_GREY || t.type == T43_COLOUR || t.type == T43_PALETTE ||
+			    t.type == T43_PALETTE12)) {
+			t43_ycc_to_lab(t, l->lab.data());
+		} else {
+			std::vector<unsigned char> s;
+			s16 comps;
+			t43_to_srgb(t, &s, &comps);
+			to_lab(s.data(), comps, l->lab.data(), (size_t)t.width * t.height);
+		}
 		l->ok = true;
 		return true;
 	}
@@ -910,20 +1026,6 @@ bool palette_in(const unsigned char *data, size_t len, size_t pos, std::vector<u
 	return true;
 }
 
-/* n pels of T.42/YCC octets (taken as sYCC: the BT.601 matrix, full
-   range) to CIELAB octets */
-void ycc_to_lab(const unsigned char *ycc, unsigned char *lab, size_t n)
-{
-	std::vector<unsigned char> rgb(n * 3);
-	for (size_t i = 0; i < n; i++) {
-		const double y = ycc[i * 3], cb = ycc[i * 3 + 1] - 128.0, cr = ycc[i * 3 + 2] - 128.0;
-		const double c[3] = {y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb};
-		for (s16 k = 0; k < 3; k++)
-			rgb[i * 3 + k] = (unsigned char)std::min(255.0, std::max(0.0, c[k] + 0.5));
-	}
-	t42_rgb_to_lab(rgb.data(), lab, n);
-}
-
 /* colour value i of v as CIELAB octets, by the colour interpreter cli
    (Table B.4; -1 as 0) and the palette pal */
 void cval_lab(const T45Values &v, size_t i, s16 cli, const std::vector<unsigned char> &pal,
@@ -1079,6 +1181,12 @@ bool slc_params(const unsigned char *data, size_t end, size_t p, u32 *number, Sl
 	memcpy(l->base, data + p + 10, 3);
 	l->off[0] = get32(data + p + 13);
 	l->off[1] = get32(data + p + 17);
+	if (l->image && bit_ycc(l->bit)) {
+		/* the base colour in the space of the coder */
+		unsigned char lab[3];
+		ycc_to_lab(l->base, lab, 1);
+		memcpy(l->base, lab, 3);
+	}
 	l->there = true;
 	return true;
 }
@@ -1263,7 +1371,8 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 					break;
 			} else if (l.image) {
 				size_t used = 0;
-				if (!image_in(data + pos, dl, max_rows, &l.img, &used))
+				const bool ycc = l.bit == BIT_JPEG_YCC || l.bit == BIT_T43_YCC;
+				if (!image_in(data + pos, dl, max_rows, ycc, &l.img, &used))
 					break;
 				if (l.res > 0)
 					l.img.dpi = l.res;      /* (the SLC's) */
@@ -1300,11 +1409,16 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 
 /* mode 1: the stripes from pos (after the SOP) into lab, at most
    max_rows lines, the mask in the first of mask_coders that we have
-   (JBIG, MMR, MR, MH); *rows the lines drawn, *early whether the page
+   (JBIG, MMR, MR, MH), the image layers in YCC if image_coders tells
+   it; *rows the lines drawn, *early whether the page
    ended before EOP */
 void decode_mode1(const unsigned char *data, size_t len, size_t pos, u32 width, s16 res,
-		  u32 mask_coders, u32 max_rows, std::vector<unsigned char> *lab, u32 *rows, bool *early)
+		  u32 mask_coders, u32 image_coders, u32 max_rows, std::vector<unsigned char> *lab,
+		  u32 *rows, bool *early)
 {
+	/* the image layers (and the SOSt's colours) in YCC when the SOP
+	   gives YCC coders only */
+	const bool ycc = (image_coders & IMAGE_YCC) && !(image_coders & IMAGE_LAB);
 	const s16 bit = mask_coders & T44_MASK_JBIG ? BIT_JBIG : mask_coders & T44_MASK_MMR ? BIT_MMR :
 		mask_coders & T44_MASK_MR ? BIT_MR : mask_coders & T44_MASK_MH ? BIT_MH : -1;
 	*early = true;
@@ -1339,7 +1453,13 @@ void decode_mode1(const unsigned char *data, size_t len, size_t pos, u32 width, 
 		u32 type;
 		if (!coders(data, gend, &q, &type) || q + 6 + 16 + 8 > gend)
 			break;
-		const unsigned char *bgc = data + q, *fgc = data + q + 3;
+		unsigned char bgc[3], fgc[3];
+		memcpy(bgc, data + q, 3);
+		memcpy(fgc, data + q + 3, 3);
+		if (ycc) {
+			ycc_to_lab(data + q, bgc, 1);
+			ycc_to_lab(data + q + 3, fgc, 1);
+		}
 		u32 bgo[2] = {get32(data + q + 6), get32(data + q + 10)};
 		u32 fgo[2] = {get32(data + q + 14), get32(data + q + 18)};
 		u32 sh = get32(data + q + 22), ml = get32(data + q + 26);
@@ -1368,13 +1488,13 @@ void decode_mode1(const unsigned char *data, size_t len, size_t pos, u32 width, 
 		Layer bg, fg;
 		size_t used = 0;
 		if (type & 0x01) {
-			if (!image_in(data + pos, len - pos, max_rows, &bg, &used))
+			if (!image_in(data + pos, len - pos, max_rows, ycc, &bg, &used))
 				break;
 			pos += used;
 			part |= bg.early;
 		}
 		if (type & 0x04) {
-			if (!image_in(data + pos, len - pos, max_rows, &fg, &used))
+			if (!image_in(data + pos, len - pos, max_rows, ycc, &fg, &used))
 				break;
 			pos += used;
 			part |= fg.early;
@@ -1422,6 +1542,10 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 		opt.mask_coder == T44_MASK_MH ? T44_MASK_MH : T44_MASK_JBIG;
 	const s16 bit = mode == 4 ? BIT_JBIG2 : coder == T44_MASK_MH ? BIT_MH : BIT_JBIG;
 	const s16 res = img.dpi > 0 ? img.dpi : 200;
+	const bool ycc = opt.ycc;
+	const s16 ibit = ycc ? BIT_JPEG_YCC : BIT_JPEG_LAB;        /* the images' */
+	const unsigned char *white = ycc ? ycc_white : lab_white;
+	const unsigned char *black = ycc ? ycc_black : lab_black;
 	s16 idpi = opt.image_dpi > 0 && opt.image_dpi <= res && res % opt.image_dpi == 0 ?
 		opt.image_dpi : res;
 	const u32 f = (u32)(res / idpi);
@@ -1472,19 +1596,20 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 		l2.number = 2;
 		l3.number = 3;
 		l1.image = l3.image = true;
+		l1.bit = l3.bit = ibit;
 		for (EncLayer &l : ls) {
 			l.res = res;
 			l.w = w;
 			l.h = rows;
 		}
 		if (any_bg)
-			lab_of(bgm, nc, l1.base);
+			lab_of(bgm, nc, l1.base, ycc);
 		else
-			memcpy(l1.base, lab_white, 3);
+			memcpy(l1.base, white, 3);
 		if (any_fg)
-			lab_of(fgm, nc, l3.base);
+			lab_of(fgm, nc, l3.base, ycc);
 		else
-			memcpy(l3.base, lab_black, 3);
+			memcpy(l3.base, black, 3);
 		if (!any_fg && !bg_flat) {
 			/* no text: the background alone, at full resolution */
 			l1.coded = true;
@@ -1504,7 +1629,7 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 				for (size_t i = 0; i < id.size(); i++)
 					m[i] = id[i] == 0;
 				code_bitmap(m.data(), w, 0, 0, w, rows, bit, &l2.data);
-				lab_of(means[0], nc, l3.base);
+				lab_of(means[0], nc, l3.base, ycc);
 				for (s16 c = 1; c < k; c++) {
 					u32 x0 = w, y1 = rows, x1 = 0, y2 = 0;
 					for (u32 y = 0; y < rows; y++)
@@ -1529,10 +1654,11 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 					code_bitmap(m.data(), w, x0, y1, lm.w, lm.h, bit, &lm.data);
 					li.number = lm.number + 1;
 					li.image = true;
+					li.bit = ibit;
 					li.res = res;
 					li.w = w;
 					li.h = rows;
-					lab_of(means[c], nc, li.base);
+					lab_of(means[c], nc, li.base, ycc);
 					more.push_back(std::move(lm));
 					more.push_back(std::move(li));
 				}
@@ -1545,16 +1671,16 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 				mask_bitmap(mask, w, y0, rows, &bm);
 				jbig2_encode(bm, jo, &l2.data, &ins);
 				const bool tagged = any_fg && !fg_flat && !ins.empty() &&
-					tag_colours(img, y0, rows, ins, &tags);
+					tag_colours(img, y0, rows, ins, ycc, &tags);
 				if (jo.dict)
 					put_sdmd(&l2.extra, 1, opt.shared_id);
 				put_jb2e(&l2.extra, tagged ? 0x43 : 0x03);
 				if (tagged) {
 					l3.coded = true;
-					l3.bit = BIT_T45_LAB;
+					l3.bit = ycc ? BIT_T45_YCC : BIT_T45_LAB;
 					l3.res = 0;
 					l3.w = l3.h = 0;
-					put_clie(&l3.extra, CLI_LAB8);
+					put_clie(&l3.extra, ycc ? CLI_YCC8 : CLI_LAB8);
 					t45_encode(tags, &l3.data);
 				} else if (any_fg && !fg_flat) {
 					l3.coded = true;
@@ -1580,7 +1706,7 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 		for (EncLayer &l : more)
 			ls.push_back(std::move(l));
 		if (mode == 1)
-			put_stripe_mode1(out, ls, rows);
+			put_stripe_mode1(out, ls, rows, ycc);
 		else
 			put_stripe_slc(out, ls);
 		for (const EncLayer &l : ls) {
@@ -1588,6 +1714,14 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
 			if (l.coded && l.image)
 				image_coders |= 1u << l.bit;
 		}
+	}
+	if (mode == 1 && ycc && !image_coders) {
+		/* the SOP's image coder is 0, which cannot tell YCC: the
+		   SOSt's colours in CIELAB (there is no image to code) */
+		T44Options o = opt;
+		o.ycc = false;
+		t44_encode(img, o, out);
+		return;
 	}
 	/* the SOP's coders: those that the stripes use, 0 for a layer that
 	   no stripe codes (T.44 9.2.1) */
@@ -1635,7 +1769,8 @@ s16 t44_decode(const unsigned char *data, size_t len, u32 max_rows, T44Image *im
 	bool early = true;
 	u32 rows = 0;
 	if (mode == 1)
-		decode_mode1(data, len, end, width, res, mask_coders, max_rows, &lab, &rows, &early);
+		decode_mode1(data, len, end, width, res, mask_coders, image_coders, max_rows, &lab,
+			     &rows, &early);
 	else
 		decode_slc(data, len, end, width, res, max_rows, &lab, &rows, &early);
 	if (!rows)

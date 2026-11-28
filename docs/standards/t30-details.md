@@ -68,6 +68,7 @@ D-Modem uses, the timers and the error correction mode of T.30
 | 80, 88, 92–95 | T.44 (MRC). Bits 92 to 94 are the mode, bit 94 is the MSB (Note 50). The DIS offers mode 4 (or `mrc_max`). |
 | 116 | T.45 (run-length colour), with T.44 mode 4 |
 | 117, 118 | The SharedDataMemory level. The DIS offers level 1 (0, 1: 1 Mbyte). The DCS of mode 4 sets level 1. |
+| 119 | T.44 with the image layers in YCC (T.44 Table 2 bits 3 to 5). The DIS sets it when it offers T.44. The DCS sets it if `mrc_ycc` is set and the DIS has it. |
 | 124–126 | The T.89 profiles of JBIG2 (bit 126 is the LSB). The DIS offers profiles 2 and 3 (1, 0, 0). The DCS of mode 4 sets profile 2 (0, 1, 0). |
 | 127 | sYCC JPEG (Annex K, T.4 Annex I). The DCS sets it (and not bits 68 to 75) if `jpeg_ycc` is set. |
 
@@ -117,8 +118,8 @@ machine disconnects (5.4.2).
 | Non-standard frames | NSF with the DIS, NSC with the DTC, NSS with the DCS, if the host gives a FIF (90 octets at most). The machine keeps the last received NSF, NSS and NSC for the host. |
 | Long messages | A message that is still on the line when T2 or T4 ends gets its time: the preamble and 3.45 s (3 s + 15 %) of frames (5.3.1). |
 | Procedure interrupts | The host asks for one: the sender sends PRI-MPS, PRI-EOM or PRI-EOP, and the receiver sends PIP or PIN. With `interrupts`, the machine accepts the remote's request. A receiver waits for its host for T3 after a PRI-Q, then sends MCF or RTN. A sender that receives PIP or PIN for its own request sends PRI-Q. When both agree, the machines stop, and the host starts phase B again (`t30_restart()`). |
-| T.44 mode | The sender uses the highest mode that the DIS and `mrc_max` permit. It uses mode 4 only if the DIS also has bit 116, a SharedDataMemory level and T.89 profile 2. Else it uses mode 3 at most. |
-| Not implemented | Procedure interrupts with ECM (A.6). MRCbw (bit 115, T.4 Annex H). T.44 in YCC (bit 119). Double-sided printing (bits 113, 114). |
+| T.44 mode | The sender uses the highest mode that the DIS and `mrc_max` permit. It uses mode 4 only if the DIS also has bit 116, a SharedDataMemory level and T.89 profile 2. Else it uses mode 3 at most. With `mrc_ycc`, it sends the image layers in YCC if the DIS has bit 119. The receiver reads CIELAB and YCC layers. |
+| Not implemented | Procedure interrupts with ECM (A.6). MRCbw (bit 115, T.4 Annex H). Double-sided printing (bits 113, 114). |
 
 The tests `T30*` (`dsp/test/fax_test.cpp` and
 `dsp/test/t30_v34_test.cpp`) send fax calls between two D-Modem fax

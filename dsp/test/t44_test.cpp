@@ -1193,3 +1193,259 @@ TEST(T44, Mode4Damaged)
 		}
 	}
 }
+
+namespace {
+
+/* an sRGB colour as T.42/YCC octets (8 bits) */
+void rgb_ycc(const unsigned char *rgb, unsigned char *ycc)
+{
+	T42Colour c;
+	c.space = T42_YCC;
+	u16 v[3];
+	t42_from_rgb(c, rgb, v, 1);
+	for (int k = 0; k < 3; k++)
+		ycc[k] = (unsigned char)v[k];
+}
+
+/* an sRGB colour as the decoder gives it back from YCC octets: through
+   sRGB and the CIELAB octets */
+void ycc_back(const unsigned char *rgb, unsigned char *out)
+{
+	T42Colour c;
+	c.space = T42_YCC;
+	unsigned char ycc[3], r[3], lab[3];
+	rgb_ycc(rgb, ycc);
+	u16 v[3] = {ycc[0], ycc[1], ycc[2]};
+	t42_to_rgb(c, v, r, 1);
+	t42_rgb_to_lab(r, lab, 1);
+	t42_lab_to_rgb(lab, out, 1);
+}
+
+/* the pels of two images that are more than tol apart in a sample */
+size_t pels_apart(const T44Image &a, const T44Image &b, int tol)
+{
+	size_t bad = 0;
+	for (size_t i = 0; i < a.pix.size() && i < b.pix.size(); i++)
+		bad += abs((int)a.pix[i] - (int)b.pix[i]) > tol;
+	return bad;
+}
+
+} // namespace
+
+/* the image layers in YCC (T44Options::ycc, Table 2 bits 3 and 5): in
+   each mode, the SOP and the SLCs give the YCC coders only, and the page
+   comes back as close as in CIELAB, in colour and in grey.  Text of
+   flat colours (modes 3 and 4: base colours and colour tags in YCC)
+   comes back exact.  Mode 1 with no coded image layer is in CIELAB */
+TEST(T44, Ycc)
+{
+	for (s16 comps : {3, 1}) {
+		std::vector<unsigned char> text;
+		T44Image img = page(comps, 1728, 512, true, &text);
+		for (s16 mode = 1; mode <= 4; mode++) {
+			T44Options lab, ycc;
+			lab.mode = ycc.mode = mode;
+			ycc.ycc = true;
+			Bytes bl, by;
+			t44_encode(img, lab, &bl);
+			t44_encode(img, ycc, &by);
+			EXPECT_EQ(by[13] & 0x07, 0) << "mode " << mode;
+			EXPECT_NE(by[13] & T44_IMAGE_JPEG_YCC, 0) << "mode " << mode;
+			if (mode >= 2)
+				EXPECT_EQ(slc_coder(by, 1), 3) << "mode " << mode;
+			T44Image dl, dy;
+			ASSERT_EQ(t44_decode(bl.data(), bl.size(), 10000, &dl), 0);
+			ASSERT_EQ(t44_decode(by.data(), by.size(), 10000, &dy), 0);
+			ASSERT_EQ(dy.comps, comps);
+			ASSERT_EQ(dy.height, img.height);
+			const double ql = psnr(img.pix, dl.pix), qy = psnr(img.pix, dy.pix);
+			printf("%d components, mode %d: CIELAB %zu octets %.1f dB, YCC %zu octets %.1f dB\n",
+			       comps, mode, bl.size(), ql, by.size(), qy);
+			EXPECT_GT(qy, 30) << "mode " << mode;
+			EXPECT_GT(qy, ql - 3) << "mode " << mode;
+		}
+	}
+
+	/* black and dark red text on white: exact in modes 3 and 4 */
+	std::vector<unsigned char> text;
+	T44Image img = page(3, 1728, 512, false, &text);
+	const unsigned char red[3] = {150, 0, 0}, blk[3] = {0, 0, 0};
+	unsigned char red2[3], blk2[3];
+	ycc_back(red, red2);
+	ycc_back(blk, blk2);
+	for (s16 mode : {3, 4}) {
+		T44Options o;
+		o.mode = mode;
+		o.ycc = true;
+		Bytes b;
+		t44_encode(img, o, &b);
+		if (mode == 4) {
+			EXPECT_EQ(b[13], T44_IMAGE_T45_YCC);
+			EXPECT_EQ(slc_coder(b, 3), 5);
+		}
+		T44Image d;
+		ASSERT_EQ(t44_decode(b.data(), b.size(), 10000, &d), 0);
+		ASSERT_EQ(d.comps, 3);
+		size_t bad = 0;
+		for (size_t i = 0; i < text.size(); i++) {
+			const unsigned char *p = &img.pix[i * 3];
+			const unsigned char *want = p[0] == 150 ? red2 : p[0] == 0 ? blk2 : p;
+			for (int c = 0; c < 3; c++)
+				bad += abs((int)d.pix[i * 3 + c] - want[c]) > 2;
+		}
+		EXPECT_EQ(bad, 0u) << "mode " << mode;
+	}
+
+	/* mode 1, black text on white: no coded image layer, thus the
+	   page as in CIELAB */
+	T44Image g = page(1, 1728, 300, false, &text);
+	T44Options lab, ycc;
+	ycc.ycc = true;
+	Bytes bl, by;
+	t44_encode(g, lab, &bl);
+	t44_encode(g, ycc, &by);
+	EXPECT_EQ(by[13], 0);
+	EXPECT_EQ(by, bl);
+}
+
+/* YCC image layers as another coder may write them.  Mode 2, a stripe
+   of 16 lines, 32 pels wide: a T.85 main mask (the right half 1), the
+   background a YCC JPEG (Table 2 bit 3) of a flat ochre, the foreground
+   no coded data and a red YCC base colour.  A second stripe of 8 lines:
+   a main mask with no coded data, the background a T.43 colour image in
+   YCC (bit 4) of blue.  Mode 1: the SOP gives JPEG in YCC only, and a
+   stripe with no layers has the SOSt's background colour in YCC.  Each
+   colour comes back from YCC; the same octets as CIELAB give others */
+TEST(T44, YccHandWritten)
+{
+	const u32 w = 32;
+	const unsigned char ochre[3] = {200, 160, 60}, red[3] = {200, 0, 0}, blue[3] = {40, 90, 200};
+	unsigned char y_red[3], y_blue[3];
+	rgb_ycc(red, y_red);
+	rgb_ycc(blue, y_blue);
+
+	Bytes o = sop(2, T44_MASK_JBIG, T44_IMAGE_JPEG_YCC | T44_IMAGE_T43_YCC, 200, w);
+	o[10] = 0;
+	sost_a(&o, 0x07);
+	/* layer 2: T.85, the right half 1 */
+	T4Page m;
+	m.init((s16)w, 1);
+	for (u32 y = 0; y < 16; y++) {
+		unsigned char row[4] = {0, 0, 0xff, 0xff};
+		m.add_row(row);
+	}
+	Bytes mb;
+	jbig_encode(&m, JbigOptions(), &mb);
+	m.release();
+	slc(&o, 2, true, false, 3, 200, w, 16, black, 0, 0, mb);
+	/* layer 1: a JPEG in YCC */
+	JpegImage j;
+	j.width = w;
+	j.height = 16;
+	j.comps = 3;
+	j.colour.space = T42_YCC;
+	Bytes rgb;
+	for (u32 i = 0; i < w * 16; i++)
+		rgb.insert(rgb.end(), ochre, ochre + 3);
+	ASSERT_TRUE(t42_image_from_rgb(&j, rgb.data()));
+	Bytes jb;
+	jpeg_encode(j, JpegOptions(), &jb);
+	slc(&o, 1, true, true, 3, 200, w, 16, white, 0, 0, jb);
+	/* layer 3: no coded data, red in YCC */
+	slc(&o, 3, false, true, 3, 200, w, 16, y_red, 0, 0, Bytes());
+
+	/* the second stripe: a T.43 background in YCC */
+	sost_a(&o, 0x03);
+	slc(&o, 2, false, false, 3, 200, w, 8, black, 0, 0, Bytes());
+	T43Image t;
+	t.type = T43_COLOUR;
+	t.bits[0] = t.bits[1] = t.bits[2] = 8;
+	t.width = w;
+	t.height = 8;
+	for (u32 i = 0; i < w * 8; i++)
+		t.pix.insert(t.pix.end(), {y_blue[0], y_blue[1], y_blue[2]});
+	Bytes tb;
+	t43_encode(t, T43Options(), &tb);
+	slc(&o, 1, true, true, 4, 200, w, 8, white, 0, 0, tb);
+	o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+
+	T44Image d;
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 100, &d), 0);
+	ASSERT_EQ(d.comps, 3);
+	ASSERT_EQ(d.height, 24u);
+	unsigned char want[3][3];
+	ycc_back(ochre, want[0]);
+	ycc_back(red, want[1]);
+	ycc_back(blue, want[2]);
+	size_t bad = 0;
+	for (u32 y = 0; y < 24; y++)
+		for (u32 x = 0; x < w; x++) {
+			const unsigned char *c = want[y >= 16 ? 2 : x >= 16 ? 1 : 0];
+			for (int k = 0; k < 3; k++)
+				bad += abs((int)d.pix[((size_t)y * w + x) * 3 + k] - c[k]) > 4;
+		}
+	EXPECT_EQ(bad, 0u);
+
+	/* the same octets with the CIELAB coders: other colours */
+	Bytes ol = o;
+	ol[13] = T44_IMAGE_JPEG | T44_IMAGE_T43;
+	for (size_t i = 0; i + 11 < ol.size(); i++)
+		if (ol[i] == 0xff && ol[i + 1] == 0xed && ol[i + 3] == 30 &&
+		    !memcmp(&ol[i + 4], "MRC\x02", 4) && (ol[i + 9] & 2))
+			ol[i + 10] -= 3;
+	T44Image dl;
+	ASSERT_EQ(t44_decode(ol.data(), ol.size(), 100, &dl), 0);
+	EXPECT_GT(pels_apart(d, dl, 20), (size_t)w * 24);
+
+	/* mode 1: the SOSt's background colour in YCC */
+	unsigned char y_green[3];
+	const unsigned char green[3] = {30, 160, 30};
+	rgb_ycc(green, y_green);
+	Bytes o1 = sop(1, T44_MASK_MMR, T44_IMAGE_JPEG_YCC, 200, w);
+	sost(&o1, 0x00, y_green, black, 0, 0, 0, 0, 8, 0);
+	o1.insert(o1.end(), {0xff, 0xd9, 0xff, 0xd9});
+	ASSERT_EQ(t44_decode(o1.data(), o1.size(), 100, &d), 0);
+	ASSERT_EQ(d.comps, 3);
+	ycc_back(green, want[0]);
+	bad = 0;
+	for (size_t i = 0; i < (size_t)w * 8; i++)
+		for (int k = 0; k < 3; k++)
+			bad += abs((int)d.pix[i * 3 + k] - want[0][k]) > 2;
+	EXPECT_EQ(bad, 0u);
+}
+
+/* a 12-bit CIELAB JPEG image layer (T.42 with 12 bits a component):
+   mode 2, a stripe of 8 lines, 16 pels wide, the main mask with no coded
+   data, the background a 12-bit JPEG of a flat teal.  The colour comes
+   back */
+TEST(T44, Jpeg12Layer)
+{
+	const u32 w = 16;
+	const unsigned char teal[3] = {40, 150, 140};
+	Bytes o = sop(2, T44_MASK_JBIG, T44_IMAGE_JPEG, 200, w);
+	o[10] = 0;
+	sost_a(&o, 0x03);
+	slc(&o, 2, false, false, 3, 200, w, 8, black, 0, 0, Bytes());
+	JpegImage j;
+	j.width = w;
+	j.height = 8;
+	j.comps = 3;
+	j.colour.bits = 12;
+	Bytes rgb;
+	for (u32 i = 0; i < w * 8; i++)
+		rgb.insert(rgb.end(), teal, teal + 3);
+	ASSERT_TRUE(t42_image_from_rgb(&j, rgb.data()));
+	Bytes jb;
+	ASSERT_TRUE(jpeg_encode(j, JpegOptions(), &jb));
+	slc(&o, 1, true, true, 0, 200, w, 8, white, 0, 0, jb);
+	o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+	T44Image d;
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 100, &d), 0);
+	ASSERT_EQ(d.comps, 3);
+	ASSERT_EQ(d.pix.size(), (size_t)w * 8 * 3);
+	size_t bad = 0;
+	for (size_t i = 0; i < (size_t)w * 8; i++)
+		for (int k = 0; k < 3; k++)
+			bad += abs((int)d.pix[i * 3 + k] - teal[k]) > 4;
+	EXPECT_EQ(bad, 0u);
+}
