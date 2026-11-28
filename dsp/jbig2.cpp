@@ -473,6 +473,7 @@ void jbig2_mq_decode(const unsigned char *data, size_t len, const u32 *cx,
 /* the contexts of one IAx procedure */
 struct IaCx {
 	MqCx cx[512];
+	/* all the contexts at their start state (index 0, MPS 0) */
 	IaCx() { memset(cx, 0, sizeof(cx)); }
 };
 
@@ -2417,6 +2418,7 @@ static s16 unknown_length(const unsigned char *d, size_t len, u32 *dlen,
 	return -1;
 }
 
+/* a decoder with no segments and no pages; see jbig2.h */
 Jbig2Decoder::Jbig2Decoder() : st(new Jbig2State)
 {
 }
