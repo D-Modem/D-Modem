@@ -66,6 +66,7 @@ D-Modem uses, the timers and the error correction mode of T.30
 | 74, 75 | JPEG with other illuminants and other gamuts (the decoder reads G3FAX1 and G3FAX2) |
 | 78, 79 | T.85 and the L0 option |
 | 80, 88, 92–95 | T.44 (MRC). Bits 92 to 94 are the mode, bit 94 is the MSB (Note 50). The DIS offers mode 4 (or `mrc_max`). |
+| 115 | MRCbw (T.4 H.5.5): black and white pages in T.44. The DIS sets it with the T.44 mode bits, also with `no_colour`. A DCS with the T.44 mode bits and without bit 68 selects MRCbw. The DCS does not set bit 115. |
 | 116 | T.45 (run-length colour), with T.44 mode 4 |
 | 117, 118 | The SharedDataMemory level. The DIS offers level 1 (0, 1: 1 Mbyte). The DCS of mode 4 sets level 1. |
 | 124–126 | The T.89 profiles of JBIG2 (bit 126 is the LSB). The DIS offers profiles 2 and 3 (1, 0, 0). The DCS of mode 4 sets profile 2 (0, 1, 0). |
@@ -109,16 +110,17 @@ machine disconnects (5.4.2).
 | TCF | 1.5 s of zeros. The receiver sends CFR for a run of zeros of 0.75 s or more. |
 | Modulations | V.27 ter, V.29 and V.17. V.34 half-duplex with V.8. |
 | Coding | MH and MR; with ECM, also MMR, T.85, T.42, T.43, T.44 and T.434 |
-| Recording length | The DIS offers an unlimited length. The DCS selects the longest length in the DIS. |
+| Recording length | The DIS offers an unlimited length, or A4 or B4 (`rec_length`). The DCS selects the longest length in the DIS. `t30_status` gives the length of the session and the longest length of the remote. |
 | Timers | T1 35 s, T2 6 s, T3 8 s, T4 3 s, T5 60 s. Three tries for a command. |
 | ECM | 256-frame blocks, 64 or 256 octets, PPR, CTC after four PPRs, RNR and RR |
 | T.38 | The same procedure on IFP packets |
 | Addresses | SUB and SID with the DCS, SEP and PWD with the DTC. The machine sends them only if the DIS bits 49, 47 and 50 are set. It sets those bits for the frames that it accepts. |
 | Non-standard frames | NSF with the DIS, NSC with the DTC, NSS with the DCS, if the host gives a FIF (90 octets at most). The machine keeps the last received NSF, NSS and NSC for the host. |
 | Long messages | A message that is still on the line when T2 or T4 ends gets its time: the preamble and 3.45 s (3 s + 15 %) of frames (5.3.1). |
-| Procedure interrupts | The host asks for one: the sender sends PRI-MPS, PRI-EOM or PRI-EOP, and the receiver sends PIP or PIN. With `interrupts`, the machine accepts the remote's request. A receiver waits for its host for T3 after a PRI-Q, then sends MCF or RTN. A sender that receives PIP or PIN for its own request sends PRI-Q. When both agree, the machines stop, and the host starts phase B again (`t30_restart()`). |
+| Procedure interrupts | The host asks for one: the sender sends PRI-MPS, PRI-EOM or PRI-EOP, and the receiver sends PIP or PIN. With `interrupts`, the machine accepts the remote's request. A receiver waits for its host for T3 after a PRI-Q, then sends MCF or RTN. A sender that receives PIP or PIN for its own request sends PRI-Q. When both agree, the machines stop, and the host starts phase B again (`t30_restart()`). With ECM (A.6), the request is the PPS of the last block of the page (PPS-PRI-MPS, PPS-PRI-EOM or PPS-PRI-EOP), never a partial page. The receiver sends PIP or PIN when all the frames of the block are correct, else PPR. A sender that receives PIP or PIN for its own request sends the PPS again as PPS-PRI-Q. A receiver whose host asks for an interrupt sends PIN for an EOR at the end of a page. |
+| MRCbw | With `mrcbw`, the sender sends black and white pages in T.44 when the DIS has bit 115. The page has only the mask (layer 2). Mode 4 does not need T.45. A standard page goes at 200 by 200 pels an inch: each row goes two times. The receiver does not use the image layers, and makes a black and white page. |
 | T.44 mode | The sender uses the highest mode that the DIS and `mrc_max` permit. It uses mode 4 only if the DIS also has bit 116, a SharedDataMemory level and T.89 profile 2. Else it uses mode 3 at most. |
-| Not implemented | Procedure interrupts with ECM (A.6). MRCbw (bit 115, T.4 Annex H). T.44 in YCC (bit 119). Double-sided printing (bits 113, 114). |
+| Not implemented | T.44 in YCC (bit 119). Double-sided printing (bits 113, 114). |
 
 The tests `T30*` (`dsp/test/fax_test.cpp` and
 `dsp/test/t30_v34_test.cpp`) send fax calls between two D-Modem fax

@@ -955,13 +955,13 @@ TEST(T30Nsf, SendsNsfAndNss)
 	}
 }
 
-/* a call of in to out on G.711 as wide_call() makes it (no ECM, A4),
-   with the interrupts of t30_config as a_int and b_int; step(a, b, sa,
-   sb) after each 20 ms; the results in *sa and *sb */
+/* a call of in to out on G.711 as wide_call() makes it (A4; ECM if
+   ecm), with the interrupts of t30_config as a_int and b_int; step(a,
+   b, sa, sb) after each 20 ms; the results in *sa and *sb */
 static void pri_call(const std::string &in, const std::string &out, int a_int, int b_int,
 		     const std::function<void(T30 *, T30 *, const struct t30_status &,
 					      const struct t30_status &)> &step,
-		     struct t30_status *sa, struct t30_status *sb)
+		     struct t30_status *sa, struct t30_status *sb, int ecm = 0)
 {
 	Doc tx, rx;
 	struct t30_config c = {};
@@ -978,6 +978,7 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
 	c.next_page = next_page;
 	c.ctx = &tx;
 	c.interrupts = static_cast<s16>(a_int);
+	c.ecm = static_cast<s16>(ecm);
 	T30 *a = t30_create(&c);
 	c = {};
 	c.srate = 8000;
@@ -987,6 +988,7 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
 	c.page_received = page_received;
 	c.ctx = &rx;
 	c.interrupts = static_cast<s16>(b_int);
+	c.ecm = static_cast<s16>(ecm);
 	T30 *b = t30_create(&c);
 	*sa = {};
 	*sb = {};
@@ -1014,12 +1016,14 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
    host takes it answers PIP: both stop (T30_WAIT_RESUME, interrupt 1),
    then phase B again (the receiver answers) and page 2.  One without
    interrupts answers MCF; one whose host does not answer answers MCF
-   after T3.  Each time both pages come */
+   after T3.  Each time both pages come.  The same with ECM (A.6:
+   PPS-PRI-MPS) */
 TEST(T30Pri, SenderAsks)
 {
 	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
 	ASSERT_TRUE(write_test_doc(in, true));
-	for (int mode = 0; mode < 3; mode++) {
+	for (int run = 0; run < 6; run++) {
+		const int mode = run % 3, ecm = run / 3;
 		struct t30_status sa, sb;
 		bool asked = false, stopped = false, waited = false;
 		long t = 0, t_wait = 0, t_resp = 0;
@@ -1049,7 +1053,9 @@ TEST(T30Pri, SenderAsks)
 				t30_restart(b, 1);
 				t30_restart(a, 0);
 			}
-		}, &sa, &sb);
+		}, &sa, &sb, ecm);
+		SCOPED_TRACE("ecm " + std::to_string(ecm));
+		EXPECT_EQ(sa.ecm, ecm);
 		EXPECT_EQ(stopped, mode == 0) << mode;
 		EXPECT_EQ(waited, mode != 1) << mode;
 		if (mode == 2) {
@@ -1069,12 +1075,14 @@ TEST(T30Pri, SenderAsks)
    answers PRI-EOM and both stop, then phase B again and page 2; one
    without interrupts goes on as after MCF.  Asked after page 1, the
    PIP goes after page 2 (EOP): the DCN of a sender without interrupts
-   gives interrupt 3 */
+   gives interrupt 3.  The same with ECM (PIP to PPS-MPS, then the
+   sender's PPS-PRI-MPS) */
 TEST(T30Pri, ReceiverAsks)
 {
 	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
 	ASSERT_TRUE(write_test_doc(in, true));
-	for (int mode = 0; mode < 3; mode++) {
+	for (int run = 0; run < 6; run++) {
+		const int mode = run % 3, ecm = run / 3;
 		int a_int = mode == 1;
 		struct t30_status sa, sb;
 		bool asked = false, stopped = false;
@@ -1091,7 +1099,9 @@ TEST(T30Pri, ReceiverAsks)
 				t30_restart(b, 1);
 				t30_restart(a, 0);
 			}
-		}, &sa, &sb);
+		}, &sa, &sb, ecm);
+		SCOPED_TRACE("ecm " + std::to_string(ecm));
+		EXPECT_EQ(sa.ecm, ecm);
 		EXPECT_EQ(stopped, a_int == 1) << a_int;
 		EXPECT_EQ(sb.interrupt, mode == 2 ? 3 : 0) << mode;
 		EXPECT_EQ(sa.result, T30_OK) << a_int << ": " << t30_result_text(sa.result);

@@ -273,6 +273,8 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	   PIP or PIN; agreed (t30_status' interrupt); receiving, the
 	   PRI-Q that waits for the host */
 	s16 pri_req, pri_sent, interrupt, pri_fcf;
+	enum state pri_next;            /* ECM: the state after our answer
+					   to the PPS-PRI-Q that waits */
 	s16 cng;                        /* S_CNG with the tone */
 	s16 need_retrain;
 	/* the X bit of our frames: we called (received the DIS) */
@@ -482,7 +484,9 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	void got_pps(const unsigned char *fif, s16 len);
 	void ecm_respond(s16 fcf, const unsigned char *fif, s16 len,
 			 enum state next_);
-	enum state ecm_page_end(s16 fcf2);
+	enum state ecm_page_end(s16 fcf2, bool pri = false);
+	void ecm_post_respond(s16 fcf2, enum state next_, bool pri);
+	void ecm_pri_response();
 	float tone(float freq);
 	float tx_sample();
 	void rx_sample(float x);
@@ -1327,6 +1331,21 @@ void T30::rx_message()
 		ecm_rx_frames = -1;
 		ecm_rx_redo = 0;
 		ecm_block++;
+		if (fif_len >= 1 && (fif[0] & 0xfe) != FCF_NULL && pri_req) {
+			/* the host's interrupt: PIN (Figure 5-2q) */
+			s16 f2 = fif[0] & 0xfe;
+			enum state next_ = ecm_page_end(f2);
+			pri_req = 0;
+			if (is_pri(f2)) {
+				interrupt = 2;
+				ecm_respond(FCF_PIN, nullptr, 0, S_PRI);
+			} else {
+				pri_sent = 1;
+				ecm_respond(FCF_PIN, nullptr, 0,
+					    next_ == S_CED ? S_WAIT_DCS : next_);
+			}
+			break;
+		}
 		ecm_respond(FCF_ERR, nullptr, 0,
 			    fif_len >= 1 && (fif[0] & 0xfe) != FCF_NULL ?
 			    ecm_page_end(fif[0] & 0xfe) : S_RX_ECM);
@@ -1938,6 +1957,44 @@ void T30::sender_message()
 		}
 		break;
 	case S_WAIT_PPS_RESP:
+		if (ecm_last && (fcf == FCF_PIP || fcf == FCF_PIN) &&
+		    (cfg.interrupts || pri_sent)) {
+			/* a procedure interrupt (T.30 A.6.2): ours that it
+			   took, or its own (then our PPS-PRI-Q says we take
+			   it) */
+			unsigned char f[4];
+			f[0] = static_cast<unsigned char>(pri_of(last_post) | x_bit);
+			f[1] = static_cast<unsigned char>(ecm_page);
+			f[2] = static_cast<unsigned char>(ecm_block);
+			f[3] = static_cast<unsigned char>(ecm_frames - 1);
+			interrupt = fcf == FCF_PIP ? 1 : 2;
+			tries = 0;
+			rnr_count = 0;
+			if (fcf == FCF_PIP) {
+				/* (the page went; T30_EV_INTERRUPT says
+				   so) */
+				if (bft)
+					files++;
+				else
+					pages++;
+				ecm_page++;
+				page_tries = 0;
+				next_page_or_end();
+			}
+			if (pri_sent) {
+				pri_sent = 0;
+				suspend();
+			} else {
+				new_frames();
+				add_frame(FCF_PPS, f, 4);
+				send_frames(S_PRI);
+			}
+			break;
+		}
+		if (fcf == FCF_PIP)
+			fcf = FCF_MCF;  /* (an interrupt we do not take) */
+		if (fcf == FCF_MCF)
+			pri_sent = 0;
 		if (fcf == FCF_MCF) {
 			tries = 0;
 			rnr_count = 0;
@@ -2409,8 +2466,14 @@ void T30::send_pps()
 			return;
 		}
 		last_post = c;
+		/* the host's interrupt: PPS-PRI-Q, at the end of the page
+		   only (T.30 A.6.1) */
+		if (pri_req) {
+			pri_sent = 1;
+			pri_req = 0;
+		}
 	}
-	fif[0] = ecm_last ? static_cast<unsigned char>(last_post |
+	fif[0] = ecm_last ? static_cast<unsigned char>((pri_sent ? pri_of(last_post) : last_post) |
 						       x_bit) :
 			    FCF_NULL;
 	fif[1] = static_cast<unsigned char>(ecm_page);
@@ -2518,8 +2581,9 @@ void T30::ecm_respond(s16 fcf, const unsigned char *fif, s16 len,
 }
 
 /* the page is complete (PPS or EOR with MPS, EOP, EOM): to the page's
-   receiver; the state after our answer */
-enum state T30::ecm_page_end(s16 fcf2)
+   receiver; the state after our answer.  pri: a PRI-Q that the host
+   answers (T30_EV_POST 3 to 5) */
+enum state T30::ecm_page_end(s16 fcf2, bool pri)
 {
 	T4Page *p = &rx_page;
 	bool came = false;
@@ -2562,8 +2626,8 @@ enum state T30::ecm_page_end(s16 fcf2)
 	ecm_block = 0;
 	if (came)
 		host_event(T30_EV_POST,
-			   fcf2 == FCF_MPS || fcf2 == FCF_PRI_MPS ? 0 :
-			   fcf2 == FCF_EOM || fcf2 == FCF_PRI_EOM ? 1 : 2);
+			   (fcf2 == FCF_MPS || fcf2 == FCF_PRI_MPS ? 0 :
+			    fcf2 == FCF_EOM || fcf2 == FCF_PRI_EOM ? 1 : 2) + (pri ? 3 : 0));
 	if (fcf2 == FCF_MPS || fcf2 == FCF_PRI_MPS)
 		return S_RX_PAGE;
 	if (fcf2 == FCF_EOP || fcf2 == FCF_PRI_EOP) {
@@ -2934,13 +2998,23 @@ void T30::got_pps(const unsigned char *fif, s16 len)
 	n = fif[3] + 1;
 	DSP_DBG("t30: PPS %02x page %d block %d, %d frames\n", fcf2, page_no,
 		block, n);
+	if (pri_sent && is_pri(fcf2) && (last_resp == FCF_PIP || last_resp == FCF_PIN)) {
+		/* our PIP or PIN, and its PPS-PRI-Q: it takes the
+		   interrupt (T.30 A.6.2) */
+		pri_sent = 0;
+		interrupt = last_resp == FCF_PIP ? 1 : 2;
+		stop_fast();
+		suspend();
+		return;
+	}
 	if (page_no != (ecm_page & 0xff) || block != (ecm_block & 0xff)) {
-		/* the sender missed our MCF to the last block: again */
-		if (last_resp == FCF_MCF &&
+		/* the sender missed our MCF (or PIP) to the last block:
+		   again */
+		if ((last_resp == FCF_MCF || last_resp == FCF_PIP) &&
 		    ((page_no == (ecm_page & 0xff) &&
 		      block == ((ecm_block - 1) & 0xff)) ||
 		     (page_no == ((ecm_page - 1) & 0xff) && ecm_block == 0))) {
-			ecm_respond(FCF_MCF, nullptr, 0, last_resp_next);
+			ecm_respond(last_resp, nullptr, 0, last_resp_next);
 			return;
 		}
 		DSP_DBG("t30: PPS for page %d block %d, not %d/%d\n",
@@ -2990,9 +3064,50 @@ void T30::got_pps(const unsigned char *fif, s16 len)
 		ecm_respond(FCF_MCF, nullptr, 0, S_RX_ECM);
 		return;
 	}
-	/* the frames came without errors: MCF, whatever the page */
-	enum state next_ = ecm_page_end(fcf2);
-	ecm_respond(FCF_MCF, nullptr, 0, next_);
+	/* the frames came without errors: MCF, whatever the page; for
+	   a PPS-PRI-Q the host (the operator) says first, T3 at most
+	   (Figure 5-2p); the host's own interrupt: PIP */
+	const bool pri = is_pri(fcf2) && cfg.interrupts;
+	enum state next_ = ecm_page_end(fcf2, pri);
+	if (pri) {
+		pri_fcf = fcf2;
+		pri_next = next_;
+		host_wait(T30_WAIT_RESPONSE, &T30::ecm_pri_response);
+		start_timer(T3_MS);
+		return;
+	}
+	ecm_post_respond(fcf2, next_, pri_req != 0);
+}
+
+/* the host's answer to a PPS-PRI-Q (or T3 went by): PIP if it asked
+   for the interrupt, else MCF */
+void T30::ecm_pri_response()
+{
+	ecm_post_respond(pri_fcf, pri_next, pri_req != 0);
+}
+
+/* our response to the page's last PPS (its fcf2) with ECM: pri, PIP
+   (PIN for a page that did not decode): after a PPS-PRI-Q the
+   interrupt, else the sender's PPS-PRI-Q may follow (T.30 A.6.2); else
+   MCF; then next_ */
+void T30::ecm_post_respond(s16 fcf2, enum state next_, bool pri)
+{
+	pri_req = 0;
+	pri_sent = 0;
+	if (!pri) {
+		ecm_respond(FCF_MCF, nullptr, 0, next_);
+		return;
+	}
+	const s16 resp = page_ok ? FCF_PIP : FCF_PIN;
+	page_ok = 0;
+	if (is_pri(fcf2)) {
+		interrupt = resp == FCF_PIP ? 1 : 2;
+		ecm_respond(resp, nullptr, 0, S_PRI);
+		return;
+	}
+	pri_sent = 1;
+	/* (EOM: its PPS-PRI-EOM, or our DIS after T4) */
+	ecm_respond(resp, nullptr, 0, next_ == S_CED ? S_WAIT_DCS : next_);
 }
 
 

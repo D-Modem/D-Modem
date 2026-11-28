@@ -89,7 +89,7 @@ element against the line above it (the reference line):
 | D | Mixed mode |
 | E | Continuous-tone colour and grey-scale (JPEG, T.42) |
 | G | Lossless colour and grey-scale (JBIG, T.43) |
-| H | Mixed raster content (T.44) |
+| H | Mixed raster content (T.44). H.5.5: MRCbw, black and white pages with only the mask (T.30 bit 115) |
 | I | sYCC colour |
 
 ## T.4 in D-Modem
