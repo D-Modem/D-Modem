@@ -16,6 +16,10 @@
  *    dictionary of the connected parts of the page and a text region a
  *    stripe (or a generic region a stripe), Huffman (profiles 1, 2) or
  *    arithmetic (profile 3) coded, with two stripes or more a page.
+ *    As options: lossy symbol coding (symbols that are almost the same
+ *    are one symbol), refinement (in the text regions, or a generic
+ *    refinement region a stripe) and halftone regions (with a pattern
+ *    dictionary) for the dithered areas of the page.
  *
  */
 
@@ -1182,6 +1186,21 @@ static s16 refine_decode(MqDec *m, std::vector<MqCx> *cx, const RefParams &p,
 	return 0;
 }
 
+
+/* encode the refinement region b (6.3.5) with the contexts cx. The
+   encoder does not use TPGR: decoders do not agree on the context of
+   its SLTP decisions. */
+static void refine_encode(MqEnc *e, std::vector<MqCx> *cx, const RefParams &p,
+			  const Jbig2Bitmap &b)
+{
+	s32 x, y;
+	if (cx->size() < ref_ncx(p.tmpl))
+		cx->assign(ref_ncx(p.tmpl), 0);
+	for (y = 0; y < b.h; y++)
+		for (x = 0; x < b.w; x++)
+			e->encode(b.px[(size_t)y * b.w + x],
+				  &(*cx)[ref_context(b, p, x, y)]);
+}
 
 /*
  *    text regions (6.4)
@@ -2819,19 +2838,40 @@ static void put_dict(const std::vector<std::shared_ptr<Jbig2Bitmap>> &syms,
 	}
 }
 
-/* an instance in a text region: its S and T (REFCORNER BOTTOMLEFT) and
-   symbol */
+/* an instance in a text region: its S and T (REFCORNER BOTTOMLEFT),
+   symbol, and the bitmap that it draws (the symbol, or the refinement
+   of the symbol if ri is 1) */
 struct TextInst {
 	s32 s, t, strip;
 	u32 sym;
 	size_t order;
+	s16 ri;
+	const Jbig2Bitmap *bm;
 };
 
+/* the parameters of the refinement of instance t of symbol ref
+   (6.4.11): RDW, RDH (RDX and RDY are 0) */
+static void inst_refine(const TextInst &t, const Jbig2Bitmap &ref,
+			RefParams *rp, s32 *rdw, s32 *rdh)
+{
+	*rdw = t.bm->w - ref.w;
+	*rdh = t.bm->h - ref.h;
+	rp->tmpl = 0;
+	rp->w = t.bm->w;
+	rp->h = t.bm->h;
+	rp->ref = &ref;
+	rp->dx = half_down(*rdw);
+	rp->dy = half_down(*rdh);
+	rp->atx[0] = rp->atx[1] = -1;
+	rp->aty[0] = rp->aty[1] = -1;
+}
+
 /* the data part of a text region segment for instances ins of region
-   (0, top) w by rows, with nsyms symbols in the dictionary */
+   (0, top) w by rows, with the dictionary symbols syms; with refinement
+   (SBREFINE) if refine is 1 */
 static void put_text(std::vector<TextInst> &ins, s32 w, s32 rows, s32 top,
 		     const std::vector<std::shared_ptr<Jbig2Bitmap>> &syms,
-		     s16 huff, std::vector<unsigned char> *o)
+		     s16 huff, s16 refine, std::vector<unsigned char> *o)
 {
 	const s32 strips = 4;
 	u32 nsyms = (u32)syms.size(), codelen = log2up(nsyms);
@@ -2848,13 +2888,21 @@ static void put_text(std::vector<TextInst> &ins, s32 w, s32 rows, s32 top,
 		k0 = std::min(k0, t.strip);
 	v0 = std::max(1, 1 - k0);       /* initial STRIPT: -v0 strips */
 	put_region(o, w, rows, 0, top);
-	put16(o, (u16)(huff | 2 << 2)); /* LOGSBSTRIPS 2, BOTTOMLEFT, OR */
-	if (huff)
-		put16(o, 0);            /* Tables B.6, B.8 and B.11 */
+	/* LOGSBSTRIPS 2, BOTTOMLEFT, OR, SBRTEMPLATE 0 */
+	put16(o, (u16)(huff | refine << 1 | 2 << 2));
+	if (huff)               /* B.6, B.8, B.11; B.15 for refinement */
+		put16(o, refine ? 0x1540 : 0);
+	if (refine) {           /* SBRAT: the nominal pels */
+		o->push_back(0xff);
+		o->push_back(0xff);
+		o->push_back(0xff);
+		o->push_back(0xff);
+	}
 	put32(o, (u32)ins.size());
 	if (huff) {
 		BitOut b;
 		HuffTable ids;
+		std::vector<MqCx> gr;
 		std::vector<u64> freq(nsyms, 0);
 		std::vector<unsigned char> lens;
 		for (auto &t : ins)
@@ -2880,15 +2928,37 @@ static void put_text(std::vector<TextInst> &ins, s32 w, s32 rows, s32 top,
 				}
 				b.put((u32)(ins[i].t - k * strips), 2);
 				b.put(ids.codes[ins[i].sym], ids.lines[ins[i].sym].plen);
-				curs = ins[i].s + syms[ins[i].sym]->w - 1;
+				if (refine)
+					b.put((u32)ins[i].ri, 1);
+				if (ins[i].ri) {
+					/* the refinement data: its own MQ coded
+					   octets, after RSIZE (B.1) */
+					RefParams rp;
+					MqEnc sub;
+					std::vector<unsigned char> rd;
+					s32 rdw, rdh;
+					inst_refine(ins[i], *syms[ins[i].sym], &rp, &rdw, &rdh);
+					std_table(15)->encode(&b, rdw, 0);
+					std_table(15)->encode(&b, rdh, 0);
+					std_table(15)->encode(&b, 0, 0);
+					std_table(15)->encode(&b, 0, 0);
+					sub.init();
+					refine_encode(&sub, &gr, rp, *ins[i].bm);
+					sub.flush(&rd);
+					std_table(1)->encode(&b, (s32)rd.size(), 0);
+					b.align();
+					b.buf.insert(b.buf.end(), rd.begin(), rd.end());
+					b.n += 8 * rd.size();
+				}
+				curs = ins[i].s + ins[i].bm->w - 1;
 			}
 			std_table(8)->encode(&b, 0, 1);
 		}
 		o->insert(o->end(), b.buf.begin(), b.buf.end());
 	} else {
 		MqEnc e;
-		IaCx dt, fs, ds, it;
-		std::vector<MqCx> id((size_t)1 << codelen, 0);
+		IaCx dt, fs, ds, it, ri, rdw_cx, rdh_cx, rdx_cx, rdy_cx;
+		std::vector<MqCx> id((size_t)1 << codelen, 0), gr;
 		s32 firsts = 0;
 		e.init();
 		ia_encode(&e, &dt, v0, 0);
@@ -2908,7 +2978,19 @@ static void put_text(std::vector<TextInst> &ins, s32 w, s32 rows, s32 top,
 				}
 				ia_encode(&e, &it, ins[i].t - k * strips, 0);
 				iaid_encode(&e, &id, codelen, ins[i].sym);
-				curs = ins[i].s + syms[ins[i].sym]->w - 1;
+				if (refine)
+					ia_encode(&e, &ri, ins[i].ri, 0);
+				if (ins[i].ri) {
+					RefParams rp;
+					s32 rdw, rdh;
+					inst_refine(ins[i], *syms[ins[i].sym], &rp, &rdw, &rdh);
+					ia_encode(&e, &rdw_cx, rdw, 0);
+					ia_encode(&e, &rdh_cx, rdh, 0);
+					ia_encode(&e, &rdx_cx, 0, 0);
+					ia_encode(&e, &rdy_cx, 0, 0);
+					refine_encode(&e, &gr, rp, *ins[i].bm);
+				}
+				curs = ins[i].s + ins[i].bm->w - 1;
 			}
 			ia_encode(&e, &ds, 0, 1);
 		}
@@ -2949,6 +3031,395 @@ static s16 put_generic(const Jbig2Bitmap &bm, s32 top, s32 rows, s16 mmr,
 	return 0;
 }
 
+/* the weighted difference of a and b, with the pel (i, j) of b on the
+   pel (i + ox, j + oy) of a. Each pel that is different counts 1, and 1
+   more for each of its 8 neighbours that is different too. Returns -1
+   as soon as the count is more than limit. */
+static s64 sym_diff(const Jbig2Bitmap &a, const Jbig2Bitmap &b, s32 ox,
+		    s32 oy, s64 limit)
+{
+	s32 x0 = std::min(0, ox), y0 = std::min(0, oy);
+	s32 x1 = std::max(a.w, ox + b.w), y1 = std::max(a.h, oy + b.h);
+	s32 w = x1 - x0, h = y1 - y0, x, y;
+	std::vector<unsigned char> d((size_t)w * h);
+	s64 n = 0;
+	for (y = 0; y < h; y++)
+		for (x = 0; x < w; x++) {
+			unsigned char v = a.at(x + x0, y + y0) ^
+					  b.at(x + x0 - ox, y + y0 - oy);
+			d[(size_t)y * w + x] = v;
+			n += v;
+		}
+	if (n > limit)
+		return -1;
+	for (y = 0; y < h; y++)
+		for (x = 0; x < w; x++) {
+			s32 i, j;
+			if (!d[(size_t)y * w + x])
+				continue;
+			for (j = std::max(0, y - 1); j <= std::min(h - 1, y + 1); j++)
+				for (i = std::max(0, x - 1); i <= std::min(w - 1, x + 1); i++)
+					if ((i != x || j != y) && d[(size_t)j * w + i])
+						n++;
+			if (n > limit)
+				return -1;
+		}
+	return n;
+}
+
+/* give each symbol of found a dictionary symbol: cls[i] is the index in
+   reps of the symbol for found[i]. reps starts with the nshared symbols
+   of a shared dictionary; the encoder adds the others. With permille 0
+   only the same symbols match; else two symbols match if their sizes
+   differ by 2 pels or fewer and their weighted difference (sym_diff,
+   centres on the same pel) is permille a 1000 pels of the symbol or
+   less. */
+static void match_syms(const std::vector<std::shared_ptr<Jbig2Bitmap>> &found,
+		       s32 permille, std::vector<u32> *cls,
+		       std::vector<std::shared_ptr<Jbig2Bitmap>> *reps)
+{
+	std::unordered_map<std::string, u32> exact;
+	std::map<std::pair<s32, s32>, std::vector<u32>> by_size;
+	for (u32 i = 0; i < reps->size(); i++) {
+		exact.emplace(sym_key(*(*reps)[i]), i);
+		by_size[{(*reps)[i]->w, (*reps)[i]->h}].push_back(i);
+	}
+	cls->assign(found.size(), 0);
+	for (u32 i = 0; i < found.size(); i++) {
+		const Jbig2Bitmap &f = *found[i];
+		auto it = exact.find(sym_key(f));
+		s64 best = -1, limit = (s64)f.w * f.h * permille / 1000;
+		u32 c = 0;
+		s32 dw, dh;
+		if (it != exact.end()) {
+			(*cls)[i] = it->second;
+			continue;
+		}
+		for (dw = -2; permille > 0 && dw <= 2; dw++)
+			for (dh = -2; dh <= 2; dh++) {
+				auto b = by_size.find({f.w + dw, f.h + dh});
+				if (b == by_size.end())
+					continue;
+				for (u32 r : b->second) {
+					const Jbig2Bitmap &rb = *(*reps)[r];
+					s64 d = sym_diff(f, rb, half_down(f.w - rb.w),
+							 half_down(f.h - rb.h),
+							 best >= 0 ? best - 1 : limit);
+					if (d >= 0 && (best < 0 || d < best)) {
+						best = d;
+						c = r;
+					}
+				}
+			}
+		if (best < 0) {
+			c = (u32)reps->size();
+			reps->push_back(found[i]);
+			by_size[{f.w, f.h}].push_back(c);
+		}
+		(*cls)[i] = c;
+	}
+}
+
+/* the halftone coding of an area: its grid of cells, the patterns and
+   the gray level of each cell */
+struct HalfArea {
+	Jbig2Area a;
+	s32 cell = 4;
+	u32 gw = 0, gh = 0;
+	std::vector<std::shared_ptr<Jbig2Bitmap>> pats;
+	std::vector<u32> gray;          /* gw * gh, a row after another */
+	s16 lossless = 1;
+	s16 sent = 0;                   /* its pattern dictionary is sent */
+	u32 segment = 0;                /* the number of that segment */
+};
+
+/* the largest number of patterns for a lossless halftone area */
+#define HALF_MAX_PATS   256
+
+/* the position of pel (i, j) in the ordered dither of a cell: its
+   value in a 16 by 16 Bayer matrix */
+static u32 bayer(u32 i, u32 j)
+{
+	u32 v = 0, k;
+	for (k = 0; k < 4; k++) {
+		u32 a = (i >> k) & 1, b = (j >> k) & 1;
+		v |= ((a ^ b) << 1 | a) << (2 * (3 - k));
+	}
+	return v;
+}
+
+/* make the halftone coding of area a of bm with cells of cell pels */
+static s16 half_build(const Jbig2Bitmap &bm, const Jbig2Area &a, s32 cell,
+		      HalfArea *h)
+{
+	std::unordered_map<std::string, u32> index;
+	std::vector<std::shared_ptr<Jbig2Bitmap>> cells;
+	std::vector<u32> count;
+	u32 mg, ng;
+	h->a = a;
+	h->cell = cell;
+	h->gw = (u32)((a.w + cell - 1) / cell);
+	h->gh = (u32)((a.h + cell - 1) / cell);
+	h->gray.assign((size_t)h->gw * h->gh, 0);
+	h->lossless = 1;
+	for (mg = 0; mg < h->gh; mg++)
+		for (ng = 0; ng < h->gw; ng++) {
+			auto c = std::make_shared<Jbig2Bitmap>();
+			s32 x = a.x + (s32)ng * cell, y = a.y + (s32)mg * cell, i, j;
+			u32 n = 0;
+			if (c->init(cell, cell, 0) < 0)
+				return -1;
+			/* the pels of the cell that are in the area */
+			for (j = 0; j < cell && y + j < a.y + a.h; j++)
+				for (i = 0; i < cell && x + i < a.x + a.w; i++) {
+					c->px[(size_t)j * cell + i] = bm.at(x + i, y + j);
+					n += c->px[(size_t)j * cell + i];
+				}
+			count.push_back(n);
+			std::string key = sym_key(*c);
+			auto it = index.find(key);
+			if (it == index.end()) {
+				it = index.emplace(std::move(key), (u32)cells.size()).first;
+				cells.push_back(c);
+			}
+			h->gray[(size_t)mg * h->gw + ng] = it->second;
+		}
+	if (cells.size() <= HALF_MAX_PATS) {
+		/* lossless: the different cells, by their black pels */
+		std::vector<u32> order(cells.size()), rank(cells.size());
+		std::vector<u32> black(cells.size(), 0);
+		for (u32 k = 0; k < cells.size(); k++) {
+			order[k] = k;
+			for (unsigned char v : cells[k]->px)
+				black[k] += v;
+		}
+		std::stable_sort(order.begin(), order.end(),
+				 [&black](u32 p, u32 q) { return black[p] < black[q]; });
+		h->pats.clear();
+		for (u32 k = 0; k < order.size(); k++) {
+			rank[order[k]] = k;
+			h->pats.push_back(cells[order[k]]);
+		}
+		for (u32 &g : h->gray)
+			g = rank[g];
+		return 0;
+	}
+	/* lossy: a gray level a cell (its black pels), and an ordered
+	   dither pattern for each level */
+	std::vector<u32> pos((size_t)cell * cell);
+	for (u32 k = 0; k < pos.size(); k++)
+		pos[k] = k;
+	std::stable_sort(pos.begin(), pos.end(), [cell](u32 p, u32 q) {
+		return bayer(p % cell, p / cell) < bayer(q % cell, q / cell);
+	});
+	h->lossless = 0;
+	h->pats.clear();
+	for (u32 g = 0; g <= pos.size(); g++) {
+		auto pt = std::make_shared<Jbig2Bitmap>();
+		if (pt->init(cell, cell, 0) < 0)
+			return -1;
+		for (u32 k = 0; k < g; k++)
+			pt->px[pos[k]] = 1;
+		h->pats.push_back(pt);
+	}
+	for (size_t k = 0; k < h->gray.size(); k++)
+		h->gray[k] = count[k];
+	return 0;
+}
+
+/* the data part of the pattern dictionary segment (7.4.4) of h */
+static void put_patterns(const HalfArea &h, s16 mmr,
+			 std::vector<unsigned char> *o)
+{
+	u32 n = (u32)h.pats.size(), g;
+	Jbig2Bitmap all;
+	all.init((s32)n * h.cell, h.cell, 0);
+	for (g = 0; g < n; g++)
+		compose(&all, *h.pats[g], (s32)g * h.cell, 0, OP_OR);
+	o->push_back(mmr ? 1 : 0);      /* HDMMR, HDTEMPLATE 0 */
+	o->push_back((unsigned char)h.cell);
+	o->push_back((unsigned char)h.cell);
+	put32(o, n - 1);
+	if (mmr) {
+		std::vector<unsigned char> bits, mmr;
+		pack(all, &bits);
+		t4_mmr_encode(bits.data(), all.w, all.h, 1, &mmr);
+		o->insert(o->end(), mmr.begin(), mmr.end());
+	} else {
+		MqEnc e;
+		std::vector<MqCx> cx;
+		GenParams gp;
+		gp.tmpl = 0;
+		gp.atx[0] = (s16)-h.cell;
+		gp.aty[0] = 0;
+		gp.atx[1] = -3;
+		gp.aty[1] = -1;
+		gp.atx[2] = 2;
+		gp.aty[2] = -2;
+		gp.atx[3] = -2;
+		gp.aty[3] = -2;
+		e.init();
+		generic_encode(&e, &cx, gp, all);
+		e.flush(o);
+	}
+}
+
+/* the data part of a halftone region segment (7.4.5) for the rows top
+   to top + rows - 1 of the area of h (the rows must be in the area) */
+static void put_halftone(const HalfArea &h, s32 top, s32 rows, s16 mmr,
+			 std::vector<unsigned char> *o)
+{
+	u32 bpp = log2up(h.pats.size());
+	u32 c0 = (u32)((top - h.a.y) / h.cell);
+	u32 c1 = (u32)((top + rows - 1 - h.a.y) / h.cell);
+	u32 gh = c1 - c0 + 1, mg, ng;
+	s32 j;
+	put_region(o, h.a.w, rows, h.a.x, top);
+	o->push_back(mmr ? 1 : 0);      /* HMMR, HTEMPLATE 0, no skip, OR */
+	put32(o, h.gw);
+	put32(o, gh);
+	put32(o, 0);                                    /* HGX */
+	put32(o, (u32)((h.a.y + (s32)c0 * h.cell - top) * 256)); /* HGY */
+	put16(o, (u16)(h.cell * 256));                  /* HRX */
+	put16(o, 0);                                    /* HRY */
+	/* the gray-scale image as Gray-coded bitplanes (C.5), the most
+	   significant first */
+	std::vector<Jbig2Bitmap> planes(bpp);
+	for (j = 0; j < (s32)bpp; j++) {
+		planes[j].init((s32)h.gw, (s32)gh, 0);
+		for (mg = 0; mg < gh; mg++)
+			for (ng = 0; ng < h.gw; ng++) {
+				u32 g = h.gray[(size_t)(c0 + mg) * h.gw + ng];
+				planes[j].px[(size_t)mg * h.gw + ng] =
+					(unsigned char)(((g ^ (g >> 1)) >> j) & 1);
+			}
+	}
+	if (mmr) {
+		for (j = (s32)bpp - 1; j >= 0; j--) {
+			std::vector<unsigned char> bits, mmr;
+			pack(planes[j], &bits);
+			t4_mmr_encode(bits.data(), planes[j].w, planes[j].h, 1, &mmr);
+			o->insert(o->end(), mmr.begin(), mmr.end());
+		}
+	} else {
+		MqEnc e;
+		std::vector<MqCx> cx;
+		GenParams gp;
+		gp.tmpl = 0;
+		gp.atx[0] = 3;
+		gp.aty[0] = -1;
+		gp.atx[1] = -3;
+		gp.aty[1] = -1;
+		gp.atx[2] = 2;
+		gp.aty[2] = -2;
+		gp.atx[3] = -2;
+		gp.aty[3] = -2;
+		e.init();
+		for (j = (s32)bpp - 1; j >= 0; j--)
+			generic_encode(&e, &cx, gp, planes[j]);
+		e.flush(o);
+	}
+}
+
+/* find the halftone areas of a page; see jbig2.h */
+void jbig2_find_halftone(const Jbig2Bitmap &bm, s32 cell,
+			 std::vector<Jbig2Area> *areas)
+{
+	const s32 t = cell * std::max<s32>(1, 32 / cell);       /* a tile */
+	s32 tw, th, tx, ty;
+	std::vector<unsigned char> mark, seen;
+	areas->clear();
+	if (cell < 2 || cell > 16 || bm.w < 1 || bm.h < 1)
+		return;
+	tw = (bm.w + t - 1) / t;
+	th = (bm.h + t - 1) / t;
+	mark.assign((size_t)tw * th, 0);
+	/* a tile is halftone if it is not near white or black and has many
+	   isolated pels and 2 by 2 checker patterns, which text does not
+	   have */
+	for (ty = 0; ty < th; ty++)
+		for (tx = 0; tx < tw; tx++) {
+			s64 black = 0, texture = 0, n = 0;
+			s32 x, y;
+			for (y = ty * t; y < std::min(bm.h, (ty + 1) * t); y++)
+				for (x = tx * t; x < std::min(bm.w, (tx + 1) * t); x++) {
+					unsigned char v = bm.at(x, y);
+					black += v;
+					n++;
+					if (bm.at(x - 1, y) != v && bm.at(x + 1, y) != v &&
+					    bm.at(x, y - 1) != v && bm.at(x, y + 1) != v)
+						texture++;
+					if (bm.at(x + 1, y + 1) == v && bm.at(x + 1, y) != v &&
+					    bm.at(x, y + 1) != v)
+						texture++;
+				}
+			if (n >= 64 && black * 100 >= n * 3 && black * 100 <= n * 97 &&
+			    texture * 100 >= n * 4)
+				mark[(size_t)ty * tw + tx] = 1;
+		}
+	/* the groups of 4 or more halftone tiles (4-connected), each as
+	   its bounding rectangle */
+	std::vector<Jbig2Area> found;
+	seen.assign(mark.size(), 0);
+	for (size_t i0 = 0; i0 < mark.size(); i0++) {
+		std::vector<size_t> stack;
+		s32 x0 = INT32_MAX, y0 = INT32_MAX, x1 = -1, y1 = -1, n = 0;
+		if (!mark[i0] || seen[i0])
+			continue;
+		stack.push_back(i0);
+		seen[i0] = 1;
+		while (!stack.empty()) {
+			size_t i = stack.back();
+			s32 x = (s32)(i % tw), y = (s32)(i / tw), k;
+			static const s32 dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+			stack.pop_back();
+			n++;
+			x0 = std::min(x0, x);
+			x1 = std::max(x1, x);
+			y0 = std::min(y0, y);
+			y1 = std::max(y1, y);
+			for (k = 0; k < 4; k++) {
+				s32 nx = x + dx[k], ny = y + dy[k];
+				size_t j;
+				if (nx < 0 || ny < 0 || nx >= tw || ny >= th)
+					continue;
+				j = (size_t)ny * tw + nx;
+				if (mark[j] && !seen[j]) {
+					seen[j] = 1;
+					stack.push_back(j);
+				}
+			}
+		}
+		if (n < 4)
+			continue;
+		Jbig2Area a;
+		a.x = x0 * t;
+		a.y = y0 * t;
+		a.w = std::min(bm.w, (x1 + 1) * t) - a.x;
+		a.h = std::min(bm.h, (y1 + 1) * t) - a.y;
+		found.push_back(a);
+	}
+	/* join the rectangles that overlap */
+	for (s16 changed = 1; changed;) {
+		changed = 0;
+		for (size_t i = 0; i < found.size() && !changed; i++)
+			for (size_t j = i + 1; j < found.size(); j++) {
+				Jbig2Area &a = found[i], &b = found[j];
+				if (a.x >= b.x + b.w || b.x >= a.x + a.w ||
+				    a.y >= b.y + b.h || b.y >= a.y + a.h)
+					continue;
+				s32 x0 = std::min(a.x, b.x), y0 = std::min(a.y, b.y);
+				s32 x1 = std::max(a.x + a.w, b.x + b.w);
+				s32 y1 = std::max(a.y + a.h, b.y + b.h);
+				a = {x0, y0, x1 - x0, y1 - y0};
+				found.erase(found.begin() + (long)j);
+				changed = 1;
+				break;
+			}
+	}
+	*areas = found;
+}
+
 /* encode a page; see jbig2.h */
 s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 		 std::vector<unsigned char> *out,
@@ -2956,65 +3427,107 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 {
 	std::vector<unsigned char> d;
 	std::vector<Part> parts;
-	/* syms: the shared dictionary's symbols, then this page's own */
-	std::vector<std::shared_ptr<Jbig2Bitmap>> found, syms, local;
-	std::vector<u32> rank, refs;
+	/* reps: the shared dictionary's symbols, then this page's own (as
+	   match_syms() finds them); syms: the same in dictionary order */
+	std::vector<std::shared_ptr<Jbig2Bitmap>> found, reps, syms, local;
+	std::vector<u32> cls, rank, refs;
+	std::vector<Jbig2Area> areas;
+	std::vector<HalfArea> half;
+	Jbig2Bitmap masked;
+	const Jbig2Bitmap *src = &bm;
 	const s16 shared = opt.text && opt.dict && !opt.dict->syms.empty();
+	const s16 refine = opt.text ? opt.refine : 0;
+	const s16 lossy = opt.text && (opt.lossy || refine);
+	const s32 cell = opt.cell ? opt.cell : 4;
 	u32 number = shared ? opt.dict->segment + 1 : 0, nshared = 0;
 	s32 stripe, top;
+	s16 lossless = !lossy || refine;
 
 	out->clear();
 	if (instances)
 		instances->clear();
 	if (bm.w < 1 || bm.h < 1 || bm.px.size() != (size_t)bm.w * bm.h)
 		return -1;
+	if (refine < 0 || refine > 2 || cell < 2 || cell > 16 || opt.match < 0)
+		return -1;
 	stripe = opt.stripe > 0 ? opt.stripe : (bm.h + 1) / 2;
 	stripe = std::max<s32>(1, std::min<s32>(stripe, 0x7fff));
+
+	/* the halftone areas: coded as halftone regions, and not as
+	   symbols or generic regions */
+	for (const Jbig2Area &a : opt.halftone_areas) {
+		Jbig2Area c;
+		c.x = std::max(0, a.x);
+		c.y = std::max(0, a.y);
+		c.w = (s32)std::min<s64>(bm.w, (s64)a.x + a.w) - c.x;
+		c.h = (s32)std::min<s64>(bm.h, (s64)a.y + a.h) - c.y;
+		if (c.w > 0 && c.h > 0)
+			areas.push_back(c);
+	}
+	if (opt.halftone_areas.empty() && opt.halftone)
+		jbig2_find_halftone(bm, cell, &areas);
+	if (!areas.empty()) {
+		masked = bm;
+		half.resize(areas.size());
+		for (size_t i = 0; i < areas.size(); i++) {
+			const Jbig2Area &a = areas[i];
+			if (half_build(bm, a, cell, &half[i]) < 0)
+				return -1;
+			if (opt.huffman && half[i].gw > 32000)
+				return -1;
+			lossless &= half[i].lossless;
+			for (s32 y = a.y; y < a.y + a.h; y++)
+				memset(masked.px.data() + (size_t)y * bm.w + a.x, 0,
+				       (size_t)a.w);
+		}
+		src = &masked;
+	}
+
 	if (opt.file) {
 		out->insert(out->end(), file_id, file_id + 8);
 		out->push_back(0x01);   /* sequential, the pages known */
 		put32(out, 1);
 	}
-	/* the page information segment (7.4.8) */
+	/* the page information segment (7.4.8): eventually lossless,
+	   refinement regions and auxiliary buffers, default pel 0, OR */
 	put32(&d, (u32)bm.w);
 	put32(&d, (u32)bm.h);
 	put32(&d, opt.xres);
 	put32(&d, opt.yres);
-	d.push_back(0x01);              /* lossless, default pel 0, OR */
+	d.push_back((unsigned char)(lossless | (refine == 2 ? 0x22 : 0)));
 	put16(&d, (u16)(0x8000 | stripe));
 	put_segment(out, &number, SEG_PAGE_INFO, 1, {}, d);
 
 	if (opt.text) {
-		std::unordered_map<std::string, u32> in_dict;
 		std::vector<u32> order;
-		if (find_parts(bm, &parts, &found) < 0)
+		if (find_parts(*src, &parts, &found) < 0)
 			return -1;
 		if (shared) {
-			syms = opt.dict->syms;
-			nshared = (u32)syms.size();
-			for (u32 i = 0; i < nshared; i++)
-				in_dict.emplace(sym_key(*syms[i]), i);
+			reps = opt.dict->syms;
+			nshared = (u32)reps.size();
 			refs.push_back(opt.dict->segment);
 		}
+		match_syms(found, lossy ? (opt.match ? opt.match : 60) : 0, &cls,
+			   &reps);
+		if (reps.size() > MAX_SYMBOLS)
+			return -1;
 		/* the page's own symbols in dictionary order: by height,
 		   then by width */
-		rank.resize(found.size());
-		for (u32 i = 0; i < found.size(); i++) {
-			auto it = shared ? in_dict.find(sym_key(*found[i])) : in_dict.end();
-			if (it != in_dict.end())
-				rank[i] = it->second;
-			else
-				order.push_back(i);
-		}
-		std::stable_sort(order.begin(), order.end(), [&found](u32 a, u32 b) {
-			if (found[a]->h != found[b]->h)
-				return found[a]->h < found[b]->h;
-			return found[a]->w < found[b]->w;
+		syms.assign(reps.begin(), reps.begin() + nshared);
+		rank.resize(reps.size());
+		for (u32 i = 0; i < nshared; i++)
+			rank[i] = i;
+		for (u32 i = nshared; i < reps.size(); i++)
+			order.push_back(i);
+		std::stable_sort(order.begin(), order.end(), [&reps](u32 a, u32 b) {
+			if (reps[a]->h != reps[b]->h)
+				return reps[a]->h < reps[b]->h;
+			return reps[a]->w < reps[b]->w;
 		});
 		for (u32 i = 0; i < order.size(); i++) {
 			rank[order[i]] = nshared + i;
-			local.push_back(found[order[i]]);
-			syms.push_back(found[order[i]]);
+			local.push_back(reps[order[i]]);
+			syms.push_back(reps[order[i]]);
 		}
 		if (!local.empty()) {
 			d.clear();
@@ -3025,33 +3538,100 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 	}
 	for (top = 0; top < bm.h; top += stripe) {
 		s32 rows = std::min(stripe, bm.h - top);
+		for (HalfArea &h : half) {
+			s32 y0 = std::max(top, h.a.y);
+			s32 y1 = std::min(top + rows, h.a.y + h.a.h);
+			if (y0 >= y1)
+				continue;
+			if (!h.sent) {
+				d.clear();
+				put_patterns(h, opt.huffman, &d);
+				h.segment = number;
+				h.sent = 1;
+				put_segment(out, &number, SEG_PATTERN_DICT, 1, {}, d);
+			}
+			d.clear();
+			put_halftone(h, y0, y1 - y0, opt.huffman, &d);
+			put_segment(out, &number, SEG_HALFTONE, 1, {h.segment}, d);
+		}
 		d.clear();
 		if (opt.text) {
 			std::vector<TextInst> ins;
 			for (size_t i = 0; i < parts.size(); i++) {
 				const Part &p = parts[i];
-				u32 sym = rank[p.sym];
-				s32 h = syms[sym]->h, t;
-				if (p.y >= top + rows || p.y + h <= top)
+				const Jbig2Bitmap *f = found[p.sym].get();
+				u32 sym = rank[cls[p.sym]];
+				const Jbig2Bitmap *r = syms[sym].get();
+				TextInst ti;
+				s32 x = p.x, y = p.y;
+				ti.ri = 0;
+				ti.bm = r;
+				if (r != f) {
+					if (refine == 1) {
+						ti.ri = 1;
+						ti.bm = f;
+					} else {
+						/* the symbol on the centre of the
+						   part that it replaces */
+						x += half_down(f->w - r->w);
+						y += half_down(f->h - r->h);
+					}
+				}
+				if (y >= top + rows || y + ti.bm->h <= top)
 					continue;
-				t = p.y + h - 1 - top;
-				ins.push_back({p.x, t, t >= 0 ? t / 4 : -((-t + 3) / 4),
-					       sym, i});
+				ti.s = x;
+				ti.t = y + ti.bm->h - 1 - top;
+				ti.strip = ti.t >= 0 ? ti.t / 4 : -((-ti.t + 3) / 4);
+				ti.sym = sym;
+				ti.order = i;
+				ins.push_back(ti);
 			}
-			if (!ins.empty()) {
-				put_text(ins, bm.w, rows, top, syms, opt.huffman, &d);
+			if (ins.empty()) {
+				/* nothing to draw */
+			} else if (refine == 2) {
+				/* an intermediate text region, and a generic
+				   refinement region of it (7.4.7) */
+				Jbig2Bitmap lossy_bm, exact;
+				RefParams rp;
+				MqEnc e;
+				std::vector<MqCx> cx;
+				u32 tseg = number;
+				put_text(ins, bm.w, rows, top, syms, opt.huffman, 0, &d);
+				put_segment(out, &number, SEG_TEXT_INTERMEDIATE, 1, refs, d);
+				lossy_bm.init(bm.w, rows, 0);
+				for (auto &t : ins)
+					compose(&lossy_bm, *t.bm, t.s, t.t - t.bm->h + 1, OP_OR);
+				crop(*src, 0, top, bm.w, rows, &exact);
+				rp.tmpl = 0;
+				rp.w = bm.w;
+				rp.h = rows;
+				rp.ref = &lossy_bm;
+				rp.atx[0] = rp.atx[1] = -1;
+				rp.aty[0] = rp.aty[1] = -1;
+				d.clear();
+				put_region(&d, bm.w, rows, 0, top);
+				d.push_back(0x00);      /* GRTEMPLATE 0, no TPGR */
+				d.insert(d.end(), 4, 0xff);
+				e.init();
+				refine_encode(&e, &cx, rp, exact);
+				e.flush(&d);
+				put_segment(out, &number, SEG_REFINE, 1, {tseg}, d);
+			} else {
+				put_text(ins, bm.w, rows, top, syms, opt.huffman,
+					 refine == 1, &d);
 				put_segment(out, &number, SEG_TEXT, 1, refs, d);
 				if (instances)
 					for (auto &t : ins) {
 						Jbig2Instance j;
-						j.bm = syms[t.sym];
+						j.bm = t.ri ? found[parts[t.order].sym]
+							    : syms[t.sym];
 						j.x = t.s;
-						j.y = top + t.t - syms[t.sym]->h + 1;
+						j.y = top + t.t - t.bm->h + 1;
 						instances->push_back(j);
 					}
 			}
 		} else {
-			if (put_generic(bm, top, rows, opt.huffman, &d) < 0)
+			if (put_generic(*src, top, rows, opt.huffman, &d) < 0)
 				return -1;
 			put_segment(out, &number, SEG_GENERIC, 1, {}, d);
 		}

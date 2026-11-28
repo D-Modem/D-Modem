@@ -82,8 +82,125 @@ after each stripe.
 | Item | D-Modem |
 |---|---|
 | Decoder (`dsp/jbig2.cpp`) | All the segment types of the table above. All the region coders (generic, refinement, text, symbol dictionary with refinement and aggregation, pattern dictionary, halftone), the standard and custom Huffman tables, the export flags of dictionaries, the combination operators, and pages of unknown height in stripes. The three organisations. Each call to `Jbig2Decoder::decode()` can give more segments, so a shared dictionary can come first. The decoder keeps the symbol instances of the text regions, for T.44 colour tags. Limits: 64 Mpel a bitmap, 1048576 symbols, 4194304 symbol instances. |
-| Encoder | One page. The connected parts of the page are its symbols. Parts that are the same are one symbol. The dictionary is in the sequence of height, then width. Each stripe is a text region, or (`text` 0) a generic region. Huffman (profiles 1 and 2: standard tables, MMR collective bitmaps) or arithmetic (profile 3: generic template 2). Two stripes by default. A file (sequential) or embedded segments. `jbig2_encode_dict()` makes a dictionary of the symbols that are in two or more pages, and `jbig2_encode()` then refers to it. |
-| Not implemented | Lossy coding in the encoder (symbols that are almost the same), refinement and halftone regions in the encoder, the colour extension of the 2018 edition |
+| Encoder | One page. The connected parts of the page are its symbols. Parts that are the same are one symbol. The dictionary is in the sequence of height, then width. Each stripe is a text region, or (`text` 0) a generic region. Huffman (profiles 1 and 2: standard tables, MMR collective bitmaps) or arithmetic (profile 3: generic template 2). Two stripes by default. A file (sequential) or embedded segments. `jbig2_encode_dict()` makes a dictionary of the symbols that are in two or more pages, and `jbig2_encode()` then refers to it. As options: lossy symbol coding, refinement, and halftone regions. Refer to "The encoder options" below. |
+| Not implemented | TPGR in the encoder (refer to "Typical prediction in refinement regions" below), the colour extension of the 2018 edition |
+
+## The encoder options
+
+`Jbig2EncOptions` (`dsp/jbig2.h`) has these options for lossy coding,
+refinement and halftone regions.
+
+| Option | Value | Result |
+|---|---|---|
+| `lossy` | 1 | Symbols that are almost the same are one symbol. The page is lossy. |
+| `match` | Pels a 1000 pels | The limit of the difference between two symbols that match. 0 sets the default (60). |
+| `refine` | 1 | Symbol matching as for `lossy`. The text regions refine each symbol instance to its exact bitmap. The page is lossless. |
+| `refine` | 2 | Symbol matching as for `lossy`. Each stripe is an intermediate text region. A generic refinement region then changes it to the exact stripe. The page is lossless. |
+| `halftone` | 1 | The encoder finds the dithered areas and codes each area as a halftone region. |
+| `halftone_areas` | Rectangles | The areas to code as halftone regions. If this list is not empty, the encoder does not find areas. |
+| `cell` | 2 to 16 | The size of a halftone cell in pels. 0 sets the default (4). |
+
+### Lossy symbol coding
+
+This method is "pattern matching and substitution". The encoder
+compares each new symbol with the symbols that it found before. Two
+symbols match if these conditions are true:
+
+- Their widths and their heights are different by 2 pels or less.
+- Their weighted difference is not more than `match` pels a 1000 pels
+  of the symbol. The encoder puts the centres of the two symbols on
+  the same pel. Each pel that is different counts 1. Each of its 8
+  neighbours that is also different adds 1. Thus, a group of different
+  pels counts more than the same number of single pels. A group can
+  change a character, but a single pel at an edge is usually noise.
+
+The dictionary keeps the first symbol of each set of symbols that
+match. The text region draws that symbol in the place of each symbol of
+the set, with the two centres on the same pel. The page information
+segment then tells that the page is not lossless.
+
+If a shared dictionary (`dict`) is given, the encoder also compares the
+symbols of the page with the symbols of the shared dictionary.
+
+### Refinement
+
+With `refine` 1, each text region has SBREFINE 1. A symbol instance
+that is not the same as its dictionary symbol has RI 1. The encoder
+gives RDW and RDH (the differences in size) and RDX and RDY as 0. The
+refinement uses template 0 with the nominal AT pels. With Huffman
+coding, RDW, RDH, RDX and RDY use table B.15, and RSIZE uses table
+B.1. The refinement data then starts at the next octet boundary.
+
+With `refine` 2, each stripe has two segments:
+
+1. An intermediate text region (type 4) with the lossy symbols.
+2. An immediate generic refinement region (type 42) that refers to
+   the text region. It uses template 0 with the nominal AT pels. Its
+   reference is the bitmap of the text region.
+
+The page information segment then tells that the page can have
+refinement regions and that it uses auxiliary buffers. The decoder does
+not keep the symbol instances of intermediate text regions. Thus,
+`instances` does not get them.
+
+### Halftone regions
+
+The encoder clears each halftone area before it finds the symbols.
+Thus, symbols and generic regions do not include the pels of the area.
+For each area, the encoder makes one pattern dictionary (type 16) and
+one halftone region (type 22) in each stripe that the area is in.
+
+- The grid starts at the top left pel of the area. Each cell is `cell`
+  by `cell` pels. HRX is 256 × `cell` and HRY is 0. Thus, the grid is
+  not rotated.
+- If the area has 256 different cells or fewer, each different cell is
+  a pattern. The patterns are in the sequence of their black pels. The
+  area is then lossless.
+- If the area has more than 256 different cells, the gray level of each
+  cell is its number of black pels. The pattern of level g has the
+  first g pels of an ordered dither (a Bayer matrix). Each cell keeps
+  its number of black pels, but the pels can move. The area is then
+  lossy.
+- The gray-scale image is a set of bitplanes with Gray code (C.5).
+  With Huffman coding, each bitplane and the pattern dictionary use MMR
+  with an EOFB. With arithmetic coding, they use template 0 and the
+  AT pels of the Recommendation.
+- If an area goes across a stripe boundary, each stripe has its own
+  halftone region. Its grid starts above the region if the first cell
+  row starts in the stripe above (HGY is then negative).
+
+`jbig2_find_halftone()` finds the halftone areas. It divides the page
+into tiles of 32 pels (a multiple of `cell`). A tile is halftone if
+these conditions are true:
+
+- Between 3% and 97% of its pels are black.
+- The number of isolated pels and of 2 by 2 checker patterns is 4% of
+  its pels or more. Dithered images have many of these, but text and
+  line art do not.
+
+Each group of 4 tiles or more (4-connected) becomes a rectangle. The
+encoder joins rectangles that overlap.
+
+### Typical prediction in refinement regions
+
+The encoder does not use TPGR. The decoder of D-Modem decodes the SLTP
+decisions of TPGR with context 0x0010 (template 0) or 0x0008 (template
+1). jbig2dec 0.20 uses 0x0100 or 0x0040. Both decoders form the context
+bits in the same sequence. Thus, they do not agree on the reference pel
+of the SLTP context. Without TPGR, both decoders decode the encoder
+output. Examine 6.3.5.6 of the Recommendation to find the
+correct context before the encoder uses TPGR.
+
+### Decoders outside D-Modem
+
+jbig2dec 0.20 decodes all the encoder modes, except one: Huffman text
+regions with refinement (`huffman` 1 with `refine` 1). jbig2dec 0.20
+decodes that refinement data from the start of the segment data, and
+not from the octet after RSIZE. The decoder of D-Modem follows 6.4.11
+of the Recommendation. For a page that other decoders must decode, use
+`refine` 2 with Huffman coding.
+
+## The tests
 
 The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
 
@@ -99,9 +216,20 @@ The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
   segment for each call (`Jbig2.Organisations`).
 - Data that is cut short or changed at random (`Jbig2.NotValid`).
 - A dictionary that pages share (`Jbig2.SharedDictionary`).
+- Lossy symbol coding on a page of noisy glyphs. The page is less than
+  half the size of the lossless page. The decoded page is the symbol
+  instances that the encoder gives, and it is near the original page.
+  A page without noise stays exact. Refinement (`refine` 1 and 2)
+  gives the exact page, with Huffman and arithmetic coding
+  (`Jbig2.LossySymbols`).
+- Halftone regions. `jbig2_find_halftone()` finds a dithered gray ramp
+  and does not find text. An ordered dither is lossless and is smaller
+  than symbol coding. A random dither keeps the black pels of each
+  cell, and the page outside the area does not change. Areas that go
+  past the page are clipped (`Jbig2.Halftone`).
 
 The encoder output also decodes with jbig2dec 0.20 (a check outside the
-tests).
+tests), with the exception that "Decoders outside D-Modem" gives.
 
 ## Corrections (2026-11)
 
@@ -110,4 +238,11 @@ tests).
 | D-Modem had no JBIG2 coder. A T.44 page in mode 4, which has JBIG2 masks, gave no image. | `dsp/jbig2.cpp` decodes JBIG2 and encodes the T.89 profiles. T.44 mode 4 uses it. |
 
 The tests `Jbig2.AnnexH` and `T44.Mode4HandWritten` check this
+correction.
+
+| Error | Correction |
+|---|---|
+| The encoder was lossless only. It did not merge symbols that are almost the same, and it did not make refinement or halftone regions. | The options `lossy`, `match`, `refine`, `halftone`, `halftone_areas` and `cell` add these items. |
+
+The tests `Jbig2.LossySymbols` and `Jbig2.Halftone` check this
 correction.
