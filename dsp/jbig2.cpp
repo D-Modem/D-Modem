@@ -1150,6 +1150,12 @@ static u32 ref_context(const Jbig2Bitmap &b, const RefParams &p, s32 x, s32 y)
 	return cx;
 }
 
+/* the SLTP contexts of TPGR (6.3.5.6, Figures 14 and 15): only the
+   reference pel at the place of the current pel is 1. In the bit order
+   of ref_context(), that pel is bit 8 (template 0) or bit 7 (template
+   1). */
+static const u32 sltp_gr[2] = { 0x0100, 0x0080 };
+
 /* decode a refinement region (6.3.5) into out, with the contexts cx */
 static s16 refine_decode(MqDec *m, std::vector<MqCx> *cx, const RefParams &p,
 			 Jbig2Bitmap *out)
@@ -1162,7 +1168,7 @@ static s16 refine_decode(MqDec *m, std::vector<MqCx> *cx, const RefParams &p,
 		cx->assign(ref_ncx(p.tmpl), 0);
 	for (y = 0; y < p.h; y++) {
 		if (p.tpgr)
-			ltp ^= m->decode(&(*cx)[p.tmpl ? 0x0008 : 0x0010]);
+			ltp ^= m->decode(&(*cx)[sltp_gr[p.tmpl]]);
 		for (x = 0; x < p.w; x++) {
 			if (ltp) {
 				/* TPGR: the 3 by 3 reference pels all equal */
@@ -1187,19 +1193,48 @@ static s16 refine_decode(MqDec *m, std::vector<MqCx> *cx, const RefParams &p,
 }
 
 
-/* encode the refinement region b (6.3.5) with the contexts cx. The
-   encoder does not use TPGR: decoders do not agree on the context of
-   its SLTP decisions. */
+/* the 3 by 3 reference pels around the pel (x, y) of a refinement
+   region (TPGRPIX, 6.3.5.6): 1 if they are all the same, with *v their
+   value */
+static s16 ref_uniform(const RefParams &p, s32 x, s32 y, unsigned char *v)
+{
+	s32 rx = x - p.dx, ry = y - p.dy, i, j;
+	*v = p.ref->at(rx, ry);
+	for (j = -1; j <= 1; j++)
+		for (i = -1; i <= 1; i++)
+			if (p.ref->at(rx + i, ry + j) != *v)
+				return 0;
+	return 1;
+}
+
+/* encode the refinement region b (6.3.5) with the contexts cx, and with
+   the TPGR decisions if p.tpgr is 1 */
 static void refine_encode(MqEnc *e, std::vector<MqCx> *cx, const RefParams &p,
 			  const Jbig2Bitmap &b)
 {
 	s32 x, y;
+	s16 ltp = 0;
+	unsigned char v;
 	if (cx->size() < ref_ncx(p.tmpl))
 		cx->assign(ref_ncx(p.tmpl), 0);
-	for (y = 0; y < b.h; y++)
-		for (x = 0; x < b.w; x++)
-			e->encode(b.px[(size_t)y * b.w + x],
-				  &(*cx)[ref_context(b, p, x, y)]);
+	for (y = 0; y < b.h; y++) {
+		const unsigned char *row = b.px.data() + (size_t)y * b.w;
+		if (p.tpgr) {
+			/* the row is typical if each pel with uniform
+			   reference pels has their value */
+			s16 typ = 1;
+			for (x = 0; x < b.w && typ; x++)
+				if (ref_uniform(p, x, y, &v) && row[x] != v)
+					typ = 0;
+			e->encode(typ ^ ltp, &(*cx)[sltp_gr[p.tmpl]]);
+			ltp = typ;
+		}
+		for (x = 0; x < b.w; x++) {
+			if (ltp && ref_uniform(p, x, y, &v))
+				continue;
+			e->encode(row[x], &(*cx)[ref_context(b, p, x, y)]);
+		}
+	}
 }
 
 /*
@@ -3603,6 +3638,7 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 					compose(&lossy_bm, *t.bm, t.s, t.t - t.bm->h + 1, OP_OR);
 				crop(*src, 0, top, bm.w, rows, &exact);
 				rp.tmpl = 0;
+				rp.tpgr = 1;
 				rp.w = bm.w;
 				rp.h = rows;
 				rp.ref = &lossy_bm;
@@ -3610,7 +3646,7 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 				rp.aty[0] = rp.aty[1] = -1;
 				d.clear();
 				put_region(&d, bm.w, rows, 0, top);
-				d.push_back(0x00);      /* GRTEMPLATE 0, no TPGR */
+				d.push_back(0x02);      /* GRTEMPLATE 0, TPGRON */
 				d.insert(d.end(), 4, 0xff);
 				e.init();
 				refine_encode(&e, &cx, rp, exact);
