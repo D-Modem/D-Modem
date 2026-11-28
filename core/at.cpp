@@ -455,7 +455,7 @@ void Modem::at_process()
 	   other is blanked out on the DTE's screen; true if the fax engine
 	   now has the DTE's characters */
 	auto line_end = [this]() {
-		bool echo = sregs_[SREG_ECHO] != 0;
+		bool echo = sregs_[SREG_ECHO] != 0 && !pp_on();
 		char cmd[LINE_CHARS + 1];
 		u16 typed = at_count_, k = 0;
 		s16 ret;
@@ -515,7 +515,7 @@ void Modem::at_process()
 		report(Result::Ok);
 	}
 	while (!conf_ && get_chars(&c, 1) == 1) {
-		bool echo = sregs_[SREG_ECHO] != 0;
+		bool echo = sregs_[SREG_ECHO] != 0 && !pp_on();
 		char bs = static_cast<char>(sregs_[SREG_BS_CHAR]);
 		char raw = c;
 
@@ -1823,6 +1823,9 @@ s16 Modem::at_FCLASS(char *p, s16 *len)
 		*len = 8;
 		return 0;
 	}
+	/* (a new class ends the packet protocol, T.32 8.5.1.1) */
+	if (q[0] == '=')
+		pp_off();
 	if (q[0] == '=' && q[1] == '2' && has_fax2()) {
 		bool c20 = q[2] == '.' && q[3] == '0';
 		*len = c20 ? 11 : 9;
@@ -1880,6 +1883,7 @@ s16 Modem::at_CLS(char *p, s16 *len)
 	      (q[1] == '2' && has_fax2())))
 		return -1;
 	*len = 6;
+	pp_off();
 	if (q[1] == '2') {
 		if (set_mode(MODEM_MODE_FAX))
 			return -1;

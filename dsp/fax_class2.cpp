@@ -224,8 +224,9 @@ struct Fax2 {
 };
 
 /* the page as octets for the DTE: MH with an RTC, the first bit of an
-   octet its top one if msb, a <DLE> doubled if dle */
-std::string page_octets(const T4Page &page, bool msb, bool dle)
+   octet its top one if msb, a <DLE> doubled if dle; with the packet
+   protocol (pp, T.32 9.6) <SOH> as <DLE>A and <ETB> as <DLE>W */
+std::string page_octets(const T4Page &page, bool msb, bool dle, bool pp = false)
 {
 	T4Bits b;
 	std::string d;
@@ -244,6 +245,11 @@ std::string page_octets(const T4Page &page, bool msb, bool dle)
 		}
 		if (dle && c == static_cast<u8>(DLE))
 			d += DLE;
+		if (pp && (c == 0x01 || c == 0x17)) {
+			d += DLE;
+			d += c == 0x01 ? 'A' : 'W';
+			continue;
+		}
 		d += static_cast<char>(c);
 	}
 	b.release();
@@ -558,7 +564,7 @@ int Fax2::dte_decode(const struct t30_status &st)
    shielded; +FPS, +FET, OK */
 void Fax2::deliver(RxItem &it)
 {
-	std::string d = page_octets(it.page, set.bo & 1, true);
+	std::string d = page_octets(it.page, set.bo & 1, true, set.pp != 0);
 	char line[64];
 
 	d += DLE;
@@ -1196,6 +1202,7 @@ int FAX2_command(void *obj, unsigned cmd, unsigned param,
 	f->set.nr = s->nr;
 	f->set.wd = s->wd;
 	std::copy(s->ffc, s->ffc + 4, f->set.ffc);
+	f->set.pp = s->pp;
 	t30_set_nsf(f->t30, s->ns, static_cast<s16>(
 			    s->ns_len > T30_NSF_MAX ? T30_NSF_MAX : s->ns_len));
 	switch (cmd) {

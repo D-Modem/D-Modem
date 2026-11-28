@@ -1219,11 +1219,63 @@ TEST(Core, VoiceEvents)
 }
 
 /* two modems back to back */
+/* a DTE's packet receiver (T.32 9.3, Table 30): on, its state (0
+   waiting for the length octet, 1 receiving the body), the length and
+   the body so far; the packets received, the <NAK>s sent, and the
+   packet (counted from 0) that loses its sixth octet once (-1: none) */
+struct PpDte {
+	bool on = false;
+	int state = 0;
+	size_t len = 0;
+	std::string body;
+	int packets = 0, naks = 0, drop = -1;
+	bool dropped = false;
+
+	/* the DCE m's octets out: the packets' bodies (and single <DC1>,
+	   <DC3> and <CAN>) onto got, <ACK> or <NAK> to m */
+	void rx(Modem *m, const std::string &out, std::string *got) {
+		const char ack = 0x06, nak = 0x15;
+		for (char c : out) {
+			unsigned char u = (unsigned char)c;
+			if (state == 0) {
+				if (u == 0x11 || u == 0x13 || u == 0x18) {
+					*got += c;
+				} else if (u != 0xff) {
+					len = u;
+					body.clear();
+					state = 1;
+					m->dte_input(&ack, 1);
+				}
+				continue;
+			}
+			if (u == 0x17 || u == 0x01) {
+				if (body.size() == len) {
+					*got += body;
+					packets++;
+					m->dte_input(&ack, 1);
+					state = u == 0x17 ? 0 : 1;
+				} else {
+					naks++;
+					m->dte_input(&nak, 1);
+				}
+				body.clear();
+				continue;
+			}
+			if (packets == drop && !dropped && body.size() == 5) {
+				dropped = true;
+				continue;
+			}
+			body += c;
+		}
+	}
+};
+
 struct Pair {
 	Line la, lb;
 	Modem *a, *b;
 	std::vector<int16_t> ia, ib, oa, ob;
 	std::string got_a, got_b;       /* what each DTE received */
+	PpDte pp_a, pp_b;               /* their packet receivers */
 	static const int BLOCK = 160;
 	/* two modems, ATE0X3 and the modulation command ms; the
 	   program's speakers sa and sb (NULL: none) */
@@ -1272,10 +1324,17 @@ struct Pair {
 		now += BLOCK / 8;
 		a->poll();
 		b->poll();
-		got_a += la.out;
-		got_b += lb.out;
+		std::string oa_ = la.out, ob_ = lb.out;
 		la.out.clear();
 		lb.out.clear();
+		if (pp_a.on)
+			pp_a.rx(a, oa_, &got_a);
+		else
+			got_a += oa_;
+		if (pp_b.on)
+			pp_b.rx(b, ob_, &got_b);
+		else
+			got_b += ob_;
 	}
 	/* steps until cond or ms; cond's value */
 	bool run_until(bool (*cond)(Pair &), int ms) {
@@ -2104,6 +2163,12 @@ static dsp::T4Page fax2_decode(const std::string &got, bool msb, bool fine,
 		if (got[k] == '\x10') {
 			if (got[++k] == '\x03')
 				break;
+			/* (the packet protocol's <DLE>A and <DLE>W, T.32
+			   9.6) */
+			if (got[k] == 'A' || got[k] == 'W') {
+				d += got[k] == 'A' ? '\x01' : '\x17';
+				continue;
+			}
 		}
 		d += got[k];
 	}
@@ -2433,9 +2498,11 @@ struct Fax2One {
 /* one class 2.0 page from A to B: A's and B's command lines first
    (a, b: +FIS and the like), then A's +FDT and the DTE data d (with its
    <DLE> codes); B's +FDR; the results in r (B's page width pels
-   wide) */
+   wide).  pp: the DTEs' packet receivers on before a and b (bit 0 A's,
+   bit 1 B's), pp_drop: the packet of B's that loses an octet once */
 static void fax2_one(const std::string &a, const std::string &b,
-		     const std::string &d, int width, Fax2One *r)
+		     const std::string &d, int width, Fax2One *r,
+		     int pp = 0, int pp_drop = -1, PpDte *pp_out = nullptr)
 {
 	Pair p("");
 	auto until = [&p](auto cond, int ms) {
@@ -2454,9 +2521,18 @@ static void fax2_one(const std::string &a, const std::string &b,
 	};
 	type(p.a, "AT+FCLASS=2.0;+FNR=1,1,1,0\r");
 	type(p.b, "AT+FCLASS=2.0;+FNR=1,1,1,0\r");
+	if (pp) {
+		p.step();
+		p.pp_a.on = pp & 1;
+		p.pp_b.on = (pp & 2) != 0;
+		p.pp_b.drop = pp_drop;
+	}
 	type(p.a, a + "\r");
 	type(p.b, b + "\r");
 	p.step();
+	/* (packets take a step for each <ACK>) */
+	for (int t = 0; pp && t < 1000 && (p.got_a.size() < 12 || p.got_b.size() < 12); t += 20)
+		p.step();
 	EXPECT_EQ(p.got_a, "\r\nOK\r\n\r\nOK\r\n") << a;
 	EXPECT_EQ(p.got_b, "\r\nOK\r\n\r\nOK\r\n") << b;
 	p.got_a.clear();
@@ -2499,6 +2575,8 @@ static void fax2_one(const std::string &a, const std::string &b,
 	r->got_a = p.got_a;
 	r->got_b = p.got_b;
 	r->rx = fax2_decode(p.got_b, false, true, width);
+	if (pp_out)
+		*pp_out = p.pp_b;
 }
 
 /* T.32 Table 21's wd: B4 and A3 sessions (+FIS wd 1 and 2), the
@@ -2722,6 +2800,35 @@ TEST(Core, Fax2ProcedureInterrupt)
 		ASSERT_TRUE(until([&] { return has(p.got_b, "OK\r\n"); }, 20000))
 			<< tag << " B [" << p.got_b << "]";
 		EXPECT_EQ(p.got_b, "+FHS:00\r\n\r\nOK\r\n") << tag;
+	}
+}
+
+/* T.32 clause 9: +FPP=1 on both modems.  Each DTE receives the result
+   codes and B's page in packets, and acknowledges them (Table 30).
+   B's page has <SOH> and <ETB> octets as <DLE>A and <DLE>W (9.6).  A
+   packet of B's that loses an octet gets a <NAK>, and B's modem sends
+   it again: the page arrives whole */
+TEST(Core, Fax2PacketProtocol)
+{
+	dsp::T4Page pg = fax2_page(400, 3);
+	std::string d = fax2_dte_data(pg, false);
+	for (int drop = -1; drop <= 15; drop += 16) {
+		Fax2One r;
+		PpDte ppb;
+		fax2_one("AT+FPP=1", "AT+FPP=1", d, T4_WIDTH, &r, 3, drop, &ppb);
+		std::string tag = "drop " + std::to_string(drop);
+		ASSERT_EQ(r.rx.rows, pg.rows) << tag << " B [" << r.got_b << "]";
+		EXPECT_EQ(r.rx.bits, pg.bits) << tag;
+		EXPECT_NE(r.got_b.find("+FET:2"), std::string::npos) << tag;
+		EXPECT_GT(ppb.packets, 15) << tag;
+		EXPECT_EQ(ppb.naks, drop < 0 ? 0 : 1) << tag;
+		/* (the page's <SOH> and <ETB> octets shielded) */
+		size_t c = r.got_b.find("CONNECT");
+		ASSERT_NE(c, std::string::npos) << tag;
+		EXPECT_TRUE(r.got_b.find("\x10" "A", c) != std::string::npos ||
+			    r.got_b.find("\x10" "W", c) != std::string::npos) << tag;
+		EXPECT_EQ(r.got_b.find('\x01', c), std::string::npos) << tag;
+		EXPECT_EQ(r.got_b.find('\x17', c), std::string::npos) << tag;
 	}
 }
 
