@@ -45,6 +45,13 @@ can then refine it.
 - **Generic templates (6.2):** templates 0 to 3, with 16, 13, 10 or 10
   pels. Adaptive (AT) pels can move. Typical prediction (TPGD) codes a
   row that is the same as the row above it with one decision.
+- **Extended template (Amendment 2, 2003; 2018 edition):** with
+  EXTTEMPLATE 1 (bit 4 of the generic region flags) and template 0, the
+  template has 4 fixed pels and 12 AT pels (A1 to A12). The AT flags
+  field then has 24 octets. (The text of the Recommendation says "a
+  32-byte field", but it gives only bytes 0 to 23. The conformance data
+  of Annex K has 24 octets.) Only generic region segments use it.
+  Profile 0x00000008 requires it.
 - **Refinement templates (6.3):** pels of the reference bitmap and of
   the new bitmap. Typical prediction (TPGR) is an option.
 - **MMR (T.6):** for generic regions and for the collective bitmap of a
@@ -83,7 +90,7 @@ after each stripe.
 |---|---|
 | Decoder (`dsp/jbig2.cpp`) | All the segment types of the table above. All the region coders (generic, refinement, text, symbol dictionary with refinement and aggregation, pattern dictionary, halftone), the standard and custom Huffman tables, the export flags of dictionaries, the combination operators, and pages of unknown height in stripes. The three organisations. Each call to `Jbig2Decoder::decode()` can give more segments, so a shared dictionary can come first. The decoder keeps the symbol instances of the text regions, for T.44 colour tags. Limits: 64 Mpel a bitmap, 1048576 symbols, 4194304 symbol instances. |
 | Encoder | One page. The connected parts of the page are its symbols. Parts that are the same are one symbol. The dictionary is in the sequence of height, then width. Each stripe is a text region, or (`text` 0) a generic region. Huffman (profiles 1 and 2: standard tables, MMR collective bitmaps) or arithmetic (profile 3: generic template 2). Two stripes by default. A file (sequential) or embedded segments. `jbig2_encode_dict()` makes a dictionary of the symbols that are in two or more pages, and `jbig2_encode()` then refers to it. As options: lossy symbol coding, refinement, and halftone regions. Refer to "The encoder options" below. |
-| Not implemented | The colour extension of the 2018 edition |
+| Not implemented | The colour extension (Amendment 3, 2011; 2018 edition) |
 
 ## The encoder options
 
@@ -231,8 +238,62 @@ The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
   cell, and the page outside the area does not change. Areas that go
   past the page are clipped (`Jbig2.Halftone`).
 
+- The extended generic template, against template 0 with the same
+  pels (`Jbig2.ExtendedTemplate`).
+- Streams of the sample software of Annex K: export runs that are not
+  valid, and a text region with no referred-to dictionary
+  (`Jbig2.SampleSoftwareFaults`).
+
 The encoder output also decodes with jbig2dec 0.20 (a check outside the
 tests), with the exception that "Decoders outside D-Modem" gives.
+
+## The conformance data of Annex K
+
+The 2018 edition has conformance data (Annex K): 10 code streams and
+the bitmaps that they must decode to. ITU does not permit us to copy
+them into the repository. Thus, the tests do not use them. This table
+gives the result of a check outside the tests (2026-11).
+
+| Stream | Item | Result |
+|---|---|---|
+| F01_200_TT9 | Generic region, MMR | Exact |
+| F01_200_TT10 | Generic region, arithmetic | Exact |
+| codeStreamTest1_TT3 | Arithmetic coding | Exact |
+| codeStreamTest1_TT4 | Generic region, template 1 | Exact |
+| codeStreamTest1_TT7 | Extended generic template | Exact |
+| codeStreamTest1_TT1 | Pages, Huffman coding | Does not decode |
+| codeStreamTest1_TT2 | Huffman coding | Does not decode |
+| codeStreamTest1_TT5 | Symbol dictionary refinement | Does not decode |
+| codeStreamTest2_TT6 | Text region refinement | Does not decode |
+| codeStreamTest3_TT8 | Colour text region | Not implemented |
+
+The streams come from the sample software of Annex K. That software
+does not follow the Recommendation in these items:
+
+- The arithmetic symbol dictionaries export two runs of 0 only. The
+  runs must add up to all the symbols (6.5.10). jbig2dec 0.20 reads
+  4294967285 symbols from a dictionary of 3 symbols.
+- The text regions do not refer to their symbol dictionaries (7.2.5).
+- The Huffman symbol dictionaries code each symbol with its own MMR
+  data. 6.5.9 requires one collective bitmap for each height class.
+- A text region with refinement does not code CURT (IAIT) when
+  SBSTRIPS is more than 1. 6.4.5 requires it.
+- The refinement dictionary of TT5 does not refer to the dictionary
+  that has its reference symbols.
+
+The sample decoder has the same faults, so the streams decode with it.
+The decoder of D-Modem accepts the first two faults, because they do not
+make a valid stream ambiguous:
+
+- If the export runs are not valid, the dictionary exports all its
+  symbols.
+- If a text region refers to no segments and does not decode, the
+  decoder decodes it again with the symbol dictionaries that came
+  before it (of its page or of no page).
+
+The decoder does not accept the other three faults. To accept them,
+it would have to guess, and a guess can change the decoding of a valid
+stream. jbig2dec 0.20 decodes none of the 8 small streams correctly.
 
 ## Corrections (2026-11)
 
@@ -255,3 +316,11 @@ correction.
 | The decoder decoded the SLTP decisions of TPGR with context 0x0010 (template 0) or 0x0008 (template 1). Those contexts are not the contexts of Figures 14 and 15. A refinement region with TPGR from a different encoder did not decode correctly. | The decoder uses 0x0100 and 0x0080. The encoder now uses TPGR in the refinement regions of `refine` 2. |
 
 The test `Jbig2.RefinementTpgrContext` checks this correction.
+
+| Error | Correction |
+|---|---|
+| The decoder did not read the extended generic template (EXTTEMPLATE) of Amendment 2. A generic region with it did not decode. | The decoder reads the 12 AT pels and uses the extended template. |
+| The decoder stopped at the streams of the Annex K sample software: export runs that are not valid, and text regions with no referred-to dictionary. | The decoder accepts these two faults. Refer to "The conformance data of Annex K". |
+
+The tests `Jbig2.ExtendedTemplate` and `Jbig2.SampleSoftwareFaults`
+check these corrections.
