@@ -113,6 +113,10 @@ const struct t30_hdx_ops *t30_v34(void);
 /* t30_config's modems */
 enum { T30_MODEM_V27 = 1, T30_MODEM_V29 = 2, T30_MODEM_V17 = 4 };
 
+/* the longest FIF of a non-standard frame that we send or keep (T.32
+   8.5.1.6) */
+#define T30_NSF_MAX     90
+
 struct t30_config {
 	s16 sending;            /* calls and sends; else answers and
 				   receives */
@@ -169,6 +173,12 @@ struct t30_config {
 	/* the ones we take (T.32 +FAP): bits 49, 47 and 50 of our DIS and
 	   DTC; received, in t30_status */
 	s16 take_sub, take_sep, take_pwd;
+	/* T.30 5.3.6.2.4, T.32 +FNS: the FIF of a non-standard frame
+	   (the T.35 country code first, T30_NSF_MAX octets at most): NSF
+	   with our DIS, NSC with our DTC, NSS with our DCS (nsf_len 0:
+	   none) */
+	const unsigned char *nsf;
+	s16 nsf_len;
 	/* V.34 half-duplex (T.30 Annex F) offered by V.8, with ECM only
 	   (NULL: none; not on T.38): ANSam for CED, CM for CNG; a remote
 	   without it gets V.21 and the fax modulations */
@@ -236,6 +246,11 @@ struct t30_status {
 	/* received (if we take them, t30_config's take_*): SUB, SEP, and
 	   PWD or SID, in reading order ("": none) */
 	char remote_sub[21], remote_sep[21], remote_pwd[21];
+	/* the last NSF, NSS and NSC received: their FIF in the order
+	   received (len 0: none) */
+	unsigned char remote_nsf[T30_NSF_MAX], remote_nss[T30_NSF_MAX],
+		remote_nsc[T30_NSF_MAX];
+	s16 remote_nsf_len, remote_nss_len, remote_nsc_len;
 	s16 sending;            /* it sends now (a poller receives, the
 				   polled sends) */
 	s16 v34;                /* on V.34 half-duplex (bps its rate) */
@@ -271,6 +286,9 @@ s16 t30_poll(T30 *t);
    of T30_WAIT_DCS): fine resolution, the fastest rate, error correction
    mode */
 void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm);
+/* host: the FIF of our next NSF, NSC or NSS (len octets at d, cut to
+   T30_NSF_MAX; 0: none), as t30_config's nsf; the machine keeps a copy */
+void t30_set_nsf(T30 *t, const unsigned char *d, s16 len);
 /* the line becomes T.38 (on; its packets to t38_tx, max_data octets
    of data in one, 0: 300) or the audio again: what was going out starts
    over on it, the receivers go on there */

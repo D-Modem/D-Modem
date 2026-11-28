@@ -112,6 +112,8 @@ struct RxItem {
 	unsigned params[8];
 	char ident[21];
 	char sub[21], pwd[21];          /* SUB and SID with the DCS */
+	unsigned char nss[T30_NSF_MAX]; /* the NSS with it */
+	s16 nss_len;
 	T4Page page;
 	s16 post;               /* the command after the page, -1 not yet */
 };
@@ -195,6 +197,7 @@ struct Fax2 {
 	void info(const char *c20, const char *c2, const unsigned *v);
 	void ident(const char *c20, const char *c2, const char *id);
 	void addr(const char *c20, const char *s);
+	void nsf(const char *c20, const unsigned char *d, s16 len);
 	int hangup_code(const struct t30_status &st) const;
 	void hangup_line(const struct t30_status &st);
 	void end_command(const struct t30_status &st);
@@ -296,6 +299,23 @@ void Fax2::addr(const char *c20, const char *s)
 {
 	if (set.cls == 20 && s && *s)
 		text(std::string("+") + c20 + ":\"" + s + "\"");
+}
+
+/* +FNF:, +FNS: or +FNC: and the frame's FIF in hex, the octets apart
+   (T.32 8.4.2.4; class 2.0, as +FNR's nsr says; none for none) */
+void Fax2::nsf(const char *c20, const unsigned char *d, s16 len)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	if (set.cls != 20 || !(set.nr & 8) || len <= 0)
+		return;
+	std::string t = std::string("+") + c20 + ":";
+	for (s16 k = 0; k < len; k++) {
+		if (k)
+			t += ' ';
+		t += hex[d[k] >> 4];
+		t += hex[d[k] & 15];
+	}
+	text(t);
 }
 
 /* the session as +FCS has it (MH, any length, the rows' fill ours) */
@@ -467,13 +487,17 @@ void Fax2::step(const struct t30_status &st)
 					  st.remote_ecm ? 2u : 0u, 0, 0 };
 			text(std::string("+") + name("FCO", "FCON"));
 			if (caller) {
+				/* T.32 Table 13: NSF, CSI, DIS */
+				nsf("FNF", st.remote_nsf, st.remote_nsf_len);
 				ident("FCI", "FCSI", st.remote_ident);
 				info("FIS", "FDIS", v);
 				if (st.remote_poll)
 					text(std::string("+") +
 					     name("FPO", "FPOLL"));
 			} else {
-				/* T.32 Table 12: PWD, SEP, CIG, DTC */
+				/* T.32 Table 12: NSC, PWD, SEP, CIG,
+				   DTC */
+				nsf("FNC", st.remote_nsc, st.remote_nsc_len);
 				addr("FPW", st.remote_pwd);
 				addr("FPA", st.remote_sep);
 				ident("FPI", "FCIG", st.remote_ident);
@@ -484,7 +508,8 @@ void Fax2::step(const struct t30_status &st)
 		} else if (!caller && !rx.empty() && rx.front().session) {
 			RxItem &it = rx.front();
 			text(std::string("+") + name("FCO", "FCON"));
-			/* T.32 Table 12: PWD, SUB, TSI, DCS */
+			/* T.32 Table 12: NSS, PWD, SUB, TSI, DCS */
+			nsf("FNS", it.nss, it.nss_len);
 			addr("FPW", it.pwd);
 			addr("FSA", it.sub);
 			ident("FTI", "FTSI", it.ident);
@@ -554,6 +579,8 @@ void Fax2::step(const struct t30_status &st)
 		while (!rx.empty() && rx.front().session) {
 			/* (a poller hears the sender's TSI here first) */
 			if (!ident_told) {
+				nsf("FNS", rx.front().nss,
+				    rx.front().nss_len);
 				ident("FTI", "FTSI", rx.front().ident);
 				ident_told = true;
 			}
@@ -850,6 +877,8 @@ void event(void *ctx, s16 ev, s16 arg)
 			std::memcpy(it.ident, st.remote_ident, sizeof(it.ident));
 			std::memcpy(it.sub, st.remote_sub, sizeof(it.sub));
 			std::memcpy(it.pwd, st.remote_pwd, sizeof(it.pwd));
+			std::memcpy(it.nss, st.remote_nss, sizeof(it.nss));
+			it.nss_len = st.remote_nss_len;
 			it.post = -1;
 			std::memcpy(f->session, it.params, sizeof(f->session));
 			f->session_set = true;
@@ -925,6 +954,9 @@ void *FAX2_create(struct modem *m, unsigned caller, unsigned srate,
 	c.take_sub = static_cast<s16>(s->ap[0] != 0);
 	c.take_sep = static_cast<s16>(s->ap[1] != 0);
 	c.take_pwd = static_cast<s16>(s->ap[2] != 0);
+	c.nsf = s->ns;
+	c.nsf_len = static_cast<s16>(s->ns_len > T30_NSF_MAX ? T30_NSF_MAX :
+				     s->ns_len);
 	/* +FIS's br above 5 (and ECM): V.34 half-duplex offered (T.30
 	   Annex F); V.8 then says whether we send or poll (+FSP) */
 	c.v34 = s->br > 5 && s->ec ? t30_v34() : nullptr;
@@ -1030,6 +1062,8 @@ int FAX2_command(void *obj, unsigned cmd, unsigned param,
 	f->set.ec = s->ec;
 	f->set.bo = s->bo;
 	f->set.nr = s->nr;
+	t30_set_nsf(f->t30, s->ns, static_cast<s16>(
+			    s->ns_len > T30_NSF_MAX ? T30_NSF_MAX : s->ns_len));
 	switch (cmd) {
 	case FAX2_CMD_FDT:
 		if (!st.sending || f->have_ready)

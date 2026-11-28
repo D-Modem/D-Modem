@@ -175,6 +175,10 @@ struct fax2_settings {
 	unsigned ap[3];         /* +FAP: SUB, SEP and PWD taken (DIS and
 				   DTC bits 49, 47, 50) and reported (+FSA:,
 				   +FPA:, +FPW:) */
+	/* +FNS (T.32 8.5.1.6): the FIF of our NSF, NSC or NSS (90 octets
+	   at most; ns_len 0: none) */
+	unsigned char ns[90];
+	unsigned ns_len;
 	unsigned sp;            /* +FSP: calling, we poll (V.8 says so) */
 	unsigned zb;            /* class 6, ZyXEL's #B: 1, receiving, the
 				   DTE's DC2 for the parameters and each

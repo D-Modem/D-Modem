@@ -1160,6 +1160,7 @@ private:
 	   (+FNR, +FIE and the like), by name */
 	std::string f2_ident_, f2_pi_, f2_sa_, f2_pa_, f2_pw_;
 	u32 f2_ap_[3] = {};
+	std::string f2_ns_;             /* +FNS: the octets */
 	u32 f2_cc_[8] = {}, f2_is_[8] = {}, f2_cs_[8] = {};
 	u32 f2_bo_ = 0, f2_cr_ = 1, f2_ps_ = 1, f2_lp_ = 0, f2_sp_ = 0;
 	/* text telephones: the pumps' settings (MDMPRM_TEXT), +MV18S's

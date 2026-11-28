@@ -108,6 +108,7 @@ machine disconnects (5.4.2).
 | ECM | 256-frame blocks, 64 or 256 octets, PPR, CTC after four PPRs, RNR and RR |
 | T.38 | The same procedure on IFP packets |
 | Addresses | SUB and SID with the DCS, SEP and PWD with the DTC. The machine sends them only if the DIS bits 49, 47 and 50 are set. It sets those bits for the frames that it accepts. |
+| Non-standard frames | NSF with the DIS, NSC with the DTC, NSS with the DCS, if the host gives a FIF (90 octets at most). The machine keeps the last received NSF, NSS and NSC for the host. |
 | Long messages | A message that is still on the line when T2 or T4 ends gets its time: the preamble and 3.45 s (3 s + 15 %) of frames (5.3.1). |
 | Not implemented | The T3 operator alert |
 

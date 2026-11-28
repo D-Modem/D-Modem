@@ -4105,6 +4105,26 @@ These commands are in \std{Class 2.0} only.
 \end{results}
 \end{command}
 
+\begin{command}{plusFNS}{+FNS}{Non-Standard Frame}
+The data (FIF) of the non-standard frame that the modem sends: NSF with
+the DIS, NSC with the DTC and NSS with the DCS.  The first octet is the
+T.35 country code.  Each command adds its octets to the data.  The
+modem ignores the spaces.  \cmdl[plusFNS]{+FNS=""} makes the data
+empty.  When the fourth value of \cmdr{+FNR} is 1, the modem reports
+the non-standard frames that it receives: \cmdr{+FNF:}, \cmdr{+FNC:} or
+\cmdr{+FNS:} and the octets in hexadecimal, before the identity.  This
+command is in \std{Class 2.0} only.
+\begin{syntax}
+\item +FNS="\p{hex}", for example \cmdl[plusFNS]{AT+FNS="B5 00 01"}
+\item +FNS? (give the octets in quotes)
+\item +FNS=? (give \cmd{(90)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For more than 90 octets, or a character that is not a hexadecimal digit.}
+\end{results}
+\end{command}
+
 \begin{command}{plusFLP}{+FLP, +FSP}{Document to Poll, Request to Poll}
 \begin{itemize}
 \item \cmdl[plusFLP]{+FLP=1} (\cmdr{+FSPL} in \std{Class 2}): this modem

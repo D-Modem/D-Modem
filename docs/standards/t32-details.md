@@ -66,6 +66,7 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | `+FEA` | 0 | 0, 1 | EOL alignment of received data |
 | `+FSA`, `+FPA`, `+FPW` | Empty | 20 characters | The subaddress (SUB), the selective polling address (SEP) and the password (SID, PWD) to send |
 | `+FAP` | 0,0,0 | 0, 1 each | Accept and report SUB, SEP and PWD |
+| `+FNS` | Empty | 90 octets | The FIF of the NSF, NSC or NSS to send, in hexadecimal. Each command adds to it. `""` empties it. |
 | `+FBU`, `+FND`, `+FFC`, `+FRQ` | 0 | See Appendix I | Other optional services |
 
 ## T.32 in D-Modem
@@ -82,10 +83,12 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 | Polling | `+FLP` and `+FSP`. Selective polling with `+FPA` and `+FAP`. |
 | Addresses | The modem sends SUB, SEP and SID or PWD only if the remote accepts them. With `+FAP`, it reports `+FPW:`, `+FSA:` and `+FPA:` before `+FTI:` or `+FPI:` (Table 12). Class 2.0 only. |
 | V.34 and T.38 | V.34 half-duplex for a `+FIS` rate above 5 with ECM. T.38 at all points of the call. |
-| Not implemented | Non-standard frames (`+FNS`), procedure interrupts, the packet protocol, format conversion (`+FFC` 0 only) |
+| Non-standard frames | `+FNS` goes in the NSF with the DIS, the NSC with the DTC and the NSS with the DCS. With nsr of `+FNR`, the modem reports `+FNF:`, `+FNC:` and `+FNS:` first (Tables 12 and 13). Class 2.0 only. |
+| Not implemented | Procedure interrupts, the packet protocol, format conversion (`+FFC` 0 only) |
 
 The tests `Classes/CoreFax2.*`, `Core.Fax2Abort`, `Core.Fax2Poll`,
-`Core.Fax2PollV34` and `Core.Fax2SelectivePollAndSubaddress` (`core/test/core_test.cpp`) send fax calls between
+`Core.Fax2PollV34`, `Core.Fax2SelectivePollAndSubaddress` and
+`Core.Fax2NonStandardFrames` (`core/test/core_test.cpp`) send fax calls between
 two D-Modem modems in Class 2 and Class 2.0.
 
 ## Corrections (2026-11)

@@ -924,6 +924,37 @@ TEST(T30Addr, SendsSubaddressAndPassword)
 		}
 }
 
+/* T.30 5.3.6.2.4, 5.3.6.2.5: the receiver's NSF with its DIS and the
+   sender's NSS (40 octets) with its DCS, their FIF in the other's
+   status as sent */
+TEST(T30Nsf, SendsNsfAndNss)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	static const unsigned char nsf[] = { 0xb5, 0x00, 0x01, 'D', 'M' };
+	unsigned char nss[40];
+	for (size_t k = 0; k < sizeof(nss); k++)
+		nss[k] = static_cast<unsigned char>(k * 7 + 3);
+	ASSERT_TRUE(write_test_doc(in, true));
+	for (int ecm = 0; ecm < 2; ecm++) {
+		struct t30_status sa = {}, sb = {};
+		wide_call(in, out, 0, 0, ecm, 0, &sa, &sb, [&](struct t30_config &c, bool tx) {
+			c.nsf = tx ? nss : nsf;
+			c.nsf_len = static_cast<s16>(tx ? sizeof(nss) : sizeof(nsf));
+		});
+		EXPECT_EQ(sa.result, T30_OK) << "ecm " << ecm;
+		EXPECT_EQ(sb.result, T30_OK) << "ecm " << ecm;
+		EXPECT_EQ(std::string(sa.remote_nsf, sa.remote_nsf + sa.remote_nsf_len),
+			  std::string(nsf, nsf + sizeof(nsf)));
+		EXPECT_EQ(std::string(sb.remote_nss, sb.remote_nss + sb.remote_nss_len),
+			  std::string(nss, nss + sizeof(nss)));
+		EXPECT_EQ(sb.remote_nsf_len, 0);
+		EXPECT_EQ(sa.remote_nss_len, 0);
+		EXPECT_STREQ(sb.remote_ident, "+1 555 0100");
+		EXPECT_STREQ(sa.remote_ident, "+1 555 0199");
+		EXPECT_TRUE(same_pages(in, out)) << "ecm " << ecm;
+	}
+}
+
 /* 5.4.3.1/T.30, T5: an ECM receiver that answers RNR again and again
    ($DSP_T30_RNR) gets the sender's RR each time for 60 s from the first
    RNR, then DCN; the times at which the sender saw the first RNR and

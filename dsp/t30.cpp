@@ -67,7 +67,7 @@ namespace dsp {
    (DTC and CIG have it set: they are DIS and CSI but for that bit) */
 enum {
 	FCF_DIS = 0x80, FCF_CSI = 0x40, FCF_NSF = 0x20, FCF_DTC = 0x81,
-	FCF_CIG = 0x41,
+	FCF_CIG = 0x41, FCF_NSC = 0x21,
 	/* (the bits in the order they go, the first one the highest; the
 	   lowest the X bit, where it has one) */
 	FCF_SUB = 0xc2, FCF_SID = 0xa2,         /* with the DCS */
@@ -92,8 +92,9 @@ enum {
 #define HDLC_CTRL       0x03
 #define HDLC_FINAL      0x10
 
-#define MAX_FRAMES      4
-#define FRAME_MAX       64      /* our frames; received ones may be longer */
+#define MAX_FRAMES      6       /* NSS, TSI, SUB, SID and DCS */
+#define FRAME_MAX       96      /* our frames (an NSF of T30_NSF_MAX);
+				   received ones may be longer */
 #define RX_FRAME_MAX    260
 
 /* the timers (T.30 5.4.3) */
@@ -252,6 +253,10 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 					   DIS and DCS bit 26) */
 	char remote_ident[21];
 	char remote_sub[21], remote_sep[21], remote_pwd[21];
+	unsigned char remote_nsf[T30_NSF_MAX], remote_nss[T30_NSF_MAX],
+		remote_nsc[T30_NSF_MAX];
+	s16 remote_nsf_len, remote_nss_len, remote_nsc_len;
+	unsigned char nsf_buf[T30_NSF_MAX];     /* cfg.nsf's copy */
 
 	/* sending */
 	T4Page page, next;
@@ -387,6 +392,9 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	void send_dis();
 	void send_dtc();
 	void send_dis_dtc(s16 dtc);
+	void add_nsf(s16 fcf);
+	void keep_nsf(unsigned char *buf, s16 *n, const unsigned char *d,
+		      s16 len);
 	void got_dis();
 	void start_page_rx();
 	void page_done();
@@ -668,6 +676,26 @@ void T30::add_frame(s16 fcf, const unsigned char *fif, s16 len)
 	f->len = 3 + len;
 }
 
+/* the configured non-standard frame (cfg.nsf) as fcf: NSF, NSC or
+   NSS (none if it is empty) */
+void T30::add_nsf(s16 fcf)
+{
+	if (cfg.nsf && cfg.nsf_len > 0)
+		add_frame(fcf, cfg.nsf, cfg.nsf_len > T30_NSF_MAX ?
+			  T30_NSF_MAX : cfg.nsf_len);
+}
+
+/* a received non-standard frame's FIF (len octets at d) into buf and
+   *n, T30_NSF_MAX octets at most */
+void T30::keep_nsf(unsigned char *buf, s16 *n, const unsigned char *d,
+		   s16 len)
+{
+	if (len > T30_NSF_MAX)
+		len = T30_NSF_MAX;
+	memcpy(buf, d, static_cast<size_t>(len));
+	*n = len;
+}
+
 /* the HDLC transmitter's next V.21 frame (FCS and flags are its); -1
    after the last */
 s16 T30::hdlc_tx_next(HdlcV21, unsigned char *buf, s16 /* max */)
@@ -863,6 +891,7 @@ void T30::send_dis_dtc(s16 dtc)
 	}
 	fif_log(dtc ? "DTC" : "DIS", fif, len);
 	new_frames();
+	add_nsf(dtc ? FCF_NSC : FCF_NSF);
 	if (dtc) {
 		add_frame(FCF_CIG, id, put_ident(id, cfg.poll_ident ?
 						 cfg.poll_ident : cfg.ident));
@@ -1093,7 +1122,13 @@ void T30::rx_message()
 		s16 raw = msg[k][2];
 		if (msg_len[k] <= 3)
 			continue;
-		if (raw == FCF_PWD || raw == FCF_SEP) {
+		if (raw == FCF_NSF || raw == FCF_NSC || f == FCF_NSS) {
+			keep_nsf(raw == FCF_NSF ? remote_nsf : raw == FCF_NSC ?
+				 remote_nsc : remote_nss,
+				 raw == FCF_NSF ? &remote_nsf_len :
+				 raw == FCF_NSC ? &remote_nsc_len :
+				 &remote_nss_len, msg[k] + 3, msg_len[k] - 3);
+		} else if (raw == FCF_PWD || raw == FCF_SEP) {
 			/* (the DTC's group: no X bit, the whole octet) */
 			if (raw == FCF_SEP && cfg.take_sep)
 				get_ident(remote_sep, msg[k] + 3, msg_len[k] - 3);
@@ -1386,6 +1421,7 @@ void T30::send_dcs()
 		ecm_on ? coding_name() : "");
 	fif_log("DCS", fif, len);
 	new_frames();
+	add_nsf(FCF_NSS);
 	add_frame(FCF_TSI, id, put_ident(id, cfg.ident));
 	/* the subaddress and the sender's password, if the receiver takes
 	   them */
@@ -3504,6 +3540,7 @@ T30 *t30_create(const struct t30_config *cfg)
 	t->srate = cfg->srate ? cfg->srate : 8000;
 	t->t38_last_ind = -1;
 	t->width = T4_WIDTH;
+	t30_set_nsf(t, cfg->nsf, cfg->nsf_len);
 	if (!t->cfg.max_bps)
 		t->cfg.max_bps = 14400;
 	t->result = T30_RUNNING;
@@ -3601,6 +3638,12 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	copy_array(s->remote_sub, t->remote_sub);
 	copy_array(s->remote_sep, t->remote_sep);
 	copy_array(s->remote_pwd, t->remote_pwd);
+	copy_array(s->remote_nsf, t->remote_nsf);
+	copy_array(s->remote_nss, t->remote_nss);
+	copy_array(s->remote_nsc, t->remote_nsc);
+	s->remote_nsf_len = t->remote_nsf_len;
+	s->remote_nss_len = t->remote_nss_len;
+	s->remote_nsc_len = t->remote_nsc_len;
 	s->phase = state_name[t->state];
 	s->waiting = t->state == S_HOST ? t->waiting : T30_WAIT_NONE;
 	s->remote_bps = t->remote_bps;
@@ -3699,6 +3742,19 @@ void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm)
 	t->cfg.fine = fine;
 	t->cfg.max_bps = max_bps ? max_bps : 14400;
 	t->cfg.ecm = ecm;
+}
+
+/* (t30.h) the FIF of our next non-standard frame, a copy */
+void t30_set_nsf(T30 *t, const unsigned char *d, s16 len)
+{
+	if (!d || len < 0)
+		len = 0;
+	if (len > T30_NSF_MAX)
+		len = T30_NSF_MAX;
+	if (len)
+		memcpy(t->nsf_buf, d, static_cast<size_t>(len));
+	t->cfg.nsf = t->nsf_buf;
+	t->cfg.nsf_len = len;
 }
 
 /* (t30.h) the host ends the call: a DCN, unless it is over (or one is

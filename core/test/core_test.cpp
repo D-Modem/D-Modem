@@ -2414,6 +2414,56 @@ TEST(Core, Fax2Poll)
 	EXPECT_EQ(p.got_a, "+FHS:00\r\n\r\nOK\r\n");
 }
 
+/* T.32 8.4.2.4, 8.5.1.6: B's +FNS goes in its NSF (A reports +FNF:
+   before +FCI:), A's in its NSS (B reports +FNS: before +FTI:), with
+   +FNR's nsr; without it, neither report */
+TEST(Core, Fax2NonStandardFrames)
+{
+	auto has = [](const std::string &s, const std::string &x) {
+		return s.find(x) != std::string::npos;
+	};
+	auto type = [](Modem *m, const std::string &l) {
+		m->dte_input(l.data(), l.size());
+	};
+	for (int nsr = 0; nsr < 2; nsr++) {
+		Pair p("");
+		auto until = [&p](auto cond, int ms) {
+			for (int t = 0; t < ms; t += 20) {
+				if (cond())
+					return true;
+				p.step();
+			}
+			return cond();
+		};
+		std::string nr = nsr ? "1,1,1,1" : "1,1,1,0";
+		type(p.a, "AT+FCLASS=2.0;+FNR=" + nr + ";+FLI=\"Caller A\"\r");
+		type(p.a, "AT+FNS=\"00 11 22 33\"\r");
+		type(p.b, "AT+FCLASS=2.0;+FNR=" + nr + ";+FLI=\"B\"\r");
+		type(p.b, "AT+FNS=\"B5 00 01 44 4D\"\r");
+		p.step();
+		EXPECT_EQ(p.got_a, "\r\nOK\r\n\r\nOK\r\n");
+		EXPECT_EQ(p.got_b, "\r\nOK\r\n\r\nOK\r\n");
+		p.got_a.clear();
+		p.got_b.clear();
+		type(p.b, "ATA\r");
+		type(p.a, "ATD\r");
+		ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); }, 30000))
+			<< "A [" << p.got_a << "]";
+		EXPECT_EQ(has(p.got_a, "+FCO\r\n+FNF:B5 00 01 44 4D\r\n"
+			      "+FCI:\"B\"\r\n"), nsr == 1) << p.got_a;
+		EXPECT_EQ(has(p.got_a, "+FNF:"), nsr == 1) << p.got_a;
+		p.got_a.clear();
+		type(p.a, "AT+FDT\r");
+		ASSERT_TRUE(until([&] { return has(p.got_b, "OK\r\n"); }, 20000))
+			<< "B [" << p.got_b << "]";
+		EXPECT_EQ(has(p.got_b, "+FCO\r\n+FNS:00 11 22 33\r\n"
+			      "+FTI:\"Caller A\"\r\n+FCS:"), nsr == 1) << p.got_b;
+		EXPECT_EQ(has(p.got_b, "+FNS:"), nsr == 1) << p.got_b;
+		p.a->hangup_now();
+		p.b->hangup_now();
+	}
+}
+
 /* class 2.0 selective polling (T.32 8.5.1.12, 8.5.1.13): B, polled,
    takes SEP and PWD (+FAP=0,1,1) and its DIS says so; A's +FDR sends
    CIG, SEP and PWD with its DTC; B's ATA reports +FPW: and +FPA: before
@@ -4619,10 +4669,29 @@ TEST(Core, Fax2Parameters)
 	EXPECT_EQ(cmd(m, l, "AT+FPA=\"123456789012345678901\"\r"), "\r\nERROR\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FPW=?\r"), "\r\n(20)(32-127)\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FAP=0,0,0\r"), "\r\nOK\r\n");
+	/* +FNS (8.5.1.6): hex octets, each one appends, "" empties it */
+	EXPECT_EQ(cmd(m, l, "AT+FNS?\r"), "\r\n\"\"\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FNS=?\r"), "\r\n(90)\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FNS=\"B5 00 01\";+FNS=\"d8a2\";+FNS?\r"),
+		  "\r\n\"B5 00 01 D8 A2\"\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FNS=\"B5 0\"\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FNS=\"XY\"\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FNS=\"\";+FNS?\r"), "\r\n\"\"\r\n\r\nOK\r\n");
+	{
+		/* 90 octets at most: 3 lines of 24 and one of 18, then
+		   one more */
+		std::string h = "AT+FNS=\"" + std::string(48, '7') + "\"\r";
+		for (int k = 0; k < 3; k++)
+			EXPECT_EQ(cmd(m, l, h.c_str()), "\r\nOK\r\n");
+		h = "AT+FNS=\"" + std::string(36, '7') + "\"\r";
+		EXPECT_EQ(cmd(m, l, h.c_str()), "\r\nOK\r\n");
+		EXPECT_EQ(cmd(m, l, "AT+FNS=\"00\"\r"), "\r\nERROR\r\n");
+	}
+	EXPECT_EQ(cmd(m, l, "AT+FNS=\"01\"\r"), "\r\nERROR\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FLI=\"123\";+FCC=0,3\r"), "\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FIP\r"), "\r\nOK\r\n");
-	EXPECT_EQ(cmd(m, l, "AT+FCT?;+FNR?;+FAP?;+FSA?\r"),
-		  "\r\n1E\r\n0,0,0,0\r\n0,0,0\r\n\"\"\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+FCT?;+FNR?;+FAP?;+FSA?;+FNS?\r"),
+		  "\r\n1E\r\n0,0,0,0\r\n0,0,0\r\n\"\"\r\n\"\"\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FLI?\r"), "\r\n\"\"\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FCC?\r"), "\r\n1,5,0,2,0,0,0,0\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+FCLASS?\r"), "\r\n2.0\r\n\r\nOK\r\n");

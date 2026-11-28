@@ -1952,7 +1952,8 @@ static const Fax2Param *fax2_param(const std::string &name)
 /* class 2 and 2.0 (T.32): either's names (+FLID or +FLI and the
    like).  +FLI (the identity), +FPI (the polling one, CIG), +FSA, +FPA
    and +FPW (the subaddress, the selective polling address and the
-   password to send), +FAP (the ones we take), +FLP (a
+   password to send), +FAP (the ones we take), +FNS (our non-standard
+   frame), +FLP (a
    document to be polled), +FSP (we poll: +FDR after the DIS), +FCC and
    +FIS (the DCE's capabilities and
    the session's: +FCC sets both), +FCS? (the last session), +FCR, +FBO
@@ -2042,6 +2043,55 @@ s16 Modem::at_fax2(char *p, s16 *len)
 			if (ch < 32 || ch > 126)
 				return -1;
 		sv = id;
+		return 0;
+	}
+	if (name == "FNS") {
+		/* T.32 8.5.1.6: hex octets, the spaces left out; each one
+		   appends, "" empties it; 90 octets at most */
+		static const char hex[] = "0123456789ABCDEF";
+		if (query) {
+			std::string t;
+			for (unsigned char ch : f2_ns_) {
+				if (!t.empty())
+					t += ' ';
+				t += hex[ch >> 4];
+				t += hex[ch & 15];
+			}
+			return show("\"" + t + "\"");
+		}
+		if (range)
+			return show("(90)");
+		if (!set)
+			return -1;
+		std::string x(v, end), add;
+		if (!x.empty() && x[0] == '"') {
+			size_t k = x.find('"', 1);
+			x = x.substr(1, k == std::string::npos ? k : k - 1);
+		}
+		int hi = -1;
+		for (char ch : x) {
+			if (ch == ' ')
+				continue;
+			int d = is_digit(ch) ? ch - '0' :
+				upper(ch) >= 'A' && upper(ch) <= 'F' ?
+				upper(ch) - 'A' + 10 : -1;
+			if (d < 0)
+				return -1;
+			if (hi < 0) {
+				hi = d;
+			} else {
+				add += static_cast<char>(hi << 4 | d);
+				hi = -1;
+			}
+		}
+		if (hi >= 0)
+			return -1;
+		if (add.empty())
+			f2_ns_.clear();
+		else if (f2_ns_.size() + add.size() > 90)
+			return -1;
+		else
+			f2_ns_ += add;
 		return 0;
 	}
 	if (name == "FAP") {
