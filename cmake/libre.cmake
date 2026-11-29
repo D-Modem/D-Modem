@@ -271,6 +271,11 @@ if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET
 		message(FATAL_ERROR "Mac OS X before 10.7: DMODEM_CRYPTO=mbedtls")
 	endif()
 	list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/libre-macosx-legacy.patch)
+	# (Mac OS X 10.0: cmake/libre-macosx-10.0.patch, no
+	# SystemConfiguration framework)
+	if(CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 10.1)
+		list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/libre-macosx-10.0.patch)
+	endif()
 endif()
 # (the classic Mac OS: cmake/libre-macos9.patch, no routing table
 # listing)
@@ -309,7 +314,10 @@ target_link_libraries(libre INTERFACE ${_re_lib} ${_crypto_libs}
 # (Apple's systems: its DNS servers from SystemConfiguration, as libre's
 # own .pc says, src/dns/darwin/srv.c, and resolv.conf's through libresolv's
 # res_ninit(), src/dns/res.c)
-if(APPLE)
+# (Mac OS X 10.0: neither, cmake/libre-macosx-10.0.patch)
+if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET
+		AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 10.1)
+elseif(APPLE)
 	target_link_libraries(libre INTERFACE "-framework SystemConfiguration"
 		"-framework CoreFoundation" resolv)
 endif()
