@@ -149,6 +149,21 @@ refinement, halftone regions and the amendments.
 | `ext_template` | 1 | The arithmetic generic regions use the extended template (Amendment 2) with the nominal AT pels of Table 5. 0 sets GBTEMPLATE 2. |
 | `colour` | The colour of each pel | A coloured page (Amendment 3). Refer to "Coloured pages" below. |
 
+### In T.44 fax pages
+
+T.44 mode 4 (`dsp/t44.cpp`) uses these options for its masks when
+`T44Options::jbig2` (or `mrc_jbig2` of `t30_config`) has them:
+
+| Bit | Options of the JBIG2 encoder |
+|---|---|
+| `T44_JBIG2_MATCH` | `lossy` 1, and `match` from `T44Options::jbig2_match` |
+| `T44_JBIG2_REFINE` | `refine` 1 |
+| `T44_JBIG2_HALFTONE` | `halftone_areas` from `jbig2_find_halftone()` with cells of 4 pels, for each stripe |
+
+The masks use Huffman coding (T.89 profiles 1 and 2) and the shared
+dictionary of the page. Refer to "Lossy JBIG2 masks" in
+[T.44: technical details](t44-details.md).
+
 ### Lossy symbol coding
 
 This method is "pattern matching and substitution". The encoder
@@ -502,9 +517,10 @@ correction.
 | Error | Correction |
 |---|---|
 | The encoder was lossless only. It did not merge symbols that are almost the same, and it did not make refinement or halftone regions. | The options `lossy`, `match`, `refine`, `halftone`, `halftone_areas` and `cell` add these items. |
+| T.44 fax pages used only lossless JBIG2 text. | `T44Options::jbig2` and `mrc_jbig2` of `t30_config` (off by default) add symbol matching, refinement and halftone regions to the mode 4 masks |
 
-The tests `Jbig2.LossySymbols` and `Jbig2.Halftone` check this
-correction.
+The tests `Jbig2.LossySymbols`, `Jbig2.Halftone`, `T44.Mode4LossyJbig2`
+and `T30Colour.SendsMrcPages` check these corrections.
 
 | Error | Correction |
 |---|---|

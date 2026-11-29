@@ -128,6 +128,16 @@ bool t42_to_rgb(const T42Colour &c, const u16 *in, unsigned char *rgb, size_t n)
 bool t42_from_grey(const T42Colour &c, const unsigned char *grey, u16 *out, size_t n);
 bool t42_to_grey(const T42Colour &c, const u16 *in, unsigned char *grey, size_t n);
 
+/* n pels of CIELAB samples of colour c (comps 3, or 1 for L* only) to
+   T.42's default CIELAB octets (D50, the default gamut, 3 octets a pel;
+   a grey pel has a* and b* 0), with the Bradford adaptation from c's
+   illuminant to D50.  Not through sRGB, so colours outside sRGB stay.
+   false (and nothing) when c is not CIELAB or not one that we convert */
+bool t42_to_default_lab(const T42Colour &c, const u16 *in, s16 comps, unsigned char *lab, size_t n);
+/* ... and T.42's default CIELAB octets (3 a pel) to the samples of c
+   (comps of them a pel) */
+bool t42_from_default_lab(const T42Colour &c, const unsigned char *lab, s16 comps, u16 *out, size_t n);
+
 /* img's samples (pix or pix16, for its width, height, comps and colour)
    from sRGB (comps 3) or grey levels (comps 1); false as t42_from_rgb */
 bool t42_image_from_rgb(JpegImage *img, const unsigned char *pix);

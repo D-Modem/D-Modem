@@ -14,7 +14,9 @@
  *                   N-layer page written by hand; mode 4 (Annex B):
  *                   JBIG2 masks with a shared dictionary, colour tags
  *                   (T.45), each colour interpreter, the shared data's
- *                   use and forget, and damaged pages
+ *                   use, forget and scope, lossy JBIG2 masks, and
+ *                   damaged pages; other gamuts and illuminants (OMSgl,
+ *                   OMSi, OMSgy, G3FAX1 and G3FAX2)
  *
  */
 
@@ -1502,4 +1504,465 @@ TEST(T44, Jpeg12Layer)
 		for (int k = 0; k < 3; k++)
 			bad += abs((int)d.pix[i * 3 + k] - teal[k]) > 4;
 	EXPECT_EQ(bad, 0u);
+}
+
+namespace {
+
+/* a CIELAB gamut that is not the default: L* 0 to 100, a* and b* -110
+   to 110 */
+T42Gamut wide_gamut()
+{
+	T42Gamut g;
+	g.offset[0] = 0;
+	g.offset[1] = 128;
+	g.offset[2] = 128;
+	g.range[0] = 100;
+	g.range[1] = 220;
+	g.range[2] = 220;
+	return g;
+}
+
+/* an sRGB colour as 8-bit octets of CIELAB colour c */
+void rgb_in(const T42Colour &c, const unsigned char *rgb, unsigned char *out)
+{
+	u16 v[3];
+	ASSERT_TRUE(t42_from_rgb(c, rgb, v, 1));
+	for (int k = 0; k < 3; k++)
+		out[k] = (unsigned char)v[k];
+}
+
+/* an sRGB colour as the decoder gives it back from T.42's default
+   CIELAB octets */
+void lab_back(const unsigned char *rgb, unsigned char *out)
+{
+	unsigned char lab[3];
+	t42_rgb_to_lab(rgb, lab, 1);
+	t42_lab_to_rgb(lab, out, 1);
+}
+
+/* the first parameter octet of the first MRC id segment of a page, -1
+   if there is none */
+int mrc_param(const Bytes &b, unsigned char id)
+{
+	for (size_t i = 0; i + 8 < b.size(); i++)
+		if (b[i] == 0xff && b[i + 1] == 0xed && !memcmp(&b[i + 4], "MRC", 3) && b[i + 7] == id)
+			return b[i + 8];
+	return -1;
+}
+
+/* the number of APP1 G3FAX n segments (T.4 E.6) in a page */
+size_t g3fax_count(const Bytes &b, unsigned char n)
+{
+	size_t k = 0;
+	for (size_t i = 0; i + 10 < b.size(); i++)
+		k += b[i] == 0xff && b[i + 1] == 0xe1 && !memcmp(&b[i + 4], "G3FAX", 5) && b[i + 9] == n;
+	return k;
+}
+
+} // namespace
+
+/* other gamuts and illuminants (T44Options::gamut and illuminant): the
+   page has an OMSgl and an OMSi after the TN (9.2.2), its JPEG image
+   layers have G3FAX1 and G3FAX2, and its base colours are in the same
+   gamut.  The page comes back almost as close as in the default CIELAB
+   (the wider gamut has larger steps), in each mode, in colour and in
+   grey; text of flat colours (mode 3) comes
+   back exact.  The default gamut and D50 give no OMS segments */
+TEST(T44, OtherGamuts)
+{
+	for (s16 comps : {3, 1}) {
+		std::vector<unsigned char> text;
+		T44Image img = page(comps, 1728, 512, true, &text);
+		for (s16 mode = 1; mode <= 4; mode++) {
+			T44Options def, oth;
+			def.mode = oth.mode = mode;
+			oth.gamut = wide_gamut();
+			oth.illuminant = T42_D65;
+			Bytes bd, bo;
+			t44_encode(img, def, &bd);
+			t44_encode(img, oth, &bo);
+			EXPECT_EQ(mrc_count(bd, 10), 0u);
+			EXPECT_EQ(mrc_count(bd, 11), 0u);
+			EXPECT_EQ(g3fax_count(bd, 1), 0u);
+			EXPECT_EQ(mrc_count(bo, 10), 1u) << mode;
+			EXPECT_EQ(mrc_count(bo, 11), 1u) << mode;
+			EXPECT_GE(g3fax_count(bo, 1), 1u) << mode;
+			EXPECT_EQ(g3fax_count(bo, 1), g3fax_count(bo, 2)) << mode;
+			T44Image dd, dob;
+			ASSERT_EQ(t44_decode(bd.data(), bd.size(), 10000, &dd), 0);
+			ASSERT_EQ(t44_decode(bo.data(), bo.size(), 10000, &dob), 0);
+			ASSERT_EQ(dob.comps, comps);
+			const double qd = psnr(img.pix, dd.pix), qo = psnr(img.pix, dob.pix);
+			printf("%s mode %d: default %.1f dB, wide gamut and D65 %.1f dB\n",
+			       comps == 3 ? "colour" : "grey", mode, qd, qo);
+			EXPECT_GT(qo, qd - 2.5) << mode;
+		}
+	}
+	/* mode 3: text in two flat colours, base colours only */
+	std::vector<unsigned char> text;
+	T44Image img = page(3, 1728, 512, false, &text);
+	T44Options o;
+	o.mode = 3;
+	o.gamut = wide_gamut();
+	o.illuminant = T42_D65;
+	Bytes b;
+	t44_encode(img, o, &b);
+	EXPECT_EQ(g3fax_count(b, 1), 0u);       /* (no JPEG) */
+	T44Image d;
+	ASSERT_EQ(t44_decode(b.data(), b.size(), 10000, &d), 0);
+	size_t bad = 0;
+	for (size_t i = 0; i < text.size(); i++) {
+		unsigned char want[3];
+		lab_back(&img.pix[i * 3], want);
+		for (int c = 0; c < 3; c++)
+			bad += abs((int)d.pix[i * 3 + c] - want[c]) > 3;
+	}
+	EXPECT_EQ(bad, 0u);
+	/* the OMS segments removed: the base colours are other colours */
+	Bytes bn;
+	for (size_t i = 0; i < b.size();) {
+		if (i + 8 < b.size() && b[i] == 0xff && b[i + 1] == 0xed && !memcmp(&b[i + 4], "MRC", 3) &&
+		    (b[i + 7] == 10 || b[i + 7] == 11)) {
+			i += 2 + ((size_t)b[i + 2] << 8 | b[i + 3]);
+			continue;
+		}
+		bn.push_back(b[i++]);
+	}
+	ASSERT_EQ(bn.size(), b.size() - 20 - 12);
+	T44Image dn;
+	ASSERT_EQ(t44_decode(bn.data(), bn.size(), 10000, &dn), 0);
+	EXPECT_GT(pels_apart(d, dn, 8), 1000u);
+}
+
+/* a page with other gamuts as another coder can write it: mode 2, an
+   OMSgl and an OMSi after the TN; a background JPEG with G3FAX1 and
+   G3FAX2 (another gamut, illuminant F11); a foreground base colour in
+   the OMSgl's gamut and illuminant (D75); then mode 1 with SOSt colours
+   in the gamut, and an OMSgy for YCC base colours */
+TEST(T44, OtherGamutsHandWritten)
+{
+	const u32 w = 32;
+	const unsigned char teal[3] = {40, 150, 140}, red[3] = {200, 30, 30}, green[3] = {30, 160, 30};
+	T42Colour base;
+	base.gamut = wide_gamut();
+	base.illuminant = T42_D75;
+	T42Colour img;
+	img.gamut.offset[0] = 10;
+	img.gamut.range[0] = 110;
+	img.gamut.offset[1] = 100;
+	img.gamut.range[1] = 200;
+	img.illuminant = T42_F11;
+	auto oms = [&](const T42Colour &c) {
+		Bytes p;
+		for (int i = 0; i < 3; i++) {
+			put16(&p, (u16)c.gamut.offset[i]);
+			put16(&p, (u16)c.gamut.range[i]);
+		}
+		Bytes o = mrc(10, p), il;
+		put32(&il, c.illuminant);
+		Bytes s = mrc(11, il);
+		o.insert(o.end(), s.begin(), s.end());
+		return o;
+	};
+	Bytes o = sop(2, T44_MASK_JBIG, T44_IMAGE_JPEG, 200, w);
+	o[10] = 0;
+	const Bytes om = oms(base);
+	o.insert(o.end(), om.begin(), om.end());
+	sost_a(&o, 0x07);
+	/* layer 2: T.85, the right half 1 */
+	T4Page m;
+	m.init((s16)w, 1);
+	for (u32 y = 0; y < 16; y++) {
+		unsigned char row[4] = {0, 0, 0xff, 0xff};
+		m.add_row(row);
+	}
+	Bytes mb;
+	jbig_encode(&m, JbigOptions(), &mb);
+	m.release();
+	slc(&o, 2, true, false, 3, 200, w, 16, black, 0, 0, mb);
+	/* layer 1: a JPEG of teal, in its own gamut and illuminant */
+	JpegImage j;
+	j.width = w;
+	j.height = 16;
+	j.comps = 3;
+	j.colour = img;
+	Bytes rgb;
+	for (u32 i = 0; i < w * 16; i++)
+		rgb.insert(rgb.end(), teal, teal + 3);
+	ASSERT_TRUE(t42_image_from_rgb(&j, rgb.data()));
+	Bytes jb;
+	ASSERT_TRUE(jpeg_encode(j, JpegOptions(), &jb));
+	EXPECT_EQ(g3fax_count(jb, 1), 1u);
+	EXPECT_EQ(g3fax_count(jb, 2), 1u);
+	slc(&o, 1, true, true, 0, 200, w, 16, white, 0, 0, jb);
+	/* layer 3: no coded data, red in the OMSgl's gamut */
+	unsigned char b_red[3];
+	rgb_in(base, red, b_red);
+	slc(&o, 3, false, true, 0, 200, w, 16, b_red, 0, 0, Bytes());
+	o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+
+	T44Image d;
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 100, &d), 0);
+	ASSERT_EQ(d.comps, 3);
+	ASSERT_EQ(d.height, 16u);
+	unsigned char want[2][3];
+	lab_back(teal, want[0]);
+	lab_back(red, want[1]);
+	size_t bad = 0;
+	for (u32 y = 0; y < 16; y++)
+		for (u32 x = 0; x < w; x++)
+			for (int k = 0; k < 3; k++)
+				bad += abs((int)d.pix[((size_t)y * w + x) * 3 + k] - want[x >= 16][k]) > 4;
+	EXPECT_EQ(bad, 0u);
+
+	/* mode 1: the SOSt's background colour in the OMSgl's gamut */
+	unsigned char b_green[3];
+	rgb_in(base, green, b_green);
+	Bytes o1 = sop(1, T44_MASK_MMR, 0, 200, w);
+	o1.insert(o1.end(), om.begin(), om.end());
+	sost(&o1, 0x00, b_green, black, 0, 0, 0, 0, 8, 0);
+	o1.insert(o1.end(), {0xff, 0xd9, 0xff, 0xd9});
+	ASSERT_EQ(t44_decode(o1.data(), o1.size(), 100, &d), 0);
+	ASSERT_EQ(d.comps, 3);
+	lab_back(green, want[0]);
+	bad = 0;
+	for (size_t i = 0; i < (size_t)w * 8; i++)
+		for (int k = 0; k < 3; k++)
+			bad += abs((int)d.pix[i * 3 + k] - want[0][k]) > 3;
+	EXPECT_EQ(bad, 0u);
+	/* ... without the OMS segments: another colour */
+	Bytes o0 = sop(1, T44_MASK_MMR, 0, 200, w);
+	sost(&o0, 0x00, b_green, black, 0, 0, 0, 0, 8, 0);
+	o0.insert(o0.end(), {0xff, 0xd9, 0xff, 0xd9});
+	T44Image d0;
+	ASSERT_EQ(t44_decode(o0.data(), o0.size(), 100, &d0), 0);
+	EXPECT_GT(pels_apart(d, d0, 8), 0u);
+
+	/* an OMSgy: YCC base colours of a smaller range (Y 16 to 235, Cb
+	   and Cr 16 to 240: steps a little larger) */
+	const s16 yp[3] = {16, 128, 128}, yq[3] = {1164, 1138, 1138};
+	Bytes gy;
+	for (int i = 0; i < 3; i++) {
+		put16(&gy, (u16)yp[i]);
+		put16(&gy, (u16)yq[i]);
+	}
+	unsigned char y_green[3], y_full[3];
+	rgb_ycc(green, y_full);
+	for (int i = 0; i < 3; i++) {
+		const double v = (y_full[i] - (i ? 128 : 0)) / 255.0;
+		y_green[i] = (unsigned char)lrint(255 / (yq[i] / 1000.0) * v + yp[i]);
+	}
+	Bytes oy = sop(1, T44_MASK_MMR, T44_IMAGE_JPEG_YCC, 200, w);
+	Bytes s = mrc(9, gy);
+	oy.insert(oy.end(), s.begin(), s.end());
+	sost(&oy, 0x00, y_green, black, 0, 0, 0, 0, 8, 0);
+	oy.insert(oy.end(), {0xff, 0xd9, 0xff, 0xd9});
+	ASSERT_EQ(t44_decode(oy.data(), oy.size(), 100, &d), 0);
+	ycc_back(green, want[0]);
+	bad = 0;
+	for (size_t i = 0; i < (size_t)w * 8; i++)
+		for (int k = 0; k < 3; k++)
+			bad += abs((int)d.pix[i * 3 + k] - want[0][k]) > 5;
+	EXPECT_EQ(bad, 0u);
+	/* an OMSgl with a range of 0, and an OMSi of an unknown
+	   illuminant: ignored, the default */
+	Bytes bad_gl;
+	for (int i = 0; i < 6; i++)
+		put16(&bad_gl, 0);
+	Bytes ob = sop(1, T44_MASK_MMR, 0, 200, w), il;
+	s = mrc(10, bad_gl);
+	ob.insert(ob.end(), s.begin(), s.end());
+	put32(&il, 0x12345678);
+	s = mrc(11, il);
+	ob.insert(ob.end(), s.begin(), s.end());
+	sost(&ob, 0x00, b_green, black, 0, 0, 0, 0, 8, 0);
+	ob.insert(ob.end(), {0xff, 0xd9, 0xff, 0xd9});
+	ASSERT_EQ(t44_decode(ob.data(), ob.size(), 100, &d), 0);
+	EXPECT_EQ(pels_apart(d, d0, 0), 0u);
+}
+
+/* the scope of shared data (B.4, Table B.2): a dictionary of three
+   squares in an SDMc of each scope, used by the masks of two stripes.
+   Global and page: both stripes decode.  Stripe: only the first, as
+   the next SOSt ends it.  Layer, in the first mask's header: only the
+   first.  Global data stays in a T44Shared for the next page of the
+   document; page data does not */
+TEST(T44, SharedDataScope)
+{
+	const u32 w = 64, sh = 16;
+	Jbig2Bitmap bm;
+	bm.init((s32)w, (s32)sh, 0);
+	for (u32 k = 0; k < 3; k++)
+		for (u32 y = 4; y < 12; y++)
+			for (u32 x = 4 + 20 * k; x < 12 + 20 * k; x++)
+				bm.px[(size_t)y * w + x] = 1;
+	Jbig2Dict dict;
+	Bytes sd;
+	ASSERT_EQ(jbig2_encode_dict({&bm, &bm}, 1, &dict, &sd), 0);
+	Jbig2EncOptions jo;
+	jo.huffman = 1;
+	jo.file = 0;
+	jo.stripe = (s32)sh;
+	jo.dict = &dict;
+	Bytes jm;
+	ASSERT_EQ(jbig2_encode(bm, jo, &jm), 0);
+	auto sdmc = [&](unsigned char scope) {
+		Bytes c = {0, 0, 0, 7, scope};
+		c.insert(c.end(), sd.begin(), sd.end());
+		return mrc(3, c);
+	};
+	const Bytes use = mrc(4, {1, 0, 1, 0, 0, 0, 7});
+	/* a stripe whose mask uses the data (extra: before the use) */
+	auto stripe = [&](Bytes *o, const Bytes &extra) {
+		sost_a(o, 0x03);
+		Bytes e = extra;
+		e.insert(e.end(), use.begin(), use.end());
+		slc(o, 2, true, false, 4, 200, w, sh, black, 0, 0, jm, e);
+		slc(o, 1, false, true, 0, 200, w, sh, white, 0, 0, Bytes());
+	};
+	/* a page: before (after the TN), the stripes' extra segments */
+	auto page4 = [&](const Bytes &before, int stripes, const Bytes &first) {
+		Bytes o = sop(4, T44_MASK_JBIG2, 0, 200, w);
+		o.insert(o.end(), before.begin(), before.end());
+		for (int k = 0; k < stripes; k++)
+			stripe(&o, k ? Bytes() : first);
+		o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+		return o;
+	};
+	/* the stripes that have the squares */
+	auto squares = [&](const T44Image &d) {
+		int n = 0;
+		for (u32 k = 0; k * sh < d.height; k++)
+			n += d.pix[((size_t)k * sh + 8) * w + 8] == 0;
+		return n;
+	};
+	T44Image d;
+	Bytes o = page4(sdmc(0), 2, Bytes());
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 1000, &d), 0);
+	EXPECT_EQ(squares(d), 2);
+	o = page4(sdmc(1), 2, Bytes());
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 1000, &d), 0);
+	EXPECT_EQ(squares(d), 2);
+	o = page4(sdmc(2), 2, Bytes());
+	EXPECT_EQ(t44_decode(o.data(), o.size(), 1000, &d), 1);
+	EXPECT_EQ(squares(d), 1);
+	o = page4(Bytes(), 2, sdmc(3));
+	EXPECT_EQ(t44_decode(o.data(), o.size(), 1000, &d), 1);
+	EXPECT_EQ(squares(d), 1);
+	/* a scope that Table B.2 does not give: the page's */
+	o = page4(sdmc(9), 2, Bytes());
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 1000, &d), 0);
+	EXPECT_EQ(squares(d), 2);
+
+	/* the document: page 1 creates the data, page 2 only uses it */
+	const Bytes p2 = page4(Bytes(), 1, Bytes());
+	T44Shared doc;
+	o = page4(sdmc(0), 1, Bytes());
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 1000, &d, false, &doc), 0);
+	EXPECT_EQ(doc.items.size(), 1u);
+	ASSERT_EQ(t44_decode(p2.data(), p2.size(), 1000, &d, false, &doc), 0);
+	EXPECT_EQ(squares(d), 1);
+	/* ... without the document's store, or after its end */
+	EXPECT_EQ(t44_decode(p2.data(), p2.size(), 1000, &d), 1);
+	doc.clear();
+	EXPECT_EQ(t44_decode(p2.data(), p2.size(), 1000, &d, false, &doc), 1);
+	/* page data does not stay */
+	o = page4(sdmc(1), 1, Bytes());
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 1000, &d, false, &doc), 0);
+	EXPECT_TRUE(doc.items.empty());
+	EXPECT_EQ(t44_decode(p2.data(), p2.size(), 1000, &d, false, &doc), 1);
+	/* global data, then forgotten on its page */
+	Bytes g = sdmc(0), f = mrc(4, {2, 0, 1, 0, 0, 0, 7});
+	g.insert(g.end(), f.begin(), f.end());
+	o = page4(g, 0, Bytes());
+	ASSERT_EQ(t44_decode(o.data(), o.size(), 1000, &d, false, &doc), 0);
+	EXPECT_TRUE(doc.items.empty());
+}
+
+/* the lossy and other JBIG2 coding of the mode 4 masks
+   (T44Options::jbig2).  Symbol matching: glyphs with noise at their
+   edges become fewer symbols, the page is smaller, and nearly all the
+   mask pels stay.  Refinement: the page is exact, with colour tags, and
+   the JB2e gives profile 2 only.  Halftone: an MRCbw page with a
+   dithered picture is smaller, and its black pels in each cell stay */
+TEST(T44, Mode4LossyJbig2)
+{
+	std::vector<unsigned char> text;
+	T44Image img = page(3, 1728, 512, false, &text);
+	/* noise: one pel of each glyph's edge, at random */
+	std::mt19937 rng(5);
+	T44Image noisy = img;
+	for (size_t i = 0; i + 1 < text.size(); i++)
+		if (text[i] && !text[i + 1] && rng() % 3 == 0)
+			for (int c = 0; c < 3; c++)
+				noisy.pix[(i + 1) * 3 + c] = noisy.pix[i * 3 + c];
+	std::vector<unsigned char> ntext(text);
+	for (size_t i = 0; i < text.size(); i++)
+		ntext[i] = noisy.pix[i * 3 + 1] == 0;
+	T44Options ll, lossy, refine;
+	ll.mode = lossy.mode = refine.mode = 4;
+	lossy.jbig2 = T44_JBIG2_MATCH;
+	refine.jbig2 = T44_JBIG2_REFINE;
+	Bytes bl, bm, br;
+	t44_encode(noisy, ll, &bl);
+	t44_encode(noisy, lossy, &bm);
+	t44_encode(noisy, refine, &br);
+	printf("noisy glyphs: lossless %zu octets, symbol matching %zu, refinement %zu\n", bl.size(),
+	       bm.size(), br.size());
+	EXPECT_LT(bm.size(), bl.size() * 9 / 10);
+	EXPECT_EQ(mrc_param(bm, 12), 0x43);    /* profiles 1, 2; tags */
+	EXPECT_EQ(mrc_param(br, 12), 0x42);    /* profile 2; tags */
+	EXPECT_EQ(mrc_count(br, 13), 2u);       /* colour tags */
+	T44Image dl, dm, dr;
+	ASSERT_EQ(t44_decode(bl.data(), bl.size(), 10000, &dl), 0);
+	ASSERT_EQ(t44_decode(bm.data(), bm.size(), 10000, &dm), 0);
+	ASSERT_EQ(t44_decode(br.data(), br.size(), 10000, &dr), 0);
+	size_t letters = 0, wrong = 0;
+	for (size_t i = 0; i < ntext.size(); i++) {
+		letters += ntext[i];
+		wrong += (dm.pix[i * 3 + 1] < 128) != (ntext[i] != 0);
+	}
+	printf("symbol matching: %zu of %zu text pels changed\n", wrong, letters);
+	EXPECT_GT(wrong, 0u);
+	EXPECT_LT(wrong * 50, letters);
+	EXPECT_EQ(pels_apart(dl, dr, 0), 0u);
+
+	/* halftone: MRCbw, a page of a Bayer dither of a gradient */
+	T44Image ht;
+	ht.width = 512;
+	ht.height = 256;
+	ht.comps = 1;
+	ht.pix.assign((size_t)ht.width * ht.height, 255);
+	static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+	for (u32 y = 32; y < 224; y++)
+		for (u32 x = 32; x < 480; x++) {
+			const int level = (int)((x - 32) * 16 / 448);
+			ht.pix[(size_t)y * ht.width + x] = bayer[y % 4][x % 4] < level ? 0 : 255;
+		}
+	T44Options hb, hh;
+	hb.mode = hh.mode = 4;
+	hb.bw = hh.bw = 1;
+	hh.jbig2 = T44_JBIG2_HALFTONE;
+	Bytes b0, b1;
+	t44_encode(ht, hb, &b0);
+	t44_encode(ht, hh, &b1);
+	printf("dithered picture: %zu octets, halftone regions %zu\n", b0.size(), b1.size());
+	EXPECT_LT(b1.size(), b0.size());
+	EXPECT_EQ(mrc_param(b1, 12), 0x02);    /* profile 2 */
+	T44Image d0, d1;
+	ASSERT_EQ(t44_decode(b0.data(), b0.size(), 10000, &d0), 0);
+	ASSERT_EQ(t44_decode(b1.data(), b1.size(), 10000, &d1), 0);
+	ASSERT_EQ(d1.height, ht.height);
+	size_t cells_off = 0;
+	for (u32 cy = 0; cy < ht.height / 4; cy++)
+		for (u32 cx = 0; cx < ht.width / 4; cx++) {
+			int n0 = 0, n1 = 0;
+			for (u32 y = cy * 4; y < cy * 4 + 4; y++)
+				for (u32 x = cx * 4; x < cx * 4 + 4; x++) {
+					n0 += d0.pix[(size_t)y * ht.width + x] == 0;
+					n1 += d1.pix[(size_t)y * ht.width + x] == 0;
+				}
+			cells_off += n0 != n1;
+		}
+	EXPECT_EQ(cells_off, 0u);
 }

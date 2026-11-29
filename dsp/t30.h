@@ -241,11 +241,24 @@ struct t30_config {
 				   layers in ITU-YCC when the remote
 				   takes them (DIS bit 119), else in
 				   CIELAB */
+	s16 mrc_jbig2;          /* T.44 mode 4: the lossy and other JBIG2
+				   coding of the masks, T30_JBIG2_* (0:
+				   lossless symbol coding only) */
 	s16 bft;                /* with ECM, offer and send binary files
 				   (T.434: a T4Page with file, which
 				   page_received() then takes too); one
 				   the remote can't take is left out */
 };
+
+/* t30_config's mrc_jbig2 */
+#define T30_JBIG2_MATCH    0x01 /* symbol matching (pattern matching and
+				   substitution): lossy */
+#define T30_JBIG2_REFINE   0x02 /* symbol matching, and each symbol
+				   refined to its exact bitmap: lossless,
+				   but not in T.89 profiles 1 to 3 (the
+				   remote must decode T.88 refinement) */
+#define T30_JBIG2_HALFTONE 0x04 /* dithered areas as halftone regions
+				   (T.89 profile 2) */
 
 struct t30_status {
 	enum t30_result result; /* as soon as it is known: a DCN may still
