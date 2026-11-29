@@ -25,7 +25,9 @@ If the name has a port (`sip.example.com:5070`), the user agent uses only its ad
 `SIP_LOG_LEVEL` sets the quantity of log data from the SIP user agent (a number, 4 by
 default; a higher number gives more data). `DMODEM_REC=<base>` records the line audio of each call
 as it goes through the modem. The received audio goes in `<base>.rx`, and the
-sent audio goes in `<base>.tx`. The [environment variables](reference/environment.md)
+sent audio goes in `<base>.tx`. `DMODEM_NVRAM=<file>` sets the file of the
+stored profile (AT&W). `DMODEM_NVRAM=none` gives no NVRAM. The `--nvram` option
+wins over the variable. The [environment variables](reference/environment.md)
 page gives all the variables, and [dmodemd's command line](reference/dmodemd.md) gives
 all the options.
 
