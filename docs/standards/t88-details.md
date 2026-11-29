@@ -614,3 +614,9 @@ these corrections.
 
 The test `Jbig2.SampleSoftwareHuffman` and the check of the conformance
 data outside the tests check this correction.
+
+| Error | Correction |
+|---|---|
+| The Huffman code lengths of the encoder (the symbol ID table) came from a heap with no order for nodes of the same weight. Each C++ library gave a different tree. Thus the encoder gave different octets on Linux, macOS and Windows. | Nodes of the same weight are in the order of their numbers. The encoder gives the same octets on each platform. |
+
+The ctest `jbig2_corpus` checks this correction on each platform of the CI.

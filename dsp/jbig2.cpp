@@ -3566,7 +3566,11 @@ static void huff_lengths(const std::vector<u64> &freq, u32 maxlen,
 			w[k] = f[used[k]];
 			heap.push_back((u32)k);
 		}
-		auto cmp = [&w](u32 a, u32 b) { return w[a] > w[b]; };
+		/* (ties by node number: the heap functions of each C++
+		   library then give the same tree) */
+		auto cmp = [&w](u32 a, u32 b) {
+			return w[a] != w[b] ? w[a] > w[b] : a > b;
+		};
 		std::make_heap(heap.begin(), heap.end(), cmp);
 		while (heap.size() > 1) {
 			u32 a, b;
