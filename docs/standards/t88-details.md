@@ -283,6 +283,20 @@ it gives a page that is not correct, with no error. It stops at
 coloured pages (`colour`), because it does not have the colour
 extension.
 
+The corpus of D-Modem shows these other faults of jbig2dec 0.20 (from
+its source code):
+
+- A generic refinement region that refers to no region refines the
+  page from its top left corner, and not from the position of the
+  region (7.4.7.5). The page of T04 is then not correct below row 48.
+- An aggregation in a symbol dictionary (SDREFAGG 1) does not get the
+  RAT pels of the dictionary (Table 17). jbig2dec stops at T03, because
+  the RAT pels that it uses are not in the field.
+- With TPGR and GRTEMPLATE 1, jbig2dec decodes SLTP with the context of
+  the reference pel to the right of the current pel. Figure 15 gives
+  the reference pel at the current pel. The corpus does not use this
+  combination.
+
 ## The tests
 
 The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
@@ -337,6 +351,9 @@ The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
   segments with 1 and 3 components of 1 and 2 octets, the palette IDs
   of the default colours and of the palettes, and an ID that is not in
   GBCOLS (`Jbig2.ColourPalette`).
+
+- The corpus of D-Modem (the ctest `jbig2_corpus`, refer to "The
+  corpus of D-Modem").
 
 The encoder output also decodes with jbig2dec 0.20 (a check outside the
 tests), with the exception that "Decoders outside D-Modem" gives.
@@ -490,6 +507,59 @@ The encoder does not copy the faults of the sample software (refer to
 "The sample software"). For example, it codes the export runs that
 6.5.10 requires, not two runs of 0.
 
+## The corpus of D-Modem
+
+ITU does not permit the conformance streams in the repository. Thus,
+`dsp/test/jbig2_corpus/` has 16 streams of our own that use the same
+coding items. The program `dsp/test/jbig2_corpus.cpp` draws all the
+images: a font of 8 glyphs (5 by 7 pels, our own design), rows of these
+glyphs, a frame and a dithered grey ramp. It codes each segment from a
+tape of coding decisions with `replay()`, as `jbig2_recode()` does.
+Thus it can code parameters that `jbig2_encode()` does not use, and
+the faults of the sample software. The streams E01 to E06 are the
+output of `jbig2_encode()` and `jbig2_encode_dict()`.
+
+| Stream | Coding items | Same items as |
+|---|---|---|
+| G01 | A 1728 by 2339 page, one generic region, MMR | F01_200_TT9 |
+| G02 | A 1728 by 1169 page, one generic region, GBTEMPLATE 0, nominal AT pels | F01_200_TT10 |
+| G03 | A striped page (4 stripes, end of stripe segments), GBTEMPLATE 0 to 3, AT pels that are not nominal, TPGD | TT4, page 2 of TT1 |
+| G04 | EXTTEMPLATE 1 with its 12 nominal AT pels | TT7 |
+| T01 | Huffman: two dictionaries (a collective bitmap with MMR, and one that is not coded), a symbol ID table, 4 strips, BOTTOMLEFT; a generic region with MMR | TT2 |
+| T02 | Arithmetic: SDTEMPLATE 0 with AT pels that are not nominal; 4 strips, SBDSOFFSET 2; a transposed region (BOTTOMRIGHT, XOR); a generic region | TT3 |
+| T03 | SDREFAGG 1 (a refinement, and an aggregation of 3 instances with one refinement); a text region with these symbols | TT5 |
+| T04 | Text refinement: arithmetic (SBRTEMPLATE 0, RAT pels, TOPRIGHT, refinements larger than the symbol) and Huffman (SBRTEMPLATE 1, RSIZE); a generic refinement region with TPGR and REPLACE | TT6 |
+| E01 | The encoder, T.89 profile 1 (Huffman, MMR), 2 stripes | TT2 |
+| E02 | The encoder, `refine` 2: intermediate text regions and generic refinement regions with TPGR | TT6 |
+| E03, E04 | The encoder, halftone regions with arithmetic coding and with MMR | page 3 of TT1 |
+| E05 | The encoder, a coloured page: a colour palette, coloured text regions with refinement, coloured generic regions | TT8 |
+| E06 | The encoder, two pages and a dictionary of no page (page 0) | TT1 |
+| S01 | Sample software: a Huffman dictionary with MMR data for each symbol; its symbol ID codes; T = CURT + SBSTRIPS | TT2 |
+| S02 | Sample software: export runs 0, 0; its refinement and aggregation syntax, IAID of log2(SDNUMEXSYMS) bits, its refinement template 0; a text region that refers to no dictionary | TT3, TT5 |
+| S03 | Sample software: text refinement with no IAIT and T = 0, IAFS for the first instance only, NCOMP 3 colour; a generic region that is not coloured (not drawn) | TT6, TT8 |
+
+`corpus.tsv` gives the same items for each stream. The ctest
+`jbig2_corpus` (label quick) makes each stream again and does these
+checks:
+
+1. The stream decodes, and its pages are the expected pages. For a
+   coloured page, each pel of value 1 has its colour, and the other
+   pels are white.
+2. `jbig2_recode()` codes the stream again to the same octets.
+3. The streams and the pages are the same as the files in the tree.
+
+The expected pages come from the images that the program drew, not
+from the decoder. If a segment does not decode, the program gives the
+coding decisions that the decoder decoded, and the number of the
+segment. To write the files again after a change, run
+`build/dsp/test/jbig2_corpus dsp/test/jbig2_corpus`.
+
+jbig2dec 0.20 decodes G01, G02, G03, T01, T02, E01 to E04 and E06 to
+the expected pages (a check outside the tests, 2026-11). It does not
+decode the other streams correctly, for the causes that "Decoders
+outside D-Modem" gives, and because it does not have the faults of the
+sample software (S01 to S03).
+
 ## Corrections (2026-11)
 
 | Error | Correction |
@@ -544,3 +614,9 @@ these corrections.
 
 The test `Jbig2.SampleSoftwareHuffman` and the check of the conformance
 data outside the tests check this correction.
+
+| Error | Correction |
+|---|---|
+| The Huffman code lengths of the encoder (the symbol ID table) came from a heap with no order for nodes of the same weight. Each C++ library gave a different tree. Thus the encoder gave different octets on Linux, macOS and Windows. | Nodes of the same weight are in the order of their numbers. The encoder gives the same octets on each platform. |
+
+The ctest `jbig2_corpus` checks this correction on each platform of the CI.
