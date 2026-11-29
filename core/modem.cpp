@@ -2049,7 +2049,7 @@ s32 Modem::dte_input(const char *buf, s32 n)
 static const size_t PP_MAX = 254;
 static const u64 PP_TIMEOUT_MS = 3000;
 static const size_t PP_QUEUE_MAX = 4096;
-static const char PP_ENQ = 0x05, PP_ACK = 0x06,
+static const char PP_SOH = 0x01, PP_ENQ = 0x05, PP_ACK = 0x06,
 	PP_DC1 = 0x11, PP_DC3 = 0x13, PP_NAK = 0x15, PP_ETB = 0x17,
 	PP_CAN = 0x18;
 
@@ -2143,10 +2143,10 @@ void Modem::pp_pump()
 		pp_state_ = 1;
 		pp_since_ = now;
 	}
-	if (pp_state_ && now - pp_since_ >= PP_TIMEOUT_MS) {
+	if (pp_state_ && now - pp_since_ >= PP_TIMEOUT_MS && pp_wire_.empty()) {
 		logf("packet protocol: no answer from the DTE, sent again\n");
 		pp_wire_ += pp_state_ == 1 ? static_cast<char>(pp_cur_.size()) :
-			PP_ETB;
+			pp_state_ == 3 ? PP_SOH : PP_ETB;
 		pp_since_ = now;
 	}
 	while (!pp_wire_.empty()) {
@@ -2158,11 +2158,25 @@ void Modem::pp_pump()
 	}
 }
 
-/* the DTE's n characters while a packet waits for its answer: <ACK>
-   (Table 29: after the length octet, the body and <ETB>; after <ETB>,
-   the next packet), <NAK> (after <ETB>: the body again) and <ENQ> (the
-   body went whole: ignored) taken; the other characters in *rest.  How
-   many were taken */
+/* the current packet's body to the DTE, then its end (9.2): <SOH>
+   (pp_state_ 3) when it has PP_MAX octets and the next packet waits
+   with the same length (that packet then goes without its length
+   octet), else <ETB> (pp_state_ 2) */
+void Modem::pp_body()
+{
+	const bool same = pp_cur_.size() == PP_MAX && !pp_q_.empty() &&
+		!pp_q_.front().first && pp_q_.front().second.size() == PP_MAX;
+	pp_wire_ += pp_cur_;
+	pp_wire_ += same ? PP_SOH : PP_ETB;
+	pp_state_ = same ? 3 : 2;
+}
+
+/* the DTE's n characters while a packet waits for its answer (Table
+   29): <ACK> (after the length octet: the body; after <ETB>: the next
+   packet; after <SOH>: the next packet's body at once), <NAK> (after
+   the end: the body again) and <ENQ> (9.8: the body not yet sent cut
+   short with its end; the DTE then sends <NAK>) taken; the other
+   characters in *rest.  How many were taken */
 s32 Modem::pp_filter(const char *buf, s32 n, std::string *rest)
 {
 	s32 taken = 0;
@@ -2174,21 +2188,41 @@ s32 Modem::pp_filter(const char *buf, s32 n, std::string *rest)
 		}
 		taken++;
 		if (c == PP_ACK && pp_state_ == 1) {
-			pp_wire_ += pp_cur_;
-			pp_wire_ += PP_ETB;
-			pp_state_ = 2;
+			pp_body();
 		} else if (c == PP_ACK && pp_state_ == 2) {
 			pp_cur_.clear();
 			pp_state_ = 0;
 			pp_pump();
-		} else if (c == PP_NAK && pp_state_ == 2) {
+		} else if (c == PP_ACK && pp_state_ == 3) {
+			pp_cur_ = pp_q_.front().second;
+			pp_q_octets_ -= pp_cur_.size();
+			pp_q_.pop_front();
+			pp_body();
+		} else if (c == PP_NAK && pp_state_ >= 2) {
 			logf("packet protocol: <NAK>, the packet again\n");
-			pp_wire_ += pp_cur_;
-			pp_wire_ += PP_ETB;
+			pp_body_again();
+		} else if (c == PP_ENQ && pp_state_ >= 2) {
+			/* the octets of the body still here: not sent */
+			const size_t mine = pp_cur_.size() + 1;
+			const size_t left = pp_wire_.size() < mine ? pp_wire_.size() : mine;
+			if (left > 1) {
+				logf("packet protocol: <ENQ>, the packet cut short\n");
+				const char end = pp_wire_.back();
+				pp_wire_.resize(pp_wire_.size() - left);
+				pp_wire_ += end;
+			}
 		}
 		pp_since_ = host_.now_ms();
 	}
+	pp_pump();
 	return taken;
+}
+
+/* the current packet's body and its end again (after <NAK>) */
+void Modem::pp_body_again()
+{
+	pp_wire_ += pp_cur_;
+	pp_wire_ += pp_state_ == 3 ? PP_SOH : PP_ETB;
 }
 
 /* the room in the DTE's buffer; in V.80's Synchronous Access Mode

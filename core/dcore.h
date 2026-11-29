@@ -745,6 +745,8 @@ private:
 	s32 pp_send(const char *buf, s32 n);
 	void pp_pack(const char *buf, size_t n);
 	void pp_pump();
+	void pp_body();
+	void pp_body_again();
 	s32 pp_filter(const char *buf, s32 n, std::string *rest);
 	s16 fax2_param_cmd(const struct Fax2Param &t, const std::string &name,
 			      bool query, bool range, bool set, const char *v,
@@ -1191,7 +1193,8 @@ private:
 	/* the packet protocol (T.32 clause 9): the DCE's text not yet in
 	   packets; the packets to send (first: a single control
 	   character, sent as it is); the one sent (pp_state_ 1: its
-	   length octet sent, 2: its body and <ETB>) at pp_since_; the
+	   length octet sent, 2: its body and <ETB>, 3: its body and
+	   <SOH>) at pp_since_; the
 	   octets that the Host did not take yet */
 	std::string pp_text_;
 	std::deque<std::pair<bool, std::string>> pp_q_;

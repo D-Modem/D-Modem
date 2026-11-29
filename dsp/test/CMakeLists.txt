@@ -163,6 +163,15 @@ dmodem_gtest(t44_test LABELS quick)
 # jbig2.h: T.88 (JBIG2) coding
 dmodem_test_exe(jbig2_test jbig2_test.cpp ${S}/jbig2.cpp ${S}/t45.cpp ${S}/t4.cpp)
 dmodem_gtest(jbig2_test LABELS quick)
+# the JBIG2 corpus (jbig2_corpus/): its streams made again, decoded, coded
+# again with jbig2_recode() and compared with the files in the tree (the
+# program includes jbig2.cpp)
+dmodem_test_exe(jbig2_corpus jbig2_corpus.cpp ${S}/t45.cpp ${S}/t4.cpp)
+if(DMODEM_TESTS_RUN)
+	dmodem_add_test(jbig2_corpus $<TARGET_FILE:jbig2_corpus> --check
+		${CMAKE_CURRENT_SOURCE_DIR}/jbig2_corpus)
+	set_property(TEST jbig2_corpus APPEND PROPERTY LABELS quick)
+endif()
 
 # t45.h: T.45's run-length colour encoding
 dmodem_test_exe(t45_test t45_test.cpp ${S}/t45.cpp)

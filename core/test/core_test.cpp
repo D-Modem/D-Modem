@@ -1221,15 +1221,17 @@ TEST(Core, VoiceEvents)
 /* two modems back to back */
 /* a DTE's packet receiver (T.32 9.3, Table 30): on, its state (0
    waiting for the length octet, 1 receiving the body), the length and
-   the body so far; the packets received, the <NAK>s sent, and the
-   packet (counted from 0) that loses its sixth octet once (-1: none) */
+   the body so far; the packets received (sohs: with <SOH> at their
+   end, 9.2), the <NAK>s sent, and the packet (counted from 0) that
+   loses its sixth octet once (-1: none); enq: that packet then gets
+   the DTE's <ENQ> (9.8), and the rest of its body is discarded */
 struct PpDte {
 	bool on = false;
 	int state = 0;
 	size_t len = 0;
 	std::string body;
-	int packets = 0, naks = 0, drop = -1;
-	bool dropped = false;
+	int packets = 0, naks = 0, drop = -1, sohs = 0;
+	bool dropped = false, enq = false, discard = false;
 
 	/* the DCE m's octets out: the packets' bodies (and single <DC1>,
 	   <DC3> and <CAN>) onto got, <ACK> or <NAK> to m */
@@ -1249,9 +1251,11 @@ struct PpDte {
 				continue;
 			}
 			if (u == 0x17 || u == 0x01) {
+				discard = false;
 				if (body.size() == len) {
 					*got += body;
 					packets++;
+					sohs += u == 0x01;
 					m->dte_input(&ack, 1);
 					state = u == 0x17 ? 0 : 1;
 				} else {
@@ -1261,8 +1265,15 @@ struct PpDte {
 				body.clear();
 				continue;
 			}
+			if (discard)
+				continue;
 			if (packets == drop && !dropped && body.size() == 5) {
 				dropped = true;
+				if (enq) {
+					const char e = 0x05;
+					discard = true;
+					m->dte_input(&e, 1);
+				}
 				continue;
 			}
 			body += c;
@@ -2499,10 +2510,12 @@ struct Fax2One {
    (a, b: +FIS and the like), then A's +FDT and the DTE data d (with its
    <DLE> codes); B's +FDR; the results in r (B's page width pels
    wide).  pp: the DTEs' packet receivers on before a and b (bit 0 A's,
-   bit 1 B's), pp_drop: the packet of B's that loses an octet once */
+   bit 1 B's), pp_drop: the packet of B's that loses an octet once
+   (pp_enq: and B's DTE sends <ENQ> then) */
 static void fax2_one(const std::string &a, const std::string &b,
 		     const std::string &d, int width, Fax2One *r,
-		     int pp = 0, int pp_drop = -1, PpDte *pp_out = nullptr)
+		     int pp = 0, int pp_drop = -1, PpDte *pp_out = nullptr,
+		     bool pp_enq = false)
 {
 	Pair p("");
 	auto until = [&p](auto cond, int ms) {
@@ -2526,6 +2539,7 @@ static void fax2_one(const std::string &a, const std::string &b,
 		p.pp_a.on = pp & 1;
 		p.pp_b.on = (pp & 2) != 0;
 		p.pp_b.drop = pp_drop;
+		p.pp_b.enq = pp_enq;
 	}
 	type(p.a, a + "\r");
 	type(p.b, b + "\r");
@@ -2705,7 +2719,9 @@ TEST(Core, Fax2PageLengthConversion)
    sets +FPS to 5; its +FDR then sends PIP and both give +FVO; ATA (B)
    and ATD (A) go to phase B again for page 2.  B with +FIE=0 reports
    +FET:0; B with +FIE=1 that sets +FPS=1 sends MCF: page 2 follows at
-   once.  Each time both pages come, and +FHS:00 */
+   once.  B with +FIE=1 that sets +FPS=5 before its +FDR, after a page
+   without <DLE><pri> (8.3.4.8), sends PIP, and A with +FIE=1 takes it:
+   both give +FVO.  Each time both pages come, and +FHS:00 */
 TEST(Core, Fax2ProcedureInterrupt)
 {
 	auto has = [](const std::string &s, const std::string &x) {
@@ -2714,7 +2730,7 @@ TEST(Core, Fax2ProcedureInterrupt)
 	auto type = [](Modem *m, const std::string &l) {
 		m->dte_input(l.data(), l.size());
 	};
-	for (int mode = 0; mode < 3; mode++) {
+	for (int mode = 0; mode < 4; mode++) {
 		Pair p("");
 		auto until = [&p](auto cond, int ms) {
 			for (int t = 0; t < ms; t += 20) {
@@ -2740,7 +2756,8 @@ TEST(Core, Fax2ProcedureInterrupt)
 			}
 		};
 		std::string tag = "mode " + std::to_string(mode);
-		type(p.a, "AT+FCLASS=2.0;+FNR=1,1,1,0\r");
+		type(p.a, std::string("AT+FCLASS=2.0;+FNR=1,1,1,0") +
+		     (mode == 3 ? ";+FIE=1" : "") + "\r");
 		type(p.b, std::string("AT+FCLASS=2.0;+FNR=1,1,1,0;+FIE=") +
 		     (mode == 1 ? "0" : "1") + "\r");
 		p.step();
@@ -2758,7 +2775,8 @@ TEST(Core, Fax2ProcedureInterrupt)
 		p.got_b.clear();
 		dsp::T4Page pg1 = fax2_page(150, 1), pg2 = fax2_page(170, 400);
 		std::string d1 = fax2_dte_data(pg1, false);
-		d1.insert(10, "\x10!");
+		if (mode != 3)
+			d1.insert(10, "\x10!");
 		send(d1);
 		ASSERT_TRUE(until([&] { return ok_after(p.got_a, "CONNECT"); },
 				  5000)) << tag << " A [" << p.got_a << "]";
@@ -2772,22 +2790,26 @@ TEST(Core, Fax2ProcedureInterrupt)
 			<< tag << " B [" << p.got_b << "]";
 		dsp::T4Page rx = fax2_decode(p.got_b, false, true);
 		EXPECT_TRUE(rx.bits == pg1.bits) << tag;
-		EXPECT_TRUE(has(p.got_b, mode == 1 ? "+FET:0\r\n" : "+FET:3\r\n"))
+		EXPECT_TRUE(has(p.got_b, mode == 1 || mode == 3 ? "+FET:0\r\n" : "+FET:3\r\n"))
 			<< tag << p.got_b;
 		p.got_b.clear();
 		type(p.b, "AT+FPS?\r");
 		p.step();
-		EXPECT_EQ(p.got_b, mode == 1 ? "\r\n1\r\n\r\nOK\r\n" :
+		EXPECT_EQ(p.got_b, mode == 1 || mode == 3 ? "\r\n1\r\n\r\nOK\r\n" :
 			  "\r\n5\r\n\r\nOK\r\n") << tag;
 		p.got_b.clear();
 		if (mode == 2)
 			type(p.b, "AT+FPS=1\r");
+		if (mode == 3)
+			type(p.b, "AT+FPS=5\r");       /* (8.3.4.8: B asks) */
 		type(p.b, "AT+FDR\r");
-		if (mode == 0) {
+		if (mode == 0 || mode == 3) {
 			ASSERT_TRUE(until([&] { return has(p.got_b, "OK\r\n") &&
 						has(p.got_a, "OK\r\n"); }, 30000))
 				<< tag << " A [" << p.got_a << "] B [" << p.got_b << "]";
-			EXPECT_EQ(p.got_b, "+FVO\r\n\r\nOK\r\n");
+			/* (mode 3: the OK of +FPS=5 first) */
+			EXPECT_EQ(p.got_b, std::string(mode == 3 ? "\r\nOK\r\n" : "") +
+				  "+FVO\r\n\r\nOK\r\n");
 			EXPECT_EQ(p.got_a, "+FVO\r\n\r\nOK\r\n");
 			p.got_a.clear();
 			p.got_b.clear();
@@ -2844,16 +2866,21 @@ TEST(Core, Fax2ProcedureInterrupt)
    codes and B's page in packets, and acknowledges them (Table 30).
    B's page has <SOH> and <ETB> octets as <DLE>A and <DLE>W (9.6).  A
    packet of B's that loses an octet gets a <NAK>, and B's modem sends
-   it again: the page arrives whole */
+   it again: the page arrives whole.  The page's full packets end with
+   <SOH> (the next one has no length octet); a DTE that sends <ENQ>
+   (9.8) also gets the packet again */
 TEST(Core, Fax2PacketProtocol)
 {
 	dsp::T4Page pg = fax2_page(400, 3);
 	std::string d = fax2_dte_data(pg, false);
-	for (int drop = -1; drop <= 15; drop += 16) {
+	for (int run = 0; run < 3; run++) {
+		const int drop = run ? 15 : -1;
 		Fax2One r;
 		PpDte ppb;
-		fax2_one("AT+FPP=1", "AT+FPP=1", d, T4_WIDTH, &r, 3, drop, &ppb);
-		std::string tag = "drop " + std::to_string(drop);
+		fax2_one("AT+FPP=1", "AT+FPP=1", d, T4_WIDTH, &r, 3, drop, &ppb, run == 2);
+		std::string tag = "run " + std::to_string(run);
+		/* (the page's packets of 254 octets: <SOH>, 9.2) */
+		EXPECT_GT(ppb.sohs, 5) << tag;
 		ASSERT_EQ(r.rx.rows, pg.rows) << tag << " B [" << r.got_b << "]";
 		EXPECT_EQ(r.rx.bits, pg.bits) << tag;
 		EXPECT_NE(r.got_b.find("+FET:2"), std::string::npos) << tag;
