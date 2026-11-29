@@ -74,9 +74,11 @@ enum t30_wait {
 	T30_WAIT_PAGE,          /* the page: next_page() said 2, not yet */
 	T30_WAIT_POST,          /* the command after the page: post_page()
 				   said -1, not yet */
-	T30_WAIT_RESPONSE,      /* receiving, after a PRI-Q: t30_interrupt()
-				   for PIP or PIN, else MCF or RTN; T3 (10 s)
-				   at most, then MCF or RTN */
+	T30_WAIT_RESPONSE,      /* receiving, after a PRI-Q (or, with
+				   hold_post, each post-page command):
+				   t30_interrupt() for PIP or PIN, else MCF
+				   or RTN; T3 (8 s) at most, then MCF or
+				   RTN */
 	T30_WAIT_RESUME,        /* the procedure interrupt: t30_restart() or
 				   t30_abort() */
 };
@@ -189,6 +191,10 @@ struct t30_config {
 	   or PIN to our post-page command): T30_EV_POST's 3 to 5 and
 	   T30_EV_INTERRUPT; else they are MPS, EOM, EOP, MCF and RTN */
 	s16 interrupts;
+	/* T.32 8.3.4.8: receiving, wait for the host (T30_WAIT_RESPONSE,
+	   T3 at most) after each post-page command of a good page, so that
+	   it can ask for a procedure interrupt for that page */
+	s16 hold_post;
 	/* T.30 5.3.6.2.4, T.32 +FNS: the FIF of a non-standard frame
 	   (the T.35 country code first, T30_NSF_MAX octets at most): NSF
 	   with our DIS, NSC with our DTC, NSS with our DCS (nsf_len 0:
@@ -218,6 +224,14 @@ struct t30_config {
 				   0 1), 2: B4 only (1 0); and send pages
 				   of those widths (TiffIn's wide) at their
 				   width if the remote takes it */
+	s16 duplex;             /* double-sided pages (T.30 bits 113, 114,
+				   Notes 66 to 68): receiving, 1 offer the
+				   alternate mode, 2 both modes; sending,
+				   the pages come (next_page()) 1 front,
+				   back, front ... (alternate), 2 all the
+				   fronts, then all the backs
+				   (continuous), and the DCS says so when
+				   the DIS has that mode */
 	s16 rec_length;         /* the length offered (DIS bits 19, 20):
 				   0 unlimited, 1 A4, 2 A4 and B4 */
 	s16 no_colour;          /* with ECM, offer and send no colour or
@@ -265,6 +279,8 @@ struct t30_status {
 				   (T4_WIDTH_B4, T4_WIDTH_A3) */
 	s16 length;             /* ... their length: 0 A4 (297 mm), 1 B4
 				   (364 mm), 2 unlimited */
+	s16 duplex;             /* ... double-sided, as the DCS says: 0
+				   no, 1 alternate, 2 continuous mode */
 	s16 mmr;                /* ... in MMR (T.6), with ECM */
 	s16 t85;                /* its pages in T.85 (JBIG) */
 	s16 jpeg;               /* in T.42 (JPEG): 1 grey, 2 colour */
@@ -339,11 +355,12 @@ s16 t30_poll(T30 *t);
    take it) */
 void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm,
 		 s16 width = T4_WIDTH);
-/* host: a procedure interrupt (T.30 5.3.6.1.6, .7; not with ECM):
-   sending, the next post-page command is PRI-MPS, PRI-EOM or PRI-EOP;
-   receiving, the next response is PIP or PIN (at T30_WAIT_RESPONSE: to
-   the PRI-Q that came) */
-void t30_interrupt(T30 *t);
+/* host: a procedure interrupt (T.30 5.3.6.1.6, .7; with ECM, A.6):
+   sending, the next post-page command is PRI-MPS, PRI-EOM or PRI-EOP
+   (PPS-PRI-Q); receiving, the next response is PIP or PIN (at
+   T30_WAIT_RESPONSE: to the command that came); pin: PIN, also for a
+   good page */
+void t30_interrupt(T30 *t, s16 pin = 0);
 /* host, at T30_WAIT_RESUME after a procedure interrupt: phase B again
    (T.32 8.3.1.2, 8.3.2.4): answer, our DIS and then the DCS or DTC;
    else as the caller, the remote's DIS */

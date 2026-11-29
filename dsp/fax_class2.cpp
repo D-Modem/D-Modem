@@ -1135,6 +1135,10 @@ void *FAX2_create(struct modem *m, unsigned caller, unsigned srate,
 	/* ... its ln: the lengths (bits 19 and 20) */
 	c.rec_length = static_cast<s16>(s->ln == 0 ? 1 : s->ln == 1 ? 2 : 0);
 	c.interrupts = static_cast<s16>(s->ie != 0 && s->cls == 20);
+	/* Class 2.0 with +FIE=1: the post-page response after the DTE's
+	   +FDR (T3 at most), so that its +FPS can ask for an interrupt
+	   for that page (8.3.4.8) */
+	c.hold_post = static_cast<s16>(s->ie != 0 && s->cls == 20);
 	/* +FIS's br above 5 (and ECM): V.34 half-duplex offered (T.30
 	   Annex F); V.8 then says whether we send or poll (+FSP) */
 	c.v34 = s->br > 5 && s->ec ? t30_v34() : nullptr;
@@ -1264,12 +1268,11 @@ int FAX2_command(void *obj, unsigned cmd, unsigned param,
 		f->start(CMD_CALL);
 		break;
 	case FAX2_CMD_FDR:
-		/* the response to a PRI-Q: PIP or PIN as +FPS says, else
-		   MCF or RTN; a +FPS of 4 or 5 otherwise asks for the
-		   interrupt (8.3.4.8: after the next page here, since the
-		   machine answers at once) */
+		/* the response to the post-page command, which waits for
+		   this +FDR (hold_post): PIP or PIN as +FPS says (8.3.4.8,
+		   also to a PRI-Q), else MCF or RTN */
 		if (s->ps >= 4 && s->ps <= 5 && f->set.cls == 20) {
-			t30_interrupt(f->t30);
+			t30_interrupt(f->t30, static_cast<s16>(s->ps == 4));
 			f->ps_set = 1;  /* (asked once) */
 		}
 		if (st.waiting == T30_WAIT_RESPONSE) {
