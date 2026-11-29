@@ -537,7 +537,8 @@ s16 V34X2<P>::x2c_start()
 
 /* the server's record: the rates both ways.  Up: the highest of our
    mask that the record allows (as x2_data_setup()), at expanded
-   shaping, 64 states and non-linear encoding; down: the start-up's */
+   shaping, 64 states and non-linear encoding, B1 first; down: the
+   start-up's */
 template <class P>
 s16 V34X2<P>::x2c_data_setup()
 {
@@ -554,6 +555,11 @@ s16 V34X2<P>::x2c_data_setup()
 	p.states = 64;
 	p.set_nonlinear(0.3125);
 	self.ptx.start_data(&p, CoreBits{ self.modem });
+	/* B1 after E: a data frame of ones (10.1.3.10/V.34).  In our
+	   renegotiation the link is up, and its bits there make the
+	   server's B1 check fail: libv90modem then ends the call (issue
+	   #246) */
+	self.ptx.dtx.b1_left = p.P;
 	self.rate_tx = p.rate;
 	if (!self.connected)
 		self.rate_rx = static_cast<s32>(x2rx.lv_d.r->B +

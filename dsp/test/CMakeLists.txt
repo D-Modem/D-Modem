@@ -75,6 +75,10 @@ dmodem_gtest(v34_hdx_test LABELS quick)
 dmodem_test_exe(vfc_test vfc_test.cpp test_util.cpp)
 target_link_libraries(vfc_test PRIVATE dmodem_dsp)
 dmodem_gtest(vfc_test LABELS quick)
+# V.34's data transmitter: B1's ones before the link's bits
+dmodem_test_exe(v34_b1_test v34_b1_test.cpp test_util.cpp)
+target_link_libraries(v34_b1_test PRIVATE dmodem_dsp)
+dmodem_gtest(v34_b1_test LABELS quick)
 # bits.h: fields, the V.34 and frame CRCs, the HDLC FCS
 dmodem_test_exe(bits_test bits_test.cpp)
 dmodem_gtest(bits_test LABELS quick)
