@@ -258,6 +258,23 @@ protected:
 	~SpeakerPath() = default;
 };
 
+/* the non-volatile memory of the modem, outside the Host
+   (Modem::set_nvram()): the stored profile, as text (lines of AT
+   commands, nvram.cpp).  The program keeps the text where it can (a
+   file), or gives no Nvram (the modem then has none: AT&W gives
+   ERROR) */
+class Nvram {
+public:
+	/* Puts the stored profile into *text. Returns false if there is
+	   none to read. */
+	virtual bool read(std::string *text) = 0;
+	/* Writes text as the stored profile. Returns false if it cannot
+	   (for example, the file is read-only); the modem continues. */
+	virtual bool write(const std::string &text) = 0;
+protected:
+	~Nvram() = default;
+};
+
 struct Options {
 	const char *name = "modem";     /* for the log */
 	const char *dev_name = nullptr; /* for ATI3 */
@@ -305,6 +322,9 @@ public:
 	Modem &operator=(const Modem &) = delete;
 	/* the constructor succeeded */
 	bool ok() const { return ok_; }
+	/* Sets the NVRAM (NULL: none) and runs its stored profile, as at
+	   the power-on (nvram.cpp). Call it before the first command. */
+	void set_nvram(Nvram *nv);
 
 	/*
 	 *    the program -> the modem
@@ -727,6 +747,16 @@ private:
 	static bool zyxel_star(const char *p);
 	s16 at_star(char *p, s16 *len);
 	s16 at_ampZ(char *p, s16 *len);
+	/* the stored profile (nvram.cpp): AT&W, AT&Y, AT&F's factory
+	   settings, a line of the profile run, the profile run (ATZ), its
+	   text, and its text written */
+	s16 at_ampW(char *p, s16 *len);
+	s16 at_ampY(char *p, s16 *len);
+	void factory();
+	s16 nv_run(const std::string &line);
+	void nv_restore();
+	std::string nv_text() const;
+	s16 nv_write();
 	bool sec_unlocked(std::string &arg) const;
 	s16 at_GCI(char *p, s16 *len);
 	/* +GMI, +GMM, +GMR, +GSN, +GOI, +GCAP (see at.cpp) */
@@ -853,6 +883,11 @@ private:
 	   when (now_ms(), 0: none) */
 	ZyxelSecurity zsec_;
 	std::string stored_[ZyxelSecurity::SLOTS];
+	/* the NVRAM (NULL: none), the setting lines of its stored profile,
+	   and a line of the profile that runs now */
+	Nvram *nvram_ = nullptr;
+	std::vector<std::string> nv_settings_;
+	bool nv_busy_ = false;
 	std::string callback_;
 	u64 callback_at_ms_ = 0;
 	void zsec_poll();

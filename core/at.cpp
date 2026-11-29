@@ -144,8 +144,8 @@ const struct {
 } taken_cmds[] = {
 	{ "B", "0-3,15,16" }, { "C", "1" }, { "F", "1" }, { "W", "0-2" },
 	{ "&B", "0-2" }, { "&G", "0-2" }, { "&I", "0-5" }, { "&J", "0-1" },
-	{ "&K", "4-6" }, { "&M", "0,4,5" }, { "&N", "0-14,32" }, { "&W", "0-1" },
-	{ "&Y", "0-1" }, { "\\G", "0-1" }, { "\\J", "0-1" }, { "\\K", "0-5" },
+	{ "&K", "4-6" }, { "&M", "0,4,5" }, { "&N", "0-14,32" },
+	{ "\\G", "0-1" }, { "\\J", "0-1" }, { "\\K", "0-5" },
 	{ "\\Q", "0-3" }, { "\\R", "0-1" }, { "\\T", "0-255" },
 	{ "-C", "0-1" },
 };
@@ -716,11 +716,15 @@ s16 Modem::at_command(char *cmd)
 					ret = setting(SREG_CD, 2, 0, 1);
 					break;
 				case 'F':
-					/* &F5, &F6: ETC's settings (3Com's
-					   ETC_CELL, ETC_LAND); the others
-					   change nothing */
+					/* &F, &F0: the factory settings
+					   (nvram.cpp); &F5, &F6: ETC's
+					   settings (3Com's ETC_CELL,
+					   ETC_LAND); the others change
+					   nothing */
 					len = 2 + is_digit(p[2]);
-					if (p[2] == '5' || p[2] == '6')
+					if (!is_digit(p[2]) || p[2] == '0')
+						factory();
+					else if (p[2] == '5' || p[2] == '6')
 						etc_profile(p[2] - '0');
 					break;
 				case 'D':
@@ -772,6 +776,12 @@ s16 Modem::at_command(char *cmd)
 				}
 				case 'V':
 					ret = at_ampV(p, &len);
+					break;
+				case 'W':
+					ret = at_ampW(p, &len);
+					break;
+				case 'Y':
+					ret = at_ampY(p, &len);
 					break;
 				case 'T':
 					ret = at_ampT(p, &len);
@@ -1023,6 +1033,10 @@ s16 Modem::at_ampZ(char *p, s16 *len)
 	if (n.size() >= sizeof(dial_string_))
 		return -1;
 	stored_[i] = n;
+	/* (a stored number is in the NVRAM at once, as on other modems;
+	   a write that fails leaves it in this session alone) */
+	if (nvram_ && !nv_busy_)
+		nv_write();
 	return 0;
 }
 
@@ -1253,8 +1267,13 @@ s16 Modem::at_I(char *p, s16 *len)
 		}
 		break;
 	case 5:
+		/* the setting lines of the stored profile (AT&W) */
 		puts("Stored Profile 0:");
 		crlf();
+		for (const auto &l : nv_settings_) {
+			puts(l.c_str());
+			crlf();
+		}
 		break;
 	case 6:
 	case 11:
@@ -1377,12 +1396,16 @@ s16 Modem::at_S(char *p, s16 *len)
 	return 0;
 }
 
-/* ATZ: the modem as at the start (but the country), the rest of the
-   line not read */
+/* ATZ: the modem as at the start (but the country), then the stored
+   profile (nvram.cpp), the rest of the line not read.  (In a stored
+   profile that runs, the profile does not run again.) */
 s16 Modem::at_Z(char *p, s16 *len)
 {
 	*len = static_cast<s16>(strlen(p));
-	return reset();
+	s16 r = reset();
+	if (!r && nvram_ && !nv_busy_)
+		nv_restore();
+	return r;
 }
 
 /* AT&V, AT&V0: the active settings, in lines of PROFILE_COLUMNS at
