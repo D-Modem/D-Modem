@@ -21,6 +21,7 @@
  *
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -465,6 +466,17 @@ cplx v34_nonlinear_inv(cplx w, float theta)
 	return cplx_scale(w, static_cast<float>(r / m));
 }
 
+/* the n primary channel bits of the next mapping frame into bits:
+   ones while B1 has frames to send (b1_left), else the link's.  The
+   caller counts the frame (b1_left) once */
+void V34DataTx::frame_bits(unsigned char *bits, s16 n)
+{
+	if (b1_left > 0)
+		std::fill_n(bits, n, 1);
+	else
+		link.get(bits, n);
+}
+
 /* the 8 symbols of the next mapping frame into sym[]: high or low by
    the switching pattern, its bits from link scrambled (scr, tap:
    the primary channel's scrambler), shell mapped, coded differentially
@@ -488,7 +500,7 @@ void V34DataTx::encode_frame(u32 *scr, s16 tap)
 	   one primary channel bit less, the aux bit unscrambled */
 	if (p_->aux && (abc += p_->W) >= p_->P) {
 		abc -= p_->P;
-		link.get(bits, bb - 1);
+		frame_bits(bits, bb - 1);
 		for (i = 0; i < bb - 1; i++)
 			bits[i] = static_cast<unsigned char>(
 				scramble(scr, tap, bits[i]));
@@ -496,11 +508,13 @@ void V34DataTx::encode_frame(u32 *scr, s16 tap)
 		bits[kk] = static_cast<unsigned char>(
 			aux.get ? aux.get(aux.ctx) & 1 : 1);
 	} else {
-		link.get(bits, bb);
+		frame_bits(bits, bb);
 		for (i = 0; i < bb; i++)
 			bits[i] = static_cast<unsigned char>(
 				scramble(scr, tap, bits[i]));
 	}
+	if (b1_left > 0)
+		b1_left--;
 	if (p_->K) {
 		for (i = 0; i < kk; i++)
 			r0 |= static_cast<u32>(bits[n++]) << i;
