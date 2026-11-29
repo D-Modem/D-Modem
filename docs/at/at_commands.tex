@@ -4196,7 +4196,11 @@ or 5.  When the two modems agree, they report \cmdr{+FVO} and stay
 off-hook.  Then \cmdr{ATA} sends the DIS again and \cmdr{ATD} waits
 for the DIS of the remote (phase B again).  \cmdr{ATH} ends the call.
 With error correction mode, the request is in the PPS of the last
-block of the page.  This command is in \std{Class 2.0} only.
+block of the page.  With \cmdl[plusFIE]{+FIE=1}, a receiving modem
+answers each page after the next \cmdl[plusFDT]{+FDR} (8 s at most), so
+that \cmdl[plusFBO]{+FPS=4} or \cmdl[plusFBO]{+FPS=5} before it asks
+for an interrupt for that page.  This command is in \std{Class 2.0}
+only.
 \begin{syntax}
 \item +FIE=\p{n}, +FIE?, +FIE=? (give \cmd{(0,1)})
 \end{syntax}
@@ -4211,6 +4215,10 @@ a length octet (0 to 254), the body, and \cmd{<ETB>}.  The DTE sends
 \cmd{<ACK>} after the length octet.  After the body, it sends
 \cmd{<ACK>}, or \cmd{<NAK>} to get the body again.  After 3 s with no
 answer, the modem sends the length octet or \cmd{<ETB>} again.  A
+body of 254 octets ends with \cmd{<SOH>} if the next packet has the
+same length: after the \cmd{<ACK>}, the next body follows with no
+length octet.  If the DTE sends \cmd{<ENQ>}, the modem ends the body
+at once; the DTE then sends \cmd{<NAK>} to get it again.  A
 single \cmd{<DC1>}, \cmd{<DC3>} or \cmd{<CAN>} is not in a packet.
 In the page data, the modem sends \cmd{<DLE>A} for an octet of 01h
 and \cmd{<DLE>W} for an octet of 17h.  The modem does not echo the

@@ -254,6 +254,9 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 width;                      /* the pages' (DCS bits 17, 18) */
 	s16 length;                     /* ... their length (bits 19, 20):
 					   0 A4, 1 B4, 2 unlimited */
+	s16 duplex;                     /* ... double-sided (bits 113,
+					   114): 0, 1 alternate, 2
+					   continuous */
 	s16 unc;                        /* the uncompressed mode (T.4 Table 5:
 					   DIS and DCS bit 26) */
 	char remote_ident[21];
@@ -273,6 +276,7 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	   PIP or PIN; agreed (t30_status' interrupt); receiving, the
 	   PRI-Q that waits for the host */
 	s16 pri_req, pri_sent, interrupt, pri_fcf;
+	s16 pri_pin;                    /* the host asked for PIN */
 	enum state pri_next;            /* ECM: the state after our answer
 					   to the PPS-PRI-Q that waits */
 	s16 cng;                        /* S_CNG with the tone */
@@ -594,6 +598,13 @@ static s16 dcs_length(const unsigned char *fif, s16 len)
 {
 	s16 b19 = get_bit(fif, len, 19), b20 = get_bit(fif, len, 20);
 	return b20 && !b19 ? 2 : b19 && !b20 ? 1 : 0;
+}
+
+/* double-sided pages as a DCS gives them (bits 113 and 114): 0 no, 1
+   alternate, 2 continuous mode */
+static s16 dcs_duplex(const unsigned char *fif, s16 len)
+{
+	return get_bit(fif, len, 114) ? 2 : get_bit(fif, len, 113) ? 1 : 0;
 }
 
 /* the minimum scan line time a DIS asks for (bits 21-23), ms */
@@ -978,6 +989,13 @@ void T30::send_dis_dtc(s16 dtc)
 				set_bit(fif, 119);
 		}
 	}
+	/* double-sided pages (bits 113 and 114; Note 68: 114 with 113) */
+	if (cfg.duplex && (!cfg.sending || dtc)) {
+		fif_extend(fif, &len, 15);
+		set_bit(fif, 113);
+		if (cfg.duplex == 2)
+			set_bit(fif, 114);
+	}
 	/* the subaddress, selective polling and password frames we take
 	   (bits 49, 47 and 50, in the seventh octet) */
 	if (cfg.take_sub || cfg.take_sep || cfg.take_pwd) {
@@ -1167,6 +1185,7 @@ void T30::got_dcs(const unsigned char *fif, s16 len)
 		mr = get_bit(fif, len, 16);
 		width = dcs_width(fif, len);
 		length = dcs_length(fif, len);
+		duplex = dcs_duplex(fif, len);
 		ecm_on = cfg.ecm && get_bit(fif, len, 27);
 		dcs_coding(fif, len);
 		ecm_size = get_bit(fif, len, 28) ? 64 : 256;
@@ -1205,6 +1224,7 @@ void T30::got_dcs(const unsigned char *fif, s16 len)
 	mr = get_bit(fif, len, 16);
 	width = dcs_width(fif, len);
 	length = dcs_length(fif, len);
+	duplex = dcs_duplex(fif, len);
 	ecm_on = cfg.ecm && get_bit(fif, len, 27);
 	dcs_coding(fif, len);
 	ecm_size = get_bit(fif, len, 28) ? 64 : 256;
@@ -1401,7 +1421,7 @@ void T30::rx_message()
 			s16 pri = is_pri(fcf) && cfg.interrupts && !ecm_on;
 			if (page_ok)
 				host_event(T30_EV_POST, base + (pri ? 3 : 0));
-			if (pri) {
+			if (pri || (cfg.hold_post && page_ok && !ecm_on)) {
 				/* the host (the operator) says, T3 at most
 				   (Figure 5-2d) */
 				pri_fcf = fcf;
@@ -1446,11 +1466,12 @@ void T30::post_respond(s16 fcf, s16 pri)
 	pri_sent = 0;
 	new_frames();
 	if (pri) {
-		add_frame(page_ok ? FCF_PIP : FCF_PIN, nullptr, 0);
-		post_resp = page_ok ? FCF_PIP : FCF_PIN;
+		const bool pip = page_ok && !pri_pin;
+		add_frame(pip ? FCF_PIP : FCF_PIN, nullptr, 0);
+		post_resp = pip ? FCF_PIP : FCF_PIN;
 		post_fcf = fcf;
 		if (is_pri(fcf)) {
-			interrupt = page_ok ? 1 : 2;
+			interrupt = pip ? 1 : 2;
 			send_frames(S_PRI);
 			page_ok = 0;
 			return;
@@ -1659,6 +1680,14 @@ void T30::send_dcs()
 			if (len < 4)
 				len = 4;
 		}
+	}
+	/* double-sided pages (bits 113 and 114): the mode of our pages
+	   when the DIS has it */
+	duplex = cfg.duplex == 2 && get_bit(dis, dis_len, 114) ? 2 :
+		cfg.duplex == 1 && get_bit(dis, dis_len, 113) ? 1 : 0;
+	if (duplex) {
+		fif_extend(fif, &len, 15);
+		set_bit(fif, duplex == 2 ? 114 : 113);
 	}
 	DSP_DBG("t30: DCS: %" PRId32 " bit/s, %s, min scan %d ms%s%s\n",
 		rates[rate].bps, fine ? "fine" : "standard",
@@ -3086,7 +3115,7 @@ void T30::got_pps(const unsigned char *fif, s16 len)
 	   (Figure 5-2p); the host's own interrupt: PIP */
 	const bool pri = is_pri(fcf2) && cfg.interrupts;
 	enum state next_ = ecm_page_end(fcf2, pri);
-	if (pri) {
+	if (pri || (cfg.hold_post && page_ok)) {
 		pri_fcf = fcf2;
 		pri_next = next_;
 		host_wait(T30_WAIT_RESPONSE, &T30::ecm_pri_response);
@@ -3115,7 +3144,7 @@ void T30::ecm_post_respond(s16 fcf2, enum state next_, bool pri)
 		ecm_respond(FCF_MCF, nullptr, 0, next_);
 		return;
 	}
-	const s16 resp = page_ok ? FCF_PIP : FCF_PIN;
+	const s16 resp = page_ok && !pri_pin ? FCF_PIP : FCF_PIN;
 	page_ok = 0;
 	if (is_pri(fcf2)) {
 		interrupt = resp == FCF_PIP ? 1 : 2;
@@ -4160,6 +4189,7 @@ void t30_get_status(T30 *t, struct t30_status *s)
 	s->mr = t->mr && !t->mmr && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->width = t->width;
 	s->length = t->length;
+	s->duplex = t->duplex;
 	s->unc = t->unc && (t->mr || t->mmr) && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->mmr = t->mmr && !t->t85 && !t->jpeg && !t->t43 && !t->mrc && !t->bft;
 	s->jpeg = t->jpeg;
@@ -4288,9 +4318,10 @@ void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm, s16 width)
 
 /* (t30.h) a procedure interrupt at the next post-page command or
    response (at once, waiting for the host after a PRI-Q) */
-void t30_interrupt(T30 *t)
+void t30_interrupt(T30 *t, s16 pin)
 {
 	t->pri_req = 1;
+	t->pri_pin = pin ? 1 : 0;
 }
 
 /* (t30.h) phase B again after a procedure interrupt: answer (our DIS)

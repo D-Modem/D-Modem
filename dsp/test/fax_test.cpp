@@ -956,12 +956,14 @@ TEST(T30Nsf, SendsNsfAndNss)
 }
 
 /* a call of in to out on G.711 as wide_call() makes it (A4; ECM if
-   ecm), with the interrupts of t30_config as a_int and b_int; step(a,
-   b, sa, sb) after each 20 ms; the results in *sa and *sb */
+   ecm), with the interrupts of t30_config as a_int and b_int (and its
+   duplex as a_dup and b_dup); step(a, b, sa, sb) after each 20 ms; the
+   results in *sa and *sb */
 static void pri_call(const std::string &in, const std::string &out, int a_int, int b_int,
 		     const std::function<void(T30 *, T30 *, const struct t30_status &,
 					      const struct t30_status &)> &step,
-		     struct t30_status *sa, struct t30_status *sb, int ecm = 0)
+		     struct t30_status *sa, struct t30_status *sb, int ecm = 0,
+		     int a_dup = 0, int b_dup = 0)
 {
 	Doc tx, rx;
 	struct t30_config c = {};
@@ -979,6 +981,7 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
 	c.ctx = &tx;
 	c.interrupts = static_cast<s16>(a_int);
 	c.ecm = static_cast<s16>(ecm);
+	c.duplex = static_cast<s16>(a_dup);
 	T30 *a = t30_create(&c);
 	c = {};
 	c.srate = 8000;
@@ -989,6 +992,7 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
 	c.ctx = &rx;
 	c.interrupts = static_cast<s16>(b_int);
 	c.ecm = static_cast<s16>(ecm);
+	c.duplex = static_cast<s16>(b_dup);
 	T30 *b = t30_create(&c);
 	*sa = {};
 	*sb = {};
@@ -1068,6 +1072,39 @@ TEST(T30Pri, SenderAsks)
 		EXPECT_EQ(sb.pages, 2) << mode;
 		EXPECT_EQ(sa.interrupt, 0) << mode;
 		EXPECT_TRUE(same_pages(in, out)) << mode;
+	}
+}
+
+/* T.30 bits 113 and 114 (Notes 66 to 68): double-sided pages.  The
+   sender's mode goes in the DCS when the receiver's DIS has it
+   (alternate: bit 113; continuous: bit 114, which the DIS sets with
+   113), else the pages go as single-sided; both sides report the
+   mode in t30_status */
+TEST(T30, DoubleSided)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	ASSERT_TRUE(write_test_doc(in, true));
+	static const struct {
+		int a, b, want;
+	} c[] = { { 1, 1, 1 }, { 1, 2, 1 }, { 2, 2, 2 }, { 2, 1, 0 }, { 1, 0, 0 },
+		  { 0, 2, 0 } };
+	for (const auto &k : c) {
+		struct t30_status sa, sb;
+		int seen_a = -1, seen_b = -1;
+		pri_call(in, out, 0, 0, [&](T30 *, T30 *, const struct t30_status &xa,
+					    const struct t30_status &xb) {
+			if (xb.pages == 1) {
+				seen_a = xa.duplex;
+				seen_b = xb.duplex;
+			}
+		}, &sa, &sb, 0, k.a, k.b);
+		std::string tag = std::to_string(k.a) + std::to_string(k.b);
+		EXPECT_EQ(sa.result, T30_OK) << tag;
+		EXPECT_EQ(sb.result, T30_OK) << tag;
+		EXPECT_EQ(sb.pages, 2) << tag;
+		EXPECT_EQ(seen_a, k.want) << tag;
+		EXPECT_EQ(seen_b, k.want) << tag;
+		EXPECT_TRUE(same_pages(in, out)) << tag;
 	}
 }
 
