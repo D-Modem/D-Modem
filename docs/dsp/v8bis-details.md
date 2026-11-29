@@ -168,6 +168,51 @@ sends CRd, the cause is the level. We also need the model and the gain
 settings of the analogue telephone adapter, and the country setting of the
 modem (`AT+GCI?`).
 
+## The K56flex block (issue #246)
+
+The K56flex server and the K56flex client find the K56flex block in the
+non-standard (NS) field of a CL or an MS with `v8bis::k56flex_block()`
+(`dsp/v8bis.cpp`). The function parses the I field and the S field as
+trees (8.2.3). Then it examines the NS blocks that follow. Each NS block
+is a length octet L and L octets. The K56flex block has these properties:
+
+- L is more than 6.
+- Octets 1 and 2 are `b5 02` (T.35).
+- Bit 0 of octet 6 is set (the K56flex product bit).
+- All of the block is in the message.
+
+Octet 7 is the version octet. Bit 6 (`0x40`) is set by the digital
+modem. Bits 0 to 4 are a mask of the K56flex versions: bit 0 is version
+1 and bit 1 is version 2.
+
+**The cause of issue #246.** The old check skipped exactly four level 1
+blocks before the NS field. This is correct only if the S field has no
+Par(2) block. The CL of libv90modem (and of the real Conexant server)
+has the data mode with its parameters in the S field (`81 c2`). The old
+check read `c2` as the length of an NS block and refused the CL. Thus
+D-Modem, as the caller, did not send MS and continued with V.90. The
+recording of the issue gives this CL:
+
+`12 c9 80 80 81 c2 09 b5 02 00 94 81 83 43 46 e0`
+
+The new check finds the block at octet 6. The MS of the real Rockwell
+client has the same Par(2) block. Thus the K56flex server of D-Modem
+also refused that MS before this change.
+
+**The version in our MS.** The client sends the MS of sm56. Its last
+octet is the version octet of the CL, without bits `0x40` and `0x80`.
+This is the procedure of sm56. Examples:
+
+| CL from | Version octet of the CL | Version octet of our MS |
+|---|---|---|
+| D-Modem | `e1` | `21` (as before) |
+| libv90modem, the default | `43` (versions 1 and 2) | `03` (version 2) |
+| libv90modem, version 2 only; the real server | `42` | `02` |
+
+Before this change, the MS always had `21` (version 1 only).
+libv90modem answers an MS with version 1 only with NAK(3), if its CL
+offers versions 1 and 2.
+
 ## `+A8E`
 
 `+A8E=<v8o>,<v8a>,<v8cf>,<v8b>` (V.251 5.1). The modem keeps it with the
@@ -191,6 +236,7 @@ makes a caller without V.8 bis wait about 3.5 s more. These values give `ERROR`:
 
 | Test | What it covers |
 |---|---|
+| `V8bis.K56flexBlock` (`dsp/test/v8bis_test.cpp`, label `quick`) | The K56flex block in the CL of D-Modem, the MS of sm56, the CL of libv90modem and the MS of the real client (with a Par(2) block); refusal of a message of the incorrect type, a block that is not all in the message, an I field without the NS bit, and a block without the K56flex product bit; a K56flex block after a block of a different vendor |
 | `V8bis.*` (`dsp/test/v8bis_test.cpp`, label `quick`) | The level of MRe (-21 to -25 dBm0); an MS compared with its octets written manually; ACK and NAK; a CL with an H.324 mode (SPar(2) and NPar(3)), parsed past and cut short at all positions; each signal through the detector from its station at the two levels and at the level of MRe less 12 dB, and not through the pair of the other station; ESi with a subsequent CL; CL then MS on each channel; a changed bit that the FCS finds |
 | `Core.A8e`, `Core.V8bis*` (`core/test/core_test.cpp`, label `quick`) | The values and ranges of `+A8E`. Two modems back to back with V.8 bis at the two ends (MRe, CRd, CL, MS, ACK(1), then V.8 and the fastest modulation), at the answerer only (no answer to MRe, then V.8), and at the caller only (no V.8 bis) |
 
