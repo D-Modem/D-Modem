@@ -638,3 +638,54 @@ TEST(Jpeg, ImageRoundTrip)
 		EXPECT_GT(psnr(rgb, back), 34) << c.space;
 	}
 }
+
+/* t42_to_default_lab() and t42_from_default_lab(): a gamut and an
+   illuminant that are not the default, there and back, within one step;
+   the same colour as the sRGB conversions give (sRGB colours); a
+   colour outside sRGB stays outside it; grey keeps its L* */
+TEST(Jpeg, DefaultLab)
+{
+	T42Colour c;
+	c.gamut.offset[1] = c.gamut.offset[2] = 128;
+	c.gamut.range[1] = c.gamut.range[2] = 220;
+	c.illuminant = T42_F11;
+	c.bits = 12;
+	const unsigned char rgb[4][3] = {{200, 30, 30}, {30, 160, 30}, {40, 90, 200}, {128, 128, 128}};
+	for (const auto &p : rgb) {
+		unsigned char lab[3], back[3], want[3];
+		u16 v[3];
+		t42_rgb_to_lab(p, want, 1);
+		ASSERT_TRUE(t42_from_rgb(c, p, v, 1));
+		ASSERT_TRUE(t42_to_default_lab(c, v, 3, lab, 1));
+		for (int k = 0; k < 3; k++)
+			EXPECT_NEAR(lab[k], want[k], 2) << k;
+		u16 v2[3];
+		ASSERT_TRUE(t42_from_default_lab(c, lab, 3, v2, 1));
+		ASSERT_TRUE(t42_to_default_lab(c, v2, 3, back, 1));
+		for (int k = 0; k < 3; k++)
+			EXPECT_NEAR(back[k], lab[k], 1) << k;
+	}
+	/* a saturated green that sRGB has not: a* far below sRGB's */
+	T42Colour d;
+	const u16 g[3] = {150, 0, 150};
+	unsigned char lab[3], rgbo[3], lab2[3];
+	ASSERT_TRUE(t42_to_default_lab(d, g, 3, lab, 1));
+	EXPECT_EQ(lab[0], 150);
+	EXPECT_EQ(lab[1], 0);
+	t42_lab_to_rgb(lab, rgbo, 1);
+	t42_rgb_to_lab(rgbo, lab2, 1);
+	EXPECT_GT(lab2[1], 10);
+	/* grey: one component, L* as it is */
+	const u16 l = 2000;
+	ASSERT_TRUE(t42_to_default_lab(c, &l, 1, lab, 1));
+	EXPECT_EQ(lab[0], (unsigned char)lrint(2000 * 100.0 / 4095 * 255 / 100));
+	EXPECT_EQ(lab[1], 0x80);
+	EXPECT_EQ(lab[2], 0x60);
+	/* YCC, and an illuminant that is not known: false */
+	T42Colour y;
+	y.space = T42_YCC;
+	EXPECT_FALSE(t42_to_default_lab(y, g, 3, lab, 1));
+	T42Colour u;
+	u.illuminant = 0x12345678;
+	EXPECT_FALSE(t42_to_default_lab(u, g, 3, lab, 1));
+}

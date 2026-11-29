@@ -1331,6 +1331,93 @@ bool t42_to_grey(const T42Colour &c, const u16 *in, unsigned char *grey, size_t 
 	return true;
 }
 
+/* the Bradford matrix that adapts XYZ with the white point from to XYZ
+   with the white point to */
+static void bradford(const double from[3], const double to[3], double m[3][3])
+{
+	static const double brad[3][3] = {
+		{0.8951, 0.2664, -0.1614},
+		{-0.7502, 1.7135, 0.0367},
+		{0.0389, -0.0685, 1.0296},
+	};
+	double bi[3][3], s[3], d[3], t[3][3];
+	invert3(brad, bi);
+	apply3(brad, from, s);
+	apply3(brad, to, d);
+	double k[3][3] = {{d[0] / s[0], 0, 0}, {0, d[1] / s[1], 0}, {0, 0, d[2] / s[2]}};
+	mul3(k, brad, t);
+	mul3(bi, t, m);
+}
+
+/* the samples of CIELAB colour c to T.42's default octets: each sample
+   to L*, a*, b*; for an illuminant that is not D50, to XYZ, the Bradford
+   adaptation to D50, and back to CIELAB; then to the octets of the
+   default gamut.  A grey pel (comps 1) keeps its L*, because the
+   adaptation does not change a neutral colour */
+bool t42_to_default_lab(const T42Colour &c, const u16 *in, s16 comps, unsigned char *lab, size_t n)
+{
+	Conv cv;
+	if (c.space != T42_CIELAB || !cv.init(c))
+		return false;
+	const double d50[3] = {xn, yn, zn};
+	double m[3][3];
+	const bool adapt = c.illuminant != T42_D50;
+	if (adapt)
+		bradford(cv.w, d50, m);
+	for (size_t i = 0; i < n; i++, lab += 3) {
+		double v[3] = {cv.value(0, in[0]), 0, 0};
+		if (comps == 3) {
+			v[1] = cv.value(1, in[1]);
+			v[2] = cv.value(2, in[2]);
+		}
+		in += comps == 3 ? 3 : 1;
+		if (adapt && comps == 3) {
+			double fy = (v[0] + 16) / 116, fx = fy + v[1] / 500, fz = fy - v[2] / 200;
+			double xyz[3] = {cv.w[0] * lab_finv(fx), cv.w[1] * lab_finv(fy), cv.w[2] * lab_finv(fz)};
+			double r[3];
+			apply3(m, xyz, r);
+			double gx = lab_f(r[0] / xn), gy = lab_f(r[1] / yn), gz = lab_f(r[2] / zn);
+			v[0] = 116 * gy - 16;
+			v[1] = 500 * (gx - gy);
+			v[2] = 200 * (gy - gz);
+		}
+		lab[0] = octet(v[0] * 255 / 100);
+		lab[1] = octet(v[1] * 255 / 170 + 128);
+		lab[2] = octet(v[2] * 255 / 200 + 96);
+	}
+	return true;
+}
+
+/* T.42's default octets to the samples of CIELAB colour c: the reverse
+   of t42_to_default_lab() */
+bool t42_from_default_lab(const T42Colour &c, const unsigned char *lab, s16 comps, u16 *out, size_t n)
+{
+	Conv cv;
+	if (c.space != T42_CIELAB || !cv.init(c))
+		return false;
+	const double d50[3] = {xn, yn, zn};
+	double m[3][3];
+	const bool adapt = c.illuminant != T42_D50;
+	if (adapt)
+		bradford(d50, cv.w, m);
+	for (size_t i = 0; i < n; i++, lab += 3) {
+		double v[3] = {lab[0] * 100.0 / 255, (lab[1] - 128) * 170.0 / 255, (lab[2] - 96) * 200.0 / 255};
+		if (adapt && comps == 3) {
+			double fy = (v[0] + 16) / 116, fx = fy + v[1] / 500, fz = fy - v[2] / 200;
+			double xyz[3] = {xn * lab_finv(fx), yn * lab_finv(fy), zn * lab_finv(fz)};
+			double r[3];
+			apply3(m, xyz, r);
+			double gx = lab_f(r[0] / cv.w[0]), gy = lab_f(r[1] / cv.w[1]), gz = lab_f(r[2] / cv.w[2]);
+			v[0] = 116 * gy - 16;
+			v[1] = 500 * (gx - gy);
+			v[2] = 200 * (gy - gz);
+		}
+		for (int k = 0; k < (comps == 3 ? 3 : 1); k++)
+			*out++ = cv.sample(k, v[k]);
+	}
+	return true;
+}
+
 /* the samples converted through 16 bits, kept in pix (up to 8 bits) or
    pix16 */
 bool t42_image_from_rgb(JpegImage *img, const unsigned char *pix)

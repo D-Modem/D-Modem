@@ -17,9 +17,11 @@
 #define __T44_H__
 
 #include <cstddef>
+#include <map>
 #include <vector>
 
 #include "dm_types.h"
+#include "jpeg.h"
 
 namespace dsp {
 
@@ -36,6 +38,16 @@ namespace dsp {
 #define T44_IMAGE_JPEG_YCC 0x08 /* T.42 in ITU-YCC (sYCC) */
 #define T44_IMAGE_T43_YCC  0x10
 #define T44_IMAGE_T45_YCC  0x20
+
+/* mode 4: the lossy and other JBIG2 coding of the masks
+   (T44Options::jbig2) */
+#define T44_JBIG2_MATCH    0x01 /* symbol matching (pattern matching
+				   and substitution): lossy */
+#define T44_JBIG2_REFINE   0x02 /* symbol matching, and each symbol
+				   instance refined to its exact bitmap:
+				   lossless (not in T.89 profiles 1 to 3) */
+#define T44_JBIG2_HALFTONE 0x04 /* the dithered areas of a stripe as
+				   halftone regions */
 
 /* an image: comps (3 sRGB, 1 grey) 8 bit samples a pel, a row after
    another */
@@ -75,6 +87,32 @@ struct T44Options {
 					   colours in ITU-YCC (Table 2 bits
 					   3 and 5, T.30 DIS bit 119), else
 					   in CIELAB (bits 0 and 2) */
+	T42Gamut gamut;                 /* CIELAB: the gamut of the JPEG
+					   image layers (G3FAX1) and of the
+					   base colours (OMSgl, 9.2.2.1) */
+	u32 illuminant = T42_D50;       /* ... their illuminant (G3FAX2,
+					   OMSi, 9.2.2.2) */
+	u32 jbig2 = 0;                  /* mode 4: T44_JBIG2_* (0: lossless
+					   symbol coding only) */
+	s32 jbig2_match = 0;            /* ... the limit of a symbol match,
+					   in pels a 1000 pels (0: 60) */
+};
+
+/* mode 4's shared data (T.44 B.4): each set by its ID, with its scope
+   (Table B.2: 0 global, 1 page, 2 stripe, 3 layer).  A decoder that is
+   given one keeps the global data in it from one page to the next */
+struct T44Shared {
+	struct Item {
+		std::vector<unsigned char> data;
+		unsigned char scope = 1;
+	};
+	std::map<u32, Item> items;
+
+	/* all the shared data forgotten (the end of the document) */
+	void clear()
+	{
+		items.clear();
+	}
 };
 
 /* the page whose stripes have a mask: text or lines over the rest */
@@ -93,9 +131,11 @@ void t44_encode(const T44Image &img, const T44Options &opt, std::vector<unsigned
    layers in CIELAB or YCC) to an image of at most max_rows lines: grey if all of it is,
    else sRGB.  0 when whole, 1 when it ended early (the stripes so far),
    -1 when it is none; bw (MRCbw, T.4 H.5.5): the odd (image) layers
-   ignored, the masks' pels black and the rest white */
+   ignored, the masks' pels black and the rest white.  doc (if given):
+   the shared data of the document's pages before, and after the page
+   its global shared data (the page's other shared data forgotten) */
 s16 t44_decode(const unsigned char *data, size_t len, u32 max_rows, T44Image *img,
-	       bool bw = false);
+	       bool bw = false, T44Shared *doc = nullptr);
 
 } // namespace dsp
 

@@ -330,6 +330,8 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 					   (T.434), with ECM only */
 	s16 files, files_left_out;      /* (t30_status') */
 	std::vector<unsigned char> bft_rx;      /* files' octets so far */
+	T44Shared mrc_shared;           /* T.44 mode 4: the global shared
+					   data of the document received */
 	/* page_mrc()'s look for text on the page, the last one's (the
 	   page's samples where they are, the mode) */
 	mutable const unsigned char *worth_pix;
@@ -2317,6 +2319,10 @@ static bool page_t43_image(const T4Page &page, s16 mode, T43Image *img)
 
 static void page_t44_image(const T4Page &page, s16 mode, T44Image *img);
 
+/* t30_config's mrc_jbig2 bits are T44Options' jbig2 bits */
+static_assert(T30_JBIG2_MATCH == T44_JBIG2_MATCH && T30_JBIG2_REFINE == T44_JBIG2_REFINE &&
+	      T30_JBIG2_HALFTONE == T44_JBIG2_HALFTONE, "T30_JBIG2_* and T44_JBIG2_*");
+
 /* the page coded (MH, no fill: ECM has no minimum row time), its bits
    packed into octets in the order they go out, the first in the lowest
    bit (T.4 A.3.6.2), then the first block */
@@ -2341,6 +2347,8 @@ void T30::start_ecm_page()
 		o.ycc = mrc_ycc != 0;
 		o.bw = mrc == 3;
 		o.shared_id = static_cast<u32>(pages + 1);
+		o.jbig2 = static_cast<u32>(cfg.mrc_jbig2) &
+			(T44_JBIG2_MATCH | T44_JBIG2_REFINE | T44_JBIG2_HALFTONE);
 		t44_encode(img, o, &ecm_doc);
 	} else if (jpeg) {
 		/* T.42: the page's colour (or grey, or its black and
@@ -2676,6 +2684,9 @@ enum state T30::ecm_page_end(s16 fcf2, bool pri)
 			    fcf2 == FCF_EOM || fcf2 == FCF_PRI_EOM ? 1 : 2) + (pri ? 3 : 0));
 	if (fcf2 == FCF_MPS || fcf2 == FCF_PRI_MPS)
 		return S_RX_PAGE;
+	/* EOP or EOM: the end of the document, and of its global T.44
+	   shared data (B.4) */
+	mrc_shared.clear();
 	if (fcf2 == FCF_EOP || fcf2 == FCF_PRI_EOP) {
 		eop_acked = 1;
 		return S_WAIT_DCN;
@@ -2771,7 +2782,7 @@ void T30::t43_page()
 void T30::mrc_page()
 {
 	T44Image img;
-	s16 r = t44_decode(doc_rx.data(), doc_rx.size(), T43_MAX_ROWS, &img, mrc == 3);
+	s16 r = t44_decode(doc_rx.data(), doc_rx.size(), T43_MAX_ROWS, &img, mrc == 3, &mrc_shared);
 	DSP_DBG("t30: T.44 page of %zu octets: %u by %u, %d components %s\n",
 		doc_rx.size(), img.width, img.height, img.comps,
 		r == 0 ? "" : r > 0 ? "(cut short)" : "(no MRC)");
