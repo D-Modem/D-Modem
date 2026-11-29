@@ -15,6 +15,10 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -23,9 +27,26 @@
 /* Gives a new empty folder for one test. */
 static std::string temp_dir()
 {
+#ifdef _WIN32
+	/* (MSVC and the retro C libraries have no mkdtemp()) */
+	static unsigned n;
+	char base[MAX_PATH];
+	if (!GetTempPathA(sizeof(base), base))
+		return "";
+	for (;;) {
+		std::string d = std::string(base) + "nvram_file_test." +
+			std::to_string(GetCurrentProcessId()) + "." +
+			std::to_string(n++);
+		if (CreateDirectoryA(d.c_str(), nullptr))
+			return d;
+		if (GetLastError() != ERROR_ALREADY_EXISTS)
+			return "";
+	}
+#else
 	char t[] = "/tmp/nvram_file_test.XXXXXX";
 	char *d = mkdtemp(t);
 	return d ? d : "";
+#endif
 }
 
 /* A new file is made; what is written is read again after the next
@@ -90,7 +111,10 @@ TEST(NvramFile, CannotBeRead)
 	EXPECT_FALSE(f.writable());
 }
 
-/* The default: $XDG_CONFIG_HOME/d-modem, else ~/.config/d-modem. */
+#ifndef _WIN32
+/* The default: $XDG_CONFIG_HOME/d-modem, else ~/.config/d-modem.  (On
+   Windows the default is %APPDATA%\D-Modem; the C libraries of the
+   Windows builds have no setenv() to change it here.) */
 TEST(NvramFile, DefaultPath)
 {
 	std::string dir = temp_dir();
@@ -106,3 +130,4 @@ TEST(NvramFile, DefaultPath)
 	unsetenv("HOME");
 	EXPECT_EQ(dmd::NvramFile::default_path("dmodem0"), "");
 }
+#endif
