@@ -74,6 +74,12 @@ transmitters and T.30 of spandsp against ours), `alsa` (dmodemd on emulated
 hardware), `osmocom` (V.110 against libosmocore, when it is configured),
 `flaky` and `logs` (the tests of the log fixture itself).
 
+Some tests need data that is not in the repository:
+
+| Variable | The test | The data |
+|---|---|---|
+| `DMODEM_T88_CONFORMANCE` | `Jbig2.ConformanceStreams` | The directory of the 10 conformance streams of T.88 Annex K (`*.jb2`). ITU does not permit them in the repository. Each stream must decode, and `jbig2_recode()` must code it again to the same octets (refer to [T.88: technical details](standards/t88-details.md)). Without the variable, the test is skipped. |
+
 ### The flaky tests
 
 `cmake/flaky_tests.cmake` lists the known flaky tests. Each is an
