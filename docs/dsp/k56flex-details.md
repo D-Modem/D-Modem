@@ -661,7 +661,10 @@ The client is the mirror of the client of sm56, against our server
   CRd 150 ms later, and accepts the CL on channel 1 of V.21. It does a
   check of the CL for the non-standard block of K56flex (as `k8_ms_k56()`
   does a check of an MS). Then it sends the MS of sm56
-  (`11 c9 80 80 80 07 b5 02 00 94 81 83 21`) on channel 2. The ACK(1) of
+  (`11 c9 80 80 80 07 b5 02 00 94 81 83 21`) on channel 2. The last octet
+  of the MS is the version octet of the CL, without bits `0x40` and `0x80`,
+  as sm56 does (refer to
+  [the K56flex block](v8bis-details.md#the-k56flex-block-issue-246)). The ACK(1) of
   the server makes K56flex agreed (`k56c_on`). Then V.90 is removed from
   the CM.
 - If the CL has no K56flex, or if there is no CL or ACK(1), the pump
