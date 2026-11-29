@@ -42,7 +42,11 @@ can then refine it.
 - **The MQ coder (Annex E):** an adaptive binary arithmetic coder. Each
   decision has a context, from the pels of a template near the pel.
   The integer coders (Annex A) and the symbol ID coder use the same
-  coder with their own contexts.
+  coder with their own contexts. FLUSH (E.2.9) ends the data with
+  0xFF. The encoder writes no marker octet (0xAC) after it, as the
+  sample software of Annex K does. A segment does not need the marker,
+  because its data length is known. (The test sequence of H.2 has the
+  marker. `jbig2_mq_encode()` writes it for that test.)
 - **Generic templates (6.2):** templates 0 to 3, with 16, 13, 10 or 10
   pels. Adaptive (AT) pels can move. Typical prediction (TPGD) codes a
   row that is the same as the row above it with one decision.
@@ -317,6 +321,15 @@ The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
   and the T values of the sample software
   (`Jbig2.SampleSoftwareHuffman`).
 - The extended template in the encoder (`Jbig2.EncoderExtendedTemplate`).
+- The recoder (`jbig2_recode()`, refer to "The encoder and the
+  reference streams"). The data stream of H.1 recodes to the same
+  octets (`Jbig2.RecodeAnnexH`). The output of the encoder recodes to
+  the same octets with each option (`Jbig2.RecodeEncoderOutput`). The
+  sample-software streams of the tests also recode to the same octets.
+- The conformance streams of Annex K (`Jbig2.ConformanceStreams`). The
+  test runs only if the environment variable `DMODEM_T88_CONFORMANCE`
+  is the directory of the streams. Each stream must decode and recode
+  to the same octets.
 - Coloured pages: the round trip of the encoder with Huffman and
   arithmetic coding, text and generic regions, and refinement. Each
   pel of value 1 has its colour, and each symbol instance has the
@@ -437,6 +450,46 @@ Huffman data, or with a BMSIZE that is not the MMR length, starts step
 start them, and they then stop with no error. jbig2dec 0.20 decodes
 none of the 8 small streams correctly.
 
+### The encoder and the reference streams
+
+The sample software of Annex K has an encoder too. It codes segments
+from a parameter file: the symbols, the symbol IDs and the positions
+of the instances. The encoder of D-Modem finds these items in the page
+itself. Thus, the two encoders do not make the same segments from the
+same page. To compare the coders, `jbig2_recode()` does these steps
+for each segment:
+
+1. It decodes the segment, and keeps each coding decision that the
+   decoder reads: the integer values, the symbol IDs, the Huffman
+   values, the bits that are not in Huffman codes, the generic and
+   refinement bitmaps (with their parameters and contexts), and the
+   MMR bitmaps.
+2. It codes these decisions again with the coders of the encoder: the
+   MQ coder, the integer and symbol ID coders, the generic and
+   refinement coders (with TPGD, TPGR and the skip mask), the Huffman
+   tables, MMR and T.45.
+3. It writes the segment header and the parameter fields as they are,
+   and then the new coded data.
+
+The coders do not make a choice, with these exceptions. They copy them
+from the stream:
+
+- A marker octet after the arithmetic data: only if the data has one.
+- An EOFB after MMR data: only if the decoder read one.
+- The size of refinement data and of a collective bitmap (RSIZE,
+  BMSIZE): the size of the new data.
+
+The 10 conformance streams recode to the same octets (a check with
+`Jbig2.ConformanceStreams`, 2026-11). Thus, for the same coding
+decisions, the coders of D-Modem make the same octets as the coders
+that made the streams. Before this check, the encoder wrote the marker
+octet 0xAC after all its arithmetic data. 9 of the 10 streams do not
+have it, and only TT1 (the data stream of H.1) has it.
+
+The encoder does not copy the faults of the sample software (refer to
+"The sample software"). For example, it codes the export runs that
+6.5.10 requires, not two runs of 0.
+
 ## Corrections (2026-11)
 
 | Error | Correction |
@@ -466,6 +519,15 @@ The test `Jbig2.RefinementTpgrContext` checks this correction.
 
 The tests `Jbig2.ExtendedTemplate` and `Jbig2.SampleSoftwareFaults`
 check these corrections.
+
+| Error | Correction |
+|---|---|
+| The encoder wrote the marker octet 0xAC after its arithmetic data. The encoder of the Annex K sample software does not, and 9 of the 10 conformance streams do not have it. | FLUSH ends the data with 0xFF only. Each arithmetic segment is 1 octet shorter. |
+| The generic coder of the encoder did not code TPGD or the skip mask. | It codes them. The recoder uses them. |
+| There was no method to compare the coders of the encoder with the conformance streams. | `jbig2_recode()` codes the decisions of each segment again. All 10 streams recode to the same octets. |
+
+The tests `Jbig2.RecodeAnnexH`, `Jbig2.RecodeEncoderOutput` and
+`Jbig2.ConformanceStreams` check these corrections.
 
 | Error | Correction |
 |---|---|
