@@ -1,0 +1,17 @@
+g01_generic_mmr	1	A 1728 by 2339 page, one generic region with MMR
+g02_generic_template0	1	A 1728 by 1169 page, one generic region with arithmetic coding, GBTEMPLATE 0 and the nominal AT pels
+g03_generic_templates	1	A striped page (4 stripes of 40 rows, end of stripe segments): GBTEMPLATE 0 with TPGD and other AT pels, GBTEMPLATE 1, 2 and 3 (3 with TPGD)
+g04_generic_extended	1	One generic region with EXTTEMPLATE 1 and the 12 nominal AT pels (Amendment 2)
+t01_huffman_text	1	Huffman coding: two symbol dictionaries (collective bitmaps with MMR, and not coded), a text region with a symbol ID table, 4 strips and BOTTOMLEFT, a generic region with MMR
+t02_arith_text	1	Arithmetic coding: a symbol dictionary (SDTEMPLATE 0, AT pels that are not the nominal ones), a text region with 4 strips, TOPLEFT and SBDSOFFSET 2, a transposed text region (BOTTOMRIGHT, XOR), a generic region for the other pels
+t03_refagg_dict	1	A symbol dictionary with refinement and aggregation (SDREFAGG 1, SDRTEMPLATE 0 with AT pels): a refinement of one symbol, and a symbol of 3 instances (one refined); a text region with these symbols
+t04_refinement	1	Text regions with refinement: arithmetic with SBRTEMPLATE 0 and AT pels (TOPRIGHT), Huffman with SBRTEMPLATE 1 (refinement data in RSIZE octets); a generic refinement region with TPGR and REPLACE
+e01_encoder_huffman	1	The encoder: T.89 profile 1 (Huffman text regions and MMR), 2 stripes
+e02_encoder_refine	1	The encoder: lossy text regions (intermediate) refined by generic refinement regions with TPGR
+e03_encoder_halftone	1	The encoder: a pattern dictionary and a halftone region (arithmetic coding)
+e04_encoder_halftone_mmr	1	The encoder: a pattern dictionary and a halftone region (MMR)
+e05_encoder_colour	1	The encoder: a coloured page (Amendment 3): a colour palette segment, coloured text regions with refinement and coloured generic regions
+e06_shared_dict	2	Two pages with a symbol dictionary of no page (page association 0) that both pages use
+s01_sample_huffman	1	Sample software: a Huffman symbol dictionary with MMR data (and an EOFB) for each symbol; a Huffman text region with the symbol ID codes of the sample software (each code: the run code of its length, then a count) and T = CURT + SBSTRIPS
+s02_sample_refagg	1	Sample software: a symbol dictionary that exports two runs of 0; a dictionary with refinement and aggregation in the syntax of the sample software (IAAI refinements, then an aggregation, no OOB, IAID of log2(SDNUMEXSYMS) bits, the sample refinement template 0); text regions that refer to no dictionary
+s03_sample_colour	1	Sample software: a coloured text region with refinement (SBRTEMPLATE 1, 4 strips, no IAIT, T 0, IAFS for the first instance only), the RGB value of each instance (NCOMP 3), the operator OR; a generic region that is not coloured (the sample decoder does not draw it)

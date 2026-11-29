@@ -5,3 +5,8 @@
 *.inf -text
 # The Courier's firmware and NVRAM images (dsp/test/usr) are binary
 dsp/test/usr/* -text
+# The JBIG2 corpus (dsp/test/jbig2_corpus): its streams and pages are
+# binary, and its ctest compares them byte for byte
+dsp/test/jbig2_corpus/*.jb2 -text
+dsp/test/jbig2_corpus/*.pbm -text
+dsp/test/jbig2_corpus/*.ppm -text
