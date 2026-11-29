@@ -6,11 +6,14 @@
  *                     (the MQ coder of H.2, the data stream of H.1),
  *                     the Huffman tables of Annex B, the symbol ID
  *                     table example of 7.4.3.1.7, encoder round trips
- *                     (lossless, lossy, refinement and halftone) and
- *                     data that is not valid
+ *                     (lossless, lossy, refinement and halftone),
+ *                     the recoder (jbig2_recode()) and data that is
+ *                     not valid
  *
  */
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <vector>
@@ -1039,6 +1042,11 @@ TEST(Jbig2, SampleSoftwareFaults)
 		ASSERT_EQ(d.decode(bad.data(), bad.size()), 0) << huff;
 		ASSERT_EQ(d.pages.size(), 1u);
 		EXPECT_TRUE(d.pages[0].bitmap.px == bm.px) << huff;
+		/* the encoder codes these segments again to the same
+		   octets */
+		Bytes again;
+		ASSERT_EQ(jbig2_recode(bad.data(), bad.size(), &again), 0) << huff;
+		EXPECT_EQ(again, bad) << huff;
 	}
 }
 
@@ -1240,6 +1248,9 @@ TEST(Jbig2, SampleSoftwareColour)
 	for (size_t i = 0; i < ins.size(); i++)
 		EXPECT_EQ(d.pages[0].instances[i].colour, (u32)i);
 	EXPECT_TRUE(d.pages[0].bitmap.px == bm.px);
+	Bytes again;
+	ASSERT_EQ(jbig2_recode(bad.data(), bad.size(), &again), 0);
+	EXPECT_EQ(again, bad);
 }
 
 /* octets of a string of '0' and '1', padded with 0 bits */
@@ -1312,4 +1323,94 @@ TEST(Jbig2, SampleSoftwareHuffman)
 	EXPECT_EQ(rows_of(d.pages[0].bitmap),
 		  std::vector<std::string>({".##.#.#.....", ".#..###.....",
 					    "............"}));
+	/* the encoder codes the segments again to the same octets: the
+	   MMR data of each symbol, with its EOFB */
+	Bytes again;
+	ASSERT_EQ(jbig2_recode(s.data(), s.size(), &again), 0);
+	EXPECT_EQ(again, s);
+}
+
+/* the data stream of H.1, decoded and coded again: the encoder makes the
+   same octets for each of its 14 segments with coded data (Huffman, MMR,
+   arithmetic coding, TPGD, halftone, refinement and aggregation) */
+TEST(Jbig2, RecodeAnnexH)
+{
+	Bytes again;
+	u32 n = 0;
+	ASSERT_EQ(jbig2_recode(annex_h, sizeof(annex_h), &again, &n), 0);
+	EXPECT_EQ(n, 14u);
+	EXPECT_EQ(again, Bytes(annex_h, annex_h + sizeof(annex_h)));
+	/* data that is cut short (in the text region of page 3) does not
+	   recode */
+	Bytes bad(annex_h, annex_h + sizeof(annex_h));
+	bad.resize(bad.size() - 30);
+	EXPECT_EQ(jbig2_recode(bad.data(), bad.size(), &again), -1);
+}
+
+/* the output of the encoder, with each of its options, decoded and
+   coded again: the same octets */
+TEST(Jbig2, RecodeEncoderOutput)
+{
+	Jbig2Bitmap bm = text_page(200, 120, 11);
+	std::vector<u32> col = colour_page(bm);
+	Jbig2Area a;
+	a.x = 16;
+	a.y = 48;
+	a.w = 64;
+	a.h = 48;
+	Jbig2Bitmap ht = halftone_page(a, 1);
+	for (int c = 0; c < 2 * 2 * 9; c++) {
+		Jbig2EncOptions o;
+		Bytes out, again;
+		const Jbig2Bitmap *page = &bm;
+		s16 kind = c / 4;
+		o.huffman = c & 1;
+		o.file = (c >> 1) & 1;
+		switch (kind) {
+		case 0: break;
+		case 1: o.text = 0; break;
+		case 2: o.lossy = 1; break;
+		case 3: o.refine = 1; break;
+		case 4: o.refine = 2; break;
+		case 5: o.ext_template = 1; o.text = 0; break;
+		case 6: o.colour = &col; break;
+		case 7: o.halftone_areas.push_back(a); page = &ht; break;
+		default: o.colour = &col; o.refine = 1; break;
+		}
+		ASSERT_EQ(jbig2_encode(*page, o, &out), 0) << c;
+		ASSERT_EQ(jbig2_recode(out.data(), out.size(), &again), 0) << c;
+		EXPECT_EQ(again, out) << c;
+	}
+}
+
+/* the conformance streams of T.88 Annex K (ITU does not permit them in
+   the source tree): if DMODEM_T88_CONFORMANCE is the directory of the
+   streams, each one decodes, and the encoder codes it again to the same
+   octets */
+TEST(Jbig2, ConformanceStreams)
+{
+	static const char *const names[] = {
+		"codeStreamTest1_TT1", "codeStreamTest1_TT2",
+		"codeStreamTest1_TT3", "codeStreamTest1_TT4",
+		"codeStreamTest1_TT5", "codeStreamTest2_TT6",
+		"codeStreamTest1_TT7", "codeStreamTest3_TT8",
+		"F01_200_TT9", "F01_200_TT10"
+	};
+	const char *dir = getenv("DMODEM_T88_CONFORMANCE");
+	if (!dir || !*dir)
+		GTEST_SKIP() << "DMODEM_T88_CONFORMANCE is not set";
+	for (const char *n : names) {
+		std::string path = std::string(dir) + "/" + n + ".jb2";
+		FILE *f = fopen(path.c_str(), "rb");
+		Bytes in, again;
+		int ch;
+		ASSERT_NE(f, nullptr) << path;
+		while ((ch = fgetc(f)) != EOF)
+			in.push_back((unsigned char)ch);
+		fclose(f);
+		Jbig2Decoder d;
+		EXPECT_EQ(d.decode(in.data(), in.size()), 0) << n;
+		ASSERT_EQ(jbig2_recode(in.data(), in.size(), &again), 0) << n;
+		EXPECT_EQ(again, in) << n;
+	}
 }

@@ -204,13 +204,25 @@ s16 jbig2_encode(const Jbig2Bitmap &bm, const Jbig2EncOptions &opt,
 s16 jbig2_encode_dict(const std::vector<const Jbig2Bitmap *> &pages,
 		      s16 huffman, Jbig2Dict *dict, std::vector<unsigned char> *out);
 
+/* decode the JBIG2 data in (a file of D.4, or the segments of D.3) and
+   code it again: the same segments, with the same parameters and the
+   same coding decisions (values, symbol bitmaps, region bitmaps), coded
+   by the coders of the encoder. out gets the new data. If the coders
+   make the same octets as the coders that made in, out is the same as
+   in. *recoded (if not NULL) gets the number of segments with coded
+   data. Returns 0, or -1 if in does not decode (or has a segment of
+   unknown length). */
+s16 jbig2_recode(const unsigned char *in, size_t len,
+		 std::vector<unsigned char> *out, u32 *recoded = nullptr);
+
 /*
  *    parts of the coder, for the tests
  */
 
 /* the MQ coder (T.88 Annex E): decisions with one context each, from the
-   context index cx (0 to ncx - 1). Encode: d[i] in context cx[i];
-   decode: n decisions in context cx[i]. */
+   context index cx (0 to ncx - 1). Encode: d[i] in context cx[i], and
+   the marker octet 0xAC after the data (as in the test sequence of
+   H.2); decode: n decisions in context cx[i]. */
 void jbig2_mq_encode(const unsigned char *d, const u32 *cx, size_t n,
 		     u32 ncx, std::vector<unsigned char> *out);
 void jbig2_mq_decode(const unsigned char *data, size_t len, const u32 *cx,

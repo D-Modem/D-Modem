@@ -32,6 +32,10 @@
  *    decodes it (refer to dict_decode(), text_decode() and
  *    docs/standards/t88-details.md).
  *
+ *    jbig2_recode() decodes each segment, keeps its coding decisions
+ *    on a tape (struct Tape), and codes them again with the coders of
+ *    the encoder. All 10 conformance streams recode to the same octets.
+ *
  */
 
 #include <algorithm>
@@ -435,9 +439,12 @@ struct MqEnc {
 		}
 	}
 
-	/* FLUSH (E.2.9), with the 0xFF 0xAC marker; append the coded
-	   data to o */
-	void flush(std::vector<unsigned char> *o)
+	/* FLUSH (E.2.9): append the coded data to o. The data ends with
+	   0xFF. If marker is 1, the marker octet 0xAC follows it (as in
+	   the test sequence of H.2). The T.88 sample software (Annex K)
+	   writes no marker octet, and a segment does not need one,
+	   because its data length is known. */
+	void flush(std::vector<unsigned char> *o, s16 marker = 0)
 	{
 		u32 tempc = c + a;
 		c |= 0xffff;
@@ -449,7 +456,8 @@ struct MqEnc {
 		byteout();
 		if (out.back() != 0xff)
 			out.push_back(0xff);
-		out.push_back(0xac);
+		if (marker)
+			out.push_back(0xac);
 		o->insert(o->end(), out.begin() + 1, out.end());
 	}
 };
@@ -465,7 +473,7 @@ void jbig2_mq_encode(const unsigned char *d, const u32 *cx, size_t n,
 	e.init();
 	for (i = 0; i < n; i++)
 		e.encode(d[i], &st[cx[i] % ncx]);
-	e.flush(out);
+	e.flush(out, 1);
 }
 
 /* decode decisions for the tests; see jbig2.h */
@@ -481,6 +489,47 @@ void jbig2_mq_decode(const unsigned char *data, size_t len, const u32 *cx,
 		(*d)[i] = (unsigned char)m.decode(&st[cx[i] % ncx]);
 }
 
+
+/*
+ *    the tape of jbig2_recode(): the coding decisions of a segment, as
+ *    the decoder reads them (defined with the encoder)
+ */
+
+struct Tape;
+struct HuffTable;
+/* the kinds of tape events */
+enum {
+	TAPE_INT,       /* an IAx value (or OOB) */
+	TAPE_IAID,      /* an IAID value */
+	TAPE_GEN,       /* a generic region, arithmetic coding */
+	TAPE_REF,       /* a refinement region */
+	TAPE_HUFF,      /* a value (or OOB) of a Huffman table */
+	TAPE_BITS,      /* bits that are not in a Huffman code */
+	TAPE_ALIGN,     /* to the next octet boundary */
+	TAPE_MMR,       /* an MMR coded bitmap */
+	TAPE_RAW,       /* a bitmap that is not coded (BMSIZE 0) */
+	TAPE_SUB,       /* the start of arithmetic data in Huffman data */
+	TAPE_SUBEND     /* its end */
+};
+struct GenParams;
+struct RefParams;
+/* the tape of the segment that this thread decodes, or NULL */
+static thread_local Tape *g_tape = nullptr;
+static void tape_int(const void *ia, s32 v, s16 r);
+static void tape_iaid(const void *cx, u32 len, u32 v);
+static void tape_bits(u32 n, u32 v);
+static void tape_align();
+static void tape_huff(const HuffTable *t, s32 v, s16 r);
+static void tape_gen(const std::vector<MqCx> *cx, const std::vector<MqCx> &cx0,
+		     const GenParams &p, const Jbig2Bitmap &bm);
+static void tape_ref(const std::vector<MqCx> *cx, const std::vector<MqCx> &cx0,
+		     const RefParams &p, const Jbig2Bitmap &bm);
+static void tape_mmr(const Jbig2Bitmap &bm, size_t used);
+static void tape_raw(const Jbig2Bitmap &bm);
+static void tape_mark(unsigned char kind);
+static void tape_size();
+static s16 tape_first(const void *cx);
+static s16 tape_on();
 
 /*
  *    integer arithmetic coding (Annex A)
@@ -503,9 +552,9 @@ static s16 ia_bit(MqDec *m, IaCx *ia, u32 *prev)
 	return b;
 }
 
-/* decode an IAx value (A.2) into *v. Returns 0, 1 for OOB, or -1 for a
-   value that does not fit in 32 bits. */
-static s16 ia_decode(MqDec *m, IaCx *ia, s32 *v)
+/* decode an IAx value (A.2) into *v, without the tape. Returns 0, 1
+   for OOB, or -1 for a value that does not fit in 32 bits. */
+static s16 ia_decode_raw(MqDec *m, IaCx *ia, s32 *v)
 {
 	u32 prev = 1;
 	s16 s, n, k;
@@ -539,6 +588,16 @@ static s16 ia_decode(MqDec *m, IaCx *ia, s32 *v)
 		return -1;
 	*v = s ? -(s32)val : (s32)val;
 	return 0;
+}
+
+/* decode an IAx value (A.2) into *v, and put it on the tape. Returns
+   0, 1 for OOB, or -1 for a value that does not fit in 32 bits. */
+static s16 ia_decode(MqDec *m, IaCx *ia, s32 *v)
+{
+	s16 r = ia_decode_raw(m, ia, v);
+	if (tape_on())
+		tape_int(ia, r == 0 ? *v : 0, r);
+	return r;
 }
 
 /* encode one bit of an IAx value */
@@ -584,6 +643,8 @@ static u32 iaid_decode(MqDec *m, std::vector<MqCx> *cx, u32 len)
 	u32 prev = 1, k;
 	for (k = 0; k < len; k++)
 		prev = prev << 1 | m->decode(&(*cx)[prev]);
+	if (tape_on())
+		tape_iaid(cx, len, prev - (1u << len));
 	return prev - (1u << len);
 }
 
@@ -609,8 +670,8 @@ struct BitIn {
 	size_t len = 0;                 /* octets */
 	size_t pos = 0;                 /* bits */
 
-	/* the next bit; -1 past the end */
-	s16 bit()
+	/* the next bit, not put on the tape; -1 past the end */
+	s16 raw_bit()
 	{
 		if (pos >= len * 8)
 			return -1;
@@ -618,23 +679,39 @@ struct BitIn {
 		pos++;
 		return b;
 	}
+	/* the next bit; -1 past the end */
+	s16 bit()
+	{
+		s16 b = raw_bit();
+		if (b >= 0 && tape_on())
+			tape_bits(1, (u32)b);
+		return b;
+	}
 	/* the next n bits (n up to 32) as a number; -1 in *ok past the
 	   end */
 	u32 bits(s16 n, s16 *ok)
 	{
 		u32 v = 0;
-		while (n-- > 0) {
-			s16 b = bit();
+		s16 k = n;
+		while (k-- > 0) {
+			s16 b = raw_bit();
 			if (b < 0) {
 				*ok = -1;
 				return 0;
 			}
 			v = v << 1 | b;
 		}
+		if (n > 0 && tape_on())
+			tape_bits((u32)n, v);
 		return v;
 	}
 	/* skip to the next octet boundary */
-	void align() { pos = (pos + 7) & ~(size_t)7; }
+	void align()
+	{
+		pos = (pos + 7) & ~(size_t)7;
+		if (tape_on())
+			tape_align();
+	}
 	/* the octet that the next bit is in */
 	size_t octet() const { return pos >> 3; }
 };
@@ -684,6 +761,7 @@ struct HuffTable {
 
 	s16 build();
 	s16 decode(BitIn *in, s32 *v) const;
+	s16 decode_raw(BitIn *in, s32 *v) const;
 	void encode(BitOut *o, s32 v, s16 is_oob) const;
 };
 
@@ -724,26 +802,38 @@ s16 HuffTable::build()
 	return 0;
 }
 
-/* decode a value (B.4) into *v. Returns 0, 1 for OOB, -1 for no code or
-   the end of the data. */
+/* decode a value (B.4) into *v, and put it on the tape. Returns 0, 1
+   for OOB, -1 for no code or the end of the data. */
 s16 HuffTable::decode(BitIn *in, s32 *v) const
 {
+	s16 r = decode_raw(in, v);
+	if (tape_on())
+		tape_huff(this, r == 0 ? *v : 0, r);
+	return r;
+}
+
+/* decode a value (B.4) into *v, without the tape. Returns 0, 1 for
+   OOB, -1 for no code or the end of the data. */
+s16 HuffTable::decode_raw(BitIn *in, s32 *v) const
+{
 	u32 code = 0, len;
-	s16 ok = 0;
 	for (len = 1; len <= 32; len++) {
-		s16 b = in->bit();
+		s16 b = in->raw_bit();
 		if (b < 0)
 			return -1;
 		code = code << 1 | b;
 		if (count[len] && code >= first[len] &&
 		    code - first[len] < count[len]) {
 			const HuffLine &l = lines[order[start[len] + code - first[len]]];
-			s64 off;
+			s64 off = 0;
 			if (l.kind == LINE_OOB)
 				return 1;
-			off = in->bits(l.rlen, &ok);
-			if (ok < 0)
-				return -1;
+			for (u32 k = 0; k < l.rlen; k++) {
+				s16 rb = in->raw_bit();
+				if (rb < 0)
+					return -1;
+				off = off << 1 | rb;
+			}
 			off = l.kind == LINE_LOWER ? (s64)l.low - off
 						   : (s64)l.low + off;
 			if (off < INT32_MIN || off > INT32_MAX)
@@ -1060,10 +1150,13 @@ static s16 generic_decode(MqDec *m, std::vector<MqCx> *cx, const GenParams &p,
 	Template t;
 	s32 x, y;
 	s16 ltp = 0;
+	std::vector<MqCx> cx0;
 	if (out->init(p.w, p.h, 0) < 0)
 		return -1;
 	if (cx->size() < gen_ncx(p.tmpl))
 		cx->assign(gen_ncx(p.tmpl), 0);
+	if (tape_on() && tape_first(cx))
+		cx0 = *cx;
 	gen_template(p.tmpl, p.ext, p.atx, p.aty, &t);
 	for (y = 0; y < p.h; y++) {
 		unsigned char *row = out->px.data() + (size_t)y * p.w;
@@ -1081,23 +1174,43 @@ static s16 generic_decode(MqDec *m, std::vector<MqCx> *cx, const GenParams &p,
 			row[x] = (unsigned char)m->decode(&(*cx)[context(*out, x, y, t)]);
 		}
 	}
+	if (tape_on())
+		tape_gen(cx, cx0, p, *out);
 	return 0;
 }
 
-/* encode a generic region with arithmetic coding (without TPGD or the
-   skip mask), with the contexts cx */
+/* encode a generic region with arithmetic coding (6.2.5), with the
+   contexts cx: with the TPGD decisions if p.tpgd is 1, and without the
+   pels of the skip mask p.skip (if not NULL) */
 static void generic_encode(MqEnc *e, std::vector<MqCx> *cx, const GenParams &p,
 			   const Jbig2Bitmap &b)
 {
 	Template t;
 	s32 x, y;
+	s16 ltp = 0;
 	if (cx->size() < gen_ncx(p.tmpl))
 		cx->assign(gen_ncx(p.tmpl), 0);
 	gen_template(p.tmpl, p.ext, p.atx, p.aty, &t);
-	for (y = 0; y < b.h; y++)
-		for (x = 0; x < b.w; x++)
-			e->encode(b.px[(size_t)y * b.w + x],
-				  &(*cx)[context(b, x, y, t)]);
+	for (y = 0; y < b.h; y++) {
+		const unsigned char *row = b.px.data() + (size_t)y * b.w;
+		if (p.tpgd) {
+			/* a row is typical if it is the same as the row
+			   above it (all 0 above the first row) */
+			s16 typ = 1;
+			for (x = 0; x < b.w && typ; x++)
+				if (row[x] != (y > 0 ? row[x - b.w] : 0))
+					typ = 0;
+			e->encode(typ ^ ltp, &(*cx)[sltp_cx[p.tmpl]]);
+			ltp = typ;
+			if (ltp)
+				continue;
+		}
+		for (x = 0; x < b.w; x++) {
+			if (p.skip && p.skip->at(x, y))
+				continue;
+			e->encode(row[x], &(*cx)[context(b, x, y, t)]);
+		}
+	}
 }
 
 /* decode an MMR coded generic region (6.2.6) of w by h pels from len
@@ -1106,15 +1219,23 @@ static s16 generic_mmr(const unsigned char *d, size_t len, s32 w, s32 h,
 		       Jbig2Bitmap *out, size_t *used)
 {
 	std::vector<unsigned char> bits;
+	size_t n = 0;
 	if (out->init(w, h, 0) < 0)
 		return -1;
 	if (used)
 		*used = 0;
-	if (w == 0 || h == 0)
+	if (w == 0 || h == 0) {
+		if (tape_on())
+			tape_mmr(*out, 0);
 		return 0;
-	if (t4_mmr_decode(d, len, w, h, &bits, used) < 0)
+	}
+	if (t4_mmr_decode(d, len, w, h, &bits, &n) < 0)
 		return -1;
 	unpack(bits.data(), w, h, out);
+	if (used)
+		*used = n;
+	if (tape_on())
+		tape_mmr(*out, n);
 	return 0;
 }
 
@@ -1135,6 +1256,187 @@ struct RefParams {
 	   reference row below it */
 	s16 sample = 0;
 };
+
+/* one event of a tape */
+struct TapeEv {
+	unsigned char kind = 0;         /* TAPE_* */
+	/* 1 (on a TAPE_HUFF value): the value is the size in octets of
+	   the data of the next events (TAPE_ALIGN, then TAPE_MMR or
+	   TAPE_SUB to TAPE_SUBEND) */
+	s16 size = 0;
+	s16 oob = 0;
+	s32 v = 0;
+	u32 n = 0;                      /* bits; IAID length; MMR octets */
+	const void *cx = nullptr;       /* the decoder's contexts */
+	std::vector<MqCx> cx0;          /* their state at the first use */
+	std::shared_ptr<const HuffTable> table;
+	std::shared_ptr<const Jbig2Bitmap> bm, ref, skip;
+	std::shared_ptr<const GenParams> gp;
+	std::shared_ptr<const RefParams> rp;
+};
+
+/* the coding decisions of one segment, as the decoder reads them */
+struct Tape {
+	std::vector<TapeEv> ev;
+	/* a copy of each Huffman table, and the contexts used so far */
+	std::map<const void *, std::shared_ptr<const HuffTable>> tables;
+	std::map<const void *, s16> seen;
+	/* the coded data: octets at to end of the segment data; the octets
+	   before at are parameters, and the octets from end are a colour
+	   section (t45 if has_t45 is 1, or a copy) */
+	size_t at = 0, end = 0;
+	s16 coded = 0, has_t45 = 0;
+	T45Values t45;
+
+	/* start the events again (for one more decoding pass) */
+	void clear()
+	{
+		ev.clear();
+		tables.clear();
+		seen.clear();
+	}
+};
+
+/* 1 if the decoder puts the coding decisions on a tape */
+static s16 tape_on()
+{
+	return g_tape != nullptr;
+}
+
+/* a new event of kind on the tape */
+static TapeEv *tape_add(unsigned char kind)
+{
+	g_tape->ev.emplace_back();
+	g_tape->ev.back().kind = kind;
+	return &g_tape->ev.back();
+}
+
+/* an event with no data: TAPE_SUB or TAPE_SUBEND */
+static void tape_mark(unsigned char kind)
+{
+	tape_add(kind);
+}
+
+/* the last value (a TAPE_HUFF) is the size of the data that follows */
+static void tape_size()
+{
+	if (!g_tape->ev.empty() && g_tape->ev.back().kind == TAPE_HUFF)
+		g_tape->ev.back().size = 1;
+}
+
+/* 1 if the contexts cx are not on the tape yet */
+static s16 tape_first(const void *cx)
+{
+	return !g_tape->seen.count(cx);
+}
+
+/* an IAx value v, or OOB (r 1); r -1 (an error) is not put */
+static void tape_int(const void *ia, s32 v, s16 r)
+{
+	if (r < 0)
+		return;
+	TapeEv *e = tape_add(TAPE_INT);
+	e->cx = ia;
+	e->v = v;
+	e->oob = r == 1;
+}
+
+/* an IAID value v of len bits */
+static void tape_iaid(const void *cx, u32 len, u32 v)
+{
+	TapeEv *e = tape_add(TAPE_IAID);
+	e->cx = cx;
+	e->n = len;
+	e->v = (s32)v;
+}
+
+/* n bits (the value v) that are not in a Huffman code */
+static void tape_bits(u32 n, u32 v)
+{
+	TapeEv *e = tape_add(TAPE_BITS);
+	e->n = n;
+	e->v = (s32)v;
+}
+
+/* a skip to the next octet boundary */
+static void tape_align()
+{
+	tape_add(TAPE_ALIGN);
+}
+
+/* a value v (or OOB, r 1) of table t; r -1 (an error) is not put */
+static void tape_huff(const HuffTable *t, s32 v, s16 r)
+{
+	if (r < 0)
+		return;
+	auto &tab = g_tape->tables[t];
+	if (!tab)
+		tab = std::make_shared<HuffTable>(*t);
+	TapeEv *e = tape_add(TAPE_HUFF);
+	e->table = tab;
+	e->v = v;
+	e->oob = r == 1;
+}
+
+/* the generic region bm, decoded with the contexts cx (cx0 before the
+   first use of cx) and the parameters p */
+static void tape_gen(const std::vector<MqCx> *cx, const std::vector<MqCx> &cx0,
+		     const GenParams &p, const Jbig2Bitmap &bm)
+{
+	TapeEv *e = tape_add(TAPE_GEN);
+	auto gp = std::make_shared<GenParams>(p);
+	if (p.skip) {
+		e->skip = std::make_shared<Jbig2Bitmap>(*p.skip);
+		gp->skip = e->skip.get();
+	}
+	e->cx = cx;
+	if (tape_first(cx))
+		e->cx0 = cx0;
+	g_tape->seen[cx] = 1;
+	e->gp = gp;
+	e->bm = std::make_shared<Jbig2Bitmap>(bm);
+}
+
+/* the refinement region bm, decoded with the contexts cx (cx0 before
+   the first use of cx) and the parameters p */
+static void tape_ref(const std::vector<MqCx> *cx, const std::vector<MqCx> &cx0,
+		     const RefParams &p, const Jbig2Bitmap &bm)
+{
+	TapeEv *e = tape_add(TAPE_REF);
+	auto rp = std::make_shared<RefParams>(p);
+	e->ref = std::make_shared<Jbig2Bitmap>(*p.ref);
+	rp->ref = e->ref.get();
+	e->cx = cx;
+	if (tape_first(cx))
+		e->cx0 = cx0;
+	g_tape->seen[cx] = 1;
+	e->rp = rp;
+	e->bm = std::make_shared<Jbig2Bitmap>(bm);
+}
+
+/* the MMR coded bitmap bm, of used octets */
+static void tape_mmr(const Jbig2Bitmap &bm, size_t used)
+{
+	TapeEv *e = tape_add(TAPE_MMR);
+	e->bm = std::make_shared<Jbig2Bitmap>(bm);
+	e->n = (u32)used;
+}
+
+/* the bitmap bm, not coded */
+static void tape_raw(const Jbig2Bitmap &bm)
+{
+	tape_add(TAPE_RAW)->bm = std::make_shared<Jbig2Bitmap>(bm);
+}
+
+/* the coded data of the segment is the octets at to end of its data */
+static void tape_range(size_t at, size_t end)
+{
+	if (!g_tape)
+		return;
+	g_tape->coded = 1;
+	g_tape->at = at;
+	g_tape->end = end;
+}
 
 /* the number of contexts of a refinement template */
 static size_t ref_ncx(s16 tmpl)
@@ -1193,10 +1495,13 @@ static s16 refine_decode(MqDec *m, std::vector<MqCx> *cx, const RefParams &p,
 {
 	s32 x, y;
 	s16 ltp = 0;
+	std::vector<MqCx> cx0;
 	if (out->init(p.w, p.h, 0) < 0)
 		return -1;
 	if (cx->size() < ref_ncx(p.tmpl))
 		cx->assign(ref_ncx(p.tmpl), 0);
+	if (tape_on() && tape_first(cx))
+		cx0 = *cx;
 	for (y = 0; y < p.h; y++) {
 		if (p.tpgr)
 			ltp ^= m->decode(&(*cx)[sltp_gr[p.tmpl]]);
@@ -1220,6 +1525,8 @@ static s16 refine_decode(MqDec *m, std::vector<MqCx> *cx, const RefParams &p,
 				m->decode(&(*cx)[ref_context(*out, p, x, y)]);
 		}
 	}
+	if (tape_on())
+		tape_ref(cx, cx0, p, *out);
 	return 0;
 }
 
@@ -1387,8 +1694,12 @@ static s16 text_refine(const TextParams &p, MqDec *m, BitIn *in, TextCx *cx,
 		if (rsize < 0 || at + (size_t)rsize > in->len)
 			return -1;
 		sub.init(in->d + at, rsize);
+		if (tape_on())
+			tape_mark(TAPE_SUB);
 		if (refine_decode(&sub, cx->gr, rp, bm.get()) < 0)
 			return -1;
+		if (tape_on())
+			tape_mark(TAPE_SUBEND);
 		in->pos = (at + rsize) * 8;
 	} else if (refine_decode(m, cx->gr, rp, bm.get()) < 0) {
 		return -1;
@@ -1499,6 +1810,8 @@ static s16 text_decode(MqDec *m, BitIn *in, TextCx *cx, const TextParams &p,
 					return -1;
 				if (p.huff && p.rsize->decode(in, &rsize))
 					return -1;
+				if (p.huff && tape_on())
+					tape_size();
 				if (text_refine(p, m, in, cx, ib,
 						(s32)((s64)ib->w + rdw),
 						(s32)((s64)ib->h + rdh),
@@ -1686,6 +1999,8 @@ static s16 dict_refagg(MqDec *m, BitIn *in, TextCx *tcx, TextParams &tp,
 			return -1;
 		if (tp.huff && tp.rsize->decode(in, &rsize))
 			return -1;
+		if (tp.huff && tape_on())
+			tape_size();
 		if (text_refine(tp, m, in, tcx, all[id], (s32)symwidth,
 				(s32)hcheight, rdx, rdy, rsize, &ib) < 0)
 			return -1;
@@ -1868,6 +2183,8 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 			u32 k, col = 0;
 			if (p.bmsize->decode(&in, &bmsize) || bmsize < 0)
 				return -1;
+			if (bmsize > 0 && !p.sample && tape_on())
+				tape_size();
 			in.align();
 			at = in.octet();
 			if (bmsize == 0) {
@@ -1877,6 +2194,8 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 							      (s32)hcheight, 0) < 0)
 					return -1;
 				unpack(d + at, (s32)totwidth, (s32)hcheight, &bhc);
+				if (tape_on())
+					tape_raw(bhc);
 				in.pos = (at + n) * 8;
 			} else if (p.sample) {
 				/* one MMR bitmap for each symbol */
@@ -1928,6 +2247,7 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 	{
 		u32 idx = 0, steps = 0;
 		s16 cur = 0;
+		size_t ev_at = tape_on() ? g_tape->ev.size() : 0;
 		std::vector<unsigned char> flags(total, 0);
 		while (idx < total) {
 			if ((p.huff ? std_table(1)->decode(&in, &v)
@@ -1935,6 +2255,10 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 			    v < 0 || (u64)idx + (u32)v > total ||
 			    ++steps > 2 * (u64)total + 2) {
 				std::fill(flags.begin(), flags.end(), 1);
+				/* the coded data has the two runs only: the
+				   values after them are not in it */
+				if (tape_on() && g_tape->ev.size() > ev_at + 2)
+					g_tape->ev.resize(ev_at + 2);
 				break;
 			}
 			if (cur && v > 0)
@@ -2442,6 +2766,7 @@ static s16 seg_dict(Jbig2State *st, Segment &s, const unsigned char *d,
 	s16 r;
 	if (s.page == 0)
 		st->sample_syms.clear();        /* (as the sample software) */
+	tape_range(pos, len);
 	r = dict_decode(d + pos, len - pos, p, &gb, &gr, &s.syms, &news, &rest,
 			budget);
 	if (r < 0 || rest > 0) {
@@ -2453,9 +2778,14 @@ static s16 seg_dict(Jbig2State *st, Segment &s, const unsigned char *d,
 		DictParams q = p;
 		std::vector<MqCx> gb1 = gb0, gr1 = gr0;
 		std::vector<Sym> ex1, news1;
+		std::vector<TapeEv> first;
 		q.sample = 1;
 		if (dicts.empty())
 			q.in = &st->sample_syms;
+		if (tape_on()) {
+			first = g_tape->ev;
+			g_tape->clear();
+		}
 		if (dict_decode(d + pos, len - pos, q, &gb1, &gr1, &ex1, &news1,
 				&rest, budget) == 0) {
 			st->sample = 1;
@@ -2465,6 +2795,8 @@ static s16 seg_dict(Jbig2State *st, Segment &s, const unsigned char *d,
 			news = std::move(news1);
 		} else if (r < 0) {
 			return -1;
+		} else if (tape_on()) {
+			g_tape->ev = std::move(first);
 		}
 	}
 	st->sample_syms.insert(st->sample_syms.end(), news.begin(), news.end());
@@ -2505,6 +2837,10 @@ static s16 text_colours(Jbig2State *st, const Segment &s,
 	size_t i;
 	if (t45_decode(d, len, &v, nullptr, ninst) < 0 || v.count() != ninst)
 		return -1;
+	if (tape_on()) {
+		g_tape->has_t45 = 1;
+		g_tape->t45 = v;
+	}
 	cols->clear();
 	if (v.ncomp == 1) {
 		region_colours(st, s, &sbcols);
@@ -2541,6 +2877,7 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	SampleCodes sids;
 	Jbig2Bitmap bm, loose_bm;
 	std::vector<Jbig2Instance> loose_inst;
+	std::vector<TapeEv> loose_tape;
 	s16 have_loose = 0;
 	MqDec m;
 	BitIn in;
@@ -2602,9 +2939,12 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	p.syms = &syms;
 	p.w = ri.w;
 	p.h = ri.h;
+	tape_range(pos, len);
 	for (s16 pass = 0;; pass++) {
 		s16 bad = 0;
 		k = 0;
+		if (tape_on())
+			g_tape->clear();
 		cx = TextCx();
 		gr.clear();
 		inst.clear();
@@ -2657,6 +2997,8 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 				have_loose = 1;
 				loose_bm = bm;
 				loose_inst = inst;
+				if (tape_on())
+					loose_tape = g_tape->ev;
 			}
 		}
 		/* a text region must refer to its symbol dictionaries. Some
@@ -2680,6 +3022,8 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 			return -1;
 		bm = std::move(loose_bm);
 		inst = std::move(loose_inst);
+		if (tape_on())
+			g_tape->ev = std::move(loose_tape);
 		p.sample = 0;
 		break;
 	}
@@ -2716,6 +3060,7 @@ static s16 seg_pattern(Segment &s, const unsigned char *d, size_t len)
 {
 	if (len < 7)
 		return -1;
+	tape_range(7, len);
 	return pattern_decode(d + 7, len - 7, d[0] & 1, (d[0] >> 1) & 3,
 			      d[1], d[2], be32(d + 3), &s.syms);
 }
@@ -2749,6 +3094,7 @@ static s16 seg_halftone(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	p.rx = (s16)be16(d + 34);
 	p.ry = (s16)be16(d + 36);
 	p.pats = &pd[0]->syms;
+	tape_range(38, len);
 	if (halftone_decode(d + 38, len - 38, p, &bm, budget) < 0)
 		return -1;
 	if (s.type != SEG_HALFTONE_INTERMEDIATE && (pg = page_of(pages, s.page)))
@@ -2794,6 +3140,7 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	p.w = ri.w;
 	p.h = ri.h;
 	if (p.mmr) {
+		tape_range(pos, len);
 		if (generic_mmr(d + pos, len - pos, p.w, p.h, &bm, nullptr) < 0)
 			return -1;
 	} else {
@@ -2806,6 +3153,7 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 			p.atx[i] = (s8)d[pos++];
 			p.aty[i] = (s8)d[pos++];
 		}
+		tape_range(pos, len);
 		m.init(d + pos, len - pos);
 		if (generic_decode(&m, &cx, p, &bm) < 0)
 			return -1;
@@ -2866,6 +3214,7 @@ static s16 seg_refine(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		crop(pg->bitmap, ri.x, ri.y, ri.w, ri.h, &ref);
 		p.ref = &ref;
 	}
+	tape_range(pos, len);
 	m.init(d + pos, len - pos);
 	if (refine_decode(&m, &cx, p, &bm) < 0)
 		return -1;
@@ -4490,6 +4839,283 @@ s16 jbig2_encode_dict(const std::vector<const Jbig2Bitmap *> &pages,
 /*
  *    parts of the coder, for the tests
  */
+
+/*
+ *    the recoder: each segment decoded, then coded again from its tape
+ */
+
+/* the encoder side of a tape: the encoder's contexts for each of the
+   decoder's contexts */
+struct Replay {
+	std::map<const void *, IaCx> ia;
+	std::map<const void *, std::vector<MqCx>> cx;
+};
+
+/* the encoder's contexts for the decoder's contexts of event e */
+static std::vector<MqCx> *replay_cx(Replay *r, const TapeEv &e)
+{
+	auto it = r->cx.find(e.cx);
+	if (it == r->cx.end())
+		it = r->cx.emplace(e.cx, e.cx0).first;
+	return &it->second;
+}
+
+/* encode the arithmetic coding event e with enc. Returns 0, or -1 if e
+   is not such an event. */
+static s16 replay_mq(Replay *r, MqEnc *enc, const TapeEv &e)
+{
+	std::vector<MqCx> *cx;
+	switch (e.kind) {
+	case TAPE_INT:
+		ia_encode(enc, &r->ia[e.cx], e.v, e.oob);
+		return 0;
+	case TAPE_IAID:
+		cx = replay_cx(r, e);
+		if (cx->size() < ((size_t)1 << e.n))
+			cx->resize((size_t)1 << e.n, 0);
+		iaid_encode(enc, cx, e.n, (u32)e.v);
+		return 0;
+	case TAPE_GEN:
+		generic_encode(enc, replay_cx(r, e), *e.gp, *e.bm);
+		return 0;
+	case TAPE_REF:
+		refine_encode(enc, replay_cx(r, e), *e.rp, *e.bm);
+		return 0;
+	default:
+		return -1;
+	}
+}
+
+/* append the MMR coding of the bitmap of event e to o: with an EOFB if
+   the decoder read one (the octets that it read are the size of the
+   data with an EOFB) */
+static void replay_mmr(const TapeEv &e, std::vector<unsigned char> *o)
+{
+	std::vector<unsigned char> bits, data, eofb;
+	if (e.bm->w == 0 || e.bm->h == 0)
+		return;
+	pack(*e.bm, &bits);
+	t4_mmr_encode(bits.data(), e.bm->w, e.bm->h, 0, &data);
+	if (data.size() != e.n) {
+		t4_mmr_encode(bits.data(), e.bm->w, e.bm->h, 1, &eofb);
+		if (eofb.size() == e.n)
+			data.swap(eofb);
+	}
+	o->insert(o->end(), data.begin(), data.end());
+}
+
+/* append the octets of the events from ev[*i] to o: TAPE_ALIGN, then
+   one TAPE_MMR or the events from TAPE_SUB to TAPE_SUBEND. *i goes to
+   the last of these events. Returns 0, or -1 if the events are not such
+   a block. */
+static s16 replay_block(Replay *r, const std::vector<TapeEv> &ev, size_t *i,
+			std::vector<unsigned char> *o)
+{
+	size_t k = *i;
+	if (k < ev.size() && ev[k].kind == TAPE_ALIGN)
+		k++;
+	if (k >= ev.size())
+		return -1;
+	if (ev[k].kind == TAPE_MMR) {
+		replay_mmr(ev[k], o);
+		*i = k;
+		return 0;
+	}
+	if (ev[k].kind != TAPE_SUB)
+		return -1;
+	MqEnc sub;
+	sub.init();
+	for (k++; k < ev.size() && ev[k].kind != TAPE_SUBEND; k++)
+		if (replay_mq(r, &sub, ev[k]) < 0)
+			return -1;
+	if (k >= ev.size())
+		return -1;
+	sub.flush(o);
+	*i = k;
+	return 0;
+}
+
+/* append a whole number of octets to b */
+static void put_octets(BitOut *b, const std::vector<unsigned char> &d)
+{
+	b->align();
+	b->buf.insert(b->buf.end(), d.begin(), d.end());
+	b->n += 8 * d.size();
+}
+
+/* code the events of tape t again, to o. The arithmetic data ends with
+   the marker octet 0xAC if marker is 1. Returns 0, or -1. */
+static s16 replay(const Tape &t, s16 marker, std::vector<unsigned char> *o)
+{
+	Replay r;
+	MqEnc enc;
+	BitOut b;
+	s16 mq = 0;
+	for (size_t i = 0; i < t.ev.size(); i++) {
+		const TapeEv &e = t.ev[i];
+		std::vector<unsigned char> d;
+		switch (e.kind) {
+		case TAPE_INT:
+		case TAPE_IAID:
+		case TAPE_GEN:
+		case TAPE_REF:
+			if (!mq) {
+				enc.init();
+				mq = 1;
+			}
+			replay_mq(&r, &enc, e);
+			break;
+		case TAPE_HUFF:
+			if (e.size) {
+				/* code the data first: its size is the value */
+				i++;
+				if (replay_block(&r, t.ev, &i, &d) < 0)
+					return -1;
+				e.table->encode(&b, (s32)d.size(), 0);
+				put_octets(&b, d);
+			} else {
+				e.table->encode(&b, e.v, e.oob);
+			}
+			break;
+		case TAPE_BITS:
+			b.put((u32)e.v, (s16)e.n);
+			break;
+		case TAPE_ALIGN:
+			b.align();
+			break;
+		case TAPE_MMR:
+			replay_mmr(e, &d);
+			put_octets(&b, d);
+			break;
+		case TAPE_RAW:
+			pack(*e.bm, &d);
+			put_octets(&b, d);
+			break;
+		default:
+			return -1;
+		}
+	}
+	o->insert(o->end(), b.buf.begin(), b.buf.end());
+	if (mq)
+		enc.flush(o, marker);
+	return 0;
+}
+
+/* the data of segment s (len octets at d), coded again from its tape t
+   to o */
+static s16 recode_data(const Tape &t, const unsigned char *d, size_t len,
+		       std::vector<unsigned char> *o)
+{
+	size_t at = t.at, end = t.end;
+	s16 marker;
+	if (!t.coded || at > end || end > len) {
+		o->insert(o->end(), d, d + len);
+		return 0;
+	}
+	marker = end - at >= 2 && d[end - 2] == 0xff && d[end - 1] == 0xac;
+	o->insert(o->end(), d, d + at);
+	if (replay(t, marker, o) < 0)
+		return -1;
+	if (t.has_t45) {
+		/* the colour section of a text region, and SBCOLSECTSIZE */
+		std::vector<unsigned char> cs;
+		t45_encode(t.t45, &cs);
+		o->insert(o->end(), cs.begin(), cs.end());
+		put32(o, (u32)cs.size() + 4);
+	} else {
+		o->insert(o->end(), d + end, d + len);
+	}
+	return 0;
+}
+
+/* decode and code again; see jbig2.h */
+s16 jbig2_recode(const unsigned char *in, size_t len,
+		 std::vector<unsigned char> *out, u32 *recoded)
+{
+	Jbig2State st;
+	std::vector<Jbig2Page> pages;
+	s64 budget = 16 * (s64)JBIG2_MAX_PELS;
+	size_t p = 0;
+	s16 random = 0;
+	struct Head {
+		Segment s;
+		u32 dlen;
+		size_t at, hlen;        /* its header in in */
+	};
+	std::vector<Head> heads;
+	std::vector<std::vector<unsigned char>> datas;
+
+	out->clear();
+	if (recoded)
+		*recoded = 0;
+	if (len >= 9 && !memcmp(in, file_id, 8)) {
+		p = 9;
+		if (!(in[8] & 2))
+			p += 4;
+		random = !(in[8] & 1);
+		if (p > len)
+			return -1;
+		out->insert(out->end(), in, in + p);
+	}
+	/* the headers, and where the data of each one is */
+	std::vector<size_t> data_at;
+	for (;;) {
+		Head h;
+		if (p >= len)
+			break;
+		h.at = p;
+		if (header_parse(in + p, len - p, &h.s, &h.dlen, &h.hlen) < 0 ||
+		    h.dlen == 0xffffffff)
+			return -1;      /* (no unknown lengths) */
+		p += h.hlen;
+		if (!random) {
+			if (h.dlen > len - p)
+				return -1;
+			data_at.push_back(p);
+			p += h.dlen;
+		}
+		heads.push_back(h);
+		if (h.s.type == SEG_END_OF_FILE || heads.size() > 65536)
+			break;
+	}
+	if (random) {
+		for (auto &h : heads) {
+			if (h.dlen > len - p)
+				return -1;
+			data_at.push_back(p);
+			p += h.dlen;
+		}
+	}
+	/* each segment decoded and coded again */
+	for (size_t i = 0; i < heads.size(); i++) {
+		Tape t;
+		std::vector<unsigned char> d;
+		Segment &s = st.segs[heads[i].s.number];
+		s16 r;
+		s = heads[i].s;
+		g_tape = &t;
+		r = seg_decode(&st, pages, s, in + data_at[i], heads[i].dlen, -1,
+			       &budget);
+		g_tape = nullptr;
+		if (r < 0 || recode_data(t, in + data_at[i], heads[i].dlen, &d) < 0)
+			return -1;
+		if (t.coded && recoded)
+			(*recoded)++;
+		datas.push_back(std::move(d));
+	}
+	/* the headers (each with its new data length) and the data */
+	for (size_t i = 0; i < heads.size(); i++) {
+		const Head &h = heads[i];
+		out->insert(out->end(), in + h.at, in + h.at + h.hlen - 4);
+		put32(out, (u32)datas[i].size());
+		if (!random)
+			out->insert(out->end(), datas[i].begin(), datas[i].end());
+	}
+	if (random)
+		for (auto &d : datas)
+			out->insert(out->end(), d.begin(), d.end());
+	return 0;
+}
 
 /* the code of a value in a standard table; see jbig2.h */
 std::string jbig2_std_code(s16 table, s32 value, s16 oob)
