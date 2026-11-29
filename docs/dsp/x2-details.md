@@ -416,8 +416,16 @@ server that the sections above give. The server of D-Modem (`X2Train`,
   frame of the marker (`---+++`). From there, the descrambler starts
   from zero, the sign reference is positive, and the levels are the
   levels of the start-up. The records follow (`733C` 10 times, `F33C`
-  33 times). At the first record, we send MP', then E. Our upstream then
-  continues at 28800 bit/s.
+  33 times). At the first record, we send MP', then E. Then we send B1:
+  one data frame of ones (10.1.3.10/V.34). Our upstream then continues
+  at 28800 bit/s.
+- B1 must be ones, also when V.42 has data to send. The x2 server of
+  libv90modem examines the B1 that follows our E. If more than one bit
+  in eight is incorrect, it ends the call. Before the fix for issue
+  #246, our B1 had the bits of V.42 (its flags). Thus, libv90modem ended
+  each call at our renegotiation, 12.7 s into the data, and the call
+  did not go above 32000 bit/s. The server of D-Modem does not examine
+  B1, so the calls between two D-Modems did not show the problem.
 - After the records (170 frames or more), the server sends a frame of
   ones, then ones at the next rate. The receiver selects the rate whose
   levels decode them to ones. It tries the rate that we asked for first,
@@ -491,6 +499,9 @@ search at `f632`). We do not know which four.
   INFO0a has no x2 mark (a difference of 0, CME 0). Thus, our client
   continues as V.34, and the call connects at 31200/33600.
 
+- The x2 server of libv90modem: refer to
+  [The x2 server of libv90modem](#the-x2-server-of-libv90modem).
+
 In the courier-emu calls, the DSP of the I-modem gets the same commands
 as in the calls of the Courier. Our CM is the CM of the Courier, octet
 for octet (`e0 c1 45 10 10 0d`). Our INFO0c has power reduction set, as
@@ -499,6 +510,22 @@ answers with V.34. We do not know what else in phase 1 of the Courier
 tells the I-modem that the Courier is an x2 client. The own client of
 courier-emu (`v90_engine_peer`) also did not get x2 from it. Thus, we
 tested the x2 parts of the client only against the server of D-Modem.
+
+### The x2 server of libv90modem
+
+libv90modem (github.com/georgica/libv90modem) has an x2 server. We
+tested our client against it (libv90modem 0.7.5, `V90M_MOD_X2`), on a
+G.711 µ-law line with no loss, in 20 ms frames:
+
+- On a digital line (8000 Hz, as SIP) and on an analogue line (9600 Hz
+  behind a codec), the call connects at 24000/32000 bit/s.
+- At our renegotiation, the server changes to 56000 bit/s down and
+  28800 bit/s up. Text goes in the two directions for 60 s, and V.42
+  sends no frame again.
+
+libv90modem is not part of this repository and not part of the test
+suite. The unit test `v34_b1_test` checks that our V.34 transmitter
+sends B1 as ones before the bits of the link.
 
 ### Not implemented
 

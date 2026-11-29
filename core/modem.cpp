@@ -150,7 +150,7 @@ static const char *const cause_text[] = {
 /* the result codes in words, by Result */
 static const char *const result_text[] = {
 	"OK", "CONNECT", "RING", "NO CARRIER", "ERROR", "", "NO DIALTONE",
-	"BUSY", "NO ANSWER", "FAX", "DATA", "VCON",
+	"BUSY", "NO ANSWER", "FAX", "DATA", "VCON", "+FCERROR",
 };
 
 /* CONNECT's number with ATV0 for a rate (Smart Link's ST56 numbers,
@@ -591,6 +591,12 @@ s16 Modem::set_state(State s)
 		command_ = true;
 		link_->set_online(false);
 		link_->stop();
+		/* (+FIT's <action> 0: +FCLASS=0 once the line is free) */
+		if (fit_reset_) {
+			fit_reset_ = false;
+			hash_voice_ = false;
+			set_mode(MODEM_MODE_DATA);
+		}
 		break;
 	case DP_ESTAB:
 		command_ = false;
@@ -1982,11 +1988,25 @@ s32 Modem::dte_input(const char *buf, s32 n)
 
 	if (n <= 0)
 		return 0;
+	/* (the packet protocol's <ACK>, <NAK> and <ENQ> taken out while a
+	   packet waits for them) */
+	std::string rest;
+	s32 pp_taken = 0;
+	if (pp_state_) {
+		pp_taken = pp_filter(buf, n, &rest);
+		buf = rest.data();
+		n = static_cast<s32>(rest.size());
+		if (n <= 0) {
+			pp_pump();
+			return pp_taken;
+		}
+	}
+	fit_idle_ = 0;
 	if ((state_ == DP_ESTAB || state_ == EC_ESTAB) && !command_) {
 		logf("a character from the DTE: hanging up\n");
 		set_cause(Cause::AnyKey);
 		hup(true);
-		return n;
+		return n + pp_taken;
 	}
 	/* (V.80's Synchronous Access Mode has <EM><ecs> instead) */
 	if (state_ == ONLINE && !link_->sync())
@@ -2015,7 +2035,194 @@ s32 Modem::dte_input(const char *buf, s32 n)
 		at_process();
 	if (command_ && conf_)
 		conf_feed();
-	return k;
+	pp_pump();
+	return k + pp_taken;
+}
+
+/*
+ *    T.32 clause 9: the DCE-DTE packet protocol
+ */
+
+/* the packet protocol's octets (9.2): a body's most (9.7), the time
+   to wait for the DTE's answer before the DCE sends again (Table 29's
+   TIMER), the octets in packets that make the fax engine wait */
+static const size_t PP_MAX = 254;
+static const u64 PP_TIMEOUT_MS = 3000;
+static const size_t PP_QUEUE_MAX = 4096;
+static const char PP_SOH = 0x01, PP_ENQ = 0x05, PP_ACK = 0x06,
+	PP_DC1 = 0x11, PP_DC3 = 0x13, PP_NAK = 0x15, PP_ETB = 0x17,
+	PP_CAN = 0x18;
+
+/* true when the DCE sends in packets: class 2 or 2.0 with +FPP=1 */
+bool Modem::pp_on() const
+{
+	return mode_ == MODEM_MODE_FAX &&
+		(fax_class_ == 2 || fax_class_ == 20) && fax2_other("FPP") == 1;
+}
+
+/* +FPP=0, as a change of +FCLASS makes it (8.5.1.1) before its final
+   result code; the text so far still goes in packets */
+void Modem::pp_off()
+{
+	if (pp_on())
+		pp_pack(pp_text_.data(), pp_text_.size());
+	pp_text_.clear();
+	for (auto it = f2_other_.begin(); it != f2_other_.end(); ++it)
+		if (it->first == "FPP") {
+			f2_other_.erase(it);
+			break;
+		}
+}
+
+/* the fax engine's n characters to the DTE: all of them, or none while
+   the packets waiting are many.  A single <DC1>, <DC3> or <CAN> goes as
+   it is (9.1.3), in its turn; the rest in packets of their own (9.1),
+   after the DCE's text before them */
+s32 Modem::pp_send(const char *buf, s32 n)
+{
+	if (!pp_on())
+		return put_chars(buf, n);
+	if (n <= 0)
+		return 0;
+	if (pp_q_octets_ >= PP_QUEUE_MAX) {
+		pp_pump();
+		return 0;
+	}
+	pp_pack(pp_text_.data(), pp_text_.size());
+	pp_text_.clear();
+	if (n == 1 && (buf[0] == PP_DC1 || buf[0] == PP_DC3 ||
+		       buf[0] == PP_CAN)) {
+		pp_q_.emplace_back(true, std::string(1, buf[0]));
+		pp_q_octets_++;
+	} else {
+		pp_pack(buf, static_cast<size_t>(n));
+	}
+	pp_pump();
+	return n;
+}
+
+/* n octets into packets of at most PP_MAX octets.  No packet has a
+   length of 11h or 13h (9.5: a length octet that is not <DC1> or
+   <DC3>) or 18h (<CAN>) */
+void Modem::pp_pack(const char *buf, size_t n)
+{
+	while (n > 0) {
+		size_t len = n < PP_MAX ? n : PP_MAX;
+		if (len == static_cast<size_t>(PP_DC1) ||
+		    len == static_cast<size_t>(PP_DC3) ||
+		    len == static_cast<size_t>(PP_CAN))
+			len--;
+		pp_q_.emplace_back(false, std::string(buf, len));
+		pp_q_octets_ += len;
+		buf += len;
+		n -= len;
+	}
+}
+
+/* the packets on (Table 29): the text so far in packets (outside a
+   command line), the next packet's length octet when none waits for an
+   answer, a length octet or <ETB> again after PP_TIMEOUT_MS, then the
+   octets to the Host as far as it takes them */
+void Modem::pp_pump()
+{
+	u64 now = host_.now_ms();
+	if (!pp_text_.empty() && pp_on()) {
+		pp_pack(pp_text_.data(), pp_text_.size());
+		pp_text_.clear();
+	}
+	while (!pp_state_ && !pp_q_.empty()) {
+		std::pair<bool, std::string> p = pp_q_.front();
+		pp_q_.pop_front();
+		pp_q_octets_ -= p.second.size();
+		if (p.first) {
+			pp_wire_ += p.second;
+			continue;
+		}
+		pp_cur_ = p.second;
+		pp_wire_ += static_cast<char>(pp_cur_.size());
+		pp_state_ = 1;
+		pp_since_ = now;
+	}
+	if (pp_state_ && now - pp_since_ >= PP_TIMEOUT_MS && pp_wire_.empty()) {
+		logf("packet protocol: no answer from the DTE, sent again\n");
+		pp_wire_ += pp_state_ == 1 ? static_cast<char>(pp_cur_.size()) :
+			pp_state_ == 3 ? PP_SOH : PP_ETB;
+		pp_since_ = now;
+	}
+	while (!pp_wire_.empty()) {
+		s32 k = host_.dte_write(*this, pp_wire_.data(),
+					static_cast<s32>(pp_wire_.size()));
+		if (k <= 0)
+			break;
+		pp_wire_.erase(0, static_cast<size_t>(k));
+	}
+}
+
+/* the current packet's body to the DTE, then its end (9.2): <SOH>
+   (pp_state_ 3) when it has PP_MAX octets and the next packet waits
+   with the same length (that packet then goes without its length
+   octet), else <ETB> (pp_state_ 2) */
+void Modem::pp_body()
+{
+	const bool same = pp_cur_.size() == PP_MAX && !pp_q_.empty() &&
+		!pp_q_.front().first && pp_q_.front().second.size() == PP_MAX;
+	pp_wire_ += pp_cur_;
+	pp_wire_ += same ? PP_SOH : PP_ETB;
+	pp_state_ = same ? 3 : 2;
+}
+
+/* the DTE's n characters while a packet waits for its answer (Table
+   29): <ACK> (after the length octet: the body; after <ETB>: the next
+   packet; after <SOH>: the next packet's body at once), <NAK> (after
+   the end: the body again) and <ENQ> (9.8: the body not yet sent cut
+   short with its end; the DTE then sends <NAK>) taken; the other
+   characters in *rest.  How many were taken */
+s32 Modem::pp_filter(const char *buf, s32 n, std::string *rest)
+{
+	s32 taken = 0;
+	for (s32 i = 0; i < n; i++) {
+		char c = buf[i];
+		if (!pp_state_ || (c != PP_ACK && c != PP_NAK && c != PP_ENQ)) {
+			*rest += c;
+			continue;
+		}
+		taken++;
+		if (c == PP_ACK && pp_state_ == 1) {
+			pp_body();
+		} else if (c == PP_ACK && pp_state_ == 2) {
+			pp_cur_.clear();
+			pp_state_ = 0;
+			pp_pump();
+		} else if (c == PP_ACK && pp_state_ == 3) {
+			pp_cur_ = pp_q_.front().second;
+			pp_q_octets_ -= pp_cur_.size();
+			pp_q_.pop_front();
+			pp_body();
+		} else if (c == PP_NAK && pp_state_ >= 2) {
+			logf("packet protocol: <NAK>, the packet again\n");
+			pp_body_again();
+		} else if (c == PP_ENQ && pp_state_ >= 2) {
+			/* the octets of the body still here: not sent */
+			const size_t mine = pp_cur_.size() + 1;
+			const size_t left = pp_wire_.size() < mine ? pp_wire_.size() : mine;
+			if (left > 1) {
+				logf("packet protocol: <ENQ>, the packet cut short\n");
+				const char end = pp_wire_.back();
+				pp_wire_.resize(pp_wire_.size() - left);
+				pp_wire_ += end;
+			}
+		}
+		pp_since_ = host_.now_ms();
+	}
+	pp_pump();
+	return taken;
+}
+
+/* the current packet's body and its end again (after <NAK>) */
+void Modem::pp_body_again()
+{
+	pp_wire_ += pp_cur_;
+	pp_wire_ += pp_state_ == 3 ? PP_SOH : PP_ETB;
 }
 
 /* the room in the DTE's buffer; in V.80's Synchronous Access Mode
@@ -2080,8 +2287,8 @@ void Modem::sync_command(dlink::SyncCommand c, u8 tx, u8 rx)
 }
 
 /* the DTE's retrain (what 1) or rate renegotiation (2) for the pump to
-   start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92 or the
-   V.32 family (their data modes take it; V.32's renegotiation is a
+   start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92, V.61 or
+   the V.32 family (their data modes take it; V.32's renegotiation is a
    retrain); false (logged) where it cannot be */
 bool Modem::link_req(s32 what)
 {
@@ -2091,7 +2298,8 @@ bool Modem::link_req(s32 what)
 	    stats_.dp == DP_V91 ||
 	    (id != DP_V8 && id != DP_V34 && id != DP_V90 && id != DP_V92 &&
 	     id != DP_K56 && id != DP_X2 && id != DP_V32 &&
-	     id != DP_V32BIS && id != DP_V32TERBO && id != DP_ZYX)) {
+	     id != DP_V32BIS && id != DP_V32TERBO && id != DP_ZYX &&
+	     id != DP_V61)) {
 		logf("%s asked: not with this modulation\n", n);
 		return false;
 	}
@@ -2135,12 +2343,17 @@ s32 Modem::link_chars(char *buf, s32 n)
 	return k;
 }
 
-/* n characters to the DTE: how many the Host took */
+/* n characters to the DTE: how many the Host took (with the packet
+   protocol, all of them: they wait for a packet) */
 s32 Modem::put_chars(const char *buf, s32 n)
 {
 	int ret;
 	if (n <= 0)
 		return 0;
+	if (pp_on()) {
+		pp_text_.append(buf, static_cast<size_t>(n));
+		return n;
+	}
 	ret = host_.dte_write(*this, buf, n);
 	return ret < 0 ? 0 : ret;
 }
@@ -2341,6 +2554,7 @@ void Modem::process(const s16 *in, s16 *out, s32 n)
 	count_ += n;
 	samples_at_ms_ = host_.now_ms();
 	shift_tick();
+	fit_tick(n);
 	if (later_ != Later::None &&
 	    static_cast<s64>(count_ - later_at_) >= 0)
 		later(later_, 0);
@@ -3333,6 +3547,8 @@ void Modem::report(Result r)
 			(clear_channel() ? "SYNC" : "VOICE");
 	} else if (verbose) {
 		line = result_text[static_cast<s16>(r)];
+	} else if (r == Result::FcError) {
+		line = "+F4";           /* (T.31 8.4.1) */
 	} else {
 		line = dec(r == Result::Fax ? 88 : r == Result::Data ? 89 :
 			   r == Result::Vcon ? 90 : static_cast<s16>(r));
@@ -3925,6 +4141,9 @@ void Modem::poll()
 	}
 	leased_poll();
 	zsec_poll();
+	if (pp_state_ || !pp_q_.empty() || !pp_wire_.empty() ||
+	    !pp_text_.empty())
+		pp_pump();
 	if (test_end_ms_ &&
 	    static_cast<s64>(host_.now_ms() - test_end_ms_) >= 0) {
 		test_end_ms_ = 0;
@@ -4840,10 +5059,24 @@ s16 Modem::fax_start()
 		s.vr = f2_is_[0];
 		s.br = f2_is_[1];
 		s.ec = f2_is_[5];
+		s.wd = f2_is_[2];
+	s.ln = f2_is_[3];
+		fax2_ffc(s.ffc);
+		s.ie = fax2_other("FIE");
+		s.pp = pp_on() ? 1 : 0;
+		s.ps = f2_ps_;
 		s.sp = f2_sp_;
 		s.bo = f2_bo_;
 		s.lp = f2_lp_;
+		s.nr = fax2_nr();
 		f2_pi_.copy(s.pi, sizeof(s.pi) - 1);
+		f2_sa_.copy(s.sa, sizeof(s.sa) - 1);
+		f2_pa_.copy(s.pa, sizeof(s.pa) - 1);
+		f2_pw_.copy(s.pw, sizeof(s.pw) - 1);
+		std::copy(std::begin(f2_ap_), std::end(f2_ap_), s.ap);
+		s.ns_len = static_cast<unsigned>(
+			f2_ns_.copy(reinterpret_cast<char *>(s.ns),
+				    sizeof(s.ns)));
 		if (fax_class_ == 6) {
 			/* ZyXEL's: V.17 at most, no ECM, the data's first
 			   bit lowest, the identity #P's */
@@ -4911,6 +5144,8 @@ void Modem::fax_process(s16 *in, s16 *out, s32 n)
 		}
 		if (i.hangup >= 0)
 			f2_hangup_ = static_cast<s16>(i.hangup);
+		if (i.ps >= 1)
+			f2_ps_ = static_cast<u32>(i.ps);
 	}
 
 	if (st < 0) {
@@ -4921,6 +5156,7 @@ void Modem::fax_process(s16 *in, s16 *out, s32 n)
 	switch (st) {
 	case FAX_STATUS_OK:
 		set_state(COMMAND_ONLINE);
+		fit_idle_ = 0;
 		report(Result::Ok);
 		command_ = true;
 		commands_due_ = true;
@@ -4938,13 +5174,17 @@ void Modem::fax_process(s16 *in, s16 *out, s32 n)
 		break;
 	case FAX_STATUS_NOCARRIER:
 		set_state(COMMAND_ONLINE);
+		fit_idle_ = 0;
 		report(Result::NoCarrier);
 		command_ = true;
 		commands_due_ = true;
 		break;
 	case FAX_STATUS_FRAME_ERROR:
+	case FAX_STATUS_FCERROR:
 		set_state(COMMAND_ONLINE);
-		report(Result::Error);
+		fit_idle_ = 0;
+		report(st == FAX_STATUS_FCERROR ? Result::FcError :
+		       Result::Error);
 		command_ = true;
 		commands_due_ = true;
 		break;
@@ -4954,6 +5194,28 @@ void Modem::fax_process(s16 *in, s16 *out, s32 n)
 	default:
 		break;
 	}
+}
+
+/* +FIT=<time>,<action> (T.31 8.5.4, Tables 8 and 9): in command state,
+   off hook in a fax mode, <time> seconds without a character from the
+   DTE hang up; with <action> 0, +FCLASS=0 follows once the line is
+   free (set_state()).  The time starts again at each final result
+   code */
+void Modem::fit_tick(s32 n)
+{
+	const u32 *fit = kept("+FIT");
+	if (mode_ != MODEM_MODE_FAX || !fax_ || !command_ || !fit[0] ||
+	    (state_ != ONLINE && state_ != COMMAND_ONLINE)) {
+		fit_idle_ = 0;
+		return;
+	}
+	fit_idle_ += static_cast<u32>(n);
+	if (fit_idle_ < fit[0] * static_cast<u32>(srate_))
+		return;
+	logf("+FIT: %u s without the DTE: hanging up\n", fit[0]);
+	fit_idle_ = 0;
+	fit_reset_ = fit[1] == 0;
+	hangup();
 }
 
 /* the fax engine freed (class 2's session and hangup status kept for
@@ -4994,6 +5256,11 @@ void Modem::fax2_reset()
 	f2_lp_ = 0;
 	f2_sp_ = 0;
 	f2_pi_.clear();
+	f2_sa_.clear();
+	f2_pa_.clear();
+	f2_pw_.clear();
+	std::fill(std::begin(f2_ap_), std::end(f2_ap_), 0u);
+	f2_ns_.clear();
 	/* (and class 1.0's +F34) */
 	static const u32 f34[5] = { 14, 1, 0, 14, 1 };
 	std::copy(std::begin(f34), std::end(f34), f34_);
@@ -5034,6 +5301,58 @@ bool Modem::has_fax2() const
 	return DCORE_HAS(FAX2_create);
 }
 
+/* the first value of the class 2 setting name that the modem keeps
+   (+FIE and the like): 0 if never set */
+unsigned Modem::fax2_other(const char *name) const
+{
+	for (const auto &o : f2_other_)
+		if (o.first == name)
+			return static_cast<unsigned>(
+				strtoul(o.second.c_str(), nullptr, 16));
+	return 0;
+}
+
+/* +FFC=<vrc>,<dfc>,<lnc>,<wdc> (T.32 8.5.3.6) into ffc (all 0 if
+   never set) */
+void Modem::fax2_ffc(unsigned *ffc) const
+{
+	std::fill(ffc, ffc + 4, 0u);
+	for (const auto &o : f2_other_) {
+		if (o.first != "FFC")
+			continue;
+		const char *q = o.second.c_str();
+		for (int i = 0; *q && i < 4; i++) {
+			if (*q >= '0' && *q <= '9')
+				ffc[i] = static_cast<unsigned>(*q - '0');
+			while (*q && *q != ',')
+				q++;
+			if (*q == ',')
+				q++;
+		}
+	}
+}
+
+/* +FNR=<rpr>,<tpr>,<idr>,<nsr> (T.32 8.5.1.11) as fax2_settings' nr:
+   bit n set for the switch n that is 1 (all 0 if never set) */
+unsigned Modem::fax2_nr() const
+{
+	unsigned nr = 0;
+	for (const auto &o : f2_other_) {
+		if (o.first != "FNR")
+			continue;
+		const char *q = o.second.c_str();
+		for (unsigned bit = 1; *q && bit < 16; bit <<= 1) {
+			if (*q == '1')
+				nr |= bit;
+			while (*q && *q != ',')
+				q++;
+			if (*q == ',')
+				q++;
+		}
+	}
+	return nr;
+}
+
 /* a class 2 command for its engine (enum FAX2_CMD, +FET's value): once
    it has started the DTE's characters are the engine's until it
    reports (1); ERROR without one, or when it refuses */
@@ -5046,7 +5365,16 @@ s16 Modem::fax2_command(unsigned cmd, unsigned param)
 	s.vr = f2_is_[0];
 	s.br = f2_is_[1];
 	s.ec = f2_is_[5];
+	s.wd = f2_is_[2];
+	s.ln = f2_is_[3];
+	fax2_ffc(s.ffc);
+	s.ie = fax2_other("FIE");
+	s.pp = pp_on() ? 1 : 0;
+	s.ps = f2_ps_;
 	s.bo = f2_bo_;
+	s.nr = fax2_nr();
+	s.ns_len = static_cast<unsigned>(
+		f2_ns_.copy(reinterpret_cast<char *>(s.ns), sizeof(s.ns)));
 	if (FAX2_command(fax_, cmd, param, &s) < 0)
 		return -1;
 	command_ = false;

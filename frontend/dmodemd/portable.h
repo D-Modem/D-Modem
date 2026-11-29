@@ -236,6 +236,46 @@ inline bool peer_closed(int fd)
 		WSAGetLastError() != WSAEWOULDBLOCK;
 }
 
+/* the connection waiting on the listening socket fd, as a socket that
+   does not wait and is not inherited; -1 if none waits (errno EAGAIN)
+   or on an error */
+inline int accept_nonblocking(int fd)
+{
+	SOCKET s = accept((SOCKET)fd, nullptr, nullptr);
+	u_long on = 1;
+	if (s == INVALID_SOCKET) {
+		errno = sock_errno();
+		return -1;
+	}
+	SetHandleInformation((HANDLE)s, HANDLE_FLAG_INHERIT, 0);
+	ioctlsocket(s, FIONBIO, &on);
+	return (int)s;
+}
+
+/* a connection to a (len octets) started on the socket fd, which does
+   not wait: 0 if it is started or made, -1 on an error */
+inline int connect_start(int fd, const struct sockaddr *a, int len)
+{
+	if (connect((SOCKET)fd, a, len) == 0)
+		return 0;
+	return WSAGetLastError() == WSAEWOULDBLOCK ? 0 : -1;
+}
+
+/* the connection that connect_start() started on fd: 1 made, 0 not
+   yet, -1 failed */
+inline int connect_state(int fd)
+{
+	fd_set w, e;
+	struct timeval t = { 0, 0 };
+	FD_ZERO(&w);
+	FD_ZERO(&e);
+	FD_SET((SOCKET)fd, &w);
+	FD_SET((SOCKET)fd, &e);
+	if (select(0, nullptr, &w, &e, &t) <= 0)
+		return 0;
+	return FD_ISSET((SOCKET)fd, &e) ? -1 : 1;
+}
+
 /* two connected stream sockets, for socketpair(2): a listener on the
    loopback address takes the one connection it waits for; Nagle off,
    so that a byte goes when it is written */
@@ -388,6 +428,48 @@ inline bool peer_closed(int fd)
 	return poll(&p, 1, 0) > 0 &&
 		(p.revents & (POLLRDHUP | POLLHUP | POLLERR | POLLNVAL));
 #endif
+}
+
+/* the connection waiting on the listening socket fd, as a socket that
+   does not wait and is closed on exec; -1 if none waits (errno EAGAIN)
+   or on an error */
+inline int accept_nonblocking(int fd)
+{
+	int s = static_cast<int>(accept(fd, nullptr, nullptr));
+	if (s >= 0) {
+#ifdef DMODEM_PORTABLE_FALLBACK
+		cloexec(s);
+#else
+		fcntl(s, F_SETFD, fcntl(s, F_GETFD) | FD_CLOEXEC);
+#endif
+		fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+	}
+	return s;
+}
+
+/* a connection to a (len octets) started on the socket fd, which does
+   not wait: 0 if it is started or made, -1 on an error */
+inline int connect_start(int fd, const struct sockaddr *a, socklen_t len)
+{
+	if (connect(fd, a, len) == 0)
+		return 0;
+	return errno == EINPROGRESS || errno == EINTR ? 0 : -1;
+}
+
+/* the connection that connect_start() started on fd: 1 made, 0 not
+   yet, -1 failed */
+inline int connect_state(int fd)
+{
+	struct pollfd p = { fd, POLLOUT, 0 };
+	int err = 0;
+	socklen_t len = sizeof(err);
+	if (poll(&p, 1, 0) <= 0)
+		return 0;
+	if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) < 0 || err) {
+		errno = err ? err : errno;
+		return -1;
+	}
+	return (p.revents & (POLLOUT | POLLERR | POLLHUP)) ? 1 : 0;
 }
 
 /* as the Windows functions above, by POSIX's own calls */

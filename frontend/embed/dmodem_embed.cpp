@@ -29,6 +29,7 @@
 
 #include "dm_types.h"
 #include "datafile.h"
+#include "nvram_file.h"
 #include "options.h"
 #include "portable.h"
 #include "run_loop.h"
@@ -70,7 +71,7 @@ dmodem_embed *hook_owner;
 /* the settings, copied: the thread's own */
 struct EmbedConfig {
 	int line = DMODEM_EMBED_SIP;
-	std::string country, data_file;
+	std::string country, data_file, nvram_file;
 	int log_level = 0;
 	std::string sip_user, sip_password, sip_domain, sip_dns;
 	int sip_port = 5060;
@@ -202,6 +203,11 @@ void run(dmodem_embed *e, EmbedConfig cfg, int dte_fd)
 		if (!cfg.data_file.empty()) {
 			data.reset(new dmd::DataFile(cfg.data_file.c_str()));
 			data->load(&m.dsp_info());
+		}
+		std::unique_ptr<dmd::NvramFile> nvram;
+		if (!cfg.nvram_file.empty()) {
+			nvram.reset(new dmd::NvramFile(cfg.nvram_file));
+			m.set_nvram(nvram.get());
 		}
 		ret = run_it();
 		if (data)
@@ -466,6 +472,7 @@ int dmodem_embed_start(dmodem_embed *e, const dmodem_embed_config *c)
 	cfg.country = str(c->country);
 	cfg.log_level = c->log_level;
 	cfg.data_file = str(c->data_file);
+	cfg.nvram_file = str(c->nvram_file);
 	cfg.sip_user = str(c->sip_user);
 	cfg.sip_password = str(c->sip_password);
 	cfg.sip_domain = str(c->sip_domain);

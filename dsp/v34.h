@@ -217,10 +217,14 @@ struct V34DataTx {
 	V34Precoder pc;
 	cplx sym[8];
 	s16 pos;
+	s16 b1_left;            /* B1's mapping frames still to send: ones
+				   in place of the link's bits (0: the
+				   link's bits from the first frame) */
 
 	s16 vfc_sh;             /* V.FC: the short frame pattern's state */
 
 	void init(const V34Params *p_);
+	void frame_bits(unsigned char *bits, s16 n);
 	void encode_frame(u32 *scr, s16 tap);
 	void vfc_frame(u32 *scr, s16 tap);
 	cplx symbol(u32 *scr, s16 tap);

@@ -155,6 +155,27 @@ bool msg_decode(const u8 *p, size_t n, Msg *m)
 }
 
 /* see v8bis.h */
+long k56flex_block(const u8 *p, size_t n, u8 type)
+{
+	Tree id, s;
+	size_t pos = 1;
+	if (n < 2 || (p[0] & 0x0F) != type || !(p[1] & ID_NS) ||
+	    !tree_decode(p, n, &pos, &id) || !tree_decode(p, n, &pos, &s))
+		return -1;
+	/* the NS field: blocks of a length octet L and L octets */
+	while (pos < n) {
+		size_t len = p[pos];
+		if (pos + len >= n)
+			return -1;
+		if (len > 6 && p[pos + 1] == 0xb5 && p[pos + 2] == 0x02 &&
+		    (p[pos + 6] & 1))
+			return static_cast<long>(pos);
+		pos += len + 1;
+	}
+	return -1;
+}
+
+/* see v8bis.h */
 const char *type_name(u8 type)
 {
 	switch (type) {

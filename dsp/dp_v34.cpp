@@ -48,6 +48,7 @@
 #include "v91.h"
 #include "v92.h"
 #include "v92a.h"
+#include "v8bis.h"
 #include "vcvm_startup.h"
 
 namespace dsp {

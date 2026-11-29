@@ -30,9 +30,14 @@ void test_page(dsp::T4Page *p, int fine, int seed, int letters);
 testing::AssertionResult write_test_doc(const std::string &path, bool light,
 					bool rtc = false, int seed = 1);
 
-/* the same pages in both files */
+/* a document of three pages: A3 at standard resolution, B4 at fine,
+   A4 at standard (TiffIn's wide keeps their widths) */
+testing::AssertionResult write_wide_doc(const std::string &path, int seed = 7);
+
+/* the same pages in both files (wide: B4 and A3 pages at their width,
+   which must be the same, else all at T4_WIDTH) */
 testing::AssertionResult same_pages(const std::string &a,
-				    const std::string &b);
+				    const std::string &b, bool wide = false);
 
 /* mu-law there and back */
 short g711_ulaw(short x);

@@ -22,6 +22,7 @@
 #define DMODEM_CORE_DCORE_H
 
 #include <ctime>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -257,6 +258,23 @@ protected:
 	~SpeakerPath() = default;
 };
 
+/* the non-volatile memory of the modem, outside the Host
+   (Modem::set_nvram()): the stored profile, as text (lines of AT
+   commands, nvram.cpp).  The program keeps the text where it can (a
+   file), or gives no Nvram (the modem then has none: AT&W gives
+   ERROR) */
+class Nvram {
+public:
+	/* Puts the stored profile into *text. Returns false if there is
+	   none to read. */
+	virtual bool read(std::string *text) = 0;
+	/* Writes text as the stored profile. Returns false if it cannot
+	   (for example, the file is read-only); the modem continues. */
+	virtual bool write(const std::string &text) = 0;
+protected:
+	~Nvram() = default;
+};
+
 struct Options {
 	const char *name = "modem";     /* for the log */
 	const char *dev_name = nullptr; /* for ATI3 */
@@ -287,6 +305,9 @@ enum class Result {
 	/* Rockwell's and US Robotics' voice mode (#CLS=8): the line taken
 	   for voice, where V.253's is OK (with ATV0 90, D-Modem's own) */
 	Vcon = 11,
+	/* T.31's +FCERROR (8.4.1): +FRM or +FRH found a different signal
+	   (with ATV0 +F4) */
+	FcError = 12,
 };
 
 /* the call (for programs that embed the modem) */
@@ -301,6 +322,9 @@ public:
 	Modem &operator=(const Modem &) = delete;
 	/* the constructor succeeded */
 	bool ok() const { return ok_; }
+	/* Sets the NVRAM (NULL: none) and runs its stored profile, as at
+	   the power-on (nvram.cpp). Call it before the first command. */
+	void set_nvram(Nvram *nv);
 
 	/*
 	 *    the program -> the modem
@@ -494,7 +518,7 @@ public:
 	s32 get_bits(s16 nbits, u8 *buf, s32 n);
 	s32 put_bits(s16 nbits, const u8 *buf, s32 n);
 	/* characters to and from the DTE, for the pumps (fax, voice) */
-	s32 send_to_dte(const char *buf, s32 n) { return put_chars(buf, n); }
+	s32 send_to_dte(const char *buf, s32 n) { return pp_send(buf, n); }
 	/* (see send_to_dte()) */
 	s32 recv_from_dte(char *buf, s32 n) { return get_chars(buf, n); }
 
@@ -548,7 +572,7 @@ public:
 	static const char *const author, *const product, *const version;
 	/* the extended parameters of other modems' setup strings it keeps
 	   (at most), their values (at most) */
-	enum { KEPT_PARAMS = 30, KEPT_VALUES = 9 };
+	enum { KEPT_PARAMS = 40, KEPT_VALUES = 9 };
 
 private:
 	enum State {
@@ -636,6 +660,7 @@ private:
 	/* the # voice settings' defaults (#VTD, #VSD, ...) */
 	void hash_init();
 	void fax_process(s16 *in, s16 *out, s32 n);
+	void fit_tick(s32 n);
 	s16 fax_start();
 	void fax_engine_delete();
 	void fax2_reset();
@@ -722,6 +747,16 @@ private:
 	static bool zyxel_star(const char *p);
 	s16 at_star(char *p, s16 *len);
 	s16 at_ampZ(char *p, s16 *len);
+	/* the stored profile (nvram.cpp): AT&W, AT&Y, AT&F's factory
+	   settings, a line of the profile run, the profile run (ATZ), its
+	   text, and its text written */
+	s16 at_ampW(char *p, s16 *len);
+	s16 at_ampY(char *p, s16 *len);
+	void factory();
+	s16 nv_run(const std::string &line);
+	void nv_restore();
+	std::string nv_text() const;
+	s16 nv_write();
 	bool sec_unlocked(std::string &arg) const;
 	s16 at_GCI(char *p, s16 *len);
 	/* +GMI, +GMM, +GMR, +GSN, +GOI, +GCAP (see at.cpp) */
@@ -730,6 +765,22 @@ private:
 	s16 at_text(char *p, s16 *len);
 	s16 at_PMH(char *p, s16 *len);
 	s16 at_FCLASS(char *p, s16 *len);
+	s16 at_FLO(char *p, s16 *len);
+	unsigned fax2_nr() const;
+	void fax2_ffc(unsigned *ffc) const;
+	unsigned fax2_other(const char *name) const;
+	/* T.32 clause 9: the DCE-DTE packet protocol (+FPP=1) */
+	bool pp_on() const;
+	void pp_off();
+	s32 pp_send(const char *buf, s32 n);
+	void pp_pack(const char *buf, size_t n);
+	void pp_pump();
+	void pp_body();
+	void pp_body_again();
+	s32 pp_filter(const char *buf, s32 n, std::string *rest);
+	s16 fax2_param_cmd(const struct Fax2Param &t, const std::string &name,
+			      bool query, bool range, bool set, const char *v,
+			      const char *end);
 	s16 at_zfax(char *p, s16 *len);
 	s16 at_CK(char *p, s16 *len);
 	s16 at_CID(char *p, s16 *len);
@@ -832,6 +883,11 @@ private:
 	   when (now_ms(), 0: none) */
 	ZyxelSecurity zsec_;
 	std::string stored_[ZyxelSecurity::SLOTS];
+	/* the NVRAM (NULL: none), the setting lines of its stored profile,
+	   and a line of the profile that runs now */
+	Nvram *nvram_ = nullptr;
+	std::vector<std::string> nv_settings_;
+	bool nv_busy_ = false;
 	std::string callback_;
 	u64 callback_at_ms_ = 0;
 	void zsec_poll();
@@ -1112,6 +1168,11 @@ private:
 	   fax_ class 2's (FAX2_*) */
 	u8 fax_class_ = 1;
 	bool fax2_ = false;
+	/* +FIT (T.31 8.5.4): the samples in command state, off hook in a
+	   fax mode, with no character from the DTE; +FCLASS=0 due when the
+	   line is free after a timeout with <action> 0 */
+	u32 fit_idle_ = 0;
+	bool fit_reset_ = false;
 	/* class 2, 2.0 or 6, the engine class 2's (else class 1 or 1.0) */
 	bool fax2_class() const {
 		return fax_class_ == 2 || fax_class_ == 20 || fax_class_ == 6;
@@ -1143,11 +1204,13 @@ private:
 	   1 1200, 2 2400 bit/s), and two more kept */
 	u32 f34_[5] = { 14, 1, 0, 14, 1 };
 	/* class 2 and 2.0 (at_fax2()): +FLI, +FPI, +FCC, +FIS, +FBO, +FCR,
-	   +FPS, +FLP, +FSP;
+	   +FPS, +FLP, +FSP, +FSA, +FPA, +FPW, +FAP;
 	   the last call's +FCS (f2_cs_set_: there was one) and hangup
 	   status (-1: none); the settings it takes and gives back only
 	   (+FNR, +FIE and the like), by name */
-	std::string f2_ident_, f2_pi_;
+	std::string f2_ident_, f2_pi_, f2_sa_, f2_pa_, f2_pw_;
+	u32 f2_ap_[3] = {};
+	std::string f2_ns_;             /* +FNS: the octets */
 	u32 f2_cc_[8] = {}, f2_is_[8] = {}, f2_cs_[8] = {};
 	u32 f2_bo_ = 0, f2_cr_ = 1, f2_ps_ = 1, f2_lp_ = 0, f2_sp_ = 0;
 	/* text telephones: the pumps' settings (MDMPRM_TEXT), +MV18S's
@@ -1162,6 +1225,19 @@ private:
 	bool f2_cs_set_ = false;
 	s16 f2_hangup_ = -1;
 	std::vector<std::pair<std::string, std::string>> f2_other_;
+	/* the packet protocol (T.32 clause 9): the DCE's text not yet in
+	   packets; the packets to send (first: a single control
+	   character, sent as it is); the one sent (pp_state_ 1: its
+	   length octet sent, 2: its body and <ETB>, 3: its body and
+	   <SOH>) at pp_since_; the
+	   octets that the Host did not take yet */
+	std::string pp_text_;
+	std::deque<std::pair<bool, std::string>> pp_q_;
+	size_t pp_q_octets_ = 0;
+	std::string pp_cur_;
+	int pp_state_ = 0;
+	u64 pp_since_ = 0;
+	std::string pp_wire_;
 	/* the call's fax over T.38 (its data octets in a packet) */
 	bool t38_ = false;
 	s32 t38_max_ = 0;

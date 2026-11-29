@@ -25,6 +25,9 @@
 extern "C" {
 #endif
 
+/* dmodem_embed_config has nvram_file */
+#define DMODEM_EMBED_HAS_NVRAM 1
+
 /* the kinds of line (dmodem_embed_config.line) */
 enum {
 	DMODEM_EMBED_SIP = 0,   /* a SIP account, or no account */
@@ -44,6 +47,9 @@ typedef struct dmodem_embed_config {
 	const char *data_file;  /* the file that keeps the line's
 				   measurements from call to call; none:
 				   the modem measures again on each start */
+	const char *nvram_file; /* the file of the stored profile (AT&W,
+				   ATZ, nvram_file.h); none: no NVRAM, and
+				   AT&W gives ERROR */
 
 	/* DMODEM_EMBED_SIP: the account.  No user and no domain: no account
 	   (SIP_LOGIN=anonymous) */

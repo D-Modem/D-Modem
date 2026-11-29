@@ -59,6 +59,7 @@
 #include "misdn_line.h"
 #endif
 #include "datafile.h"
+#include "nvram_file.h"
 #include "dsvd_audio.h"
 #include "options.h"
 #include "pty.h"
@@ -363,6 +364,14 @@ int main(int argc, char *argv[])
 	/* opened as root: saved at the end as nobody */
 	dmd::DataFile data((DATA_PREFIX + std::string(name)).c_str());
 	data.load(&m->dsp_info());
+	/* the stored profile (AT&W), opened as root as the data file is;
+	   --nvram none: no NVRAM */
+	std::unique_ptr<dmd::NvramFile> nvram;
+	if (!opt.nvram || strcmp(opt.nvram, "none")) {
+		nvram.reset(new dmd::NvramFile(opt.nvram ? std::string(opt.nvram) :
+					       dmd::NvramFile::default_path(name)));
+		m->set_nvram(nvram.get());
+	}
 
 #ifdef DMODEM_ALSA
 	/* the codec opened as root (its device's group may be audio) */

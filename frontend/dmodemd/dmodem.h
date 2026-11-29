@@ -198,7 +198,13 @@ enum dmodem_fax_dir { DMODEM_FAX_RECEIVE, DMODEM_FAX_SEND };
 enum { DMODEM_FAX_V27 = 1, DMODEM_FAX_V29 = 2, DMODEM_FAX_V17 = 4 };
 
 /* T.38's UDPTL error recovery (T38FaxUdpEC) for the packets we send */
-enum dmodem_t38_ec { DMODEM_T38_EC_NONE, DMODEM_T38_EC_REDUNDANCY };
+enum dmodem_t38_ec { DMODEM_T38_EC_NONE, DMODEM_T38_EC_REDUNDANCY,
+		    DMODEM_T38_EC_FEC };
+
+/* T.38's transport (7.1.3, 9): UDPTL on UDP, RTP on UDP (RFC 4612's
+   audio/t38), or TPKT on TCP (versions 1 to 3 only) */
+enum dmodem_t38_transport { DMODEM_T38_UDPTL, DMODEM_T38_RTP,
+			    DMODEM_T38_TPKT };
 
 struct dmodem_fax_config {
 	enum dmodem_law law;
@@ -227,7 +233,9 @@ struct dmodem_fax_config {
 	int t38_version;                /* T38FaxVersion agreed, 0 to 3 */
 	enum dmodem_t38_ec t38_ec;
 	int t38_redundancy;             /* the packets before in each (with
-					   DMODEM_T38_EC_REDUNDANCY; 0: 3) */
+					   DMODEM_T38_EC_REDUNDANCY), or in
+					   each FEC message (with
+					   DMODEM_T38_EC_FEC); 0: 3 */
 	int32_t t38_max_datagram;       /* the other end's T38FaxMaxDatagram
 					   (0: 400); with t38_ifp the
 					   longest IFP packet it takes */
@@ -239,6 +247,18 @@ struct dmodem_fax_config {
 					   their order */
 	void (*t38_send)(void *ctx, const unsigned char *pkt, int32_t len);
 	void *t38_ctx;
+	/* the transport (DMODEM_T38_UDPTL if 0): with DMODEM_T38_RTP each
+	   packet to t38_send is an RTP packet of payload type t38_rtp_pt
+	   and synchronisation source t38_rtp_ssrc; with DMODEM_T38_TPKT
+	   t38_send has octets for the TCP stream, and dmodem_fax_t38_rx()
+	   takes the octets of the stream as they come (t38_ec unused) */
+	enum dmodem_t38_transport t38_transport;
+	int t38_rtp_pt;
+	uint32_t t38_rtp_ssrc;
+	/* V.34 half-duplex fax over T.38 (T.38 clause 10), with ECM and
+	   t38_version 3: offered (the answerer's v8-ansam, the caller's
+	   CM); the other end without it gets V.17 and the others */
+	int t38_v34;
 };
 
 struct dmodem_fax_status {
@@ -280,7 +300,8 @@ void dmodem_fax_status(struct dmodem_fax *f, struct dmodem_fax_status *s);
 /* the call went away */
 void dmodem_fax_hangup(struct dmodem_fax *f);
 /* T.38: a UDPTL packet of len octets that came (with t38_ifp an IFP
-   packet) */
+   packet, with DMODEM_T38_RTP an RTP packet, with DMODEM_T38_TPKT octets
+   of the TCP stream) */
 void dmodem_fax_t38_rx(struct dmodem_fax *f, const unsigned char *pkt,
 		       int32_t len);
 /* T.38: n samples' time (at 8000 Hz) going by: the timers, and the

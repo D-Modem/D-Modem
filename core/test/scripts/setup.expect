@@ -5,179 +5,179 @@
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATB0B1B15B16C1F1W2X4M1L2\r
-      0 A: \r\n
+      0 A: ATB0B1B15B16C1F1W2X4M1L2\r\r\n
       0 A: OK\r\n
       0 A< AT&B1&G0&J0&M0&Q5&S0&Y0&W\r
-      0 A: \r\n
+      0 A: AT&B1&G0&J0&M0&Q5&S0&Y0&W\r\r\n
       0 A: OK\r\n
       0 A< AT\\G0\\J0\\K5\\Q3\\R0\\T0\\V1-C0\r
-      0 A: \r\n
+      0 A: AT\G0\J0\K5\Q3\R0\T0\V1-C0\r\r\n
       0 A: OK\r\n
       0 A< AT+MR=1;+ER=1;+DR=1;+ILRR=0;+IDSR=0;+ILSD=0;+IPR=0;+ICF=3,3\r
-      0 A: \r\n
+      0 A: AT+MR=1;+ER=1;+DR=1;+ILRR=0;+IDSR=0;+ILSD=0;+IPR=0;+ICF=3,3\r\r\n
       0 A: OK\r\n
       0 A< AT+ES=3,0,2;+DS=3,0,2048,32\r
-      0 A: \r\n
+      0 A: AT+ES=3,0,2;+DS=3,0,2048,32\r\r\n
       0 A: OK\r\n
       0 A< AT+DS44=3,0,0,2048,2048,255,255,6144,6144\r
-      0 A: \r\n
+      0 A: AT+DS44=3,0,0,2048,2048,255,255,6144,6144\r\r\n
       0 A: OK\r\n
       0 A< AT+GCAP\r
-      0 A: \r\n
+      0 A: AT+GCAP\r\r\n
       0 A: +GCAP: +FCLASS,+MS,+MV18S,+ES,+DS\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+GMI?;+GMM?;+GMR?\r
-      0 A: \r\n
+      0 A: AT+GMI?;+GMM?;+GMR?\r\r\n
       0 A: D-Modem project\r\n
       0 A: D-Modem\r\n
       0 A: 1.0.0\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT&F;+MS=V32,1,4800,9600;-SEC=1,12;)M1;\\N2\r
-      0 A: \r\n
+      0 A: AT&F;+MS=V32,1,4800,9600;-SEC=1,12;)M1;\N2\r\r\n
       0 A: OK\r\n
       0 A< AT+MS?\r
-      0 A: \r\n
+      0 A: AT+MS?\r\r\n
       0 A: 32,1,4800,9600\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT-SEC?\r
-      0 A: \r\n
+      0 A: AT-SEC?\r\r\n
       0 A: 1,12\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT-SEC=0\r
-      0 A: \r\n
+      0 A: AT-SEC=0\r\r\n
       0 A: OK\r\n
       0 A< AT-SEC?\r
-      0 A: \r\n
+      0 A: AT-SEC?\r\r\n
       0 A: 0,12\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT-SEC=?\r
-      0 A: \r\n
+      0 A: AT-SEC=?\r\r\n
       0 A: -SEC: (0,1),(0-30)\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT-K1-Q0)M2@M30*H2\r
-      0 A: \r\n
+      0 A: AT-K1-Q0)M2@M30*H2\r\r\n
       0 A: OK\r\n
       0 A< AT-SEC=2\r
-      0 A: \r\n
+      0 A: AT-SEC=2\r\r\n
       0 A: ERROR\r\n
       0 A< AT-SEC=1,31\r
-      0 A: \r\n
+      0 A: AT-SEC=1,31\r\r\n
       0 A: ERROR\r\n
       0 A< AT@M31\r
-      0 A: \r\n
+      0 A: AT@M31\r\r\n
       0 A: ERROR\r\n
       0 A< AT*H3\r
-      0 A: \r\n
+      0 A: AT*H3\r\r\n
       0 A: ERROR\r\n
       0 A< AT&F1&H1&R2&B1&I0&M4&N0&K1\r
-      0 A: \r\n
+      0 A: AT&F1&H1&R2&B1&I0&M4&N0&K1\r\r\n
       0 A: OK\r\n
       0 A< AT&H3&I5&M5&N14&B2\r
-      0 A: \r\n
+      0 A: AT&H3&I5&M5&N14&B2\r\r\n
       0 A: OK\r\n
       0 A< ATS62?S104?\r
-      0 A: \r\n
+      0 A: ATS62?S104?\r\r\n
       0 A: 003\r\n
       0 A: 003\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT&M1\r
-      0 A: \r\n
+      0 A: AT&M1\r\r\n
       0 A: ERROR\r\n
       0 A< AT&N15\r
-      0 A: \r\n
+      0 A: AT&N15\r\r\n
       0 A: ERROR\r\n
       0 A< AT&I6\r
-      0 A: \r\n
+      0 A: AT&I6\r\r\n
       0 A: ERROR\r\n
       0 A< AT+IFC?\r
-      0 A: \r\n
+      0 A: AT+IFC?\r\r\n
       0 A: +IFC: 2,2\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+IFC=0,0\r
-      0 A: \r\n
+      0 A: AT+IFC=0,0\r\r\n
       0 A: OK\r\n
       0 A< AT+IFC?\r
-      0 A: \r\n
+      0 A: AT+IFC?\r\r\n
       0 A: +IFC: 0,0\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+IFC=,1\r
-      0 A: \r\n
+      0 A: AT+IFC=,1\r\r\n
       0 A: OK\r\n
       0 A< AT+IFC?\r
-      0 A: \r\n
+      0 A: AT+IFC?\r\r\n
       0 A: +IFC: 0,1\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+IFC=?\r
-      0 A: \r\n
+      0 A: AT+IFC=?\r\r\n
       0 A: +IFC: (0-3),(0-2)\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+IFC=a\r
-      0 A: \r\n
+      0 A: AT+IFC=a\r\r\n
       0 A: ERROR\r\n
       0 A< AT+IFC=4,0\r
-      0 A: \r\n
+      0 A: AT+IFC=4,0\r\r\n
       0 A: ERROR\r\n
       0 A< AT+IFC=0,3\r
-      0 A: \r\n
+      0 A: AT+IFC=0,3\r\r\n
       0 A: ERROR\r\n
       0 A< AT+IFC?\r
-      0 A: \r\n
+      0 A: AT+IFC?\r\r\n
       0 A: +IFC: 0,1\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+IPR=115200\r
-      0 A: \r\n
+      0 A: AT+IPR=115200\r\r\n
       0 A: OK\r\n
       0 A< AT+IPR?\r
-      0 A: \r\n
+      0 A: AT+IPR?\r\r\n
       0 A: +IPR: 115200\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+IPR=1000\r
-      0 A: \r\n
+      0 A: AT+IPR=1000\r\r\n
       0 A: ERROR\r\n
       0 A< AT+IPR=?\r
-      0 A: \r\n
+      0 A: AT+IPR=?\r\r\n
       0 A: +IPR: (0,300,1200,2400,4800,9600,19200,38400,57600,115200,230400,460800,921600)\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+DS44?\r
-      0 A: \r\n
-      0 A: +DS44: 3,0,0,2048,2048,255,255,6144,6144\r\n
+      0 A: AT+DS44?\r\r\n
+      0 A: +DS44: 3,0,0,4096,4096,255,255,12288,12288\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+DS44=?\r
-      0 A: \r\n
+      0 A: AT+DS44=?\r\r\n
       0 A: +DS44: (0-3),(0,1),(0,1),(256-65535),(256-65535),(32-255),(32-255),(512-65535),(512-65535)\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+FAA=0\r
-      0 A: \r\n
+      0 A: AT+FAA=0\r\r\n
       0 A: OK\r\n
       0 A< AT+FAA=1\r
-      0 A: \r\n
+      0 A: AT+FAA=1\r\r\n
       0 A: OK\r\n
       0 A< AT+FAA?\r
-      0 A: \r\n
+      0 A: AT+FAA?\r\r\n
       0 A: +FAA: 1\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+MR\r
-      0 A: \r\n
+      0 A: AT+MR\r\r\n
       0 A: ERROR\r\n
       0 A< ATZ\r
-      0 A: \r\n
+      0 A: ATZ\r\r\n
       0 A: OK\r\n
       0 A< AT+IFC?\r
       0 A: AT+IFC?\r\r\n
@@ -434,8 +434,8 @@
       0 A: +ICF=3,3 +IPR=0 +ILRR=0 +IDSR=0 +ILSD=0 +MR=0 +ER=0 +DR=0 +ES=3,0,2\r\n
       0 A: +ESA=0,0,0,0,0,0,255,255 +ITF=383,128,0 +A8E=1,1,0,0 +DSVD=0 +ASVD=0\r\n
       0 A: +DS=3,0,2048,34 +DS44=3,0,0,4096,4096,255,255,12288,12288 +DSZ=1,1 +B2=0\r\n
-      0 A: +X2UP=0,16,0 +CBST=0,0,0 +CRC=0 +PCW=2 +PIG=1 +FAA=0 +FPR=8 -SEC=0 +EF=5\r\n
-      0 A: +CVM=63,8000,0 +DEBC=1,0,37\r\n
+      0 A: +X2UP=0,16,0 +CBST=0,0,0 +CRC=0 +PCW=2 +PIG=1 +FAA=0 +FPR=8 +FAR=0\r\n
+      0 A: +FCL=0 +FDD=0 +FIT=0,0 -SEC=0 +EF=5 +CVM=63,8000,0 +DEBC=1,0,37\r\n
       0 A: STORED PROFILES: none\r\n
       0 A: \r\n
       0 A: OK\r\n

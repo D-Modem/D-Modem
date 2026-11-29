@@ -813,7 +813,7 @@ the terms that are less frequent.
 \cmdl[Y]{Y\p{n}} & Long space disconnect (kept). & \cmdl[Z]{Z\p{n}} & Reset. \\ \hline
 \cmdl[ampA]{\&A\p{n}} & Connection lines before \rc{CONNECT}. & \cmdl[ampB]{\&B\p{n}} & \std{V.32} retrain (accepted). \\ \hline
 \cmdl[ampC]{\&C\p{n}} & Data carrier detect (kept). & \cmdl[ampD]{\&D\p{n}} & Data terminal ready (accepted). \\ \hline
-\cmdl[ampE]{\&E\p{n}} & Rate in \rc{CONNECT} (kept). & \cmdl[ampF]{\&F\p{n}} & Factory \emph{defaults} (accepted). \\ \hline
+\cmdl[ampE]{\&E\p{n}} & Rate in \rc{CONNECT} (kept). & \cmdl[ampF]{\&F\p{n}} & Factory \emph{defaults}. \\ \hline
 \cmdl[ampG]{\&G\p{n}} & Guard tone (accepted). & \cmdl[ampH]{\&H\p{n}} & Flow control (kept). \\ \hline
 \cmdl[ampI]{\&I\p{n}} & \std{XON}/XOFF flow control (accepted). & \cmdl[ampJ]{\&J\p{n}} & Auxiliary relay (accepted). \\ \hline
 \cmdl[ampK]{\&K\p{n}} & Data compression. & \cmdl[ampL]{\&L\p{n}} & Leased line. \\ \hline
@@ -821,7 +821,7 @@ the terms that are less frequent.
 \cmdl[ampP]{\&P\p{n}} & Pulse dial ratio (kept). & \cmdl[ampQ]{\&Q\p{n}} & Error control mode. \\ \hline
 \cmdl[ampD]{\&R\p{n}} & \std{RTS}/CTS (accepted). & \cmdl[ampD]{\&S\p{n}} & Data set ready (accepted). \\ \hline
 \cmdl[ampT]{\&T\p{n}} & Loop tests. & \cmdl[ampV]{\&V\p{n}} & View active configuration, call statistics. \\ \hline
-\cmdl[ampW]{\&W\p{n}} & Store profile (accepted). & \cmdl[ampY]{\&Y\p{n}} & Profile at power on (accepted). \\ \hline
+\cmdl[ampW]{\&W\p{n}} & Store profile in the \std{NVRAM}. & \cmdl[ampY]{\&Y\p{n}} & Profile at power on (accepted). \\ \hline
 \cmdl[bangC]{!C, !CF, !CT} & Configurators. & \cmdl[bangR]{!R} & Init string of the settings. \\ \hline
 \cmdl[bangM]{!M} & Settings model, for programs. & & \\ \hline
 \cmdl[bsA]{\bs A\p{n}} & \std{MNP} block size. & \cmdl[bsG]{\bs G\p{n}} & \std{XON}/XOFF pass through (accepted). \\ \hline
@@ -1115,17 +1115,22 @@ at the start.  It sets these items: the S-registers,
 tests (\cmdl[ampT]{\&T5}).  The country does not change.  The
 S-registers that have no \emph{default} also do not change: \sreg{18},
 \sreg{28}, \sreg{47} (\cmdl[ampL]{\&L}), \sreg{48}, \sreg{161} and the
-free registers.  There are no stored profiles, thus \p{n} (0 to 3)
-changes nothing.  The modem does not read the remainder of the line.
+free registers.  Then the modem sets the settings of the stored
+profile (\cmdl[ampW]{\&W}), if it has one.  The modem has one stored
+profile, thus \p{n} (0 to 3) changes nothing.  The modem does not read
+the remainder of the line.
 \begin{results}
 \res{\rc{OK}}{Always.}
 \end{results}
 \end{command}
 
 \begin{command}{ampF}{\&F\p{n}}{Restore Factory Defaults}
-The modem accepts this command, with or without a digit, and does
-nothing.  Refer to \cmdl[ampD]{\&D}.  \cmdl[Z]{ATZ} sets the
-\emph{defaults} again.
+\cmdl[ampF]{\&F} and \cmdl[ampF]{\&F0} set each setting to its
+\emph{default}.  The command does not change the call, the country or
+the stored numbers (\cmdl[starG]{\&Z\p{n}=}).  It does not change the
+stored profile: to store the \emph{defaults}, send
+\cmdl[ampF]{AT\&F\&W}.  The modem accepts the other digits and does
+nothing.  Refer to \cmdl[ampD]{\&D}.
 Two exceptions load the \std{ETC} settings of the 3Com cards
 (\hyperref[sec:etc]{Section~\ref*{sec:etc}}): \cmdl[ampF]{\&F5} and
 \cmdl[ampF]{\&F6}.
@@ -1198,17 +1203,41 @@ STORED PROFILES: none
 \end{command}
 
 \begin{command}{ampW}{\&W\p{n}}{Store Current Configuration}
-There are no stored profiles: \cmdl[ampW]{\&W}, \cmdl[ampW]{\&W0} and
-\cmdl[ampW]{\&W1} give \rc{OK} and store nothing.
+\cmdl[ampW]{\&W}, \cmdl[ampW]{\&W0} and \cmdl[ampW]{\&W1} write the
+active settings to the \std{NVRAM} of the modem as the stored profile.
+The modem has one stored profile.  The stored profile has the settings
+that \cmdl[bangR]{!R} shows, but not the country, and the stored
+numbers (\cmdl[starG]{\&Z\p{n}=}).  \cmdl[Z]{ATZ} and the start of the
+modem set the settings of the stored profile.
+
+The program that runs the modem keeps the \std{NVRAM} in a file:
+\begin{itemize}
+\item \texttt{dmodemd} uses \texttt{\textasciitilde/.config/d-modem/\p{name}.nvram}
+  (\texttt{\$XDG\_CONFIG\_HOME/d-modem} if it is set), or
+  \texttt{\%APPDATA\%\textbackslash D-Modem\textbackslash \p{name}.nvram} on
+  Windows.  The option \texttt{-{}-nvram} gives a different file, and
+  \texttt{-{}-nvram none} gives no \std{NVRAM}.
+\item The desktop app keeps the file of its built-in modem near
+  \texttt{dmodem.ini}.
+\item \texttt{dmodem-ari} has no \std{NVRAM}.  Use an init string.
+\end{itemize}
+If the file is read-only, the modem reads it, but \cmdl[ampW]{\&W}
+gives \rc{ERROR}.  If the modem cannot make the file or cannot read
+it, writes are disabled and \cmdl[ampW]{\&W} gives \rc{ERROR}.  If the
+program gives no \std{NVRAM}, \cmdl[ampW]{\&W} gives \rc{OK} and stores
+nothing, as the setup strings of other modems expect.
 \begin{results}
-\res{\rc{OK}}{If \p{n} = 0 or 1.}
-\res{\rc{ERROR}}{Otherwise.}
+\res{\rc{OK}}{If \p{n} = 0 or 1, and the profile is stored (or there is
+no \std{NVRAM}).}
+\res{\rc{ERROR}}{If \p{n} is more than 1, or the \std{NVRAM} cannot be
+written.}
 \end{results}
 \end{command}
 
 \begin{command}{ampY}{\&Y\p{n}}{Profile at Power On}
-The modem accepts this command, but it changes nothing: there are no
-stored profiles.
+The modem accepts this command, but it changes nothing: the modem has
+one stored profile (\cmdl[ampW]{\&W}), and it uses that profile at the
+start and after \cmdl[Z]{ATZ}.
 \begin{results}
 \res{\rc{OK}}{If \p{n} = 0 or 1.}
 \res{\rc{ERROR}}{Otherwise.}
@@ -1218,7 +1247,7 @@ stored profiles.
 \begin{command}{bangR}{!R}{Init String of the Settings}
 \cmdl[bangR]{!R} shows an init string: the commands that set each setting
 that is not at its default.  You can copy this string into the next
-session after \cmdl[Z]{ATZ} (there are no stored profiles).  The string
+session after \cmdl[Z]{ATZ}, or store it with \cmdl[ampW]{\&W}.  The string
 has the settings that the configurators (\cmdl[bangC]{!C}) show:
 \begin{itemize}
 \item The settings of the basic commands (\cmdl[E]{E}, \cmdl[X]{X},
@@ -1368,7 +1397,7 @@ I1, I2 & The product and version (\rc{D-Modem, 1.0.0}), then the
 I3 & The name of the modem, then the type of its line (\texttt{dmodemd}: \cmd{dmodem0},
   \cmd{SIP}). \\ \hline
 I4 & \sreg{0} to \cmdr{S23}, eight on each line (\rc{s00=000 s01=000 \ldots}). \\ \hline
-I5 & \rc{Stored Profile 0:} (there are no stored profiles). \\ \hline
+I5 & \rc{Stored Profile 0:}, then the command lines of the stored profile (\cmdl[ampW]{\&W}), if there is one. \\ \hline
 I6 & The statistics of the last call, as the link diagnostics of
   USRobotics (the same as \cmdl[I]{I11}). \\ \hline
 I7 & The country: \rc{Country: USA}. \\ \hline
@@ -1910,7 +1939,9 @@ prompt again.  After the third wrong password, the modem disconnects
 \cmdr{*H0} to \cmdr{*H2} without \cmdr{=} are still the \std{MNP~10} command
 (\cmdl[mnp10]{*H}).  \cmdl[Z]{ATZ} keeps the passwords, the stored numbers and
 \cmdr{*G}.  It also stops a call back that is pending.  \cmdl[H]{ATH} also stops it.
-The modem does not store these settings.  Put them in the init string.
+The modem writes a stored number to the \std{NVRAM} at once, if the
+program gives an \std{NVRAM} (\cmdl[ampW]{\&W}).  The modem does not
+store the passwords and \cmdr{*G}.  Put them in the init string.
 \begin{results}
 \res{\rc{OK}}{When the value is valid (and the supervisory password is correct).}
 \res{\rc{ERROR}}{Otherwise.}
@@ -3903,6 +3934,10 @@ then the data with \cmd{<DLE>} doubled.  \cmd{<DLE><ETX>} ends the data.
 \end{syntax}
 \begin{results}
 \res{\rc{CONNECT}}{Then \rc{OK} after the data.}
+\res{\rc{+FCERROR}}{\cmdl[plusFTM]{+FRM} only: a different signal came
+  before the training, for example \std{V.21} flags.  The frames go to
+  the \cmdl[plusFTH]{+FRH=3} that follows.  With \cmd{AT+FAR=1}, the
+  modem gives \rc{+FRH:3}, then it does \cmdl[plusFTH]{+FRH=3}.}
 \res{\rc{ERROR}}{Outside fax mode, or for a modulation that the modem does not have.}
 \end{results}
 \begin{vtable}{2}{|C{0.2\textwidth}|L{0.66\textwidth}|}{+FTM and +FRM Modulations}
@@ -3923,6 +3958,8 @@ These commands send or receive \std{HDLC} frames at \std{V.21} channel 2
 \end{syntax}
 \begin{results}
 \res{\rc{CONNECT}}{Then \rc{OK} or \rc{ERROR} after each frame.}
+\res{\rc{+FCERROR}}{\cmdl[plusFTH]{+FRH} only: a fast modulation came,
+  not \std{V.21} flags.}
 \res{\rc{ERROR}}{Outside fax mode.}
 \end{results}
 \end{command}
@@ -4081,6 +4118,50 @@ uses the identity of \cmdl[plusFLI]{+FLI}).  The identity is a maximum of
 \end{results}
 \end{command}
 
+\begin{command}{plusFSA}{+FSA, +FPA, +FPW, +FAP}{Subaddress, Polling Address, Password, Address Enable}
+The subaddress to send in \std{SUB} (\cmdl[plusFSA]{+FSA}), the
+selective polling address to send in \std{SEP} (\cmdl[plusFSA]{+FPA}),
+and the password to send in \std{SID} or \std{PWD}
+(\cmdl[plusFSA]{+FPW}).  Each is a maximum of 20 printable characters.
+The modem sends a frame only if the remote fax machine accepts it (DIS
+bits 47, 49 and 50).  \cmdl[plusFSA]{+FAP}=\p{sub},\p{sep},\p{pwd}
+tells the remote fax machine which frames this modem accepts (1) and
+reports.  When it accepts a frame, the modem gives \cmdr{+FSA:},
+\cmdr{+FPA:} or \cmdr{+FPW:} before \cmdr{+FTI:} or \cmdr{+FPI:}.
+These commands are in \std{Class 2.0} only.
+\begin{syntax}
+\item +FSA="\p{text}", +FPA="\p{text}", +FPW="\p{text}"
+\item +FSA?, +FPA?, +FPW? (give the text in quotes)
+\item +FSA=?, +FPA=?, +FPW=? (give \cmd{(20)(32-127)})
+\item +FAP=\p{sub},\p{sep},\p{pwd} (each 0, the \emph{default}, or 1)
+\item +FAP?, +FAP=? (give the values, or \cmd{(0-1),(0-1),(0-1)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For more than 20 characters, or a value that is not 0 or 1.}
+\end{results}
+\end{command}
+
+\begin{command}{plusFNS}{+FNS}{Non-Standard Frame}
+The data (FIF) of the non-standard frame that the modem sends: NSF with
+the DIS, NSC with the DTC and NSS with the DCS.  The first octet is the
+T.35 country code.  Each command adds its octets to the data.  The
+modem ignores the spaces.  \cmdl[plusFNS]{+FNS=""} makes the data
+empty.  When the fourth value of \cmdr{+FNR} is 1, the modem reports
+the non-standard frames that it receives: \cmdr{+FNF:}, \cmdr{+FNC:} or
+\cmdr{+FNS:} and the octets in hexadecimal, before the identity.  This
+command is in \std{Class 2.0} only.
+\begin{syntax}
+\item +FNS="\p{hex}", for example \cmdl[plusFNS]{AT+FNS="B5 00 01"}
+\item +FNS? (give the octets in quotes)
+\item +FNS=? (give \cmd{(90)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For more than 90 octets, or a character that is not a hexadecimal digit.}
+\end{results}
+\end{command}
+
 \begin{command}{plusFLP}{+FLP, +FSP}{Document to Poll, Request to Poll}
 \begin{itemize}
 \item \cmdl[plusFLP]{+FLP=1} (\cmdr{+FSPL} in \std{Class 2}): this modem
@@ -4117,7 +4198,7 @@ gives the parameters of the last session.  At the start, the values are
 \item +FIS=\p{vr},\p{br},\ldots
 \item +FCC?, +FIS?, +\std{FCS}?
 \item +FCC=?, +FIS=? (give
-  \cmd{(0,1),(0-13),(0),(0-2),(0),(0-2),(0),(0-7)})
+  \cmd{(0,1),(0-13),(0-2),(0-2),(0),(0-2),(0),(0-7)})
 \end{syntax}
 \begin{results}
 \res{\rc{OK}}{If every value is in its range.}
@@ -4127,8 +4208,73 @@ gives the parameters of the last session.  At the start, the values are
   {\thd{Value} & \thd{Meaning}}
 \p{vr} & 0 normal, 1 fine resolution. \\ \hline
 \p{br} & 0 to 5: \std{2400}, \std{4800}, \std{7200}, \std{9600}, \std{12000}, \std{14400} bit/s.  6 to 13: also \std{V.34} half-duplex (\std{T.30} Annex F), \std{16800} to \std{33600} bit/s, only with error correction mode.  \std{V.8} offers it at the start of the call.  If the remote modem does not have it, it uses \std{V.17} and the other modulations.  A caller that polls sets \cmdl[plusFLP]{+FSP=1} before it dials, so that \std{V.8} tells this.  \cmdl[plusFCC]{+FCS} then gives the \std{V.34} rate. \\ \hline
+\p{wd} & The widest page: 0 A4 (1728 pels), 1 B4 (2048 pels), 2 A3 (2432 pels).  The DIS offers it.  The session has the widest page that the two fax machines accept.  \cmdr{+FIS:} gives the remote's, and \cmdr{+FCS:} the session's. \\ \hline
+\p{ln} & The longest page: 0 A4 (297 mm), 1 B4 (364 mm), 2 unlimited.  The DIS offers it.  \cmdr{+FIS:} gives the remote's, and \cmdr{+FCS:} the session's. \\ \hline
 \p{ec} & 0 none, 1 or 2 error correction mode. \\ \hline
 others & The modem accepts them in their ranges. \\ \hline
+\end{vtable}
+\end{command}
+
+\begin{command}{plusFIE}{+FIE, +FVO}{Procedure Interrupts}
+A procedure interrupt stops the fax procedure after a page, so that the
+operators can talk.  To ask for one, put \cmd{<DLE>!} in the page data
+of \cmdl[plusFDT]{+FDT}.  \cmdl[plusFIE]{+FIE=1} accepts the requests
+of the remote fax machine (0, the \emph{default}: the modem ignores
+them).  A receiving modem then reports \cmdr{+FET:3}, \cmdr{+FET:4} or
+\cmdr{+FET:5} and sets \cmdl[plusFBO]{+FPS} to 5.  The next
+\cmdl[plusFDT]{+FDR} accepts the request if \cmdl[plusFBO]{+FPS} is 4
+or 5.  When the two modems agree, they report \cmdr{+FVO} and stay
+off-hook.  Then \cmdr{ATA} sends the DIS again and \cmdr{ATD} waits
+for the DIS of the remote (phase B again).  \cmdr{ATH} ends the call.
+With error correction mode, the request is in the PPS of the last
+block of the page.  With \cmdl[plusFIE]{+FIE=1}, a receiving modem
+answers each page after the next \cmdl[plusFDT]{+FDR} (8 s at most), so
+that \cmdl[plusFBO]{+FPS=4} or \cmdl[plusFBO]{+FPS=5} before it asks
+for an interrupt for that page.  This command is in \std{Class 2.0}
+only.
+\begin{syntax}
+\item +FIE=\p{n}, +FIE?, +FIE=? (give \cmd{(0,1)})
+\end{syntax}
+\end{command}
+
+\begin{command}{plusFPP}{+FPP}{Packet Protocol}
+\cmdl[plusFPP]{+FPP=1} sends the information text, the result codes
+and the received page data to the DTE in packets (T.32 clause 9), so
+that the DTE can find lost octets (0, the \emph{default}: no packets).
+It starts with the result code of its own command line.  Each packet is
+a length octet (0 to 254), the body, and \cmd{<ETB>}.  The DTE sends
+\cmd{<ACK>} after the length octet.  After the body, it sends
+\cmd{<ACK>}, or \cmd{<NAK>} to get the body again.  After 3 s with no
+answer, the modem sends the length octet or \cmd{<ETB>} again.  A
+body of 254 octets ends with \cmd{<SOH>} if the next packet has the
+same length: after the \cmd{<ACK>}, the next body follows with no
+length octet.  If the DTE sends \cmd{<ENQ>}, the modem ends the body
+at once; the DTE then sends \cmd{<NAK>} to get it again.  A
+single \cmd{<DC1>}, \cmd{<DC3>} or \cmd{<CAN>} is not in a packet.
+In the page data, the modem sends \cmd{<DLE>A} for an octet of 01h
+and \cmd{<DLE>W} for an octet of 17h.  The modem does not echo the
+command lines.  A change of \cmdr{+FCLASS} sets \cmdl[plusFPP]{+FPP}
+to 0.
+\begin{syntax}
+\item +FPP=\p{n}, +FPP?, +FPP=? (give \cmd{(0,1)})
+\end{syntax}
+\end{command}
+
+\begin{command}{plusFFC}{+FFC}{Format Conversion}
+What the modem does with the format codes in the page data of
+\cmdl[plusFDT]{+FDT} (\cmd{<DLE>a} to \cmd{<DLE>n}, T.32 Table 9) when
+they are not the format of the session.  If the data has no code, the
+format is that of the session.
+\begin{syntax}
+\item +FFC=\p{vrc},\p{dfc},\p{lnc},\p{wdc}
+\item +FFC?, +FFC=? (give \cmd{(0-3),(0-2),(0-3),(0-2)})
+\end{syntax}
+\begin{vtable}{2}{|C{0.1\textwidth}|L{0.76\textwidth}|}{+FFC Values}
+  {\thd{Value} & \thd{Meaning}}
+\p{vrc} & The resolution (\cmd{<DLE>a}, \cmd{<DLE>b}).  0 (the \emph{default}) ignores the code.  1 ends the call (\cmdr{+FHS:41}).  2 or 3 converts the page: it sends each normal row two times, or each second fine row. \\ \hline
+\p{dfc} & The coding (\cmd{<DLE>k} to \cmd{<DLE>n}).  0 ignores the code: the data is MH.  1 ends the call for a code that is not MH (\cmdr{+FHS:47}).  2 reads MR, MR with uncompressed rows, and MMR data. \\ \hline
+\p{lnc} & The length (\cmd{<DLE>c} A4, \cmd{<DLE>d} B4, \cmd{<DLE>e} unlimited).  0 ignores the code.  1 ends the call for a length that is longer than the length of the session (\cmdr{+FHS:46}).  2 or 3 divides a page that is longer than the length of the session (297 or 364 mm) into partial pages.  The DTE sees one page. \\ \hline
+\p{wdc} & The width (\cmd{<DLE>f} to \cmd{<DLE>j}).  0 ignores the code.  1 ends the call (\cmdr{+FHS:45}).  2 converts the page to the width of the session: it puts a narrower page in the centre, and makes a wider page smaller. \\ \hline
 \end{vtable}
 \end{command}
 
@@ -4137,9 +4283,17 @@ others & The modem accepts them in their ranges. \\ \hline
 first bit of the page data is the top bit of each octet (0, the
 \emph{default}: the lowest bit).  The modem keeps \cmdl[plusFBO]{+FCR}
 and \cmdl[plusFBO]{+FPS}.  \cmdl[plusFBO]{+FHS?} gives the last hangup
-status.  Fax programs send other \cmdr{+F} settings in \std{Class 2}
-(\cmdr{+FNR}, \cmdr{+FIE}, \cmdr{+FCT} and other settings).  The modem
-keeps them, but they have no effect.
+status.  The modem keeps the other parameters of T.32 (\cmdr{+FNR},
+\cmdr{+FCQ}, \cmdr{+FCT}, \cmdr{+FRY}, \cmdr{+FMS},
+\cmdr{+FEA}, \cmdr{+FBU}, \cmdr{+FND} and
+\cmdr{+FRQ}) in their ranges, with the T.32 values at
+the start.  In \std{Class 2.0} their numbers are hexadecimal.  Only
+\cmdr{+FNR} has an effect: in \std{Class 2.0}, \cmdr{+FNR}=\p{rpr},\p{tpr},\p{idr}
+enables the \cmdr{+FIS:} and \cmdr{+FTC:}, the \cmdr{+FCS:}, and the
+\cmdr{+FTI:}, \cmdr{+FCI:} and \cmdr{+FPI:} reports (all off at the
+start).  \std{Class 2} gives all the reports.  \cmdr{+FIP} sets the
+\std{Class 2} parameters as at the start, and keeps \cmdr{+FCLASS}.
+Other \cmdr{+F} settings in \std{Class 2} are kept with no effect.
 \begin{syntax}
 \item +FBO=\p{n}, +FCR=\p{n}, +FPS=\p{n}
 \item +FHS?

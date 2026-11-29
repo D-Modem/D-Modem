@@ -74,6 +74,12 @@ transmitters and T.30 of spandsp against ours), `alsa` (dmodemd on emulated
 hardware), `osmocom` (V.110 against libosmocore, when it is configured),
 `flaky` and `logs` (the tests of the log fixture itself).
 
+Some tests need data that is not in the repository:
+
+| Variable | The test | The data |
+|---|---|---|
+| `DMODEM_T88_CONFORMANCE` | `Jbig2.ConformanceStreams` | The directory of the 10 conformance streams of T.88 Annex K (`*.jb2`). ITU does not permit them in the repository. Each stream must decode, and `jbig2_recode()` must code it again to the same octets (refer to [T.88: technical details](standards/t88-details.md)). Without the variable, the test is skipped. |
+
 ### The flaky tests
 
 `cmake/flaky_tests.cmake` lists the known flaky tests. Each is an
@@ -137,7 +143,7 @@ noted):
 | Program | What it tests |
 |---|---|
 | `fax_test` | The class 1 modulations, T.4 and TIFF (also against the `tiffcp` of libtiff), and two T.30 machines back to back |
-| `t38_test` | T.38: the encodings of the IFP packets (the two versions), the redundancy of UDPTL, and two T.30 machines over T.38 with lost packets |
+| `t38_test` | T.38: the encodings of the IFP packets (the two versions), the redundancy and the FEC of UDPTL, TPKT and RTP, and two T.30 machines over T.38 with lost packets |
 | `class1_t38_test` | Class 1 over T.38: a DTE of the test goes through T.30 with the commands of the engine against our T.30 machine over T.38. It sends and receives, with ECM, the two packet versions, and T.38 after some time on the audio. The fields and times of the packets |
 | `spandsp_test` (label `spandsp`) | The V.17 transmitter and T.4 encoder of spandsp into our receivers; our T.30 against the T.30 of spandsp, on the audio and over T.38 (its T.38 terminal) |
 
@@ -149,7 +155,7 @@ The details of the fax tests are in [Fax](dsp/fax-details.md).
 |---|---|
 | `dmodem_test` | Pairs of modems of libdmodem: retrains and renegotiations in data, V.91 across G.711 networks, the law of the network for each call, `dmodem.hpp` |
 | `pos_test` | A point of sale transaction, the host and the terminal in turn (SDLC frames through the framed sub-mode of V.80, or the plain characters of VISA II), over V.29 FastPOS, V.22 and Bell 212A fast connect and plain V.22, with its time |
-| `dmodem_fax_test` | The fax of libdmodem: a data modem that answers gives the call to a fax receiver; a fax over T.38 through the API, in UDPTL with lost packets, and in IFP packets (`t38_ifp`, as the channels of Asterisk have them) of a maximum of 72 octets |
+| `dmodem_fax_test` | The fax of libdmodem: a data modem that answers gives the call to a fax receiver; a fax over T.38 through the API, in UDPTL with lost packets (redundancy and FEC), in RTP and in TPKT, and in IFP packets (`t38_ifp`, as the channels of Asterisk have them) of a maximum of 72 octets |
 | `leased_call_test` | Leased lines under libdmodem at 9600 Hz on a simulated circuit with no exchange ([leased.md](leased.md)). Each voice band modulation on `AT&L1`; V.29, V.33 and V.27ter at each rate on `AT&L2`; the faster end that comes down; a dropout under LAPM; noise that brings V.33 down; a late answerer; a long cut and the call again; a reroute through which V.34 and V.32bis retrain (V.32bis does not with `DSP_V32_LOST=0`); a burst of noise. The loops 2 and 3 of V.54 with the self-test of V.52 (`AT&T`), refused loops, S18. The simulated carrier of V.13 (S48). V.91 on a 4-wire digital circuit (`AT&L2+MS=V91`, G.711 octets at 8000 Hz): the two laws, robbed bits, a late answerer, a short and a long cut. `LEASED_DEBUG=<level>` gives the log of libdmodem |
 | `clear_call_test` | The clear 64 kbit/s channel (`AT+MS=CLEAR`): two modems on a simulated digital channel. CONNECT 64000 in the two directions; data through X.75 and through the link of the modem itself; a late answerer, no answerer, a nailed-up channel (`AT&L2`) that calls again; X.75 as T.90 and isdn4linux have it, through a dropout; the frames of PPP. `CLEAR_DEBUG=<level>` gives the log of libdmodem |
 | `v110_osmo_test` (labels `quick`, `osmocom`) | V.110 against the implementation of libosmocore. Built only when `-DOSMOCORE_SRC=<libosmocore source tree>` (1.14 or later) is given |
@@ -190,6 +196,7 @@ The details of the fax tests are in [Fax](dsp/fax-details.md).
 | `dmodemd_srtp` (`clearmode_test.py --srtp`, label `quick`) | The same calls in SRTP; does not run in a build without SRTP |
 | `dmodemd_red` (`clearmode_test.py --red`, label `quick`) | The same calls over a lossy trunk with RFC 2198 redundancy (the assured mode of V.152): `red/8000` and `a=maxmptime` in the offer and answer, one packet in three lost in each direction, and each lost packet made again from the subsequent packets |
 | `dmodemd_ptime` (`clearmode_test.py --ptime10`, label `quick`) | The same calls with a far end of 10 ms packets: `a=ptime:10` in the answer, and `a=maxmptime:10` (with `a=ptime:20`) in the offer. No packet of dmodemd is longer than 10 ms (V.152 7.1.0.2) |
+| `dmodemd_t38_transport` (`t38_transport_test.py`, label `quick`) | T.38 of dmodemd over TCP (TPKT) and over RTP against the SIP peer and T.38 far end of the script. The far end asks for T.38, and dmodemd asks (`SIP_T38=tcp`, `SIP_T38=rtp`). Each time, a fax frame goes in each direction between the DTE and the far end. A TCP offer of version 0 gets 488 |
 | `dmodemd_v150` (`v150_test.py`, label `quick`) | dmodemd with `SIP_V150=yes` against the SIP peer and V.150.1 gateway (SSE, SPRT) of the script, with calls out and in: the SDP lines, ANSam as events, `SSE:M`, `INIT`, `JM_INFO`, `CONNECT 33600`, a line in each direction, `CLEARDOWN` ([v150-details.md](v150-details.md#tests)) |
 | `V8bis.*` (`v8bis_test.cpp`, label `quick`) | The level of MRe, the messages of V.8 bis against their octets, the parameter trees parsed past the parts that are not read, the signals through their detector, the messages through V.21 and HDLC ([v8bis-details.md](dsp/v8bis-details.md#tests)) |
 | `Core.Speaker*` (`core_test.cpp`, label `quick`) | The speaker of the program (`Options::speaker`): `ATM1` on until `CONNECT`, `ATM3` off while the modem dials, `ATM2` always on, `ATM0` never on ([speaker-details.md](speaker-details.md#tests)) |

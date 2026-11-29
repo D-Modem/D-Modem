@@ -144,8 +144,8 @@ const struct {
 } taken_cmds[] = {
 	{ "B", "0-3,15,16" }, { "C", "1" }, { "F", "1" }, { "W", "0-2" },
 	{ "&B", "0-2" }, { "&G", "0-2" }, { "&I", "0-5" }, { "&J", "0-1" },
-	{ "&K", "4-6" }, { "&M", "0,4,5" }, { "&N", "0-14,32" }, { "&W", "0-1" },
-	{ "&Y", "0-1" }, { "\\G", "0-1" }, { "\\J", "0-1" }, { "\\K", "0-5" },
+	{ "&K", "4-6" }, { "&M", "0,4,5" }, { "&N", "0-14,32" },
+	{ "\\G", "0-1" }, { "\\J", "0-1" }, { "\\K", "0-5" },
 	{ "\\Q", "0-3" }, { "\\R", "0-1" }, { "\\T", "0-255" },
 	{ "-C", "0-1" },
 };
@@ -261,6 +261,14 @@ const struct Kept {
 	/* +FAA=1, adaptive answer: modem.cpp reads it */
 	{ "+FAA", 1, { 0 }, "(0,1)" },
 	{ "+FPR", 1, { 0 }, "(0,1,2,4,8,10,18)" },
+	/* T.31 8.5: +FAR (adaptive reception: fax_command() gives it to
+	   the engine with each +FRM and +FRH), +FCL (the
+	   carrier loss time, kept with no effect: the receivers' own),
+	   +FDD (<DLE><SUB>: 0 only), +FIT (modem.cpp's fit_tick()) */
+	{ "+FAR", 1, { 0 }, "(0,1)" },
+	{ "+FCL", 1, { 0 }, "(0-255)" },
+	{ "+FDD", 1, { 0 }, "(0)" },
+	{ "+FIT", 2, { 0, 0 }, "(0-255),(0,1)" },
 	{ "-SEC", 1, { 0 }, "(0,1),(0-30)" },
 	/* ETC's transmit filter (3Com's AT+EF, core/etc.h): its set of
 	   taps; modem.cpp reads it */
@@ -447,7 +455,7 @@ void Modem::at_process()
 	   other is blanked out on the DTE's screen; true if the fax engine
 	   now has the DTE's characters */
 	auto line_end = [this]() {
-		bool echo = sregs_[SREG_ECHO] != 0;
+		bool echo = sregs_[SREG_ECHO] != 0 && !pp_on();
 		char cmd[LINE_CHARS + 1];
 		u16 typed = at_count_, k = 0;
 		s16 ret;
@@ -507,7 +515,7 @@ void Modem::at_process()
 		report(Result::Ok);
 	}
 	while (!conf_ && get_chars(&c, 1) == 1) {
-		bool echo = sregs_[SREG_ECHO] != 0;
+		bool echo = sregs_[SREG_ECHO] != 0 && !pp_on();
 		char bs = static_cast<char>(sregs_[SREG_BS_CHAR]);
 		char raw = c;
 
@@ -708,11 +716,15 @@ s16 Modem::at_command(char *cmd)
 					ret = setting(SREG_CD, 2, 0, 1);
 					break;
 				case 'F':
-					/* &F5, &F6: ETC's settings (3Com's
-					   ETC_CELL, ETC_LAND); the others
-					   change nothing */
+					/* &F, &F0: the factory settings
+					   (nvram.cpp); &F5, &F6: ETC's
+					   settings (3Com's ETC_CELL,
+					   ETC_LAND); the others change
+					   nothing */
 					len = 2 + is_digit(p[2]);
-					if (p[2] == '5' || p[2] == '6')
+					if (!is_digit(p[2]) || p[2] == '0')
+						factory();
+					else if (p[2] == '5' || p[2] == '6')
 						etc_profile(p[2] - '0');
 					break;
 				case 'D':
@@ -764,6 +776,12 @@ s16 Modem::at_command(char *cmd)
 				}
 				case 'V':
 					ret = at_ampV(p, &len);
+					break;
+				case 'W':
+					ret = at_ampW(p, &len);
+					break;
+				case 'Y':
+					ret = at_ampY(p, &len);
 					break;
 				case 'T':
 					ret = at_ampT(p, &len);
@@ -1015,6 +1033,10 @@ s16 Modem::at_ampZ(char *p, s16 *len)
 	if (n.size() >= sizeof(dial_string_))
 		return -1;
 	stored_[i] = n;
+	/* (a stored number is in the NVRAM at once, as on other modems;
+	   a write that fails leaves it in this session alone) */
+	if (nvram_ && !nv_busy_)
+		nv_write();
 	return 0;
 }
 
@@ -1026,6 +1048,9 @@ s16 Modem::at_ampZ(char *p, s16 *len)
 s16 Modem::at_A(char *p, s16 *len)
 {
 	*len = static_cast<s16>(strlen(p));
+	/* class 2.0 after +FVO: phase B again, our DIS (T.32 8.3.2.4) */
+	if (fax_ && fax2_ && fax2_command(FAX2_CMD_RESUME, 1) == 1)
+		return 1;
 	/* #CLS=8's: the line taken for voice (a ringing call answered),
 	   VCON; the handset too if #VLS=1 has it */
 	if (mode_ == MODEM_MODE_VOICE && hash_voice_) {
@@ -1063,6 +1088,10 @@ s16 Modem::at_D(char *p, s16 *len)
 	size_t n;
 
 	*len = static_cast<s16>(strlen(p));
+	/* class 2.0 after +FVO: phase B again, the remote's DIS (T.32
+	   8.3.1.2) */
+	if (fax_ && fax2_ && fax2_command(FAX2_CMD_RESUME, 0) == 1)
+		return 1;
 	dial_rest_[0] = '\0';
 	/* DS=n, DSn: the stored number n (AT&Zn=) */
 	{
@@ -1238,8 +1267,13 @@ s16 Modem::at_I(char *p, s16 *len)
 		}
 		break;
 	case 5:
+		/* the setting lines of the stored profile (AT&W) */
 		puts("Stored Profile 0:");
 		crlf();
+		for (const auto &l : nv_settings_) {
+			puts(l.c_str());
+			crlf();
+		}
 		break;
 	case 6:
 	case 11:
@@ -1362,12 +1396,16 @@ s16 Modem::at_S(char *p, s16 *len)
 	return 0;
 }
 
-/* ATZ: the modem as at the start (but the country), the rest of the
-   line not read */
+/* ATZ: the modem as at the start (but the country), then the stored
+   profile (nvram.cpp), the rest of the line not read.  (In a stored
+   profile that runs, the profile does not run again.) */
 s16 Modem::at_Z(char *p, s16 *len)
 {
 	*len = static_cast<s16>(strlen(p));
-	return reset();
+	s16 r = reset();
+	if (!r && nvram_ && !nv_busy_)
+		nv_restore();
+	return r;
 }
 
 /* AT&V, AT&V0: the active settings, in lines of PROFILE_COLUMNS at
@@ -1808,6 +1846,9 @@ s16 Modem::at_FCLASS(char *p, s16 *len)
 		*len = 8;
 		return 0;
 	}
+	/* (a new class ends the packet protocol, T.32 8.5.1.1) */
+	if (q[0] == '=')
+		pp_off();
 	if (q[0] == '=' && q[1] == '2' && has_fax2()) {
 		bool c20 = q[2] == '.' && q[3] == '0';
 		*len = c20 ? 11 : 9;
@@ -1865,6 +1906,7 @@ s16 Modem::at_CLS(char *p, s16 *len)
 	      (q[1] == '2' && has_fax2())))
 		return -1;
 	*len = 6;
+	pp_off();
 	if (q[1] == '2') {
 		if (set_mode(MODEM_MODE_FAX))
 			return -1;
@@ -1893,10 +1935,11 @@ const struct {
 };
 
 /* the ranges of +FCC and +FIS (and +FCS): vr, br, wd, ln, df, ec, bf,
-   st (MH only, A4 only: the DTE's pages are MH whatever the line's) */
+   st (MH only: the DTE's pages are MH whatever the line's; A4, B4 and
+   A3) */
 const char *const FAX2_RANGES =
-	"(0,1),(0-13),(0),(0-2),(0),(0-2),(0),(0-7)";
-const u32 FAX2_MAX[8] = { 1, 13, 0, 2, 0, 2, 0, 7 };
+	"(0,1),(0-13),(0-2),(0-2),(0),(0-2),(0),(0-7)";
+const u32 FAX2_MAX[8] = { 1, 13, 2, 2, 0, 2, 0, 7 };
 
 /* u's 8 values as a list */
 std::string fax2_list(const u32 *u)
@@ -1909,8 +1952,45 @@ std::string fax2_list(const u32 *u)
 
 } // namespace
 
+/* the T.32 parameters that the engine does not use, with their values
+   at the start and their highest values (Appendix I, Table I.1): the
+   lowest is 0.  (+FAP is at_fax2()'s own.)  +FFC: vrc 0 to 3 (the
+   conversion is the same for 1-D and 2-D), dfc 0 to 2, lnc 0 to 3 (the
+   same: partial pages), wdc 0 to 2 */
+struct Fax2Param {
+	const char *name;
+	u16 n;
+	u32 start[4], hi[4];
+};
+static const Fax2Param fax2_params[] = {
+	{ "FNR", 4, { 0, 0, 0, 0 }, { 1, 1, 1, 1 } },
+	{ "FIE", 1, { 0 }, { 1 } },
+	{ "FCQ", 2, { 1, 0 }, { 2, 2 } },
+	{ "FRQ", 2, { 0, 0 }, { 0x64, 0xff } },
+	{ "FCT", 1, { 0x1e }, { 0xff } },
+	{ "FRY", 1, { 0 }, { 0xff } },
+	{ "FMS", 1, { 0 }, { 5 } },
+	{ "FND", 1, { 0 }, { 1 } },
+	{ "FBU", 1, { 0 }, { 1 } },
+	{ "FPP", 1, { 0 }, { 1 } },
+	{ "FEA", 1, { 0 }, { 1 } },
+	{ "FFC", 4, { 0, 0, 0, 0 }, { 3, 2, 3, 2 } },
+};
+
+/* the T.32 parameter called name (fax2_params); NULL if none */
+static const Fax2Param *fax2_param(const std::string &name)
+{
+	for (const auto &t : fax2_params)
+		if (name == t.name)
+			return &t;
+	return nullptr;
+}
+
 /* class 2 and 2.0 (T.32): either's names (+FLID or +FLI and the
-   like).  +FLI (the identity), +FPI (the polling one, CIG), +FLP (a
+   like).  +FLI (the identity), +FPI (the polling one, CIG), +FSA, +FPA
+   and +FPW (the subaddress, the selective polling address and the
+   password to send), +FAP (the ones we take), +FNS (our non-standard
+   frame), +FLP (a
    document to be polled), +FSP (we poll: +FDR after the DIS), +FCC and
    +FIS (the DCE's capabilities and
    the session's: +FCC sets both), +FCS? (the last session), +FCR, +FBO
@@ -1953,7 +2033,8 @@ s16 Modem::at_fax2(char *p, s16 *len)
 		u32 x = decimal(v, &e);
 		if (e == v || e != end || x < lo || x > hi)
 			return false;
-		*out = x;
+		if (out)
+			*out = x;
 		return true;
 	};
 
@@ -1976,6 +2057,104 @@ s16 Modem::at_fax2(char *p, s16 *len)
 			if (ch < 32 || ch > 126)
 				return -1;
 		idv = id;
+		return 0;
+	}
+	if (name == "FSA" || name == "FPA" || name == "FPW") {
+		/* T.32 8.5.1.13: 20 characters at most, printable T.50 */
+		std::string &sv = name == "FSA" ? f2_sa_ :
+			name == "FPA" ? f2_pa_ : f2_pw_;
+		if (query)
+			return show("\"" + sv + "\"");
+		if (range)
+			return show("(20)(32-127)");
+		if (!set)
+			return -1;
+		std::string id(v, end);
+		if (!id.empty() && id[0] == '"') {
+			size_t k = id.find('"', 1);
+			id = id.substr(1, k == std::string::npos ? k : k - 1);
+		}
+		if (id.size() > 20)
+			return -1;
+		for (char ch : id)
+			if (ch < 32 || ch > 126)
+				return -1;
+		sv = id;
+		return 0;
+	}
+	if (name == "FNS") {
+		/* T.32 8.5.1.6: hex octets, the spaces left out; each one
+		   appends, "" empties it; 90 octets at most */
+		static const char hex[] = "0123456789ABCDEF";
+		if (query) {
+			std::string t;
+			for (unsigned char ch : f2_ns_) {
+				if (!t.empty())
+					t += ' ';
+				t += hex[ch >> 4];
+				t += hex[ch & 15];
+			}
+			return show("\"" + t + "\"");
+		}
+		if (range)
+			return show("(90)");
+		if (!set)
+			return -1;
+		std::string x(v, end), add;
+		if (!x.empty() && x[0] == '"') {
+			size_t k = x.find('"', 1);
+			x = x.substr(1, k == std::string::npos ? k : k - 1);
+		}
+		int hi = -1;
+		for (char ch : x) {
+			if (ch == ' ')
+				continue;
+			int d = is_digit(ch) ? ch - '0' :
+				upper(ch) >= 'A' && upper(ch) <= 'F' ?
+				upper(ch) - 'A' + 10 : -1;
+			if (d < 0)
+				return -1;
+			if (hi < 0) {
+				hi = d;
+			} else {
+				add += static_cast<char>(hi << 4 | d);
+				hi = -1;
+			}
+		}
+		if (hi >= 0)
+			return -1;
+		if (add.empty())
+			f2_ns_.clear();
+		else if (f2_ns_.size() + add.size() > 90)
+			return -1;
+		else
+			f2_ns_ += add;
+		return 0;
+	}
+	if (name == "FAP") {
+		/* T.32 8.5.1.12: <sub>,<sep>,<pwd>, each 0 or 1 */
+		u32 w[3];
+		if (query)
+			return show(dec(f2_ap_[0]) + "," + dec(f2_ap_[1]) + "," +
+				    dec(f2_ap_[2]));
+		if (range)
+			return show("(0-1),(0-1),(0-1)");
+		if (!set)
+			return -1;
+		std::copy(std::begin(f2_ap_), std::end(f2_ap_), w);
+		for (int i = 0; i < 3 && v < end; i++) {
+			if (is_digit(*v)) {
+				w[i] = decimal(v, &e);
+				if (w[i] > 1)
+					return -1;
+				v = e;
+			}
+			if (v < end && *v++ != ',')
+				return -1;
+		}
+		if (v != end)
+			return -1;
+		std::copy(w, w + 3, f2_ap_);
 		return 0;
 	}
 	if (name == "FCC" || name == "FIS") {
@@ -2049,6 +2228,22 @@ s16 Modem::at_fax2(char *p, s16 *len)
 			fax2_command(FAX2_CMD_FDR, 0);
 	if (name == "FKS" && action)
 		return fax_ && fax2_ ? fax2_command(FAX2_CMD_FKS, 0) : 0;
+	/* +FIP[=0] (8.3.6): the class 2 settings as at the start, the
+	   class kept */
+	if (name == "FIP" && (action || (set && one(0, 0, nullptr)))) {
+		u8 cls = fax_class_;
+		u32 f34[5];
+		std::copy(f34_, f34_ + 5, f34);
+		fax2_reset();
+		fax_class_ = cls;
+		std::copy(f34, f34 + 5, f34_);
+		return 0;
+	}
+	if (const Fax2Param *t = fax2_param(name)) {
+		if (!c2)
+			return -1;
+		return fax2_param_cmd(*t, name, query, range, set, v, end);
+	}
 	/* (not class 1's commands, nor names that are no +F setting) */
 	if (!c2 || name.size() < 2 || name[0] != 'F' ||
 	    (name.size() == 3 && strchr("TR", name[1]) &&
@@ -2071,6 +2266,91 @@ s16 Modem::at_fax2(char *p, s16 *len)
 	return range ? show("") : 0;
 }
 
+/* a T.32 parameter of fax2_params (name as the class 2.0 spells it):
+   ? its values (as at the start if never set), =? its ranges, =<values>
+   checked against them and kept in f2_other_ (in decimal).  Class
+   2.0's numbers are hexadecimal (T.32 6.1), class 2's decimal */
+s16 Modem::fax2_param_cmd(const Fax2Param &t, const std::string &name,
+			  bool query, bool range, bool set, const char *v,
+			  const char *end)
+{
+	const bool hexa = fax_class_ == 20;
+	auto num = [hexa](u32 x) {
+		return hexa ? hex(x, 1, true) : dec(x);
+	};
+	/* a number at q in base 16 or 10, to end at most: past it */
+	auto parse = [](const char *q, const char *end, bool h, u32 *x) {
+		*x = 0;
+		while (q < end && isxdigit(static_cast<unsigned char>(*q)) &&
+		       (h || is_digit(*q)) && *x <= 0xffff) {
+			*x = *x * (h ? 16 : 10) +
+				static_cast<u32>(is_digit(*q) ? *q - '0' :
+						 upper(*q) - 'A' + 10);
+			q++;
+		}
+		return q;
+	};
+	/* the values now: as at the start, or as kept (in decimal) */
+	u32 cur[4];
+	std::copy(t.start, t.start + 4, cur);
+	std::string *kept_v = nullptr;
+	for (auto &o : f2_other_)
+		if (o.first == name)
+			kept_v = &o.second;
+	if (kept_v) {
+		const char *q = kept_v->c_str(), *ke = q + kept_v->size();
+		for (u16 i = 0; i < t.n && q < ke; i++) {
+			q = parse(q, ke, false, &cur[i]);
+			if (q < ke && *q == ',')
+				q++;
+		}
+	}
+	if (query) {
+		std::string l;
+		for (u16 i = 0; i < t.n; i++)
+			l += (i ? "," : "") + num(cur[i]);
+		puts(l);
+		crlf();
+		return 0;
+	}
+	if (range) {
+		std::string l;
+		for (u16 i = 0; i < t.n; i++)
+			l += std::string(i ? "," : "") + "(0" +
+				(t.hi[i] == 0 ? "" : t.hi[i] == 1 ? ",1" :
+				 "-" + num(t.hi[i])) + ")";
+		puts(l);
+		crlf();
+		return 0;
+	}
+	if (!set)
+		return -1;
+	/* each value in its range; one left out keeps its value */
+	const char *q = v;
+	for (u16 i = 0; q < end; i++) {
+		if (i >= t.n)
+			return -1;
+		if (*q != ',') {
+			u32 x;
+			const char *e = parse(q, end, hexa, &x);
+			if (e == q || x > t.hi[i])
+				return -1;
+			cur[i] = x;
+			q = e;
+		}
+		if (q < end && *q++ != ',')
+			return -1;
+	}
+	std::string l;
+	for (u16 i = 0; i < t.n; i++)
+		l += (i ? "," : "") + dec(cur[i]);
+	if (kept_v)
+		*kept_v = l;
+	else
+		f2_other_.emplace_back(name, l);
+	return 0;
+}
+
 /* +FMI, +FMM, +FMR (T.31 Annex A); the class 1 commands +FTS, +FRS
    (silence), +FTM, +FRM (data), +FTH, +FRH (HDLC frames), for the fax
    engine (T.31 8.3) */
@@ -2084,6 +2364,8 @@ s16 Modem::at_fax(char *p, s16 *len)
 
 	if (what == '3' && kind == '4')
 		return at_F34(p, len);
+	if (what == 'L' && kind == 'O')
+		return at_FLO(p, len);
 	if (what == 'M' && identity(kind)) {
 		puts(identity(kind));
 		crlf();
@@ -2096,6 +2378,12 @@ s16 Modem::at_fax(char *p, s16 *len)
 	q += 3;
 	switch (kind) {
 	case 'S':
+		if (*q == '?') {
+			puts("(0-255)");
+			crlf();
+			*len = static_cast<s16>(q + 1 - p);
+			return 0;
+		}
 		cmd = what == 'T' ? FAX_CMD_FTS : FAX_CMD_FRS;
 		v = number(q, &e);
 		if (e == q)
@@ -2129,6 +2417,39 @@ s16 Modem::at_fax(char *p, s16 *len)
 	}
 	*len = static_cast<s16>(e - p);
 	return fax_command(cmd, static_cast<u32>(v));
+}
+
+/* +FLO (T.31 Annex A, Table A.2): +FLO=<n> is +IFC=<n>,<n> (0 none, 1
+   DC1/DC3, 2 circuits 106 and 133); +FLO? gives n, or 255 when +IFC's
+   two values are not the same one of these; +FLO=? the range */
+s16 Modem::at_FLO(char *p, s16 *len)
+{
+	const char *q = p + 4, *e, *end;
+	s16 i = kept_index("+IFC");
+
+	for (end = q; *end && *end != ';'; end++)
+		;
+	*len = static_cast<s16>(end - p);
+	if (q[0] == '?' && q + 1 == end) {
+		u32 a = kept_[i][0], b = kept_[i][1];
+		puts(dec(a == b && a <= 2 ? a : 255));
+		crlf();
+		return 0;
+	}
+	if (q[0] == '=' && q[1] == '?' && q + 2 == end) {
+		puts("(0-2)");
+		crlf();
+		return 0;
+	}
+	if (q[0] != '=')
+		return -1;
+	q++;
+	u32 v = decimal(q, &e);
+	if (e == q || e != end || v > 2)
+		return -1;
+	kept_[i][0] = kept_[i][1] = v;
+	kept_n_[i] = 2;
+	return 0;
 }
 
 /* +F34 (T.31 class 1.0): +F34=<maxp>,<minp>,<prefc>[,<maxp2>,<minp2>]
@@ -2184,6 +2505,9 @@ s16 Modem::fax_command(enum FAX_CMD cmd, u32 val)
 	int ret;
 	if (!fax_ || fax2_)
 		return -1;
+	/* +FAR (T.31 8.5.1): V.21's flags in +FRM give +FRH:3 */
+	if (cmd == FAX_CMD_FRM || cmd == FAX_CMD_FRH)
+		FAX_class1_command(fax_, FAX_CMD_FAR, kept("+FAR")[0]);
 	ret = FAX_class1_command(fax_, cmd, val);
 	if (ret > 0) {
 		command_ = false;

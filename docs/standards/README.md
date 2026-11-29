@@ -47,7 +47,7 @@ A standard that has no link has no pages yet.
 | [V.91](v91.md) ([details](v91-details.md)) | PCM between two digital modems |
 | [V.92](v92.md) ([details](v92-details.md)) | Quick connect, modem-on-hold and PCM upstream |
 | [V.18](v18.md) ([details](v18-details.md)) | Text telephones |
-| V.61 | Analogue simultaneous voice and data |
+| [V.61](v61.md) ([details](v61-details.md)) | Analogue simultaneous voice and data |
 
 ## Error correction and data compression
 
@@ -100,18 +100,20 @@ A standard that has no link has no pages yet.
 
 | Recommendation | Subject |
 |---|---|
-| T.30 | The procedures of a Group 3 fax call |
-| T.4 | Group 3 fax pages: MH and MR coding |
-| T.6 | MMR coding |
-| T.31 | Class 1 fax AT commands |
-| T.32 | Class 2 and Class 2.0 fax AT commands |
-| T.38 | Fax over IP |
-| T.82 | JBIG coding of bi-level images |
-| T.85 | JBIG for fax pages |
-| T.42 | Colour fax with JPEG |
-| T.43 | Lossless colour and grey-scale fax |
-| T.44 | Mixed raster content |
-| T.434 | Binary file transfer |
+| [T.30](t30.md) ([details](t30-details.md)) | The procedures of a Group 3 fax call |
+| [T.4](t4.md) ([details](t4-details.md)) | Group 3 fax pages: MH and MR coding |
+| [T.6](t6.md) ([details](t6-details.md)) | MMR coding |
+| [T.31](t31.md) ([details](t31-details.md)) | Class 1 fax AT commands |
+| [T.32](t32.md) ([details](t32-details.md)) | Class 2 and Class 2.0 fax AT commands |
+| [T.38](t38.md) ([details](t38-details.md)) | Fax over IP |
+| [T.82](t82.md) ([details](t82-details.md)) | JBIG coding of bi-level images |
+| [T.85](t85.md) ([details](t85-details.md)) | JBIG for fax pages |
+| [T.42](t42.md) ([details](t42-details.md)) | Colour fax with JPEG |
+| [T.43](t43.md) ([details](t43-details.md)) | Lossless colour and grey-scale fax |
+| [T.44](t44.md) ([details](t44-details.md)) | Mixed raster content |
+| [T.45](t45.md) ([details](t45-details.md)) | Run-length colour encoding |
+| [T.88](t88.md) ([details](t88-details.md)) | JBIG2 bi-level image coding, and its fax profiles (T.89) |
+| [T.434](t434.md) ([details](t434-details.md)) | Binary file transfer |
 
 ## Related standards
 
@@ -121,14 +123,14 @@ have no pages yet.
 
 | Recommendation | Subject | Referred to by |
 |---|---|---|
-| V.2 | The power levels for data transmission on telephone lines | V.21, V.25, V.26 bis, V.26 ter, V.27 ter, V.29, V.32, V.33 |
-| V.14 | Asynchronous characters on a synchronous channel | V.22, V.22 bis, V.26 ter, V.32, V.42, V.59, V.150.1, H.245 |
-| V.24 | The circuits between the DTE and the DCE | V.13, V.21, V.23, V.26 bis, V.58, V.110, V.120 |
+| V.2 | The power levels for data transmission on telephone lines | V.21, V.25, V.26 bis, V.26 ter, V.27 ter, V.29, V.32, V.33, V.61 |
+| V.14 | Asynchronous characters on a synchronous channel | V.22, V.22 bis, V.26 ter, V.32, V.42, V.59, V.61, V.150.1, H.245 |
+| V.24 | The circuits between the DTE and the DCE | V.13, V.21, V.23, V.26 bis, V.58, V.61, V.110, V.120 |
 | V.25 bis | Dialling with a synchronous or asynchronous DTE | V.25 |
 | V.26 | 2400 bit/s on 4-wire leased circuits | V.26 bis, V.27 ter, V.29 |
 | V.27 | 4800 bit/s on leased circuits | V.27 ter, V.29 |
-| V.28 | The electrical characteristics of the V.24 circuits | V.21, V.23, V.26 bis, V.27 ter, V.29 |
-| G.164, G.165, G.168 | Echo suppressors and echo cancellers | V.25, V.26 ter, V.32, V.152 |
+| V.28 | The electrical characteristics of the V.24 circuits | V.21, V.23, V.26 bis, V.27 ter, V.29, V.61 |
+| G.164, G.165, G.168 | Echo suppressors and echo cancellers | V.25, V.26 ter, V.32, V.61, V.152 |
 | G.191 | Software tools for speech and audio coding | G.711 |
 | G.721, G.726 | ADPCM speech coding | G.711, V.253 |
 | H.223, H.324 | Multimedia terminals on the telephone line | V.8, V.8 bis, V.80, V.251, H.245 |

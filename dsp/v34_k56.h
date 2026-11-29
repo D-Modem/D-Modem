@@ -134,10 +134,24 @@ static constexpr unsigned char k8_cl[] = {
 	0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0xe1 };
 static_assert(k8_cl[sizeof(k8_cl) - 1] & 0x80,
 	      "the CL's K56flex block ends at its 7th octet");
-/* the analogue modem's MS: the SM56 client's, the block without 0x40 */
+/* the analogue modem's MS: the SM56 client's.  Its last octet is the
+   version octet; k8_ms_from() puts the CL's there, as SM56 does */
 static const unsigned char k8_ms[] = {
 	0x11, 0xc9, 0x80, 0x80, 0x80,
 	0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0x21 };
+/* the index of the version octet in k8_ms */
+static constexpr s16 K8_MS_VER = 12;
+
+/* our MS (n octets of k8_ms) into ms, to the CL's version octet ver:
+   SM56 echoes it without 0x40 (the digital modem) and 0x80 (the
+   delimiter of the HCF controller).  Thus the CL of a server that offers
+   versions 1 and 2 (0x43, libv90modem) gets 0x03, not version 1 alone
+   (0x21), and D-Modem's CL (0xe1) gets 0x21 as before (issue #246) */
+static inline void k8_ms_from(unsigned char ver, unsigned char *ms)
+{
+	memcpy(ms, k8_ms, sizeof(k8_ms));
+	ms[K8_MS_VER] = static_cast<unsigned char>(ver & 0x3f);
+}
 
 /* for a new call */
 template <class P>
@@ -272,32 +286,14 @@ void V34K56<P>::k8_rx_sample(float x)
 }
 
 /* the last message, of type (K8_MSG_*), offers K56flex: its
-   non-standard block (L > 6, T.35 code 0xb5 0x02, bit 0 of its 6th
-   octet) */
+   non-standard field has K56flex's block (v8bis::k56flex_block(): the I
+   and S fields parsed as trees, so a Par(2) block in the S field is
+   skipped; issue #246) */
 template <class P>
 bool V34K56<P>::k8_msg_k56(s16 type) const
 {
-	const unsigned char *o = k8_msg;
-	s16 n = k8_msg_n, i = 1, k;
-	if (n < 2 || (o[0] & 0x0f) != type || !(o[1] & 0x40))
-		return false;
-	/* the identification field's NPar(1) and SPar(1), the standard
-	   field's: each up to the octet with bit 7 set */
-	for (k = 0; k < 4; k++) {
-		while (i < n && !(o[i] & 0x80))
-			i++;
-		i++;
-	}
-	while (i < n) {
-		s16 L = o[i];
-		if (i + L >= n + 1)
-			return false;
-		if (L > 6 && o[i + 1] == 0xb5 && o[i + 2] == 0x02 &&
-		    (o[i + 6] & 1))
-			return true;
-		i = static_cast<s16>(i + L + 1);
-	}
-	return false;
+	return v8bis::k56flex_block(k8_msg, static_cast<size_t>(k8_msg_n),
+				    static_cast<u8>(type)) >= 0;
 }
 
 /* the responder's MS selects K56flex */
@@ -428,16 +424,26 @@ s16 V34K56<P>::k8_step(s32 c)
 	case KC8_CL:
 		if (k8_ev) {
 			k8_ev = 0;
+			char buf[200];
+			s16 i, n = 0;
+			for (i = 0; i < k8_msg_n && n < 190; i++)
+				n += snprintf(buf + n, sizeof(buf) - n, " %02x",
+					      k8_msg[i]);
+			DSP_DBG("v34: V.8bis message:%s\n", buf);
 			if ((k8_msg[0] & 0x0f) != K8_MSG_CL)
 				break;
-			if (!k8_msg_k56(K8_MSG_CL)) {
+			long b = v8bis::k56flex_block(
+				k8_msg, static_cast<size_t>(k8_msg_n), K8_MSG_CL);
+			if (b < 0) {
 				DSP_DBG("v34: V.8bis CL: no K56flex, V.8\n");
 				self.set_state(KC8_ANS);
 				break;
 			}
-			DSP_DBG("v34: V.8bis CL: K56flex; MS\n");
-			k8_frame(&self.v8tx, k8_ms,
-				 static_cast<s16>(sizeof(k8_ms)));
+			unsigned char ms[sizeof(k8_ms)];
+			k8_ms_from(k8_msg[b + 7], ms);
+			DSP_DBG("v34: V.8bis CL: K56flex (version octet %02x); "
+				"MS %02x\n", k8_msg[b + 7], ms[K8_MS_VER]);
+			k8_frame(&self.v8tx, ms, static_cast<s16>(sizeof(ms)));
 			self.v8tx_repeat = 0;
 			self.fsk.init(1650, 1850, V34_TONE_AMP, 300,
 				      self.srate, 1);
