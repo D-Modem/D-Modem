@@ -73,7 +73,7 @@ TEST(NvramFile, MadeWrittenRead)
 TEST(NvramFile, ReadOnly)
 {
 	std::string dir = temp_dir(), path = dir + "/m.nvram";
-	FILE *fp = fopen(path.c_str(), "w");
+	FILE *fp = fopen(path.c_str(), "wb");
 	ASSERT_TRUE(fp);
 	fputs("ATS0=1\n", fp);
 	fclose(fp);
