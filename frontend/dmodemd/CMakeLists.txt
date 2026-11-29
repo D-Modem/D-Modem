@@ -9,7 +9,7 @@
 #                        two descriptors, the main loop, a line recorder),
 #                        for the 32 bit interop tests
 
-set(_front options.cpp datafile.cpp run_loop.cpp line_recorder.cpp)
+set(_front options.cpp datafile.cpp nvram_file.cpp run_loop.cpp line_recorder.cpp)
 if(WIN32)
 	# the DTE a COM port, a pipe, the virtual modem driver or a TCP
 	# connection (windows_dte.cpp), for the pty and the pipe modems of
@@ -410,6 +410,14 @@ if(DMODEM_DMODEMD)
 			${CMAKE_CURRENT_SOURCE_DIR})
 		dmodem_flags(rtp_red_test EXTRA NOOPT)
 		dmodem_gtest(rtp_red_test LABELS quick)
+		# test/nvram_file_test.cpp: the stored profile in a file
+		# (nvram_file.h): read-only, cannot be made, the default path
+		add_executable(nvram_file_test test/nvram_file_test.cpp)
+		target_link_libraries(nvram_file_test PRIVATE dmodem_sip)
+		target_include_directories(nvram_file_test PRIVATE
+			${CMAKE_CURRENT_SOURCE_DIR})
+		dmodem_flags(nvram_file_test EXTRA NOOPT)
+		dmodem_gtest(nvram_file_test LABELS quick)
 		# test/v150_test.cpp: V.150.1's modem relay (v150.h)
 		add_executable(v150_test test/v150_test.cpp v150.cpp)
 		target_include_directories(v150_test PRIVATE

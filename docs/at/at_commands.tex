@@ -813,7 +813,7 @@ the terms that are less frequent.
 \cmdl[Y]{Y\p{n}} & Long space disconnect (kept). & \cmdl[Z]{Z\p{n}} & Reset. \\ \hline
 \cmdl[ampA]{\&A\p{n}} & Connection lines before \rc{CONNECT}. & \cmdl[ampB]{\&B\p{n}} & \std{V.32} retrain (accepted). \\ \hline
 \cmdl[ampC]{\&C\p{n}} & Data carrier detect (kept). & \cmdl[ampD]{\&D\p{n}} & Data terminal ready (accepted). \\ \hline
-\cmdl[ampE]{\&E\p{n}} & Rate in \rc{CONNECT} (kept). & \cmdl[ampF]{\&F\p{n}} & Factory \emph{defaults} (accepted). \\ \hline
+\cmdl[ampE]{\&E\p{n}} & Rate in \rc{CONNECT} (kept). & \cmdl[ampF]{\&F\p{n}} & Factory \emph{defaults}. \\ \hline
 \cmdl[ampG]{\&G\p{n}} & Guard tone (accepted). & \cmdl[ampH]{\&H\p{n}} & Flow control (kept). \\ \hline
 \cmdl[ampI]{\&I\p{n}} & \std{XON}/XOFF flow control (accepted). & \cmdl[ampJ]{\&J\p{n}} & Auxiliary relay (accepted). \\ \hline
 \cmdl[ampK]{\&K\p{n}} & Data compression. & \cmdl[ampL]{\&L\p{n}} & Leased line. \\ \hline
@@ -821,7 +821,7 @@ the terms that are less frequent.
 \cmdl[ampP]{\&P\p{n}} & Pulse dial ratio (kept). & \cmdl[ampQ]{\&Q\p{n}} & Error control mode. \\ \hline
 \cmdl[ampD]{\&R\p{n}} & \std{RTS}/CTS (accepted). & \cmdl[ampD]{\&S\p{n}} & Data set ready (accepted). \\ \hline
 \cmdl[ampT]{\&T\p{n}} & Loop tests. & \cmdl[ampV]{\&V\p{n}} & View active configuration, call statistics. \\ \hline
-\cmdl[ampW]{\&W\p{n}} & Store profile (accepted). & \cmdl[ampY]{\&Y\p{n}} & Profile at power on (accepted). \\ \hline
+\cmdl[ampW]{\&W\p{n}} & Store profile in the \std{NVRAM}. & \cmdl[ampY]{\&Y\p{n}} & Profile at power on (accepted). \\ \hline
 \cmdl[bangC]{!C, !CF, !CT} & Configurators. & \cmdl[bangR]{!R} & Init string of the settings. \\ \hline
 \cmdl[bangM]{!M} & Settings model, for programs. & & \\ \hline
 \cmdl[bsA]{\bs A\p{n}} & \std{MNP} block size. & \cmdl[bsG]{\bs G\p{n}} & \std{XON}/XOFF pass through (accepted). \\ \hline
@@ -1115,17 +1115,22 @@ at the start.  It sets these items: the S-registers,
 tests (\cmdl[ampT]{\&T5}).  The country does not change.  The
 S-registers that have no \emph{default} also do not change: \sreg{18},
 \sreg{28}, \sreg{47} (\cmdl[ampL]{\&L}), \sreg{48}, \sreg{161} and the
-free registers.  There are no stored profiles, thus \p{n} (0 to 3)
-changes nothing.  The modem does not read the remainder of the line.
+free registers.  Then the modem sets the settings of the stored
+profile (\cmdl[ampW]{\&W}), if it has one.  The modem has one stored
+profile, thus \p{n} (0 to 3) changes nothing.  The modem does not read
+the remainder of the line.
 \begin{results}
 \res{\rc{OK}}{Always.}
 \end{results}
 \end{command}
 
 \begin{command}{ampF}{\&F\p{n}}{Restore Factory Defaults}
-The modem accepts this command, with or without a digit, and does
-nothing.  Refer to \cmdl[ampD]{\&D}.  \cmdl[Z]{ATZ} sets the
-\emph{defaults} again.
+\cmdl[ampF]{\&F} and \cmdl[ampF]{\&F0} set each setting to its
+\emph{default}.  The command does not change the call, the country or
+the stored numbers (\cmdl[starG]{\&Z\p{n}=}).  It does not change the
+stored profile: to store the \emph{defaults}, send
+\cmdl[ampF]{AT\&F\&W}.  The modem accepts the other digits and does
+nothing.  Refer to \cmdl[ampD]{\&D}.
 Two exceptions load the \std{ETC} settings of the 3Com cards
 (\hyperref[sec:etc]{Section~\ref*{sec:etc}}): \cmdl[ampF]{\&F5} and
 \cmdl[ampF]{\&F6}.
@@ -1198,17 +1203,41 @@ STORED PROFILES: none
 \end{command}
 
 \begin{command}{ampW}{\&W\p{n}}{Store Current Configuration}
-There are no stored profiles: \cmdl[ampW]{\&W}, \cmdl[ampW]{\&W0} and
-\cmdl[ampW]{\&W1} give \rc{OK} and store nothing.
+\cmdl[ampW]{\&W}, \cmdl[ampW]{\&W0} and \cmdl[ampW]{\&W1} write the
+active settings to the \std{NVRAM} of the modem as the stored profile.
+The modem has one stored profile.  The stored profile has the settings
+that \cmdl[bangR]{!R} shows, but not the country, and the stored
+numbers (\cmdl[starG]{\&Z\p{n}=}).  \cmdl[Z]{ATZ} and the start of the
+modem set the settings of the stored profile.
+
+The program that runs the modem keeps the \std{NVRAM} in a file:
+\begin{itemize}
+\item \texttt{dmodemd} uses \texttt{\textasciitilde/.config/d-modem/\p{name}.nvram}
+  (\texttt{\$XDG\_CONFIG\_HOME/d-modem} if it is set), or
+  \texttt{\%APPDATA\%\textbackslash D-Modem\textbackslash \p{name}.nvram} on
+  Windows.  The option \texttt{-{}-nvram} gives a different file, and
+  \texttt{-{}-nvram none} gives no \std{NVRAM}.
+\item The desktop app keeps the file of its built-in modem near
+  \texttt{dmodem.ini}.
+\item \texttt{dmodem-ari} has no \std{NVRAM}.  Use an init string.
+\end{itemize}
+If the file is read-only, the modem reads it, but \cmdl[ampW]{\&W}
+gives \rc{ERROR}.  If the modem cannot make the file or cannot read
+it, writes are disabled and \cmdl[ampW]{\&W} gives \rc{ERROR}.  If the
+program gives no \std{NVRAM}, \cmdl[ampW]{\&W} gives \rc{OK} and stores
+nothing, as the setup strings of other modems expect.
 \begin{results}
-\res{\rc{OK}}{If \p{n} = 0 or 1.}
-\res{\rc{ERROR}}{Otherwise.}
+\res{\rc{OK}}{If \p{n} = 0 or 1, and the profile is stored (or there is
+no \std{NVRAM}).}
+\res{\rc{ERROR}}{If \p{n} is more than 1, or the \std{NVRAM} cannot be
+written.}
 \end{results}
 \end{command}
 
 \begin{command}{ampY}{\&Y\p{n}}{Profile at Power On}
-The modem accepts this command, but it changes nothing: there are no
-stored profiles.
+The modem accepts this command, but it changes nothing: the modem has
+one stored profile (\cmdl[ampW]{\&W}), and it uses that profile at the
+start and after \cmdl[Z]{ATZ}.
 \begin{results}
 \res{\rc{OK}}{If \p{n} = 0 or 1.}
 \res{\rc{ERROR}}{Otherwise.}
@@ -1218,7 +1247,7 @@ stored profiles.
 \begin{command}{bangR}{!R}{Init String of the Settings}
 \cmdl[bangR]{!R} shows an init string: the commands that set each setting
 that is not at its default.  You can copy this string into the next
-session after \cmdl[Z]{ATZ} (there are no stored profiles).  The string
+session after \cmdl[Z]{ATZ}, or store it with \cmdl[ampW]{\&W}.  The string
 has the settings that the configurators (\cmdl[bangC]{!C}) show:
 \begin{itemize}
 \item The settings of the basic commands (\cmdl[E]{E}, \cmdl[X]{X},
@@ -1368,7 +1397,7 @@ I1, I2 & The product and version (\rc{D-Modem, 1.0.0}), then the
 I3 & The name of the modem, then the type of its line (\texttt{dmodemd}: \cmd{dmodem0},
   \cmd{SIP}). \\ \hline
 I4 & \sreg{0} to \cmdr{S23}, eight on each line (\rc{s00=000 s01=000 \ldots}). \\ \hline
-I5 & \rc{Stored Profile 0:} (there are no stored profiles). \\ \hline
+I5 & \rc{Stored Profile 0:}, then the command lines of the stored profile (\cmdl[ampW]{\&W}), if there is one. \\ \hline
 I6 & The statistics of the last call, as the link diagnostics of
   USRobotics (the same as \cmdl[I]{I11}). \\ \hline
 I7 & The country: \rc{Country: USA}. \\ \hline
@@ -1910,7 +1939,9 @@ prompt again.  After the third wrong password, the modem disconnects
 \cmdr{*H0} to \cmdr{*H2} without \cmdr{=} are still the \std{MNP~10} command
 (\cmdl[mnp10]{*H}).  \cmdl[Z]{ATZ} keeps the passwords, the stored numbers and
 \cmdr{*G}.  It also stops a call back that is pending.  \cmdl[H]{ATH} also stops it.
-The modem does not store these settings.  Put them in the init string.
+The modem writes a stored number to the \std{NVRAM} at once, if the
+program gives an \std{NVRAM} (\cmdl[ampW]{\&W}).  The modem does not
+store the passwords and \cmdr{*G}.  Put them in the init string.
 \begin{results}
 \res{\rc{OK}}{When the value is valid (and the supervisory password is correct).}
 \res{\rc{ERROR}}{Otherwise.}

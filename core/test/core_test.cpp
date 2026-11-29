@@ -409,6 +409,93 @@ TEST(Core, Options)
 	delete m;
 }
 
+/* an NVRAM in memory: its text, and whether it can be read and
+   written */
+struct MemNvram final : public dcore::Nvram {
+	std::string text;
+	bool can_read = true, can_write = true;
+	int writes = 0;
+	/* the text, if there is one to read */
+	bool read(std::string *t) override {
+		if (!can_read || text.empty())
+			return false;
+		*t = text;
+		return true;
+	}
+	/* the text kept, unless can_write is false */
+	bool write(const std::string &t) override {
+		if (!can_write)
+			return false;
+		text = t;
+		writes++;
+		return true;
+	}
+};
+
+/* AT&W stores the settings that differ from the defaults and the stored
+   numbers; the power-on and ATZ run them; AT&F sets the factory
+   settings; with no NVRAM AT&W gives OK and stores nothing; with a
+   read-only one AT&W gives ERROR */
+TEST(Core, Nvram)
+{
+	Line l;
+	Modem *m = make(l, "nv");
+	EXPECT_EQ(cmd(m, l, "ATE0\r"), "ATE0\r\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT&W\r"), "\r\nOK\r\n");
+	delete m;
+
+	MemNvram nv;
+	m = make(l, "nv");
+	m->set_nvram(&nv);
+	EXPECT_EQ(cmd(m, l, "ATE0S0=2&Z3=5551234\r"), "ATE0S0=2&Z3=5551234\r\r\nOK\r\n");
+	EXPECT_EQ(nv.writes, 1);
+	EXPECT_EQ(cmd(m, l, "AT&W\r"), "\r\nOK\r\n");
+	EXPECT_NE(nv.text.find("E0"), std::string::npos);
+	EXPECT_NE(nv.text.find("S0=2"), std::string::npos);
+	EXPECT_NE(nv.text.find("AT&Z3=\"5551234\""), std::string::npos);
+	EXPECT_EQ(nv.text.find("+GCI"), std::string::npos);
+	EXPECT_EQ(cmd(m, l, "ATI5\r"), "\r\nStored Profile 0:\r\nATE0S0=2\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT&W2\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT&Y0\r"), "\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT&Y2\r"), "\r\nERROR\r\n");
+	/* AT&F: the defaults, the stored numbers kept */
+	EXPECT_EQ(cmd(m, l, "AT&F\r"), "\r\nOK\r\n");
+	EXPECT_EQ(m->sreg(SREG_ECHO), 1);
+	EXPECT_EQ(cmd(m, l, "ATE0&Z3?\r"), "ATE0&Z3?\r\r\n5551234\r\n\r\nOK\r\n");
+	/* ATZ: the stored profile again */
+	EXPECT_EQ(cmd(m, l, "ATE1S0=0\r"), "\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "ATZ\r"), "ATZ\r\r\nOK\r\n");
+	EXPECT_EQ(m->sreg(SREG_ECHO), 0);
+	EXPECT_EQ(m->sreg(0), 2);
+	delete m;
+
+	/* the power-on: the stored profile, the stored numbers */
+	m = make(l, "nv");
+	m->set_nvram(&nv);
+	EXPECT_EQ(m->sreg(SREG_ECHO), 0);
+	EXPECT_EQ(m->sreg(0), 2);
+	EXPECT_EQ(cmd(m, l, "AT&Z3?\r"), "\r\n5551234\r\n\r\nOK\r\n");
+	/* read-only: AT&W gives ERROR, the stored profile is as it was */
+	nv.can_write = false;
+	std::string before = nv.text;
+	EXPECT_EQ(cmd(m, l, "ATS0=5&W\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(nv.text, before);
+	EXPECT_EQ(cmd(m, l, "ATZ\r"), "\r\nOK\r\n");
+	EXPECT_EQ(m->sreg(0), 2);
+	delete m;
+
+	/* a profile that runs ATZ or AT&W does not run again */
+	MemNvram loop;
+	loop.text = "ATZ\nAT&W\nATS0=3\n";
+	m = make(l, "nv");
+	m->set_nvram(&loop);
+	EXPECT_EQ(m->sreg(0), 3);
+	EXPECT_EQ(loop.writes, 0);
+	EXPECT_EQ(cmd(m, l, "ATZ\r"), "ATZ\r\r\nOK\r\n");
+	EXPECT_EQ(m->sreg(0), 3);
+	delete m;
+}
+
 /* the country by the table's name, the ITU list's of the same country
    (UNITED_KINGDOM: UK), or one only the list has (Fiji: the USA's line
    settings, its own tones) */
