@@ -11,6 +11,7 @@
  *
  */
 
+#include <cstring>
 #include <random>
 #include <vector>
 
@@ -1239,4 +1240,76 @@ TEST(Jbig2, SampleSoftwareColour)
 	for (size_t i = 0; i < ins.size(); i++)
 		EXPECT_EQ(d.pages[0].instances[i].colour, (u32)i);
 	EXPECT_TRUE(d.pages[0].bitmap.px == bm.px);
+}
+
+/* octets of a string of '0' and '1', padded with 0 bits */
+static Bytes octets_of(std::string bits)
+{
+	Bytes o;
+	bits.resize((bits.size() + 7) / 8 * 8, '0');
+	for (size_t i = 0; i < bits.size(); i += 8)
+		o.push_back((unsigned char)std::stoi(bits.substr(i, 8), nullptr, 2));
+	return o;
+}
+
+/* the Huffman coding of the T.88 sample software (Annex K, conformance
+   streams TT1 and TT2), which is not the coding of the Recommendation:
+   a symbol dictionary with MMR data for each symbol (not one collective
+   bitmap), and a text region with the symbol ID codes of that software
+   (the run code of the code length, then a count) and T = CURT +
+   SBSTRIPS. The decoder decodes such segments as that software does
+   when they do not decode as the Recommendation tells. */
+TEST(Jbig2, SampleSoftwareHuffman)
+{
+	static const char *const sym[2][2] = {{"11", "10"}, {"101", "111"}};
+	Bytes mmr, none, page = {0, 0, 0, 12, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0,
+				 0x01, 0, 0};
+	for (int k = 0; k < 2; k++) {
+		s32 w = (s32)strlen(sym[k][0]);
+		Bytes bits(T4_STRIDE(w) * 2, 0), m;
+		for (s32 y = 0; y < 2; y++)
+			for (s32 x = 0; x < w; x++)
+				if (sym[k][y][x] == '1')
+					bits[y * T4_STRIDE(w) + x / 8] |= 0x80 >> (x % 8);
+		t4_mmr_encode(bits.data(), w, 2, 1, &m);
+		mmr.insert(mmr.end(), m.begin(), m.end());
+	}
+	/* the dictionary: SDHUFF, B.4, B.2, B.1; 2 symbols of height 2 */
+	Bytes dict = {0x00, 0x01, 0, 0, 0, 2, 0, 0, 0, 2};
+	std::string b = jbig2_std_code(4, 2, 0) + jbig2_std_code(2, 2, 0) +
+			jbig2_std_code(2, 1, 0) + jbig2_std_code(2, 0, 1) +
+			jbig2_std_code(1, (s32)mmr.size(), 0);
+	Bytes o = octets_of(b);
+	dict.insert(dict.end(), o.begin(), o.end());
+	dict.insert(dict.end(), mmr.begin(), mmr.end());
+	o = octets_of(jbig2_std_code(1, 0, 0) + jbig2_std_code(1, 2, 0));
+	dict.insert(dict.end(), o.begin(), o.end());
+	/* the text region: 12 by 3 at (0, 0), SBHUFF, 1 strip, BOTTOMLEFT,
+	   B.6, B.8, B.11; 2 instances */
+	Bytes text = {0, 0, 0, 12, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		      0x00, 0x01, 0x00, 0x00, 0, 0, 0, 2};
+	/* run code 1 has length 1 (code 0), the other run codes length 0;
+	   each symbol has code length 1: codes 00 and 01 */
+	b = "0000" "0001" + std::string(33 * 4, '0') + "0" "0";
+	o = octets_of(b);
+	text.insert(text.end(), o.begin(), o.end());
+	/* STRIPT -1, DT 1; S 1 (symbol 0), DS 2 (symbol 1), OOB */
+	b = jbig2_std_code(11, 1, 0) + jbig2_std_code(11, 1, 0) +
+	    jbig2_std_code(6, 1, 0) + "00" + jbig2_std_code(8, 2, 0) + "01" +
+	    jbig2_std_code(8, 0, 1);
+	o = octets_of(b);
+	text.insert(text.end(), o.begin(), o.end());
+	Bytes s;
+	add_segment(&s, 0, 48, page);
+	add_segment(&s, 1, 0, dict);
+	add_segment(&s, 2, 6, text);
+	add_segment(&s, 3, 49, none);
+	Jbig2Decoder d;
+	ASSERT_EQ(d.decode(s.data(), s.size()), 0);
+	ASSERT_EQ(d.pages.size(), 1u);
+	/* T = CURT + SBSTRIPS = 1: the bottom rows of the symbols are row
+	   1. Symbol 0 at S 1, symbol 1 at S 1 + 1 + 2 = 4. */
+	EXPECT_EQ(rows_of(d.pages[0].bitmap),
+		  std::vector<std::string>({".##.#.#.....", ".#..###.....",
+					    "............"}));
 }

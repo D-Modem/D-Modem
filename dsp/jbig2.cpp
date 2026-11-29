@@ -26,6 +26,12 @@
  *    3: colour palette segments, and coloured text and generic
  *    regions).
  *
+ *    The conformance streams of Annex K come from a sample encoder that
+ *    does not follow the Recommendation. A segment that does not decode
+ *    as the Recommendation tells is decoded again as the sample decoder
+ *    decodes it (refer to dict_decode(), text_decode() and
+ *    docs/standards/t88-details.md).
+ *
  */
 
 #include <algorithm>
@@ -1124,6 +1130,10 @@ struct RefParams {
 	const Jbig2Bitmap *ref = nullptr;
 	s32 dx = 0, dy = 0;
 	s16 atx[2] = {0}, aty[2] = {0};
+	/* 1: the template 0 of the T.88 sample software (Annex K), which
+	   has the reference row above the pel in the place of the
+	   reference row below it */
+	s16 sample = 0;
 };
 
 /* the number of contexts of a refinement template */
@@ -1146,9 +1156,12 @@ static u32 ref_context(const Jbig2Bitmap &b, const RefParams &p, s32 x, s32 y)
 		cx = cx << 1 | r.at(rx - 1, ry);
 		cx = cx << 1 | r.at(rx, ry);
 		cx = cx << 1 | r.at(rx + 1, ry);
-		cx = cx << 1 | r.at(rx - 1, ry + 1);
-		cx = cx << 1 | r.at(rx, ry + 1);
-		cx = cx << 1 | r.at(rx + 1, ry + 1);
+		{
+			const s32 below = p.sample ? ry - 1 : ry + 1;
+			cx = cx << 1 | r.at(rx - 1, below);
+			cx = cx << 1 | r.at(rx, below);
+			cx = cx << 1 | r.at(rx + 1, below);
+		}
 		cx = cx << 1 | b.at(x + p.atx[0], y + p.aty[0]);
 		cx = cx << 1 | b.at(x, y - 1);
 		cx = cx << 1 | b.at(x + 1, y - 1);
@@ -1264,6 +1277,43 @@ typedef std::shared_ptr<const Jbig2Bitmap> Sym;
 /* REFCORNER values (7.4.3.1.1) */
 enum { CORNER_BL, CORNER_TL, CORNER_BR, CORNER_TR };
 
+/* the prefix codes of the T.88 sample software (Annex K), which are
+   not the codes of B.3: a code is found in the order of order (by
+   length, then by index), each code read bit by bit */
+struct SampleCodes {
+	std::vector<u32> v, l, order;
+
+	/* decode one code from in: its index to *i. Returns 0, or -1. */
+	s16 decode(BitIn *in, u32 *i) const
+	{
+		u32 data = 0, have = 0;
+		s16 ok = 0;
+		for (u32 k : order) {
+			if (l[k] > have) {
+				data = data << (l[k] - have) | in->bits((s16)(l[k] - have), &ok);
+				have = l[k];
+			}
+			if (ok < 0)
+				return -1;
+			if (data == v[k]) {
+				*i = k;
+				return 0;
+			}
+		}
+		return -1;
+	}
+	/* make order from l: the indexes of lengths 1 to maxlen, by
+	   length, then by index */
+	void sort(u32 maxlen)
+	{
+		order.clear();
+		for (u32 len = 1; len <= maxlen; len++)
+			for (u32 k = 0; k < l.size(); k++)
+				if (l[k] == len)
+					order.push_back(k);
+	}
+};
+
 /* the contexts of the text region procedure */
 struct TextCx {
 	IaCx dt, fs, ds, it, ri, rdw, rdh, rdx, rdy;
@@ -1284,6 +1334,10 @@ struct TextParams {
 	const HuffTable *rdw = nullptr, *rdh = nullptr, *rdx = nullptr;
 	const HuffTable *rdy = nullptr, *rsize = nullptr;
 	s16 ratx[2] = {0}, raty[2] = {0};
+	/* 1: decode as the T.88 sample software does (Annex K; refer to
+	   text_decode()), with the symbol ID codes sids (Huffman) */
+	s16 sample = 0;
+	const SampleCodes *sids = nullptr;
 };
 
 /* one value of the text region procedure: with table t (Huffman) or the
@@ -1313,6 +1367,7 @@ static s16 text_refine(const TextParams &p, MqDec *m, BitIn *in, TextCx *cx,
 	auto bm = std::make_shared<Jbig2Bitmap>();
 	RefParams rp;
 	rp.tmpl = p.rtemplate;
+	rp.sample = p.sample;
 	rp.w = w;
 	rp.h = h;
 	rp.ref = ibo.get();
@@ -1344,15 +1399,20 @@ static s16 text_refine(const TextParams &p, MqDec *m, BitIn *in, TextCx *cx,
 
 /* decode a text region (6.4.5) into out. Each symbol instance goes to
    inst (if not NULL), its position relative to out. *budget is the
-   number of pels that the drawing may still take. */
+   number of pels that the drawing may still take.
+
+   With p.sample 1, decode as the T.88 sample software (Annex K) codes:
+   no IAIT with refinement; T is CURT + SBSTRIPS (Huffman, or arithmetic
+   with IAIT) or 0, not STRIPT + CURT; only the first instance of the
+   region has IAFS; the Huffman symbol IDs use p.sids. */
 static s16 text_decode(MqDec *m, BitIn *in, TextCx *cx, const TextParams &p,
 		       Jbig2Bitmap *out, std::vector<Jbig2Instance> *inst,
 		       s64 *budget)
 {
 	s32 v;
-	s64 stript, firsts = 0, curs;
+	s64 stript, firsts = 0, curs = 0;
 	u32 n = 0, logstrips = log2up(p.strips);
-	s16 ok = 0;
+	s16 ok = 0, region_first = 1;
 
 	if (out->init(p.w, p.h, p.defpixel) < 0)
 		return -1;
@@ -1373,12 +1433,15 @@ static s16 text_decode(MqDec *m, BitIn *in, TextCx *cx, const TextParams &p,
 			s32 curt = 0, ri = 0;
 			u32 id;
 			Sym ib;
-			if (first) {
+			/* the sample software decodes FS for the first
+			   instance of the region only, and DS for the first
+			   instance of each strip after it */
+			if (p.sample ? region_first : first) {
 				if (text_value(p, m, in, p.fs, &cx->fs, &v))
 					return -1;
 				firsts += v;
 				curs = firsts;
-				first = 0;
+				first = region_first = 0;
 			} else {
 				s16 r = text_value(p, m, in, p.ds, &cx->ds, &v);
 				if (r == 1)
@@ -1387,7 +1450,10 @@ static s16 text_decode(MqDec *m, BitIn *in, TextCx *cx, const TextParams &p,
 					return -1;
 				curs += (s64)v + p.dsoffset;
 			}
-			if (p.strips > 1) {
+			first = 0;
+			/* the sample software does not code IAIT with
+			   refinement */
+			if (p.strips > 1 && !(p.sample && p.refine && !p.huff)) {
 				if (p.huff)
 					curt = (s32)in->bits(logstrips, &ok);
 				else if (ia_decode(m, &cx->it, &curt))
@@ -1396,7 +1462,16 @@ static s16 text_decode(MqDec *m, BitIn *in, TextCx *cx, const TextParams &p,
 			if (ok < 0)
 				return -1;
 			ti = stript + curt;
-			if (p.huff) {
+			/* the sample software does not add STRIPT: T is
+			   CURT + SBSTRIPS (Huffman, or arithmetic with IAIT),
+			   or 0 */
+			if (p.sample)
+				ti = p.huff || (!p.refine && p.strips > 1)
+					? (s64)curt + p.strips : 0;
+			if (p.huff && p.sids) {
+				if (p.sids->decode(in, &id) < 0)
+					return -1;
+			} else if (p.huff) {
 				if (p.symcodes->decode(in, &v))
 					return -1;
 				id = (u32)v;
@@ -1518,6 +1593,49 @@ static s16 symcodes_parse(BitIn *in, u32 nsyms, HuffTable *t)
 }
 
 
+/* the symbol ID codes of a Huffman text region as the T.88 sample
+   software codes them (Annex K): the 35 run code lengths of 7.4.3.1.7,
+   but with codes that go up by one in each length and double one time
+   only from one length to the next length that is used; the run code
+   of each symbol is its code length (no repeats); and the code of a
+   symbol is the run code of its length, then a count of the earlier
+   symbols of that length in that many bits. in is left at the next
+   octet boundary. */
+static s16 sample_symcodes(BitIn *in, u32 nsyms, SampleCodes *t)
+{
+	SampleCodes rc;
+	std::vector<u32> cnt(35, 0);
+	u32 code = 0, i, k;
+	s16 ok = 0;
+	for (k = 0; k < 35; k++)
+		rc.l.push_back(in->bits(4, &ok));
+	if (ok < 0)
+		return -1;
+	rc.v.assign(35, 0);
+	rc.sort(15);
+	for (k = 0; k < rc.order.size();) {
+		u32 len = rc.l[rc.order[k]];
+		while (k < rc.order.size() && rc.l[rc.order[k]] == len)
+			rc.v[rc.order[k++]] = code++;
+		code *= 2;
+	}
+	t->v.assign(nsyms, 0);
+	t->l.assign(nsyms, 0);
+	for (i = 0; i < nsyms; i++) {
+		u32 r;
+		if (rc.decode(in, &r) < 0)
+			return -1;
+		if (rc.l[r] + r > 32 || (r < 32 && cnt[r] >> r))
+			return -1;
+		t->v[i] = (u32)(((u64)rc.v[r] << r) + cnt[r]++);
+		t->l[i] = rc.l[r] + r;
+	}
+	t->sort(32);
+	in->align();
+	return 0;
+}
+
+
 /*
  *    symbol dictionaries (6.5)
  */
@@ -1530,13 +1648,72 @@ struct DictParams {
 	const std::vector<Sym> *in = nullptr;
 	const HuffTable *dh = nullptr, *dw = nullptr, *bmsize = nullptr;
 	const HuffTable *agginst = nullptr;
+	/* 1: decode as the T.88 sample software does (Annex K; refer to
+	   dict_decode()) */
+	s16 sample = 0;
 };
 
-/* decode a symbol dictionary (6.5.5) from len octets at d into ex, with
-   the generic and refinement contexts gb and gr */
+/* one symbol of a symbol dictionary with refinement and aggregation
+   (6.5.8.2): ninst instances (ninst > 1, aggregation) or the refinement
+   of one symbol (ninst 1), symwidth by hcheight pels, to bs */
+static s16 dict_refagg(MqDec *m, BitIn *in, TextCx *tcx, TextParams &tp,
+		       const std::vector<Sym> &all, u32 codelen, s32 ninst,
+		       s64 symwidth, s64 hcheight, Jbig2Bitmap *bs, s64 *budget)
+{
+	if (ninst > 1) {
+		tp.w = (s32)symwidth;
+		tp.h = (s32)hcheight;
+		tp.ninst = (u32)ninst;
+		tp.refcorner = CORNER_TL;
+		return text_decode(m, in, tcx, tp, bs, nullptr, budget);
+	}
+	if (ninst == 1) {
+		u32 id;
+		s32 rdx, rdy, rsize = 0;
+		s16 ok = 0;
+		Sym ib;
+		if (tp.huff) {
+			id = in->bits(std::max<u32>(codelen, 1), &ok);
+		} else {
+			if (tcx->id.size() < ((size_t)1 << codelen))
+				tcx->id.assign((size_t)1 << codelen, 0);
+			id = iaid_decode(m, &tcx->id, codelen);
+		}
+		if (ok < 0 || id >= all.size() || !all[id])
+			return -1;
+		if (text_value(tp, m, in, tp.rdx, &tcx->rdx, &rdx) ||
+		    text_value(tp, m, in, tp.rdy, &tcx->rdy, &rdy))
+			return -1;
+		if (tp.huff && tp.rsize->decode(in, &rsize))
+			return -1;
+		if (text_refine(tp, m, in, tcx, all[id], (s32)symwidth,
+				(s32)hcheight, rdx, rdy, rsize, &ib) < 0)
+			return -1;
+		*bs = *ib;
+		return 0;
+	}
+	return -1;
+}
+
+/* decode a symbol dictionary (6.5.5) from len octets at d into ex (and
+   its new symbols into news), with the generic and refinement contexts
+   gb and gr. *rest gets a count of the octets that are not read
+   (Huffman only), or 1 if a collective MMR bitmap is not BMSIZE octets
+   long: the dictionary can then be from the sample software.
+
+   With p.sample 1, decode as the T.88 sample software (Annex K) codes:
+   - A Huffman dictionary codes each symbol of a height class with its
+     own MMR data (with or without an EOFB, to an octet boundary), in
+     the place of one collective bitmap.
+   - With refinement and aggregation (arithmetic only), the IAID codes
+     have log2(SDNUMEXSYMS) bits. Each height class has a width (IADW)
+     and a count (IAAI) of symbols that are each a refinement, then (if
+     symbols are left) one more width and an aggregation of that number
+     of instances. There is no OOB at the end of a height class. */
 static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 		       std::vector<MqCx> *gb, std::vector<MqCx> *gr,
-		       std::vector<Sym> *ex, s64 *budget)
+		       std::vector<Sym> *ex, std::vector<Sym> *news,
+		       size_t *rest, s64 *budget)
 {
 	MqDec m;
 	BitIn in;
@@ -1548,12 +1725,13 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 	std::vector<u32> widths;
 	u32 nin = (u32)p.in->size(), ndec = 0, total, codelen;
 	s64 hcheight = 0;
+	s16 mmr_short = 0;              /* MMR data that is not BMSIZE long */
 	s32 v;
 
 	if (p.nnew > MAX_SYMBOLS || p.nex > MAX_SYMBOLS + nin)
 		return -1;
 	total = nin + p.nnew;
-	codelen = log2up(total);
+	codelen = log2up(p.sample && p.refagg ? p.nex : total);
 	if (codelen > MAX_SYMCODELEN)
 		return -1;
 	in.d = d;
@@ -1571,6 +1749,9 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 	tp.raty[0] = p.raty[0];
 	tp.ratx[1] = p.ratx[1];
 	tp.raty[1] = p.raty[1];
+	tp.sample = p.sample;
+	if (p.sample && p.refagg && p.huff)
+		return -1;              /* (the sample software has no such mode) */
 	if (p.huff) {
 		fixed_codes(total, std::max<u32>(codelen, 1), &fixed);
 		tp.symcodes = &fixed;
@@ -1589,6 +1770,53 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 		hcheight += v;
 		if (hcheight < 0 || hcheight > 0xffff)
 			return -1;
+		if (p.sample && p.refagg) {
+			/* the height class of the sample software */
+			s32 n, k;
+			if (ia_decode(&m, &iadw, &v) || ia_decode(&m, &iaai, &n) ||
+			    n < 0 || (u32)n > p.nnew - ndec)
+				return -1;
+			symwidth = v;
+			for (k = 0; k <= n; k++) {
+				auto bs = std::make_shared<Jbig2Bitmap>();
+				s32 ninst = 1;
+				if (k == n) {
+					/* the aggregation after the refinements */
+					if (ndec >= p.nnew)
+						break;
+					if (ia_decode(&m, &iadw, &v) ||
+					    ia_decode(&m, &iaai, &ninst))
+						return -1;
+					symwidth += v;
+					if (ninst < 1)
+						return -1;
+				}
+				if (symwidth < 0 || symwidth > 0xffff ||
+				    symwidth * hcheight > JBIG2_MAX_PELS)
+					return -1;
+				if (k == n && ninst == 1) {
+					/* (one instance: an aggregation, not a
+					   refinement) */
+					tp.w = (s32)symwidth;
+					tp.h = (s32)hcheight;
+					tp.ninst = 1;
+					tp.refcorner = CORNER_TL;
+					if (text_decode(&m, &in, &tcx, tp, bs.get(),
+							nullptr, budget) < 0)
+						return -1;
+				} else if (dict_refagg(&m, &in, &tcx, tp, all, codelen,
+						       ninst, symwidth, hcheight,
+						       bs.get(), budget) < 0) {
+					return -1;
+				}
+				*budget -= (s64)bs->w * bs->h + 1;
+				if (*budget < 0)
+					return -1;
+				all.push_back(bs);
+				ndec++;
+			}
+			continue;
+		}
 		for (;;) {
 			s16 r = p.huff ? p.dw->decode(&in, &v)
 				       : ia_decode(&m, &iadw, &v);
@@ -1617,42 +1845,10 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 					if (p.huff ? p.agginst->decode(&in, &ninst)
 						   : ia_decode(&m, &iaai, &ninst))
 						return -1;
-					if (ninst > 1) {
-						tp.w = (s32)symwidth;
-						tp.h = (s32)hcheight;
-						tp.ninst = (u32)ninst;
-						tp.refcorner = CORNER_TL;
-						if (text_decode(&m, &in, &tcx, tp,
-								bs.get(), nullptr,
-								budget) < 0)
-							return -1;
-					} else if (ninst == 1) {
-						u32 id;
-						s32 rdx, rdy, rsize = 0;
-						s16 ok = 0;
-						Sym ib;
-						if (p.huff) {
-							id = in.bits(std::max<u32>(codelen, 1), &ok);
-						} else {
-							if (tcx.id.size() < ((size_t)1 << codelen))
-								tcx.id.assign((size_t)1 << codelen, 0);
-							id = iaid_decode(&m, &tcx.id, codelen);
-						}
-						if (ok < 0 || id >= all.size() || !all[id])
-							return -1;
-						if (text_value(tp, &m, &in, tp.rdx, &tcx.rdx, &rdx) ||
-						    text_value(tp, &m, &in, tp.rdy, &tcx.rdy, &rdy))
-							return -1;
-						if (p.huff && tp.rsize->decode(&in, &rsize))
-							return -1;
-						if (text_refine(tp, &m, &in, &tcx, all[id],
-								(s32)symwidth, (s32)hcheight,
-								rdx, rdy, rsize, &ib) < 0)
-							return -1;
-						*bs = *ib;
-					} else {
+					if (dict_refagg(&m, &in, &tcx, tp, all, codelen,
+							ninst, symwidth, hcheight,
+							bs.get(), budget) < 0)
 						return -1;
-					}
 				}
 				*budget -= (s64)bs->w * bs->h + 1;
 				if (*budget < 0)
@@ -1682,12 +1878,33 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 					return -1;
 				unpack(d + at, (s32)totwidth, (s32)hcheight, &bhc);
 				in.pos = (at + n) * 8;
+			} else if (p.sample) {
+				/* one MMR bitmap for each symbol */
+				for (k = hcfirst; k < ndec; k++) {
+					auto bs = std::make_shared<Jbig2Bitmap>();
+					size_t used;
+					if (generic_mmr(d + at, len - at,
+							(s32)widths[k - hcfirst],
+							(s32)hcheight, bs.get(), &used) < 0)
+						return -1;
+					at += used;
+					all[nin + k] = bs;
+				}
+				in.pos = at * 8;
+				*budget -= totwidth * hcheight + 1;
+				if (*budget < 0)
+					return -1;
+				widths.clear();
+				continue;
 			} else {
+				size_t used;
 				if (at + (size_t)bmsize > len)
 					return -1;
 				if (generic_mmr(d + at, bmsize, (s32)totwidth,
-						(s32)hcheight, &bhc, nullptr) < 0)
+						(s32)hcheight, &bhc, &used) < 0)
 					return -1;
+				if (used != (size_t)bmsize)
+					mmr_short = 1;
 				in.pos = (at + bmsize) * 8;
 			}
 			for (k = hcfirst; k < ndec; k++) {
@@ -1733,6 +1950,11 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 				ex->push_back(all[idx]);
 			}
 	}
+	news->assign(all.begin() + nin, all.end());
+	in.align();
+	*rest = p.huff && in.octet() < len ? len - in.octet() : 0;
+	if (mmr_short && !*rest)
+		*rest = 1;
 	return 0;
 }
 
@@ -1921,6 +2143,13 @@ struct Jbig2State {
 	std::map<u32, Segment> segs;
 	std::map<u32, PageState> page_state;
 	s16 eof = 0;
+	/* for the streams of the T.88 sample software (Annex K): 1 when a
+	   segment decoded only as that software decodes it; and the new
+	   symbols of all the symbol dictionaries, in their order (from the
+	   last dictionary of no page, if it was not the first), which are
+	   the symbols that the sample software uses */
+	s16 sample = 0;
+	std::vector<Sym> sample_syms;
 };
 
 /* the region segment information field (7.4.1) */
@@ -2207,7 +2436,39 @@ static s16 seg_dict(Jbig2State *st, Segment &s, const unsigned char *d,
 		gb = dicts.back()->gb;
 		gr = dicts.back()->gr;
 	}
-	if (dict_decode(d + pos, len - pos, p, &gb, &gr, &s.syms, budget) < 0)
+	std::vector<MqCx> gb0 = gb, gr0 = gr;
+	std::vector<Sym> news;
+	size_t rest = 0;
+	s16 r;
+	if (s.page == 0)
+		st->sample_syms.clear();        /* (as the sample software) */
+	r = dict_decode(d + pos, len - pos, p, &gb, &gr, &s.syms, &news, &rest,
+			budget);
+	if (r < 0 || rest > 0) {
+		/* the dictionaries of the T.88 sample software (Annex K): if
+		   the dictionary does not decode (or its Huffman data does
+		   not end at the end of the segment data), decode it again as
+		   that software does, with its symbols if the dictionary
+		   refers to no dictionary */
+		DictParams q = p;
+		std::vector<MqCx> gb1 = gb0, gr1 = gr0;
+		std::vector<Sym> ex1, news1;
+		q.sample = 1;
+		if (dicts.empty())
+			q.in = &st->sample_syms;
+		if (dict_decode(d + pos, len - pos, q, &gb1, &gr1, &ex1, &news1,
+				&rest, budget) == 0) {
+			st->sample = 1;
+			gb = std::move(gb1);
+			gr = std::move(gr1);
+			s.syms = std::move(ex1);
+			news = std::move(news1);
+		} else if (r < 0) {
+			return -1;
+		}
+	}
+	st->sample_syms.insert(st->sample_syms.end(), news.begin(), news.end());
+	if (st->sample_syms.size() > MAX_SYMBOLS)
 		return -1;
 	if ((f >> 9) & 1) {
 		s.retained = 1;
@@ -2277,7 +2538,10 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	std::vector<Jbig2Instance> inst;
 	std::vector<u32> sbfgcol;
 	HuffTable symcodes;
-	Jbig2Bitmap bm;
+	SampleCodes sids;
+	Jbig2Bitmap bm, loose_bm;
+	std::vector<Jbig2Instance> loose_inst;
+	s16 have_loose = 0;
 	MqDec m;
 	BitIn in;
 	size_t pos = 19, k = 0;
@@ -2368,8 +2632,13 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 			in = BitIn();
 			in.d = d + pos;
 			in.len = len - pos;
-			if (symcodes_parse(&in, (u32)syms.size(), &symcodes) < 0)
+			if (p.sample) {
+				if (sample_symcodes(&in, (u32)syms.size(), &sids) < 0)
+					bad = 1;
+				p.sids = &sids;
+			} else if (symcodes_parse(&in, (u32)syms.size(), &symcodes) < 0) {
 				bad = 1;
+			}
 			p.symcodes = &symcodes;
 		} else {
 			p.codelen = log2up(syms.size());
@@ -2377,16 +2646,45 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 				return -1;
 			m.init(d + pos, len - pos);
 		}
-		if (!bad && text_decode(&m, &in, &cx, p, &bm, &inst, budget) == 0)
-			break;
+		if (!bad && text_decode(&m, &in, &cx, p, &bm, &inst, budget) == 0) {
+			/* Huffman data must end at the end of the segment data.
+			   If it does not, the region can be from the sample
+			   software: keep this result for the case that the
+			   other passes do not decode */
+			if (!p.huff || p.sample || (in.pos + 7) / 8 == in.len)
+				break;
+			if (!have_loose) {
+				have_loose = 1;
+				loose_bm = bm;
+				loose_inst = inst;
+			}
+		}
 		/* a text region must refer to its symbol dictionaries. Some
 		   encoders (the T.88 sample software of Annex K) do not. If such a
 		   region does not decode, decode it again with the dictionaries
 		   that came before it, of its page or of no page, in the order of
-		   their segment numbers. */
-		if (pass > 0 || !s.refs.empty() || !earlier_dicts(st, s, &syms))
+		   their segment numbers (pass 1). If it still does not decode
+		   (or an earlier segment decoded only as the sample software
+		   decodes it), decode it as the sample software does, with the
+		   symbols of that software (pass 2; refer to text_decode()). */
+		if (pass == 0 && s.refs.empty() && !st->sample &&
+		    earlier_dicts(st, s, &syms))
+			continue;
+		if (pass < 2 && !st->sample_syms.empty()) {
+			pass = 1;
+			p.sample = 1;
+			syms = st->sample_syms;
+			continue;
+		}
+		if (!have_loose)
 			return -1;
+		bm = std::move(loose_bm);
+		inst = std::move(loose_inst);
+		p.sample = 0;
+		break;
 	}
+	if (p.sample)
+		st->sample = 1;
 	if (ri.colext) {
 		if (inst.size() != sbfgcol.size())
 			return -1;
@@ -2512,7 +2810,13 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		if (generic_decode(&m, &cx, p, &bm) < 0)
 			return -1;
 	}
-	if (s.type != SEG_GENERIC_INTERMEDIATE && (pg = page_of(pages, s.page)))
+	pg = page_of(pages, s.page);
+	/* the T.88 sample software (Annex K) does not draw a generic
+	   region that is not coloured on a coloured page */
+	if (st->sample && pg && pg->coloured && !ri.colext &&
+	    s.type != SEG_GENERIC_INTERMEDIATE)
+		return 0;
+	if (s.type != SEG_GENERIC_INTERMEDIATE && pg)
 		pg->text_only = 0;
 	return region_done(st, pages, s, ri, &bm,
 			   s.type == SEG_GENERIC_INTERMEDIATE,

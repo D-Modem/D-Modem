@@ -312,7 +312,10 @@ The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
 - Streams of the sample software of Annex K: export runs that are not
   valid, and a text region with no referred-to dictionary
   (`Jbig2.SampleSoftwareFaults`). A colour section with RGB values
-  (`Jbig2.SampleSoftwareColour`).
+  (`Jbig2.SampleSoftwareColour`). A Huffman dictionary with MMR data
+  for each symbol, and a Huffman text region with the symbol ID codes
+  and the T values of the sample software
+  (`Jbig2.SampleSoftwareHuffman`).
 - The extended template in the encoder (`Jbig2.EncoderExtendedTemplate`).
 - Coloured pages: the round trip of the encoder with Huffman and
   arithmetic coding, text and generic regions, and refinement. Each
@@ -336,14 +339,20 @@ gives the result of a check outside the tests (2026-11).
 |---|---|---|
 | F01_200_TT9 | Generic region, MMR | Exact |
 | F01_200_TT10 | Generic region, arithmetic | Exact |
+| codeStreamTest1_TT1 | Three pages, Huffman coding, a dictionary of no page | Exact (3 pages) |
+| codeStreamTest1_TT2 | Huffman coding | Exact |
 | codeStreamTest1_TT3 | Arithmetic coding | Exact |
 | codeStreamTest1_TT4 | Generic region, template 1 | Exact |
+| codeStreamTest1_TT5 | Symbol dictionary refinement | Exact |
 | codeStreamTest1_TT7 | Extended generic template | Exact |
-| codeStreamTest1_TT1 | Pages, Huffman coding | Does not decode |
-| codeStreamTest1_TT2 | Huffman coding | Does not decode |
-| codeStreamTest1_TT5 | Symbol dictionary refinement | Does not decode |
-| codeStreamTest2_TT6 | Text region refinement | Does not decode |
-| codeStreamTest3_TT8 | Colour text region | Does not decode |
+| codeStreamTest2_TT6 | Text region refinement | Exact |
+| codeStreamTest3_TT8 | Colour text region | Exact (RGB) |
+
+The reference bitmaps are the same as the source images of the
+streams. The sample decoder of Annex K also decodes all the streams to
+their reference bitmaps (a check outside the tests).
+
+### The sample software
 
 The streams come from the sample software of Annex K. That software
 does not follow the Recommendation in these items:
@@ -352,45 +361,81 @@ does not follow the Recommendation in these items:
   runs must add up to all the symbols (6.5.10). jbig2dec 0.20 reads
   4294967285 symbols from a dictionary of 3 symbols.
 - The text regions do not refer to their symbol dictionaries (7.2.5).
+  The refinement dictionary of TT5 does not refer to the dictionary
+  that has its reference symbols. The sample decoder uses one list of
+  symbols: the new symbols of all the dictionaries, in their order. A
+  dictionary of no page starts a new list.
 - The Huffman symbol dictionaries code each symbol with its own MMR
-  data. 6.5.9 requires one collective bitmap for each height class.
+  data (with an EOFB, to an octet boundary). 6.5.9 requires one
+  collective bitmap for each height class.
+- The symbol ID codes of a Huffman text region are not the codes of
+  7.4.3.1.7. The run codes go up by one in each length, and double one
+  time only from one length to the next length that is used (B.3
+  doubles them one time for each length). The run code of each symbol
+  is its code length, with no repeat codes. The code of a symbol is
+  the run code of its length, then a count of the earlier symbols of
+  that length, in that number of bits.
 - A text region with refinement does not code CURT (IAIT) when
   SBSTRIPS is more than 1. 6.4.5 requires it.
-- The refinement dictionary of TT5 does not refer to the dictionary
-  that has its reference symbols.
+- The T value of a symbol instance is CURT + SBSTRIPS (Huffman
+  coding, or arithmetic coding with IAIT) or 0 (arithmetic coding
+  without IAIT). 6.4.5 requires STRIPT + CURT.
+- Only the first instance of a text region has a first S value
+  (IAFS). The first instance of each next strip has a DS value
+  (IADS), from the last instance of the strip before it.
+- A symbol dictionary with refinement and aggregation has a different
+  syntax. Each height class has a width (IADW) and a count (IAAI) of
+  refinements, then (if symbols are left) one more width and an
+  aggregation. There is no OOB at the end of a height class. The IAID
+  codes have log2(SDNUMEXSYMS) bits.
+- Refinement template 0 uses the reference row above the pel in the
+  place of the reference row below it (Figure 12).
 - The colour section of TT8 has the RGB value of each instance (NCOMP
   3). 6.4.12.2 requires the colour palette IDs (NCOMP 1).
 - The coloured text region of TT8 has the operator OR. Amendment 3
   requires REPLACE.
-- The sample decoder does not add STRIPT to the T value of a symbol
-  instance (6.4.5). The instances of TT8 are thus at row 0.
 - On a coloured page, the sample decoder does not draw the generic
   regions that are not coloured. The generic region of TT8 then has no
-  effect on its bitmap.
+  effect on the page.
 
-The sample decoder has the same faults, so the streams decode with it.
-The decoder of D-Modem accepts three faults, because they do not
-make a valid stream ambiguous:
+### How the decoder decodes these streams
 
-- If the export runs are not valid, the dictionary exports all its
-  symbols.
-- If a text region refers to no segments and does not decode, the
-  decoder decodes it again with the symbol dictionaries that came
-  before it (of its page or of no page).
-- If a colour section has 3 components or more, the decoder uses the
-  values as the RGB colours of the instances. The external operator of
-  a coloured region has no effect.
+The decoder of D-Modem decodes each segment as the Recommendation
+tells. It decodes a segment as the sample decoder does only if the
+segment does not decode, or if its data does not have the length that
+it must have:
 
-The decoder does not accept the other faults. To accept them,
-it would have to guess, and a guess can change the decoding of a valid
-stream. jbig2dec 0.20 decodes none of the 8 small streams correctly.
+1. If the export runs of a dictionary are not valid, the dictionary
+   exports all its symbols.
+2. If a text region refers to no segments and does not decode, the
+   decoder decodes it again with the symbol dictionaries that came
+   before it (of its page or of no page).
+3. If a symbol dictionary does not decode, or its Huffman data does
+   not end at the end of the segment data, or a collective MMR bitmap
+   is not BMSIZE octets long, the decoder decodes it again as the
+   sample decoder does. If it refers to no dictionary, its input
+   symbols are the list of the sample decoder.
+4. If a text region still does not decode, or its Huffman data does
+   not end at the end of the segment data, the decoder decodes it
+   again as the sample decoder does, with the list of the sample
+   decoder.
+5. If the decode of step 3 or 4 is not possible, the decoder keeps
+   the result of the Recommendation (if there is one).
+6. After a segment that decoded only as the sample decoder does, a
+   text region with no referred-to segments goes directly to step 4,
+   and the generic regions that are not coloured on a coloured page
+   are not drawn.
+7. A colour section with 3 components or more gives the RGB colours
+   of the instances. The external operator of a coloured region has
+   no effect.
 
-TT8 does not decode, because its text region has no IAIT. A check
-outside the tests decoded TT8 with a changed decoder that does not
-read IAIT. The 50 coloured pels that the bitmap of TT8 shows (rows 4
-to 7 of the decoded page) had the colours of the reference bitmap, at
-4 rows below their location in the reference bitmap (the IAIT fault
-of the sample decoder).
+A valid stream usually decodes in the first try, so these steps do
+not change its result. Only a valid stream with more octets after its
+Huffman data, or with a BMSIZE that is not the MMR length, starts step
+3 or 4. The output of the D-Modem encoder never starts these steps
+(a check with all the tests). The data of the test `Jbig2.NotValid` can
+start them, and they then stop with no error. jbig2dec 0.20 decodes
+none of the 8 small streams correctly.
 
 ## Corrections (2026-11)
 
@@ -430,3 +475,10 @@ check these corrections.
 The tests `Jbig2.ColourRoundTrip`, `Jbig2.ColourPalette`,
 `Jbig2.SampleSoftwareColour` and `Jbig2.EncoderExtendedTemplate` check
 these corrections.
+
+| Error | Correction |
+|---|---|
+| Five of the 10 conformance streams of Annex K (TT1, TT2, TT5, TT6, TT8) did not decode, because the sample software that made them does not follow the Recommendation. | If a segment does not decode as the Recommendation tells, the decoder decodes it as the sample decoder does. All 10 streams decode to their reference bitmaps. Refer to "The conformance data of Annex K". |
+
+The test `Jbig2.SampleSoftwareHuffman` and the check of the conformance
+data outside the tests check this correction.
