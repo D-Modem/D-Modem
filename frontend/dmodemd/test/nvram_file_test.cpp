@@ -5,13 +5,15 @@
  *    nvram_file_test - the stored profile in a file (nvram_file.h): a
  *                      file that is made, written and read again; a
  *                      read-only file; a file that cannot be made; the
- *                      default path
+ *                      default path; --nvram and DMODEM_NVRAM
  *
  */
 
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 #include <string>
+#include <vector>
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -23,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include "nvram_file.h"
+#include "options.h"
 
 /* Gives a new empty folder for one test. */
 static std::string temp_dir()
@@ -129,5 +132,36 @@ TEST(NvramFile, DefaultPath)
 		  dir + "/.config/d-modem/dmodem0.nvram");
 	unsetenv("HOME");
 	EXPECT_EQ(dmd::NvramFile::default_path("dmodem0"), "");
+}
+
+/* Gives the file of the stored profile for the command line args (no
+   program name). */
+static std::string nvram_option(std::initializer_list<const char *> args)
+{
+	std::vector<char *> argv;
+	argv.push_back(const_cast<char *>("dmodemd"));
+	for (const char *a : args)
+		argv.push_back(const_cast<char *>(a));
+	argv.push_back(nullptr);
+	dmd::Options opt;
+	dmd::parse_options(static_cast<int>(argv.size() - 1), argv.data(), opt);
+	return opt.nvram ? opt.nvram : "(default)";
+}
+
+/* DMODEM_NVRAM sets the file when there is no --nvram; --nvram wins */
+TEST(NvramFile, Environment)
+{
+	unsetenv("DMODEM_NVRAM");
+	EXPECT_EQ(nvram_option({}), "(default)");
+	EXPECT_EQ(nvram_option({"--nvram", "/a.nvram"}), "/a.nvram");
+	setenv("DMODEM_NVRAM", "/b.nvram", 1);
+	EXPECT_EQ(nvram_option({}), "/b.nvram");
+	EXPECT_EQ(nvram_option({"--nvram", "/a.nvram"}), "/a.nvram");
+	EXPECT_EQ(nvram_option({"--nvram=none"}), "none");
+	setenv("DMODEM_NVRAM", "none", 1);
+	EXPECT_EQ(nvram_option({}), "none");
+	setenv("DMODEM_NVRAM", "", 1);
+	EXPECT_EQ(nvram_option({}), "(default)");
+	unsetenv("DMODEM_NVRAM");
 }
 #endif

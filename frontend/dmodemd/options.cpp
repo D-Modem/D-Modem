@@ -150,7 +150,7 @@ const Option OPTIONS[OPT_COUNT] = {
 	  "default", "none", false },
 	{ 0, "nvram", Takes::Text, true,
 	  "the file of the stored profile (AT&W, ATZ), or none for no NVRAM; "
-	  "the default is <name>.nvram in ~/.config/d-modem, on Windows in "
+	  "this option wins over DMODEM_NVRAM; the default is <name>.nvram in ~/.config/d-modem, on Windows in "
 	  "%APPDATA%/D-Modem", "<name>.nvram", false },
 #ifndef _WIN32
 	{ 0, "dsvd-audio", Takes::Text, true,
@@ -472,8 +472,13 @@ void CommandLine::apply(Options &opt) const
 		opt.usb_buzzer = true;
 	if (o[OPT_SPEAKER].given)
 		opt.speaker = o[OPT_SPEAKER].value;
+	/* the file of the stored profile: --nvram, else DMODEM_NVRAM, else
+	   the default file */
+	const char *nv_env = getenv("DMODEM_NVRAM");
 	if (o[OPT_NVRAM].given)
 		opt.nvram = o[OPT_NVRAM].value;
+	else if (nv_env && *nv_env)
+		opt.nvram = nv_env;
 	if (!wb_gain(o[OPT_USB_WB_TX_GAIN], -63.5, 24, opt.usb_wb_tx_gain) ||
 	    !wb_gain(o[OPT_USB_WB_RX_GAIN], 0, 47.5, opt.usb_wb_rx_gain))
 		exit(1);
