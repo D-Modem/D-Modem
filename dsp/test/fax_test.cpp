@@ -1717,7 +1717,7 @@ TEST(T30Colour, SendsMrcPages)
 			       "T.44 mode 4",
 			       k + 1, q, dark, letters, edge_err);
 			EXPECT_GE(dark * 1000, letters * 995) << "page " << k;
-			EXPECT_GT(q, variant < 2 || variant >= 6 && variant != 7 ? 38 : 25) << "page " << k;
+			EXPECT_GT(q, variant < 2 || (variant >= 6 && variant != 7) ? 38 : 25) << "page " << k;
 			if (variant < 2 || variant == 6 || variant == 9) {
 				EXPECT_LT(edge_err, 5) << "page " << k;
 			}
