@@ -1820,7 +1820,11 @@ same(array_map(function ($r) { return $r->scope; }, $app->routes), [
 	'GET /recipients' => 'read:recipients', 'GET /recipients/{id}' => 'read:recipients',
 	'POST /recipients/{id}' => 'write:recipients', 'DELETE /recipients/{id}' => 'write:recipients'],
      'REST: each route needs its scope');
-$m->saveSettings(array_merge($m->getSettings(), ['ari_password' => 'secret', 'mail2fax_pin' => '1234']));
+/* (fixed paths: the paths of the tests before are temporary folders,
+   which on Windows are not the absolute paths that a save accepts) */
+$m->saveSettings(array_merge($m->getSettings(), ['ari_password' => 'secret', 'mail2fax_pin' => '1234',
+	'fax_dir' => '/var/spool/asterisk/fax', 'mail2fax_spool' => '/var/spool/asterisk/mail2fax',
+	'fax_ghostscript' => '/usr/bin/gs', 'fax_office' => '']));
 $before = $m->getSettings();
 list($code, $got) = api_call($app, 'GET /');
 ok($code === 200 && $got['fax_max_rate'] === $before['fax_max_rate'] && !isset($got['ari_password']) &&
