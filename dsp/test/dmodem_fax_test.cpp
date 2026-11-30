@@ -443,8 +443,9 @@ TEST_P(DmodemFaxGateway, SendsTheDocument)
 	EXPECT_EQ(!!gs.audio_sends, gc.audio_sends);
 	EXPECT_STREQ(gs.audio_ident, "+1 555 0100");
 	EXPECT_STREQ(gs.t38_ident, "+1 555 0199");
-	if (gc.ifp)
+	if (gc.ifp) {
 		EXPECT_LE(longest, 72u);
+	}
 	dmodem_fax_destroy(audio);
 	dmodem_fax_destroy(t38);
 	dmodem_faxgw_destroy(gw);
