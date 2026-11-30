@@ -296,6 +296,7 @@ INSTANTIATE_TEST_SUITE_P(Calls, T38Gateway, testing::Values(
 	GwCase{ true, true, 4800, 0, 0, 0 },
 	GwCase{ false, false, 4800, 2, 0, 0 },
 	GwCase{ true, true, 14400, 2, 7, 0 },
+	GwCase{ true, true, 14400, 2, 6, 0 },
 	GwCase{ false, false, 14400, 0, 7, 0 }),
 	/* audio|t38_[ecm_]<bps>_v<version>[_lose<n>][_snr<dB>] */
 	[](const testing::TestParamInfo<GwCase> &i) {

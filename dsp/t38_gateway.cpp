@@ -161,13 +161,23 @@ typedef std::vector<unsigned char> GwFrame;
 enum gw_tx { GTX_NONE, GTX_CNG, GTX_CED, GTX_V21, GTX_FAST,
 	     GTX_GAP };         /* silence between two signals */
 
+/* the V.21 stream to the audio: octets of the frames, and their ends */
+enum { V21S_FCS_OK = -1, V21S_ABORT = -2 };
+
+/* the FCS (bits.h's hdlc_fcs()) crc after one more octet c */
+static u32 fcs_step(u32 crc, unsigned char c)
+{
+	crc ^= c;
+	for (s16 k = 0; k < 8; k++)
+		crc = crc & 1 ? (crc >> 1) ^ 0x8408 : crc >> 1;
+	return crc;
+}
+
 /* the gateway: HDLC on V.21 and on the fast modulation (ECM), both
-   ways */
-struct T38Gw : HdlcTx<T38Gw, GW_FRAME_MAX, HdlcV21>,
-	       HdlcTx<T38Gw, GW_FRAME_MAX, HdlcEcm>,
+   ways; V.21 to the audio streams its frames (see v21_tx_bit()) */
+struct T38Gw : HdlcTx<T38Gw, GW_FRAME_MAX, HdlcEcm>,
 	       HdlcRx<T38Gw, GW_FRAME_MAX, HdlcV21>,
 	       HdlcRx<T38Gw, GW_FRAME_MAX, HdlcEcm> {
-	typedef HdlcTx<T38Gw, GW_FRAME_MAX, HdlcV21> V21Tx;
 	typedef HdlcTx<T38Gw, GW_FRAME_MAX, HdlcEcm> EcmTx;
 	typedef HdlcRx<T38Gw, GW_FRAME_MAX, HdlcV21> V21Rx;
 	typedef HdlcRx<T38Gw, GW_FRAME_MAX, HdlcEcm> EcmRx;
@@ -195,8 +205,23 @@ struct T38Gw : HdlcTx<T38Gw, GW_FRAME_MAX, HdlcV21>,
 	s16 next_rate, next_long;
 	s16 tx_rate;                    /* the fast signal's row */
 	s64 v21_ind_at;                 /* when its preamble indicator came */
-	std::deque<GwFrame> v21q, ecmq; /* whole frames to send */
+	std::deque<GwFrame> ecmq;       /* whole ECM frames to send */
 	s16 v21_end, ecm_end;           /* no more frames of the signal */
+	/* V.21 to the audio, as its octets come: the octets and the ends
+	   of the frames (V21S_*), the bits going out */
+	std::deque<s16> v21s;
+	s16 v21_open;                   /* octets of a frame in v21s, its
+					   end not yet */
+	u32 vt_bits;                    /* the bits of the unit going out */
+	s16 vt_n, vt_pos;               /* its bits, those out */
+	s16 vt_stuff;                   /* with zeros stuffed (not a flag
+					   or an abort) */
+	s16 vt_ones;                    /* ones in a row in it */
+	s16 vt_frame;                   /* in a frame */
+	u32 vt_crc;
+	s32 vt_flags;                   /* flags since the start or the
+					   last frame */
+	s32 vt_lead;                    /* flags before the first frame */
 	std::deque<unsigned char> t4q;  /* T.4 bits, 1 an octet */
 	s16 t4_end, t4_started;
 	unsigned char in_frame[GW_FRAME_MAX];   /* a frame coming from T.38 */
@@ -243,11 +268,6 @@ struct T38Gw : HdlcTx<T38Gw, GW_FRAME_MAX, HdlcV21>,
 		memcpy(buf, f.data(), n);
 		return n;
 	}
-	/* (HdlcTx) the next V.21 frame */
-	s16 hdlc_tx_next(HdlcV21, unsigned char *buf, s16 max)
-	{
-		return next_frame(v21q, v21_end, buf, max);
-	}
 	/* (HdlcTx) the next ECM frame */
 	s16 hdlc_tx_next(HdlcEcm, unsigned char *buf, s16 max)
 	{
@@ -260,10 +280,12 @@ struct T38Gw : HdlcTx<T38Gw, GW_FRAME_MAX, HdlcV21>,
 
 	void init(const struct t38gw_config *c);
 	void frame_seen(unsigned char *d, s16 len, s16 from_audio);
+	void dis_limit(unsigned char *d, s16 len);
 	/* to T.38 */
 	void send_ind(s16 ind);
 	void send_data(s16 type, s16 ftype, const unsigned char *d, s16 n,
 		       s16 end);
+	s16 max_data() const;
 	void send_frame(s16 type, const unsigned char *d, s16 len, s16 ok);
 	void t4_flush(s16 last);
 	void v21_bit(s16 bit);
@@ -283,6 +305,9 @@ struct T38Gw : HdlcTx<T38Gw, GW_FRAME_MAX, HdlcV21>,
 	float tx_sample();
 	s16 t4_bit();
 	void rx_v21(const struct t38_ifp *p);
+	s16 v21_tx_bit();
+	bool v21_ready() const;
+	void in_reset();
 	void rx_fast(const struct t38_ifp *p);
 	void rx(const struct t38_ifp *p);
 };
@@ -297,6 +322,12 @@ static void gw_v21_bit(void *ctx, s16 bit)
 static void gw_fast_bit(void *ctx, s16 bit)
 {
 	static_cast<T38Gw *>(ctx)->fast_bit(bit);
+}
+
+/* FaxTx callback: the next V.21 bit to the audio */
+static s16 gw_v21_tx_bit(void *ctx)
+{
+	return static_cast<T38Gw *>(ctx)->v21_tx_bit();
 }
 
 /* FaxTx callback: the next T.4 bit to the audio */
@@ -324,6 +355,11 @@ void T38Gw::init(const struct t38gw_config *c)
 	tx_rate = -1;
 	v21_ind_at = 0;
 	v21_end = ecm_end = 0;
+	v21_open = 0;
+	vt_bits = 0;
+	vt_n = vt_pos = vt_stuff = vt_ones = vt_frame = 0;
+	vt_crc = 0;
+	vt_flags = vt_lead = 0;
 	t4_end = t4_started = 0;
 	in_len = in_lost = 0;
 	memset(&mem, 0, sizeof(mem));
@@ -348,6 +384,26 @@ void T38Gw::init(const struct t38gw_config *c)
 	EcmRx::hdlc_rx_reset();
 }
 
+/* the configuration's limits in what there is of a DIS or DTC (d, its
+   first len octets, from the address on; no change to other frames):
+   no V.8, no ECM, no faster modem.  The same again changes nothing */
+void T38Gw::dis_limit(unsigned char *d, s16 len)
+{
+	if (len < 4 || d[0] != GW_ADDR || (d[2] & 0xfe) != GW_DIS)
+		return;
+	unsigned char *fif = d + 3;
+	s16 n = len - 3;
+	fif_set(fif, n, 6, 0);                  /* no V.8 */
+	if (cfg.no_ecm)
+		fif_set(fif, n, 27, 0);
+	if (cfg.max_bps > 0 && cfg.max_bps < 12000)
+		fif_set(fif, n, 14, 0);         /* no V.17 */
+	if (cfg.max_bps > 0 && cfg.max_bps < 7200) {
+		fif_set(fif, n, 11, 0);         /* no V.29 */
+		fif_set(fif, n, 12, 1);
+	}
+}
+
 /* a whole frame (d, len octets without the FCS, the bits as T.30 has
    them) on its way through, from the audio or from T.38: the DIS and
    the DTC changed as the configuration says, the call's state from
@@ -363,15 +419,7 @@ void T38Gw::frame_seen(unsigned char *d, s16 len, s16 from_audio)
 	st.fax = 1;
 	switch (fcf) {
 	case GW_DIS:                    /* also DTC */
-		fif_set(fif, n, 6, 0);          /* no V.8 */
-		if (cfg.no_ecm)
-			fif_set(fif, n, 27, 0);
-		if (cfg.max_bps > 0 && cfg.max_bps < 12000)
-			fif_set(fif, n, 14, 0);         /* no V.17 */
-		if (cfg.max_bps > 0 && cfg.max_bps < 7200) {
-			fif_set(fif, n, 11, 0);         /* no V.29 */
-			fif_set(fif, n, 12, 1);
-		}
+		dis_limit(d, len);
 		break;
 	case GW_DCS:
 		k = rate_of_bits(fif_rate(fif, n));
@@ -473,15 +521,29 @@ void T38Gw::send_data(s16 type, s16 ftype, const unsigned char *d, s16 n,
 	last_ind = -1;
 }
 
-/* a frame of len octets (its FCS not in them) to T.38 on data type,
-   with FCS-OK or FCS-BAD, its bits the T.38 way round */
+/* the most data octets in a packet */
+s16 T38Gw::max_data() const
+{
+	return static_cast<s16>(cfg.t38_max_data > 0 &&
+				cfg.t38_max_data < GW_CHUNK_MAX ?
+				cfg.t38_max_data : GW_CHUNK_MAX);
+}
+
+/* a frame of len octets (its FCS not in them) to T.38 on data type, in
+   packets of max_data() octets, the last with FCS-OK or FCS-BAD; its
+   bits the T.38 way round */
 void T38Gw::send_frame(s16 type, const unsigned char *d, s16 len, s16 ok)
 {
 	unsigned char b[GW_FRAME_MAX];
+	s16 max = max_data(), pos = 0;
 	if (len > GW_FRAME_MAX)
 		len = GW_FRAME_MAX;
 	t38_reverse(b, d, len);
-	send_data(type, T38_HDLC_DATA, b, len,
+	while (len - pos > max) {
+		send_data(type, T38_HDLC_DATA, b + pos, max, -1);
+		pos = static_cast<s16>(pos + max);
+	}
+	send_data(type, T38_HDLC_DATA, b + pos, static_cast<s16>(len - pos),
 		  ok ? T38_HDLC_FCS_OK : T38_HDLC_FCS_BAD);
 }
 
@@ -595,8 +657,7 @@ void T38Gw::fast_bit(s16 bit)
 		t4buf[t4len] |= 0x80 >> t4bits;
 	if (++t4bits == 8) {
 		t4bits = 0;
-		s32 max = cfg.t38_max_data > 0 && cfg.t38_max_data < GW_CHUNK_MAX ?
-			cfg.t38_max_data : GW_CHUNK_MAX;
+		s32 max = max_data();
 		s32 chunk = gw_rates[fast_rate].bps / 8 / 50;
 		if (chunk > max)
 			chunk = max;
@@ -702,13 +763,14 @@ void T38Gw::tones(float x)
 	}
 }
 
-/* an audio sample to the receivers (none while a signal goes out: a
-   tone, the receivers but the tone detectors) */
+/* an audio sample to the receivers.  While a signal goes out they get
+   silence (T.30 is half duplex), and keep their time: they are ready
+   when it ends.  While a tone goes out, all but the tone detectors */
 void T38Gw::rx_sample(float x)
 {
 	if (tx_kind == GTX_V21 || tx_kind == GTX_FAST || tx_kind == GTX_GAP)
-		return;
-	if (tx_kind == GTX_NONE)
+		x = 0;
+	else if (tx_kind == GTX_NONE)
 		tones(x);
 	v21.sample(x);
 	if (v21_sig && v21.carrier_run < -ms2samples(20, srate)) {
@@ -763,6 +825,7 @@ void T38Gw::start_tx()
 		return;
 	v21_end_sig();
 	fast_end_sig();
+	restart_rx();
 	tx_kind = kind;
 	tx_count = 0;
 	if (kind == GTX_V21) {
@@ -772,8 +835,10 @@ void T38Gw::start_tx()
 		s32 lead = 300 - gone;
 		if (lead < 64)
 			lead = 64;
-		V21Tx::hdlc_tx_start(lead, 3 * 8);
-		tx.init(FM_V21, 0, srate, V21Tx::hdlc_tx_cb, this);
+		vt_lead = lead / 8;
+		vt_flags = 0;
+		vt_n = vt_pos = vt_ones = vt_frame = 0;
+		tx.init(FM_V21, 0, srate, gw_v21_tx_bit, this);
 	} else if (kind == GTX_FAST) {
 		const struct gw_rate *r = &gw_rates[next_rate];
 		tx_rate = next_rate;
@@ -794,8 +859,7 @@ void T38Gw::start_tx()
 	}
 }
 
-/* the signal to the audio is through: the next after a gap, or the
-   receivers */
+/* the signal to the audio is through: the next after a gap */
 void T38Gw::tx_ended()
 {
 	if ((tx_kind == GTX_V21 || tx_kind == GTX_FAST) &&
@@ -807,8 +871,6 @@ void T38Gw::tx_ended()
 	tx_kind = GTX_NONE;
 	if (next_kind != GTX_NONE)
 		start_tx();
-	if (tx_kind == GTX_NONE)
-		restart_rx();
 }
 
 /* the next T.4 bit to the audio: zeros (fill) until enough of them
@@ -869,7 +931,97 @@ float T38Gw::tx_sample()
 	return y;
 }
 
-/* V.21 data from T.38: the frames into the queue */
+/* no frame coming from T.38 (one streaming to the audio is aborted) */
+void T38Gw::in_reset()
+{
+	if (v21_open)
+		v21s.push_back(V21S_ABORT);
+	v21_open = 0;
+	in_len = in_lost = 0;
+}
+
+/* the next frame can start: its end has come, or some of its octets
+   (they come as fast as they go) */
+bool T38Gw::v21_ready() const
+{
+	if (v21s.size() >= 4)
+		return true;
+	for (s16 v : v21s)
+		if (v < 0)
+			return true;
+	return false;
+}
+
+/* the next V.21 bit to the audio: flags (vt_lead of them first, one at
+   least between frames), the frames' octets as they come with the
+   stuffed zeros, each frame's FCS; an abort (and flags) when a frame
+   has no octet in time.  FAX_BIT_END after three flags, once the signal
+   ended */
+s16 T38Gw::v21_tx_bit()
+{
+	s16 bit;
+
+	if (vt_stuff && vt_ones == 5) {
+		vt_ones = 0;
+		return 0;
+	}
+	if (vt_pos < vt_n) {
+		bit = (vt_bits >> vt_pos++) & 1;
+		vt_ones = vt_stuff && bit ? vt_ones + 1 : 0;
+		return bit;
+	}
+	/* the next unit: an octet of the frame, its FCS, an abort, a
+	   flag, or the end */
+	vt_pos = 0;
+	if (vt_frame) {
+		s16 v = v21s.empty() ? V21S_ABORT : v21s.front();
+		if (v21s.empty())
+			st.underruns++;
+		else
+			v21s.pop_front();
+		if (v >= 0) {
+			vt_bits = static_cast<u32>(v);
+			vt_n = 8;
+			vt_stuff = 1;
+			vt_crc = fcs_step(vt_crc, static_cast<unsigned char>(v));
+		} else if (v == V21S_FCS_OK) {
+			vt_bits = (vt_crc ^ 0xffff) & 0xffff;
+			vt_n = 16;
+			vt_stuff = 1;
+			vt_frame = 0;
+			vt_flags = 0;
+		} else {
+			/* an abort: seven ones and more */
+			if (v21s.empty() && !v21_end)
+				DSP_DBG("t38gw: a V.21 frame from T.38 was late\n");
+			vt_bits = 0xff;
+			vt_n = 8;
+			vt_stuff = 0;
+			vt_frame = 0;
+			vt_flags = 0;
+		}
+		return v21_tx_bit();
+	}
+	/* between frames */
+	while (!v21s.empty() && v21s.front() < 0)
+		v21s.pop_front();               /* (an end without a frame) */
+	if (vt_flags >= vt_lead && !v21s.empty() && v21_ready()) {
+		vt_frame = 1;
+		vt_crc = 0xffff;
+		vt_lead = 1;
+
+		return v21_tx_bit();
+	}
+	if (v21_end && v21s.empty() && vt_flags >= 3)
+		return FAX_BIT_END;
+	vt_bits = 0x7e;
+	vt_n = 8;
+	vt_stuff = 0;
+	vt_flags++;
+	return v21_tx_bit();
+}
+
+/* V.21 data from T.38: the frames' octets to the audio as they come */
 void T38Gw::rx_v21(const struct t38_ifp *p)
 {
 	if (tx_kind != GTX_V21 && next_kind != GTX_V21)
@@ -877,20 +1029,31 @@ void T38Gw::rx_v21(const struct t38_ifp *p)
 	for (s16 k = 0; k < p->nfields; k++) {
 		const struct t38_field *f = &p->field[k];
 		switch (f->type) {
-		case T38_HDLC_DATA:
-			if (in_len + f->len <= GW_FRAME_MAX - 2) {
-				t38_reverse(in_frame + in_len, f->data, f->len);
-				in_len = static_cast<s16>(in_len + f->len);
-			} else {
+		case T38_HDLC_DATA: {
+			s16 from = in_len;
+			if (in_len + f->len > GW_FRAME_MAX - 2) {
 				in_lost = 1;
+				break;
 			}
+			t38_reverse(in_frame + in_len, f->data, f->len);
+			in_len = static_cast<s16>(in_len + f->len);
+			/* the DIS's limits on what is there of it, then its
+			   new octets out */
+			dis_limit(in_frame, in_len);
+			for (s16 i = from; i < in_len; i++)
+				v21s.push_back(in_frame[i]);
+			v21_open = 1;
 			break;
+		}
 		case T38_HDLC_FCS_OK:
 		case T38_HDLC_FCS_OK_SIG_END:
 			if (!in_lost && in_len >= 3) {
 				frame_seen(in_frame, in_len, 0);
-				v21q.push_back(GwFrame(in_frame, in_frame + in_len));
+				v21s.push_back(V21S_FCS_OK);
+			} else if (v21_open) {
+				v21s.push_back(V21S_ABORT);
 			}
+			v21_open = 0;
 			in_len = in_lost = 0;
 			if (f->type == T38_HDLC_FCS_OK_SIG_END)
 				v21_end = 1;
@@ -898,7 +1061,7 @@ void T38Gw::rx_v21(const struct t38_ifp *p)
 		case T38_HDLC_FCS_BAD:
 		case T38_HDLC_FCS_BAD_SIG_END:
 		case T38_HDLC_SIG_END:
-			in_len = in_lost = 0;
+			in_reset();
 			if (f->type != T38_HDLC_FCS_BAD)
 				v21_end = 1;
 			break;
@@ -973,7 +1136,7 @@ void T38Gw::rx(const struct t38_ifp *p)
 	switch (p->type) {
 	case T38_IND_NO_SIGNAL:
 		/* what goes out has no more data */
-		in_len = in_lost = 0;
+		in_reset();
 		if (tx_kind == GTX_V21 || next_kind == GTX_V21)
 			v21_end = 1;
 		if (tx_kind == GTX_FAST || next_kind == GTX_FAST) {
@@ -996,14 +1159,14 @@ void T38Gw::rx(const struct t38_ifp *p)
 		}
 		break;
 	case T38_IND_V21_PREAMBLE:
-		in_len = in_lost = 0;
+		in_reset();
 		want_tx(GTX_V21, -1, 0);
 		break;
 	default:
 		r = rate_of_ind(p->type, &lt);
 		if (r < 0)
 			break;          /* (V.8 and V.34: not ours) */
-		in_len = in_lost = 0;
+		in_reset();
 		if (rate >= 0 && gw_rates[r].mod != gw_rates[rate].mod)
 			DSP_DBG("t38gw: T.38 %d bit/s, the DCS said %d\n",
 				(int)gw_rates[r].bps, (int)gw_rates[rate].bps);

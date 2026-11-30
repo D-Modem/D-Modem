@@ -2745,6 +2745,10 @@ void T30::t38_rx(const struct t38_ifp *p)
 		} else if (p->type == T38_IND_V21_PREAMBLE) {
 			t38_hdlc_len = 0;
 			t38_hdlc_lost = 0;
+			/* the answer has begun (its flags): T4 again for its
+			   frames, as a gateway between may be late with them */
+			if (timer && timer < ms2samples(T4_MS, srate))
+				start_timer(T4_MS);
 		} else if (p->type >= T38_IND_V27_2400 &&
 			   p->type <= T38_IND_V17_14400_LONG) {
 			t38_heard = 1;

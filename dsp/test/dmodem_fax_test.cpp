@@ -284,6 +284,118 @@ TEST(DmodemFaxT38, IfpPackets)
 	EXPECT_TRUE(same_pages(in, out));
 }
 
+/* a fax machine on audio (G.711) through the API's gateway to a fax
+   machine over T.38, each way; UDPTL with redundancy and every sixth
+   packet lost each way, then IFP packets of 72 octets at most: both
+   end OK, the gateway saw the two pages, the pages the same */
+struct GwCall {
+	bool audio_sends;
+	bool ifp;
+};
+
+class DmodemFaxGateway : public testing::TestWithParam<GwCall> {};
+
+TEST_P(DmodemFaxGateway, SendsTheDocument)
+{
+	const GwCall &gc = GetParam();
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	struct dmodem_fax_config fc = {};
+	struct dmodem_faxgw_config gcfg = {};
+	struct dmodem_fax *audio, *t38;
+	struct dmodem_faxgw *gw;
+	struct dmodem_fax_status as = {}, ts = {};
+	struct dmodem_faxgw_status gs = {};
+	int lose = gc.ifp ? 0 : 6;
+	T38Line to_gw = { {}, lose, 0 }, to_t38 = { {}, lose, 0 };
+	unsigned char a_in[160], a_out[160], g_in[160], g_out[160];
+	size_t longest = 0;
+	int n;
+
+	ASSERT_TRUE(write_test_doc(in, true));
+	dmodem_init();
+	if (getenv("DMODEM_DEBUG"))
+		dmodem_set_debug(atoi(getenv("DMODEM_DEBUG")));
+	memset(a_in, 0xff, sizeof(a_in));
+	memset(g_in, 0xff, sizeof(g_in));
+	fc.law = DMODEM_LAW_ULAW;
+	fc.dir = gc.audio_sends ? DMODEM_FAX_SEND : DMODEM_FAX_RECEIVE;
+	fc.file = gc.audio_sends ? in.c_str() : out.c_str();
+	fc.ident = "+1 555 0100";
+	audio = dmodem_fax_create(&fc);
+	ASSERT_NE(audio, nullptr);
+	fc.t38 = 1;
+	fc.t38_ifp = gc.ifp;
+	fc.t38_version = gc.ifp ? 0 : 2;
+	fc.t38_ec = DMODEM_T38_EC_REDUNDANCY;
+	fc.t38_max_datagram = gc.ifp ? 72 : 400;
+	fc.t38_send = t38_send;
+	fc.t38_ctx = &to_gw;
+	fc.dir = gc.audio_sends ? DMODEM_FAX_RECEIVE : DMODEM_FAX_SEND;
+	fc.file = gc.audio_sends ? out.c_str() : in.c_str();
+	fc.ident = "+1 555 0199";
+	t38 = dmodem_fax_create(&fc);
+	ASSERT_NE(t38, nullptr);
+	gcfg.law = DMODEM_LAW_ULAW;
+	gcfg.t38_version = fc.t38_version;
+	gcfg.t38_ec = DMODEM_T38_EC_REDUNDANCY;
+	gcfg.t38_max_datagram = fc.t38_max_datagram;
+	gcfg.t38_ifp = gc.ifp;
+	gcfg.t38_send = t38_send;
+	gcfg.t38_ctx = &to_t38;
+	gw = dmodem_faxgw_create(&gcfg);
+	ASSERT_NE(gw, nullptr);
+
+	for (n = 0; n < 50 * 600; n++) {
+		std::vector<std::vector<unsigned char>> pg, pt;
+		pg.swap(to_gw.pkts);
+		pt.swap(to_t38.pkts);
+		for (auto &p : pg) {
+			longest = std::max(longest, p.size());
+			dmodem_faxgw_t38_rx(gw, p.data(), (int)p.size());
+		}
+		for (auto &p : pt) {
+			longest = std::max(longest, p.size());
+			dmodem_fax_t38_rx(t38, p.data(), (int)p.size());
+		}
+		dmodem_fax_t38_time(t38, 160);
+		dmodem_fax_process_g711(audio, a_in, a_out, 160);
+		dmodem_faxgw_process_g711(gw, g_in, g_out, 160);
+		memcpy(g_in, a_out, 160);
+		memcpy(a_in, g_out, 160);
+		dmodem_fax_status(audio, &as);
+		dmodem_fax_status(t38, &ts);
+		if (as.done && ts.done)
+			break;
+	}
+	dmodem_faxgw_status(gw, &gs);
+	printf("%d pages at %d bit/s%s in %.1f s, packets up to %zu octets\n",
+	       as.pages, as.bps, as.ecm ? " (ECM)" : "", n / 50.0, longest);
+	EXPECT_TRUE(as.ok) << "audio: " << as.result;
+	EXPECT_TRUE(ts.ok) << "T.38: " << ts.result;
+	EXPECT_EQ(as.pages, 2);
+	EXPECT_TRUE(as.ecm);
+	EXPECT_EQ(gs.pages, 2);
+	EXPECT_TRUE(gs.done);
+	EXPECT_EQ(!!gs.audio_sends, gc.audio_sends);
+	EXPECT_STREQ(gs.audio_ident, "+1 555 0100");
+	EXPECT_STREQ(gs.t38_ident, "+1 555 0199");
+	if (gc.ifp)
+		EXPECT_LE(longest, 72u);
+	dmodem_fax_destroy(audio);
+	dmodem_fax_destroy(t38);
+	dmodem_faxgw_destroy(gw);
+	EXPECT_TRUE(same_pages(in, out));
+}
+
+INSTANTIATE_TEST_SUITE_P(Calls, DmodemFaxGateway, testing::Values(
+	GwCall{ true, false }, GwCall{ false, false }, GwCall{ true, true },
+	GwCall{ false, true }),
+	/* audio or t38 (who sends), _ifp */
+	[](const testing::TestParamInfo<GwCall> &i) {
+		return std::string(i.param.audio_sends ? "audio" : "t38") +
+			(i.param.ifp ? "_ifp" : "_udptl");
+	});
+
 /* two files in one call (their names with & between them): the four
    pages over T.38 (IFP packets), the two of each file in turn, and the
    error code NO_ERROR at the end */

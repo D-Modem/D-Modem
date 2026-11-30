@@ -677,7 +677,7 @@ endif()
 
 # libdmodem: the objects of dmodem_core, dmodem_dsp, dmodem_t30 and
 # dmodem_link go into libdmodem.a
-add_library(dmodem STATIC dmodem.cpp dmodem_fax.cpp
+add_library(dmodem STATIC dmodem.cpp dmodem_fax.cpp dmodem_faxgw.cpp
 	$<TARGET_OBJECTS:dmodem_core> $<TARGET_OBJECTS:dmodem_dsp>
 	$<TARGET_OBJECTS:dmodem_t30> $<TARGET_OBJECTS:dmodem_link>)
 target_include_directories(dmodem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
