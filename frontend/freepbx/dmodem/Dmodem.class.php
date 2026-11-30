@@ -301,6 +301,7 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			'wait' => isset($req['dmodem_fax_wait']) ? $req['dmodem_fax_wait'] : 4,
 			'ring' => isset($req['dmodem_fax_ring']) ? $req['dmodem_fax_ring'] : '',
 			'dest' => $dest,
+			'during' => isset($req['dmodem_fax_during']) ? $req['dmodem_fax_during'] : '',
 		]);
 		/* (a bad value: the route's fax detection stays as it was; the
 		   form's own checks stop most of them) */
@@ -1431,6 +1432,70 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		return class_exists('featurecode') ? new \featurecode('dmodem', 'receivefax') : null;
 	}
 
+	/* the settings that the REST API does not show (it can set them) */
+	const API_SECRETS = ['ari_password', 'fax_api_token', 'mail2fax_pin'];
+
+	/* the settings for the REST API: all but the secrets */
+	public function apiSettings()
+	{
+		return array_diff_key($this->getSettings(), array_flip(self::API_SECRETS));
+	}
+
+	/* settings in (some or all, from the REST API) over the settings
+	   there are, checked and kept: ['ok', 'errors' (field =>
+	   message), 'settings' (apiSettings())].  A secret not in in, or
+	   an empty ARI password or API token, stays as it is */
+	public function apiSaveSettings(array $in)
+	{
+		$have = $this->getSettings();
+		$in = array_intersect_key($in, $have);
+		foreach (['ari_password', 'fax_api_token'] as $k)
+			if (isset($in[$k]) && (string)$in[$k] === '')
+				unset($in[$k]);
+		$s = Config::normalizeSettings(array_merge($have, $in));
+		$e = Config::validateSettings($s);
+		if (!$e) {
+			$this->saveSettings($s);
+			$this->reload();
+		}
+		return ['ok' => !$e, 'errors' => $e, 'settings' => $this->apiSettings()];
+	}
+
+	/* recipient id from the REST API: in (some or all of its fields)
+	   over the recipient there is (or a new one), checked and kept:
+	   ['ok', 'errors', 'recipient'] */
+	public function apiSaveRecipient($id, array $in)
+	{
+		$have = $this->getRecipient($id);
+		$base = $have !== null ? $have : Config::defaultRecipient();
+		$in = array_intersect_key($in, Config::defaultRecipient());
+		unset($in['userman']);
+		$r = Config::normalizeRecipient(array_merge($base, $in, ['id' => (string)$id]));
+		if ($have !== null)
+			$r['userman'] = $have['userman'];
+		$e = Config::validateRecipient($r, $have !== null ? [] :
+					       array_keys($this->getRecipients()),
+					       $this->usermanUsers());
+		if (!$e) {
+			$this->saveRecipient($r);
+			$this->reload();
+		}
+		return ['ok' => !$e, 'errors' => $e, 'recipient' => $e ? null : $this->getRecipient($r['id'])];
+	}
+
+	/* recipient id deleted from the REST API: [ok, message]; not if
+	   there is none, or a route or other object uses its destination */
+	public function apiDeleteRecipient($id)
+	{
+		if ($this->getRecipient($id) === null)
+			return [false, sprintf(_('No fax recipient %s'), $id)];
+		if ($this->destinationUsers(self::recipientDestination($id)))
+			return [false, sprintf(_('Fax recipient %s is the destination of a route or another object: point those elsewhere first'), $id)];
+		$this->deleteRecipient($id);
+		$this->reload();
+		return [true, sprintf(_('Fax recipient %s deleted'), $id)];
+	}
+
 	/* the HTTP headers h (a list of lines) and the status code sent,
 	   when no output went before them (none from the command line) */
 	private static function headers(array $h, $code)
@@ -1949,7 +2014,40 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 					$ext->splice($ctx, $exten, Dialplan::DID_HOOK,
 						     new \ext_dmodem_app($st[0], $st[1]));
 			}
+			if (!empty($f['during']) && $s['engine'] !== 'ari')
+				$during = true;
 		}
+		/* listening during the call: a fax extension in each IVR and
+		   announcement (one that is there already stays) */
+		if (!empty($during))
+			foreach (self::listenContexts() as $ctx) {
+				if (isset($ext->_exts[$ctx][' fax ']))
+					continue;
+				foreach (Dialplan::duringFax() as $st)
+					$ext->add($ctx, 'fax', '',
+						  new \ext_dmodem_app($st[0], $st[1]));
+			}
+	}
+
+	/* the contexts of the IVRs (ivr-<id>) and the announcements
+	   (app-announcement-<id>) of FreePBX, from their modules (none for
+	   a module that is not there) */
+	public static function listenContexts()
+	{
+		$c = [];
+		if (function_exists('ivr_get_details')) {
+			$l = ivr_get_details();
+			foreach (is_array($l) ? $l : [] as $i)
+				if (isset($i['id']))
+					$c[] = 'ivr-' . $i['id'];
+		}
+		if (function_exists('announcement_list')) {
+			$l = announcement_list();
+			foreach (is_array($l) ? $l : [] as $a)
+				if (isset($a['announcement_id']))
+					$c[] = 'app-announcement-' . $a['announcement_id'];
+		}
+		return $c;
 	}
 
 	/* the destinations for routes, IVRs and the like */

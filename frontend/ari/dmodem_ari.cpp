@@ -1643,8 +1643,9 @@ bool detect_options(const std::string &s, bool *cng_only, bool *t38_only,
    CNG, or a T.38 offer on the SIP side.  DMODEMFAXDETECTED is CNG, T38
    or NONE; on a fax, DMODEMFAXEXTEN the extension, and the call
    continues at the context's fax extension if it has one (not with
-   option x: the dialplan reads DMODEMFAXDETECTED).  True if the
-   call continues there (run_call() then does not continue it) */
+   option x: the dialplan reads DMODEMFAXDETECTED).  Option b (in the
+   background) is refused: NONE.  True if the call continues there
+   (run_call() then does not continue it) */
 bool run_detect(Call &c)
 {
 	bool cng_only, t38_only, no_answer, ringing, no_jump;
@@ -1657,6 +1658,13 @@ bool run_detect(Call &c)
 	bool jumped = false;
 	ari::Json r;
 
+	if (c.fax_options.find('b') != std::string::npos) {
+		/* ARI cannot hear or move a channel outside Stasis() */
+		say("WARNING %s: faxdetect: option b (listen in the background) "
+		    "is not available with ARI", c.name.c_str());
+		set_var(c.id, "DMODEMFAXDETECTED", "NONE");
+		return false;
+	}
 	if (secs <= 0) {
 		say("WARNING %s: faxdetect: bad time '%s'", c.name.c_str(),
 		    c.file.c_str());

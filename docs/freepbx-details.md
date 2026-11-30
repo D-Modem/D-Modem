@@ -465,6 +465,49 @@ curl -H "X-Dmodem-Token: $TOKEN" \
 A fax from the API has no User Manager user. Thus, it is not in the
 UCP Fax widget of a user.
 
+### REST API
+
+The module adds the settings and the fax recipients to the REST API of
+the API module of FreePBX (**Connectivity > API**). The base URL is
+`/admin/api/api/rest/dmodem`. An application of the API module gets an
+access token (OAuth 2) with the scopes that you give it:
+
+| scope | gives |
+|---|---|
+| `rest:dmodem:read:settings` | Read the settings. |
+| `rest:dmodem:write:settings` | Change the settings. |
+| `rest:dmodem:read:recipients` | Read the fax recipients. |
+| `rest:dmodem:write:recipients` | Add, change and delete fax recipients. |
+
+| method and path | body | answer |
+|---|---|---|
+| `GET /` | | The settings, with the names of `dmodem.conf` and the page. The ARI password, the send API token and the email to fax PIN are not in the answer. |
+| `POST /` | Some or all of the settings (JSON or form). | `ok`, `errors` (field: message), `settings`. 200, or 400 when a value is not correct. |
+| `GET /recipients` | | A list of the fax recipients. |
+| `GET /recipients/{id}` | | One recipient. 404 if there is none. |
+| `POST /recipients/{id}` | Some or all of the fields of a recipient. | `ok`, `errors`, `recipient`. It adds the recipient if there is none. 200 or 400. |
+| `DELETE /recipients/{id}` | | `ok`, `message`. 409 if a route or another object uses the destination of the recipient. |
+
+A `POST` changes only the fields that it sends. The other fields keep
+their values. The module does the same checks as the page, and then
+asks for **Apply Config**. A secret that is not in the body, or an empty
+ARI password or send API token, keeps its value. The REST API cannot set
+or clear the **User Manager** flag of a recipient (refer to
+[Recipients from User Manager](#recipients-from-user-manager)).
+
+For example:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" \
+     https://pbx.example.com/admin/api/api/rest/dmodem/recipients
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"email":"sales@example.com","attach":"pdf"}' \
+     https://pbx.example.com/admin/api/api/rest/dmodem/recipients/sales
+```
+
+The [Send API](#send-api) is different: it sends faxes, and uses the
+token of the module, not the API module.
+
 ### Dial out
 
 A call to a remote modem (a BBS, an ISP) with a profile:
@@ -495,6 +538,7 @@ the Fax module of FreePBX. It operates with the two engines.
 | Time | 4 s | 1 to 30 s. |
 | Ring while listening | on | The caller hears the ring tone while D-Modem listens. |
 | Fax destination | none | Necessary. For example a fax recipient, or "D-Modem: receive a fax". |
+| Listen during the call | off | After the time, continue to listen while the call is in an IVR or an announcement. app_dmodem only. |
 
 When the tab is on, the route answers the call and listens. A fax goes
 to the fax destination. Other calls go to the destination of the route.
@@ -513,6 +557,30 @@ detection of the route.
 
 The fax destination is a use of that destination: the destination
 pages of FreePBX show the route (`dmodem_check_destinations()`).
+
+#### Listen during the call
+
+This is the "fax in an IVR" function of the Fax module of FreePBX. The
+route goes quickly to an IVR or an announcement, and a fax machine that
+starts its CNG late still goes to the fax destination:
+
+1. The route listens for the time, as above.
+2. Then the route keeps its fax destination in `DMODEMFAXDEST`, and
+   starts `DModemFaxDetect(0,b)`: app_dmodem listens in the background
+   for the rest of the call (refer to
+   [asterisk-details.md](asterisk-details.md#fax-detection-in-the-background)).
+3. The module adds a `fax` extension to each IVR (`ivr-<id>`) and each
+   announcement (`app-announcement-<id>`). It goes to `DMODEMFAXDEST`.
+   If a context has a `fax` extension already (for example from the Fax
+   module), the module does not change it.
+4. When app_dmodem hears a fax while the call is in an IVR or an
+   announcement, the call goes to that `fax` extension, and then to the
+   fax destination. In other contexts (for example when the call rings
+   an extension), app_dmodem does not move the call.
+
+dmodem-ari cannot do this, because ARI cannot hear or move a call that
+is not in `Stasis()` (refer to [ari-details.md](ari-details.md)). With
+dmodem-ari, the module ignores this field. Use a longer time.
 
 ### T.38 gateway
 
@@ -549,6 +617,7 @@ FreePBX (export and import):
 | DIDs | `dmodem_fax_wait` | 1 to 30 (seconds). |
 | DIDs | `dmodem_fax_ring` | `yes` or `no`. |
 | DIDs | `dmodem_fax_dest` | The fax destination, for example `app-dmodem,fax-sales,1`. |
+| DIDs | `dmodem_fax_during` | `yes` or `no`: listen during the call. |
 | User Manager users | `dmodem_fax_recipient` | `yes`, `no` or `inherit`. |
 | User Manager users and groups | `dmodem_fax_attach` | Empty, `pdf`, `tiff` or `both`. |
 | User Manager groups | `dmodem_fax_recipient` | `yes` or `no`. |
@@ -746,6 +815,18 @@ destination. The option `r` is the ring tone, and `c` or `t` is the CNG
 only or T.38 only. If the extension of the route is not in those
 contexts, the module adds nothing.
 
+With **Listen during the call** (app_dmodem only), two more steps
+follow the `GotoIf`, and each IVR and announcement gets a `fax`
+extension:
+
+```
+exten => 5551002,n,Set(DMODEMFAXDEST=app-dmodem^fax-sales^1)
+exten => 5551002,n,DModemFaxDetect(0,b)
+
+[ivr-3]
+exten => fax,1,Goto(${CUT(DMODEMFAXDEST,^,1)},${CUT(DMODEMFAXDEST,^,2)},${CUT(DMODEMFAXDEST,^,3)})
+```
+
 With dmodem-ari as the engine, `DModem(bbs)` is `Stasis(dmodem,bbs)`, and
 the fax step is `Stasis(dmodem,receivefax,<file>)`. The name of the fax file is
 the same as the name that `DModem()` gives to the faxes that it receives automatically. One
@@ -928,7 +1009,9 @@ for the items that the module uses (`fpbx_env.php`):
 - `extensions::add()` and its output, as the
   `extensions.class.php` of FreePBX has them;
 - the manager, with canned CLI output;
-- the destination usage.
+- the destination usage;
+- the IVRs and the announcements (`ivr_get_details()`,
+  `announcement_list()`).
 
 It checks:
 
@@ -972,11 +1055,17 @@ It checks:
   deleted user and a deleted group;
 - the Bulk Handler columns: export and import of inbound routes,
   users and groups, the defaults and the bad rows;
+- the REST API, on stand-ins of the base class of the API module and of
+  Slim (`api_env.php`): the scopes, each route, the secrets not shown
+  and kept, a partial change, bad values, a new recipient, the User
+  Manager flag, and a delete that is refused;
 - the feature code: install, the code that the admin sets, no code
   without the fax destination, uninstall;
 - the fax detection of the inbound routes: the form of the route
   (added, changed, renamed, deleted, bad values), the steps in a route
-  as Core writes it for the two engines, the tab and the destination
+  as Core writes it for the two engines, listening during the call (the
+  background step and the `fax` extensions of the IVRs and the
+  announcements, none with dmodem-ari), the tab and the destination
   usage;
 - the line check, on the CLI output of Asterisk 20 (`test/fixtures/`);
 - the dial-out (its Originate, and refused numbers and caller IDs);
@@ -1035,3 +1124,9 @@ through the `extensions.class.php` of FreePBX instead of the stand-in.
    5559999@fax.example.com (with the test document) into the spool.
    `fwconsole dmodem faxqueue` must queue it, and the far machine must
    get the pages of the document and the cover page.
+10. Listen during the call (app_dmodem only): `gen.php` adds a route
+    5551003 that listens for 1 second with **Listen during the call**,
+    and then goes to IVR 3 (a stand-in that waits for a digit). A fax
+    machine that starts after 4 seconds calls the route. app_dmodem must
+    hear it in `ivr-3`, and the fax must go through the `fax` extension
+    of the IVR to `fax-sales`, and come as a third message.

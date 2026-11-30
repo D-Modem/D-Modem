@@ -15,7 +15,9 @@
 #   5. option T on a Local channel (no T.38): no fax (FAXERROR T38);
 #      DModemFaxDetect() hears the CNG of a sender on V.27ter only
 #      (DMODEMFAXOPT(modems)) and goes to the fax extension; with no
-#      fax it sets NONE
+#      fax it sets NONE; option b (app_dmodem only) listens in the
+#      background, and the CNG heard in another context goes to that
+#      context's fax extension (dmodem-ari refuses the option: NONE)
 #   6. the CLI: dmodem fax show stats, settings, sessions and
 #      capabilities; the AMI actions registered; AMI (ami_events.py on
 #      AMI_PORT, default 15038): DModemFaxStatus (option s), the
@@ -215,6 +217,22 @@ if true; then
 	$ast -rx "channel originate Local/s@faxdetect-in/n application Wait 10"
 	wait_for " DETECTED NONE in s" 1
 	has " DETECTED NONE in s" "DModemFaxDetect(): no fax, the dialplan on"
+	if [ -z "$ARI" ]; then
+		$ast -rx "channel originate Local/s@faxdetect-bg/n extension s@faxdetect-send"
+		wait_for " DSEND " 2
+		grep -E " (BGLISTEN|BGDETECTED) " "$run/console.log"
+		has " BGLISTEN NONE" "DModemFaxDetect(0,b): listening in the background"
+		has " BGDETECTED CNG from s in faxdetect-ivr" "option b: CNG heard in another context, to its fax extension"
+		if [ "$(grep -c " DSEND FAXSTATUS=SUCCESS" "$run/console.log")" -ge 2 ]; then
+			echo "PASS: option b: the fax received"
+		else
+			echo "FAIL: option b: the fax received"; r=1
+		fi
+	else
+		$ast -rx "channel originate Local/s@faxdetect-bg/n application Wait 3"
+		wait_for " BGLISTEN " 1
+		has " BGLISTEN NONE" "faxdetect option b refused (ARI): NONE, the dialplan on"
+	fi
 fi
 if [ -z "$ARI" ]; then
 

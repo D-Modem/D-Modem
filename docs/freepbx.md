@@ -79,6 +79,8 @@ For the generated files, the code and the tests, refer to
   user, its recipients go too.
 - **Bulk Handler.** The CSV files of inbound routes and User Manager
   have columns for D-Modem fax detection and fax recipients.
+- **REST API.** Applications of the API module of FreePBX read and
+  change the settings and the fax recipients, with their own scopes.
 - **Feature code.** `*329` sends a call from an extension to the fax
   destination, to test the fax path.
 - **Fax in UCP.** Users see their faxes in a **Fax** widget in the User
@@ -88,6 +90,8 @@ For the generated files, the code and the tests, refer to
   listens for a fax machine on each call. A fax goes to the fax
   destination (for example a fax recipient). Other calls go to the
   destination of the route.
+  With app_dmodem, the route can also listen during the call, and a
+  fax heard in an IVR or an announcement goes to the fax destination.
 - **T.38 gateway.** In custom dialplan, `DModemFaxGateway` connects a
   fax machine on the audio of one call to T.38 on the other call.
 - **Dial out.** Make D-Modem call a remote modem (a BBS or a provider)
