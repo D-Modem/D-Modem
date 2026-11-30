@@ -436,7 +436,7 @@ jobs:
       - name: Clear tests repeated (temporary)
         if: matrix.tests
         run: |
-          ctest --test-dir build-win -R '^Clear\.' -j4 --repeat until-fail:15 --output-on-failure
+          ctest --test-dir build-win -R '^Clear\.' -j4 --repeat until-fail:40 --output-on-failure
 
       - name: Test logs
         if: failure()
