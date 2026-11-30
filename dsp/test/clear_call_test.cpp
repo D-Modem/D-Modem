@@ -71,6 +71,24 @@ struct Dte {
 					  std::min<size_t>(s.size() - at, 4096));
 		return n > 0 ? static_cast<size_t>(n) : 0;
 	}
+	/* the send and receive buffers of both ends set to bytes, not left
+	   at the sizes the system gives them itself (on Linux they grow
+	   to some megabytes) */
+	void buffers(int bytes)
+	{
+		const char *v = reinterpret_cast<const char *>(&bytes);
+		for (int f : fd) {
+#ifdef _WIN32
+			SOCKET s = static_cast<SOCKET>(f);
+			int len = static_cast<int>(sizeof(bytes));
+#else
+			int s = f;
+			socklen_t len = static_cast<socklen_t>(sizeof(bytes));
+#endif
+			setsockopt(s, SOL_SOCKET, SO_SNDBUF, v, len);
+			setsockopt(s, SOL_SOCKET, SO_RCVBUF, v, len);
+		}
+	}
 };
 
 /* one end: its modem, its DTE's text, and its data once online */
@@ -912,13 +930,21 @@ TEST(Clear, X75ResetAfterN2)
 /* X.75 2.4.5.8: the answerer's DTE does not read, so its receiver gets
    busy (RNR); an I frame that comes then is dropped; once the DTE
    reads again, the busy condition ends with a REJ (03h, 09h with
-   N(R)), not an RR */
+   N(R)), not an RR.
+
+   The DTE's socket buffers are small (16 kB), so that the receiver
+   gets busy after some kilobytes.  With the sizes that the system
+   selects, the receiver got busy only after some megabytes (4 MB on
+   Linux), and the DTE had to read all of them in the 2 seconds of the
+   channel before the REJ.  On Windows (Wine) that was sometimes not
+   sufficient, and the test failed */
 TEST(Clear, X75BusyEndsWithRej)
 {
 	debug();
 	Channel l;
 	Peer peer;
 	End a("answerer", "ATE0+MS=CLEAR\r");
+	a.dte.buffers(16384);
 	ASSERT_TRUE(peer_up(l, peer, a)) << a.text;
 	a.data.clear();
 	std::string sent;
