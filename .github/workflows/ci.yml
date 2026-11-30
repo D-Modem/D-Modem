@@ -431,6 +431,13 @@ jobs:
           wine cmd /c exit </dev/null >/dev/null 2>&1
           ctest --test-dir build-win -L quick -j4 --output-on-failure
 
+      # TEMPORARY (PR #251, to be removed before the merge): the Clear
+      # tests again and again, to see if X75BusyEndsWithRej still fails
+      - name: Clear tests repeated (temporary)
+        if: matrix.tests
+        run: |
+          ctest --test-dir build-win -R '^Clear\.' -j4 --repeat until-fail:15 --output-on-failure
+
       - name: Test logs
         if: failure()
         uses: actions/upload-artifact@v7
