@@ -357,13 +357,21 @@ jobs:
       - uses: clang-retro/dos-sdk/.github/actions/setup-toolchain@main
         id: clang-dos
 
+      # its sources (the commit of each of its repositories) as one short
+      # hash: the list grows, and a cache key has 512 characters at most
+      - name: clang-dos sources hash
+        id: clang-dos-key
+        env:
+          SOURCES: ${{ steps.clang-dos.outputs.sources }}
+        run: echo "hash=$(printf '%s' "$SOURCES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
       # libre and Mbed TLS are fetched and built while configuring: keep
       # them
       - name: libre cache
         uses: actions/cache@v5
         with:
           path: build-win/_deps/libre-install
-          key: libre-v4.12.0-clang-retro-${{ matrix.target }}-${{ steps.clang-dos.outputs.sources }}-${{ hashFiles('cmake/libre.cmake', 'cmake/libre-mbedtls-aes.patch', 'cmake/libre-win32-legacy.patch', 'cmake/libre-picolibc.patch', 'cmake/libre-picolibc/*', 'cmake/mbedtls-win32-legacy.h', 'platforms/windows/clang-retro.cmake') }}
+          key: libre-v4.12.0-clang-retro-${{ matrix.target }}-${{ steps.clang-dos-key.outputs.hash }}-${{ hashFiles('cmake/libre.cmake', 'cmake/libre-mbedtls-aes.patch', 'cmake/libre-win32-legacy.patch', 'cmake/libre-picolibc.patch', 'cmake/libre-picolibc/*', 'cmake/mbedtls-win32-legacy.h', 'platforms/windows/clang-retro.cmake') }}
 
       - name: ccache
         uses: actions/cache/restore@v5
