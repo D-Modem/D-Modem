@@ -81,6 +81,8 @@ For the generated files, the code and the tests, refer to
   listens for a fax machine on each call. A fax goes to the fax
   destination (for example a fax recipient). Other calls go to the
   destination of the route.
+- **T.38 gateway.** In custom dialplan, `DModemFaxGateway` connects a
+  fax machine on the audio of one call to T.38 on the other call.
 - **Dial out.** Make D-Modem call a remote modem (a BBS or a provider)
   with a profile, from the page or from a script:
 

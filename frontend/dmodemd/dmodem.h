@@ -311,6 +311,63 @@ void dmodem_fax_t38_time(struct dmodem_fax *f, int32_t n);
 void dmodem_fax_destroy(struct dmodem_fax *f);
 
 /*
+ *    fax gateway (T.38 clause 6): a fax machine on the audio of one call
+ *    leg, a T.38 end (a T.38 fax machine, or a gateway) on the other.  The
+ *    gateway demodulates the audio into T.38 packets and modulates the
+ *    T.38 packets onto the audio.  The two fax machines do T.30 between
+ *    them; the gateway reads their frames for the status
+ */
+
+struct dmodem_faxgw_config {
+	enum dmodem_law law;            /* of dmodem_faxgw_process_g711() */
+	/* T.38, as dmodem_fax_config has it */
+	int t38_version;
+	enum dmodem_t38_ec t38_ec;
+	int t38_redundancy;
+	int32_t t38_max_datagram;
+	int t38_ifp;
+	void (*t38_send)(void *ctx, const unsigned char *pkt, int32_t len);
+	void *t38_ctx;
+	/* limits put into the DIS and the DTC that go through */
+	int no_ecm;                     /* no error correction mode */
+	int32_t max_bps;                /* 9600: no V.17; 4800: V.27ter
+					   only (0: no limit) */
+};
+
+struct dmodem_faxgw_status {
+	int fax;                        /* T.30 frames went through */
+	int done;                       /* a DCN went through */
+	int pages;                      /* pages the receiver confirmed */
+	int32_t bps;                    /* the rate of the last DCS */
+	int ecm;                        /* with error correction mode */
+	int audio_sends;                /* the fax machine on the audio
+					   sends the pages */
+	char audio_ident[21];           /* its TSI or CSI */
+	char t38_ident[21];             /* the T.38 end's */
+	int32_t underruns;              /* T.4 bits late from T.38 */
+};
+
+struct dmodem_faxgw;
+
+/* NULL if there is no memory */
+struct dmodem_faxgw *dmodem_faxgw_create(const struct dmodem_faxgw_config *cfg);
+/* n samples of the audio leg in, n out (16 bit linear, 8000 Hz); the
+   time goes by with them, and the packets due go to t38_send */
+void dmodem_faxgw_process(struct dmodem_faxgw *g, const int16_t *in,
+			  int16_t *out, int32_t n);
+/* the same with G.711 octets (the law of cfg) */
+void dmodem_faxgw_process_g711(struct dmodem_faxgw *g,
+			       const unsigned char *in, unsigned char *out,
+			       int32_t n);
+/* a UDPTL packet of len octets from the T.38 leg (with t38_ifp an IFP
+   packet) */
+void dmodem_faxgw_t38_rx(struct dmodem_faxgw *g, const unsigned char *pkt,
+			 int32_t len);
+/* how the call goes, into *s */
+void dmodem_faxgw_status(struct dmodem_faxgw *g, struct dmodem_faxgw_status *s);
+void dmodem_faxgw_destroy(struct dmodem_faxgw *g);
+
+/*
  *    fax detection: a fax machine's calling tone (CNG, 1100 Hz) on a
  *    call's audio, as the answerer hears it
  */

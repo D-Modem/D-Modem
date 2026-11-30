@@ -12,7 +12,7 @@ This page gives the technical data for [Asterisk: app_dmodem](asterisk.md), whic
 
 ## Overview
 
-The module adds four dialplan applications and one dialplan function:
+The module adds five dialplan applications and one dialplan function:
 
 | application or function | what it does |
 |---|---|
@@ -20,6 +20,7 @@ The module adds four dialplan applications and one dialplan function:
 | `DModemReceiveFax(file[,ident[,options]])` | Answers as a fax machine and receives into a TIFF file. |
 | `DModemSendFax(file[&file2...][,ident[,options]])` | Sends one or more TIFF files as a fax on a call to a fax machine. |
 | `DModemFaxDetect([seconds[,options]])` | Listens for a fax machine on an incoming call, and goes to the `fax` extension when it hears one. |
+| `DModemFaxGateway(dialstring[,timeout[,options]])` | Calls a number, and is a T.38 gateway between the caller and the called leg. |
 | `DMODEMFAXOPT(item)` | Reads or sets the fax settings of the channel, and reads the results of the last fax. |
 
 `DModem()` sends the data to one of three destinations, as the profile
@@ -220,6 +221,64 @@ exten => 5551000,1,DModemFaxDetect(4,r)
  same => n,Dial(PJSIP/reception)
 exten => fax,1,DModemReceiveFax(/var/spool/fax/${UNIQUEID}.tif)
 ```
+
+### T.38 gateway
+
+`DModemFaxGateway(dialstring[,timeout[,options]])` is the D-Modem
+equivalent of `FAXOPT(gateway)` of Asterisk. It calls `dialstring`
+(`TECH/data`, as `Dial()`) and waits up to `timeout` seconds (default
+60) for the answer. Then it answers the caller and connects the two
+legs.
+
+The audio goes through until one leg is on T.38. Then the gateway is
+between the two legs (T.38 clause 6):
+
+- It demodulates the fax of the audio leg (CNG, CED, the V.21 frames,
+  the TCF, the pages on V.27ter, V.29 and V.17, with or without ECM) and
+  sends it as T.38 packets on the T.38 leg.
+- It modulates the T.38 packets of the T.38 leg and sends them on the
+  audio leg.
+
+The gateway is not a fax machine. The two fax machines do T.30 between
+them. The gateway changes only the DIS and the DTC: it removes the V.8
+bit (no V.34 through T.38). With `DMODEMFAXOPT(ecm)=no` it also removes
+ECM, and with `DMODEMFAXOPT(maxrate)` the faster modems.
+
+A leg goes on T.38 when its end asks for it, or when the gateway asks
+for it. When the gateway hears a fax on a leg (its CNG or its V.21
+frames), it asks the other leg for T.38. If the other leg refuses or
+cannot have T.38, it asks the leg that it heard. A leg asks for T.38
+while the other leg is on T.38: the gateway refuses. When the T.38 leg
+goes back to audio, the audio goes through again.
+
+| option | meaning |
+|---|---|
+| `n` | Do not ask for T.38. Only accept the requests of the legs. |
+| `d` | Write the pages and the rate to the log (verbose level 3). |
+
+The application sets these variables on the caller's channel:
+
+| variable | value |
+|---|---|
+| `DMODEMFAXGWSTATUS` | `SUCCESS` (pages went through T.38), `FAILED` (a leg was on T.38, but no page went through), `AUDIO` (no T.38, the audio went through), or the dial status: `BUSY`, `NOANSWER`, `CONGESTION`, `CHANUNAVAIL`. |
+| `DMODEMFAXGWPAGES` | The pages that the receiver confirmed. |
+| `DMODEMFAXGWRATE` | The rate of the last DCS, in bit/s. |
+| `DMODEMFAXGWECM` | `yes` or `no`. |
+| `DMODEMFAXGWT38` | The leg on T.38: `caller`, `called` or `no`. |
+| `DMODEMFAXGWAUDIOID` | The TSI or CSI of the fax machine on the audio leg. |
+| `DMODEMFAXGWT38ID` | The TSI or CSI of the T.38 end. |
+
+Example: a SIP trunk with T.38, and an analog fax machine on an ATA
+that has no T.38:
+
+```
+exten => 5552000,1,DModemFaxGateway(PJSIP/ata-fax,30)
+ same => n,Hangup()
+```
+
+`FAXOPT(gateway)` of Asterisk is an option of `Dial()`. `DModemFaxGateway`
+makes the call itself, as `Dial()` does, but with fewer options (no
+`Dial()` options, one dial string).
 
 ### Fax application options
 
@@ -725,17 +784,21 @@ faster), and `DMODEM_DEBUG=3` (the DSP traces in `console.log`).
    receivers, thus there is no document. The test checks only this;
 9. `SendFAX` with option `z` to `DModemFaxDetect(30,t)`, which must
    hear the T.38 request and go to the `fax` extension. There,
-   `DModemReceiveFax` receives the fax through T.38.
+   `DModemReceiveFax` receives the fax through T.38;
+10. as 6, but through `DModemFaxGateway` (the T.38 gateway of D-Modem);
+11. as 7, but through `DModemFaxGateway`.
 
-Each document received in cases 1 to 7 and 9 must be the same as the sent
-document. Variables: `CASES`, `DMODEM_DEBUG=3`, `SIP_LOG=1` (the SIP
+Each document received in cases 1 to 7 and 9 to 11 must be the same as
+the sent document. In cases 10 and 11, `DMODEMFAXGWSTATUS` must be
+`SUCCESS`, with T.38 on the correct leg and one page or more. Variables: `CASES`, `DMODEM_DEBUG=3`, `SIP_LOG=1` (the SIP
 messages in the console) and `FAX_DEBUG=1` (the debug output of
 spandsp).
 
 Before the two gateway cases, `t38.sh` tests the gateway of Asterisk
 alone (`SendFAX` on the audio through it to `ReceiveFAX` through T.38).
 Asterisk 20.6 of Ubuntu 24.04 sends no fax there. Thus on it, the script
-skips cases 6 and 7, and tells you (`GATEWAY=yes` runs them). CI builds
+skips cases 6 and 7, and tells you (`GATEWAY=yes` runs them). Cases
+10 and 11 do not use the gateway of Asterisk, thus they always run. CI builds
 Asterisk 22 (LTS) from source with `test/build_asterisk.sh
 <prefix>`, where all the cases run. The header of the script gives the
 packages that it needs and how to make the tests use it: `PATH`,

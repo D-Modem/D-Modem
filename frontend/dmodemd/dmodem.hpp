@@ -164,6 +164,37 @@ public:
 	void t38_time(int n) { dmodem_fax_t38_time(p_, n); }
 };
 
+/* a struct dmodem_faxgw: the T.38 gateway of one call */
+class FaxGateway : public Owner<struct dmodem_faxgw, dmodem_faxgw_destroy> {
+public:
+	/* throws std::runtime_error if dmodem_faxgw_create() fails */
+	explicit FaxGateway(const dmodem_faxgw_config &cfg)
+		: Owner(dmodem_faxgw_create(&cfg), "dmodem_faxgw_create") {}
+
+	/* n samples of the audio leg in, n out (dmodem_faxgw_process) */
+	void process(const short *in, short *out, int n)
+	{
+		dmodem_faxgw_process(p_, in, out, n);
+	}
+	/* n G.711 octets in, n out */
+	void process_g711(const unsigned char *in, unsigned char *out, int n)
+	{
+		dmodem_faxgw_process_g711(p_, in, out, n);
+	}
+	/* a packet that came on the T.38 leg */
+	void t38_rx(const unsigned char *pkt, int len)
+	{
+		dmodem_faxgw_t38_rx(p_, pkt, len);
+	}
+	/* dmodem_faxgw_status() */
+	struct dmodem_faxgw_status status() const
+	{
+		struct dmodem_faxgw_status s;
+		dmodem_faxgw_status(p_, &s);
+		return s;
+	}
+};
+
 } /* namespace dm */
 
 #endif
