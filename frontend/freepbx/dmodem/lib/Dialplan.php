@@ -173,6 +173,25 @@ class Dialplan
 		return $x;
 	}
 
+	/* the feature code's context, in from-internal-additional */
+	const FC_CONTEXT = 'app-dmodem-fc';
+
+	/* the feature code's extension (code: the active code, '' for
+	   none): to the fax destination; empty if there is no code or no
+	   fax destination */
+	public static function featureCode(array $settings, $code)
+	{
+		$s = array_merge(Config::defaultSettings(), $settings);
+		if ($code === '' || !preg_match('/^[0-9*#]{1,20}$/', $code) ||
+		    !$s['fax_destination'])
+			return [];
+		return [$code => [
+			['NoOp', 'D-Modem fax feature code'],
+			['Answer', ''],
+			['Goto', self::CONTEXT . ',' . self::FAX_EXTEN . ',1'],
+		]];
+	}
+
 	/* the contexts where FreePBX's inbound routes are (Core) */
 	const DID_CONTEXTS = ['ext-did-0001', 'ext-did-0002'];
 	/* the label in a route's extension before which the fax detection

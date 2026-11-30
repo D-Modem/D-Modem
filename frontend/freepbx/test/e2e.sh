@@ -21,6 +21,8 @@
 # writes it) with D-Modem's fax detection to that destination; and a call
 # without a fax on that route, which must go on to the route's own
 # destination (app-dmodem,bbs,1).
+# Then the fax log, with a fax through the module's feature code (*329)
+# to its fax destination.
 # Then the module sends a fax (sendfax.php, as fwconsole dmodem sendfax:
 # Ghostscript, a cover page) through the dial-out context to a fax
 # machine there, and a fax to a number that does not answer.
@@ -188,8 +190,8 @@ else
 	grep -E "5551002|FaxDetect|faxdetect" "$run/console.log" | tail -10 || true
 fi
 
-echo "--- the fax log (the fax destination: no recipient, no mail)"
-$ast -rx "channel originate Local/receivefax@app-dmodem/n extension s@fax-e2e-send" >/dev/null
+echo "--- the fax log (the feature code *329 to the fax destination: no recipient, no mail)"
+$ast -rx "channel originate Local/*329@app-dmodem-fc/n extension s@fax-e2e-send" >/dev/null
 i=0; until grep -q "logged" "$run/etc/fax2mail.log" 2>/dev/null || [ $i -ge 240 ]; do
 	sleep 1; i=$((i+1))
 done

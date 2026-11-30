@@ -153,6 +153,13 @@ class Config
 				['1', 'yes', 'on', 'true'], true);
 	}
 
+	/* v (a form's or the store's yes, no, 1, true and the like) as a
+	   bool */
+	public static function flagValue($v)
+	{
+		return self::flag($v);
+	}
+
 	/* a form's (or the store's) values over the defaults, as the store
 	   keeps them: strings trimmed, numbers as ints, flags as bools.
 	   Fields the defaults don't have are dropped */
@@ -377,7 +384,8 @@ class Config
 
 	/* a new fax recipient's fields: the id of its destination
 	   (app-dmodem,fax-<id>,1), its name, its email address (or its User
-	   Manager user's), what goes with the message ('' the settings') */
+	   Manager user's), what goes with the message ('' the settings'),
+	   and whether the User Manager page of its user made it */
 	public static function defaultRecipient()
 	{
 		return [
@@ -386,6 +394,7 @@ class Config
 			'email' => '',
 			'user' => '',
 			'attach' => '',
+			'userman' => false,
 		];
 	}
 

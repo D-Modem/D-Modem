@@ -74,6 +74,13 @@ For the generated files, the code and the tests, refer to
 - **Junk fax control.** A block list and an allow list of caller IDs.
   A blocked fax stays in the **Faxes** tab as `BLOCKED`. It does not go
   by email or to UCP. A **Block** button adds the caller of a fax.
+- **Fax recipients in User Manager.** The **Fax (D-Modem)** tab of a
+  user or a group makes its users fax recipients. When you delete a
+  user, its recipients go too.
+- **Bulk Handler.** The CSV files of inbound routes and User Manager
+  have columns for D-Modem fax detection and fax recipients.
+- **Feature code.** `*329` sends a call from an extension to the fax
+  destination, to test the fax path.
 - **Fax in UCP.** Users see their faxes in a **Fax** widget in the User
   Control Panel. With the send right, they also send and forward faxes.
   You give the rights in User Manager.

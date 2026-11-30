@@ -1647,6 +1647,131 @@ array_map('unlink', glob("$udir/*"));
 rmdir($udir);
 $_REQUEST = $_POST = [];
 
+/* --- User Manager: the fax tab, recipients from users and groups --- */
+
+use FreePBX\modules\Dmodem\Bulk;
+
+$um = new FakeUserman();
+$um->users = [['id' => 7, 'username' => 'carol', 'displayname' => 'Carol Fax', 'email' => 'carol@example.com'],
+	      ['id' => 8, 'username' => 'Dan.Smith', 'email' => 'dan@example.com'],
+	      ['id' => 9, 'username' => 'erin', 'email' => 'erin@example.com']];
+$um->groups = [['id' => 2, 'groupname' => 'sales', 'users' => [8, 9]]];
+FreePBX::$modules['Userman'] = $um;
+same(Dmodem::usermanRecipientId('Dan.Smith'), 'u_dan_smith', 'User Manager: the recipient id of a user');
+same(strlen(Dmodem::usermanRecipientId(str_repeat('x', 50))), 32, 'User Manager: a recipient id of 32 at most');
+$_REQUEST = ['action' => 'showuser', 'user' => 7];
+$pg = $m->usermanShowPage();
+same([$pg[0]['title'], $pg[0]['rawname']], ['Fax (D-Modem)', 'dmodem'], 'User Manager: the tab');
+ok(strpos($pg[0]['content'], 'value="inherit" checked') !== false &&
+   strpos($pg[0]['content'], 'app-dmodem,fax-u_carol,1') !== false,
+   'User Manager: a new user inherits; its destination shown');
+$_REQUEST = ['action' => 'showgroup', 'group' => 2];
+ok(strpos($m->usermanShowPage()[0]['content'], 'inherit') === false, 'User Manager: no inherit for a group');
+$_REQUEST = ['action' => 'other'];
+same($m->usermanShowPage(), [], 'User Manager: no tab on other pages');
+$GLOBALS['needreload'] = 0;
+$_POST = ['dmodem_um_recipient' => 'yes', 'dmodem_um_attach' => 'tiff'];
+$m->usermanUpdateUser(7, 'userman');
+same($m->getRecipient('u_carol'), ['id' => 'u_carol', 'name' => 'Carol Fax', 'email' => '',
+	'user' => 'carol', 'attach' => 'tiff', 'userman' => true], 'User Manager: the user made a recipient');
+ok($GLOBALS['needreload'] > 0, 'User Manager: Apply Config shown');
+ok(strpos(dmodem_dialplan($m), 'exten => fax-u_carol,1,') !== false, 'User Manager: its destination in the dialplan');
+$_POST = ['dmodem_um_recipient' => 'yes', 'dmodem_um_attach' => 'both'];
+$m->usermanUpdateGroup(2, 'userman');
+same(array_keys(array_filter($m->getRecipients(), function ($r) { return $r['userman']; })),
+     ['u_carol', 'u_dan_smith', 'u_erin'], 'User Manager: the group\'s users made recipients');
+same($m->getRecipient('u_erin')['attach'], 'both', 'User Manager: the group\'s attachment');
+$_POST = ['dmodem_um_recipient' => 'no'];
+$m->usermanUpdateUser(9, 'userman');
+same($m->getRecipient('u_erin'), null, 'User Manager: the user\'s own no over the group\'s yes');
+$_POST = ['dmodem_um_recipient' => 'inherit'];
+$m->usermanUpdateUser(9, 'userman');
+same($m->getRecipient('u_erin')['user'], 'erin', 'User Manager: inherit, the group\'s again');
+$_POST = ['dmodem_um_recipient' => 'no'];
+$m->usermanUpdateUser(9, 'otherpage');
+same($um->byId[9]['dmodem'], [], 'User Manager: other pages\' saves left alone');
+/* a recipient of the Recipients tab under that id is not taken over */
+$m->saveRecipient(Config::normalizeRecipient(['id' => 'u_erin', 'name' => 'Erin by hand',
+	'email' => 'erin2@example.com', 'user' => '', 'attach' => '']));
+$_POST = ['dmodem_um_recipient' => 'no'];
+$m->usermanUpdateUser(9, 'userman');
+same($m->getRecipient('u_erin')['name'], 'Erin by hand', 'User Manager: a recipient made by hand left alone');
+$m->deleteRecipient('u_erin');
+/* a user deleted: its recipients go, one with its own address keeps it */
+$m->saveRecipient(Config::normalizeRecipient(['id' => 'dan2', 'name' => 'Dan by hand',
+	'email' => 'dan2@example.com', 'user' => 'Dan.Smith', 'attach' => '']));
+$um->users = [$um->users[0], $um->users[2]];
+$m->usermanDelUser(8, 'userman', ['id' => 8, 'username' => 'Dan.Smith']);
+same($m->getRecipient('u_dan_smith'), null, 'User Manager: a deleted user\'s recipient dropped');
+same([$m->getRecipient('dan2')['user'], $m->getRecipient('dan2')['email']], ['', 'dan2@example.com'],
+     'User Manager: a recipient with its own address keeps it, without the user');
+$m->deleteRecipient('dan2');
+/* the group deleted: its users are no longer recipients */
+$um->groups = [];
+$m->usermanDelGroup(2, 'userman');
+same(array_keys(array_filter($m->getRecipients(), function ($r) { return $r['userman']; })),
+     ['u_carol'], 'User Manager: a deleted group\'s users no longer recipients');
+
+/* --- Bulk Handler --- */
+
+same(array_keys(Bulk::headers('dids')), Bulk::DID_COLUMNS, 'Bulk: the inbound route columns');
+same(Bulk::headers('extensions'), null, 'Bulk: no columns for other types');
+$core = new FakeCore();
+$core->dids = [['extension' => '5551002', 'cidnum' => ''], ['extension' => '5551003', 'cidnum' => '123']];
+FreePBX::$modules['Core'] = $core;
+$m->saveDidFax('5551002/', Config::normalizeDidFax(['detect' => true, 'listen' => 't38', 'wait' => 6,
+	'ring' => false, 'dest' => 'app-dmodem,receivefax,1']));
+$x = $m->bulkhandlerExport('dids');
+same($x['5551002/'], ['dmodem_fax_detect' => 'yes', 'dmodem_fax_listen' => 't38', 'dmodem_fax_wait' => '6',
+	'dmodem_fax_ring' => 'no', 'dmodem_fax_dest' => 'app-dmodem,receivefax,1'], 'Bulk: a route\'s fax detection out');
+same($x['5551003/123']['dmodem_fax_detect'], '', 'Bulk: a route without it: empty');
+$m->bulkhandlerImport('dids', [
+	['extension' => '5551003', 'cidnum' => '123', 'dmodem_fax_detect' => 'yes',
+	 'dmodem_fax_dest' => 'app-dmodem,receivefax,1'],
+	['extension' => '5551002', 'cidnum' => '', 'dmodem_fax_detect' => 'no'],
+	['extension' => '5551004', 'cidnum' => '', 'dmodem_fax_detect' => 'yes', 'dmodem_fax_dest' => ''],
+	['extension' => '5551005', 'cidnum' => ''],
+]);
+same($m->getDidFax('5551003/123'), ['detect' => true, 'listen' => 'both', 'wait' => 4, 'ring' => true,
+	'dest' => 'app-dmodem,receivefax,1'], 'Bulk: a route\'s fax detection in, the defaults for the rest');
+same($m->getDidFax('5551002/')['detect'], false, 'Bulk: detect no turns it off');
+same($m->getDidFax('5551004/')['detect'], false, 'Bulk: a row without a destination left alone');
+same(array_keys($m->getDidFaxes()), ['5551003/123'], 'Bulk: a row without our columns left alone');
+same($m->bulkhandlerExport('usermanusers')[7], ['dmodem_fax_recipient' => 'yes', 'dmodem_fax_attach' => 'tiff'],
+     'Bulk: a user\'s settings out');
+same($m->bulkhandlerExport('usermanusers')[9]['dmodem_fax_recipient'], 'no', 'Bulk: a user\'s own no out');
+$m->bulkhandlerImport('usermanusers', [['username' => 'erin', 'dmodem_fax_recipient' => 'inherit']]);
+same($m->bulkhandlerExport('usermanusers')[9], ['dmodem_fax_recipient' => 'inherit', 'dmodem_fax_attach' => ''],
+     'Bulk: a user set to inherit in, and out');
+$um->groups = [['id' => 3, 'groupname' => 'support', 'users' => [9]]];
+$m->bulkhandlerImport('usermangroups', [['groupname' => 'support', 'dmodem_fax_recipient' => 'yes']]);
+same($m->bulkhandlerExport('usermangroups')[3], ['dmodem_fax_recipient' => 'yes', 'dmodem_fax_attach' => ''],
+     'Bulk: a group\'s settings in and out');
+ok($m->getRecipient('u_erin') !== null, 'Bulk: the group\'s users made recipients');
+$m->bulkhandlerImport('usermanusers', [['username' => 'carol', 'dmodem_fax_recipient' => 'no'],
+	['username' => 'nobody', 'dmodem_fax_recipient' => 'yes']]);
+same($m->getRecipient('u_carol'), null, 'Bulk: a user set to no: its recipient gone');
+unset(FreePBX::$modules['Core'], FreePBX::$modules['Userman']);
+foreach (array_keys($m->getRecipients()) as $rid)
+	if ($m->getRecipient($rid)['userman'])
+		$m->deleteRecipient($rid);
+$m->saveDidFax('5551003/123', Config::defaultDidFax());
+$_REQUEST = $_POST = [];
+
+/* --- the feature code to the fax destination --- */
+
+same(featurecode::$codes['dmodem/receivefax']['default'], '*329', 'feature code: installed, *329');
+same(Dialplan::featureCode($m->getSettings(), '*329')['*329'][2], ['Goto', 'app-dmodem,receivefax,1'],
+     'feature code: to the fax destination');
+same(Dialplan::featureCode(array_merge($m->getSettings(), ['fax_destination' => false]), '*329'), [],
+     'feature code: none without the fax destination');
+same(Dialplan::featureCode($m->getSettings(), ''), [], 'feature code: none when it is off');
+$dp = dmodem_dialplan($m);
+ok(strpos($dp, "[app-dmodem-fc]") !== false && strpos($dp, 'exten => *329,1,') !== false &&
+   strpos($dp, "include => app-dmodem-fc") !== false, 'feature code: in the dialplan, from from-internal');
+featurecode::$codes['dmodem/receivefax']['custom'] = '*55';
+ok(strpos(dmodem_dialplan($m), 'exten => *55,1,') !== false, 'feature code: the code the admin set');
+
 /* the job each minute */
 $fj = new FakeJob();
 FreePBX::$modules['Job'] = $fj;
@@ -1655,6 +1780,7 @@ same($fj->jobs['dmodem/faxqueue'][0], '/usr/sbin/fwconsole dmodem faxqueue', 'in
 same($fj->jobs['dmodem/faxqueue'][1], '* * * * *', 'install: each minute');
 $m->uninstall();
 same($fj->jobs, [], 'uninstall: the job gone');
+ok(!isset(featurecode::$codes['dmodem/receivefax']), 'uninstall: the feature code gone');
 unset(FreePBX::$modules['Job']);
 $m->install();
 array_map('unlink', glob("$sdir/*"));
