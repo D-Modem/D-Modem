@@ -91,6 +91,9 @@ The module is also a fax machine:
 - `DModemSendFax(file)` sends a fax (one or more files).
 - `DModemFaxDetect(seconds)` listens for a fax machine on an incoming
   call, and sends the call to the `fax` extension when it hears one.
+- `DModemFaxGateway(dialstring)` calls a number and is a T.38 gateway
+  between the two calls: a fax machine on the audio of one call, T.38
+  on the other call.
 - `DMODEMFAXOPT()` sets the fax settings of a call, as `FAXOPT()` of
   Asterisk does. The applications have the options of `SendFAX` and
   `ReceiveFAX`, and also set their variables (`FAXSTATUS` and the

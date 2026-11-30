@@ -705,8 +705,74 @@ from the redundancy of the next packet, in their order. It accepts a
 repeated packet only one time. For a packet that uses FEC in place of
 redundancy, it reads only the primary packet.
 
+### The gateway
+
+`dsp/t38_gateway.cpp` is a T.38 gateway (T.38 clause 6): a fax machine
+on the audio of one leg, a T.38 end on the other leg. It is not a fax
+machine. The two ends do T.30 between them. libdmodem gives it as
+`dmodem_faxgw_*` (`frontend/dmodemd/dmodem_faxgw.cpp`, UDPTL or IFP
+packets).
+
+From the audio to T.38:
+
+- The V.21 receiver always runs. Four flags at 8-bit spacing are the
+  preamble. Each good frame goes as `hdlc-data` without its FCS, then
+  `hdlc-fcs-OK`, in parts of at most the data size of a packet.
+- After a DCS from the audio, the receiver of the fast modulation runs.
+  The first fast signal after a DCS is the TCF. It goes as T.4 data,
+  also with ECM. V.17 pages use the short training. After a CTC, the
+  long training is used again.
+- The T.4 bits go in parts of 20 ms. ECM frames go as HDLC.
+- CNG (200 ms or more of 1100 Hz) and CED (200 ms or more of 2100 Hz)
+  go as their indicators.
+
+From T.38 to the audio:
+
+- An indicator starts the modulator. A signal that comes during a
+  transmission waits for its end, then 75 ms.
+- V.21 frames go octet by octet, as they come, with our own HDLC
+  generator (FCS, bit stuffing, an abort if the data is late). Thus, the
+  far end gets each frame with a short delay, which keeps the T.30
+  timers correct.
+- T.4 bits go through a queue with 100 ms of data before the start. If
+  the data is late, the modulator sends zeros (`underruns` in the
+  status). ECM frames go whole, after 200 ms of flags.
+- CNG and CED are generated. V.21 from the audio stops a tone.
+
+The receivers get silence while the gateway sends on the audio. They
+start again at the start of each transmission. Thus, they are ready for
+the answer of the other side.
+
+The gateway reads the T.30 frames that go through it:
+
+- In the DIS and the DTC, it clears the V.8 bit (no V.34 through T.38).
+  With `no_ecm`, it clears the ECM bit. With `max_bps`, it clears the
+  bits of the faster modems.
+- The DCS gives the rate and ECM. The TSI and the CSI give the idents.
+  An MCF after a page (MPS, EOP, EOM, or a PPS of a page) counts a page.
+  A DCN sets `done`.
+
+With UDPTL redundancy, `dmodem_faxgw` makes the IFP packets smaller: each
+packet gets its share of the datagram (the datagram size, less the
+headers, divided by the redundancy depth plus one). A relay such as
+Asterisk that sends the packets on with redundancy drops a packet that
+is too big for that share.
+
+The T.30 of D-Modem restarts T4 when a V.21 preamble comes over T.38,
+if T4 runs. A gateway adds delay before the frame, and the frame comes
+after the preamble.
+
 ### Tests
 
+- `t38_gateway_test` operates our fax machine on the audio (through
+  G.711) through the gateway to our T.38 terminal, in the two
+  directions. It includes 4800 to 14400 bit/s, with and without ECM,
+  lost packets, IFP packets, and the DIS changes (`T38GatewayDis.*`).
+- The `Calls/T38GwSpandsp.*` cases of `spandsp_test` operate the audio
+  fax machine of spandsp through our gateway to the T.38 terminal of
+  spandsp, in the two directions, with and without ECM.
+- The `DmodemFaxGateway.*` cases of `dmodem_fax_test` do the same
+  through the API of libdmodem, with UDPTL (and lost packets) and IFP.
 - `t38_test` includes these items:
   - The encodings (`T38Ifp.*`, with the DIS of Appendix V).
   - UDPTL with packets that are lost, late and repeated (`T38Udptl.*`).

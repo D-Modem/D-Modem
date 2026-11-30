@@ -743,11 +743,11 @@ jobs:
               ARI=1 timeout 900 frontend/asterisk/test/fax.sh
               ARI=1 timeout 900 frontend/asterisk/test/fax_spandsp.sh
               ARI=1 ARI_SIP=1 timeout 900 frontend/asterisk/test/fax.sh
-          # (about ten minutes each)
+          # (about fifteen minutes each)
           - shard: t38
-            run: timeout 1500 frontend/asterisk/test/t38.sh
+            run: timeout 2400 frontend/asterisk/test/t38.sh
           - shard: t38-ari
-            run: ARI=1 timeout 1500 frontend/asterisk/test/t38.sh
+            run: ARI=1 timeout 2400 frontend/asterisk/test/t38.sh
           # dmodemd's class 1 fax with efax on its pty, over T.38 and not
           - shard: efax
             run: |

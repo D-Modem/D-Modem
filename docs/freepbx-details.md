@@ -484,6 +484,29 @@ detection of the route.
 The fax destination is a use of that destination: the destination
 pages of FreePBX show the route (`dmodem_check_destinations()`).
 
+### T.38 gateway
+
+The module has no page for the T.38 gateway. Use it in
+`extensions_custom.conf`. For example, a trunk with T.38 sends the calls
+of a DID to an analog fax machine on an ATA that has no T.38:
+
+```
+[from-trunk-custom]
+exten => 5552000,1,DModemFaxGateway(PJSIP/ata-fax,30)
+ same => n,Hangup()
+```
+
+With dmodem-ari, the step is
+`Stasis(dmodem,faxgateway,PJSIP/ata-fax,30)`, and dmodem-ari must have
+its SIP side (`t38 = yes`, refer to [ari-details.md](ari-details.md#t38)).
+The gateway uses the fax settings of the module: **ECM** off removes
+ECM from the DIS, and **Maximum rate** removes the faster modems. Refer
+to [asterisk-details.md](asterisk-details.md#t38-gateway) for the
+options and the `DMODEMFAXGW*` variables.
+
+The Fax module of FreePBX has no gateway either. Its engine (Asterisk)
+has `FAXOPT(gateway)`, which you also set in custom dialplan.
+
 ### Line check
 
 The check also shows what the fax machine of the engine can do. For

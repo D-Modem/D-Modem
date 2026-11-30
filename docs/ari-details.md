@@ -173,7 +173,7 @@ section of `dmodem.conf`: `fax_ident`, `fax_header`, `fax_modems`, `fax_max_rate
 `fax_ecm`, `fax_t38`, `fax_t38_timeout`, `fax_res_vars`, and `fax_dir` for the faxes that
 the modem profiles receive (default `/var/spool/asterisk/fax`).
 
-### Four ways to fax
+### Five ways to fax
 
 - **A fax machine calls a modem profile.** When the profile has `fax`
   enabled (the default), the fax goes into
@@ -201,6 +201,14 @@ the modem profiles receive (default `/var/spool/asterisk/fax`).
   cannot keep the request open for a later leg). The caller then stays
   on T.38 with Asterisk, and the fax application asks for T.38 again on
   its own leg. Option `r` plays `tone:ring` on the channel.
+
+- **`Stasis(dmodem,faxgateway,<dialstring>[,<seconds>[,<options>]])`**
+  calls the dial string and is a T.38 gateway between the caller and
+  the called leg, as `DModemFaxGateway` does (refer to
+  [asterisk-details.md](asterisk-details.md#t38-gateway)). It has the
+  same options (`n`, `d`) and sets the same `DMODEMFAXGW*` variables.
+  It needs the SIP side (`t38 = yes`). Refer to
+  [The T.38 gateway](#the-t38-gateway).
 
 `<ident>` is our own number. It replaces `fax_ident`.
 
@@ -360,6 +368,40 @@ the audio.
   connect. It operates it as a call from a fax machine. After the modems
   are connected, it refuses T.38 offers with 488 (Not Acceptable Here).
 
+### The T.38 gateway
+
+`faxgateway` does the same work as `DModemFaxGateway` of the module, but
+the media of the two legs comes to `dmodem-ari` in a different way:
+
+1. It makes a channel for the dial string (`POST
+   /channels/create`, with the caller as the originator) and dials it.
+   The caller hears the ring tone until the called leg answers. If the
+   called leg hangs up first, its hangup cause gives the status
+   (`BUSY`, `CONGESTION`, `CHANUNAVAIL`, else `NOANSWER`).
+2. It answers the caller. Each of the two legs gets its own SIP leg to
+   `dmodem-ari`, in a bridge with that leg. Thus, the audio of the two
+   legs goes through `dmodem-ari`, and each leg can change to T.38
+   separately.
+3. A T.38 request from the end of a leg comes to the SIP leg of that
+   leg, and `dmodem-ari` accepts it. Then the SIP leg of the other leg
+   refuses T.38 offers with 488. To ask a leg for T.38, `dmodem-ari`
+   sends a re-INVITE on the SIP leg of that leg. Asterisk takes the
+   request to the end of the leg.
+
+Differences from the module:
+
+- **Without `t38 = yes`,** `faxgateway` does not call. It sets
+  `DMODEMFAXGWSTATUS` to `CHANUNAVAIL`. External media cannot send T.38.
+- **The dial status** comes from the hangup cause of the called channel,
+  not from the busy or congestion indication.
+- **No packets for 200 ms** on a leg before T.38: `dmodem-ari` sends
+  silence to the other leg, because nothing else paces the two SIP legs.
+- **The variables** are set as soon as they change (a page, the DCN),
+  not only at the end. The legs often hang up as soon as the fax ends,
+  and then `dmodem-ari` cannot set them. Read them in a hangup handler.
+- **A T.38 request that came before `faxgateway`** (for example during
+  `faxdetect`) is not answered again. The end must ask again.
+
 ### The T.38 terminal
 
 Over T.38, the fax machine is a T.38 terminal (libdmodem, `dsp/t38.cpp`
@@ -402,8 +444,9 @@ V.91 come through it with no changes, as through external media.
 `ARI=1` runs the Asterisk tests ([asterisk-details.md](asterisk-details.md#testing))
 through `dmodem-ari` in place of the module (`frontend/asterisk/test/ari_env.sh`).
 It enables the HTTP server and ARI of Asterisk, does not load
-`app_dmodem`, and writes the `DModem(...)`, `DModemSendFax(...)` and
-`DModemReceiveFax(...)` of the dialplan again as `Stasis(dmodem,...)`.
+`app_dmodem`, and writes the `DModem(...)`, `DModemSendFax(...)`,
+`DModemReceiveFax(...)`, `DModemFaxDetect(...)` and
+`DModemFaxGateway(...)` of the dialplan again as `Stasis(dmodem,...)`.
 
 - **`ARI=1 frontend/asterisk/test/sip.sh`:** the dmodemd of D-Modem calls
   through SIP. The variants of the script operate in the same way

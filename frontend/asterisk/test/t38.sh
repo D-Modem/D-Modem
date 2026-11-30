@@ -22,7 +22,9 @@
 #   9. SendFAX asks for T.38 at once (z) from a call to
 #      DModemFaxDetect(): it hears the request (T38), goes to the fax
 #      extension, and DModemReceiveFax receives over T.38
-# Each document received (1 to 7, 9) must be the one sent; all but 5 over
+#  10. as 6, through DModemFaxGateway() (D-Modem's own T.38 gateway)
+#  11. as 7, through DModemFaxGateway()
+# Each document received (1 to 7, 9 to 11) must be the one sent; all but 5 over
 # T.38.
 # Before 6 and 7, Asterisk's gateway by itself: SendFAX on the audio
 # through it to ReceiveFAX over T.38, no DModem.  Where that fax does
@@ -223,9 +225,22 @@ gateway_works() {
 	fi
 	return $gw_ok
 }
+# DModemFaxGateway's last result line: status $1, T.38 on leg $2, one
+# page or more
+gw_check() {
+	g=$(grep " DGW " "$run/console.log" | tail -1)
+	case "$g" in
+	*"DMODEMFAXGWSTATUS=$1 "*"DMODEMFAXGWT38=$2 "*) ;;
+	*) echo "FAIL: DModemFaxGateway: not $1 with T.38 on the $2 leg"; r=1 ;;
+	esac
+	case "$g" in
+	*"DMODEMFAXGWPAGES=0 "*|*"DMODEMFAXGWPAGES= "*)
+		echo "FAIL: DModemFaxGateway: no pages"; r=1 ;;
+	esac
+}
 r=0
 n_send=0; n_in=0
-for c in ${CASES:-1 2 3 4 5 6 7 8 9}; do
+for c in ${CASES:-1 2 3 4 5 6 7 8 9 10 11}; do
 	case $c in
 	6|7)
 		if ! gateway_works; then
@@ -301,6 +316,31 @@ for c in ${CASES:-1 2 3 4 5 6 7 8 9}; do
 		wait_for " T38SEND " $((n_send7+1)) && wait_for " T38IN " $n_in
 		grep -E " T38SEND " "$run/console.log" | tail -1
 		"$t4" compare "$run/doc.tif" "$run/spandsp.tif" || r=1
+		want=1
+		;;
+	10)
+		echo "== 10: SendFAX (audio) -> DModemFaxGateway -> DModem(bbs)"
+		n_gw=$(grep -c " DGW " "$run/console.log")
+		$ast -rx "channel originate PJSIP/dgw@loopaudio extension s@sp-send"
+		n_send=$((n_send+1)); n_in=$((n_in+2))
+		wait_for " SPSEND FAXSTATUS" $n_send && wait_for " T38IN " $n_in &&
+			wait_for " DGW " $((n_gw+1))
+		grep -E " SPSEND| DGW " "$run/console.log" | tail -2
+		f=$(ls -t "$run"/fax/*.tif 2>/dev/null | head -1)
+		"$t4" compare "$run/doc.tif" "${f:-/nonexistent}" || r=1
+		gw_check SUCCESS called
+		want=1
+		;;
+	11)
+		echo "== 11: DModemSendFax -> DModemFaxGateway -> ReceiveFAX (audio)"
+		n_gw=$(grep -c " DGW " "$run/console.log")
+		$ast -rx "channel originate PJSIP/dgwrecv@loopout extension s@t38-send"
+		n_in=$((n_in+2)); n_send7=$(grep -c " T38SEND " "$run/console.log")
+		wait_for " T38SEND " $((n_send7+1)) && wait_for " T38IN " $n_in &&
+			wait_for " DGW " $((n_gw+1))
+		grep -E " T38SEND | DGW " "$run/console.log" | tail -2
+		"$t4" compare "$run/doc.tif" "$run/spandsp.tif" || r=1
+		gw_check SUCCESS caller
 		want=1
 		;;
 	8)

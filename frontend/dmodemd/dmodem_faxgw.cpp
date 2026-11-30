@@ -94,6 +94,15 @@ struct dmodem_faxgw *dmodem_faxgw_create(const struct dmodem_faxgw_config *cfg)
 	c.ctx = g;
 	/* (room for the IFP and UDPTL headers) */
 	c.t38_max_data = g->t38_max_datagram - (g->t38_ifp ? 12 : 16);
+	/* with redundancy, a datagram also holds the earlier packets: an
+	   IFP packet of the datagram's share only.  A relay (Asterisk)
+	   that sends our packets on with redundancy drops a bigger one */
+	if (!g->t38_ifp && cfg->t38_ec == DMODEM_T38_EC_REDUNDANCY) {
+		s32 n = cfg->t38_redundancy > 0 ? cfg->t38_redundancy : 3;
+		s32 share = (g->t38_max_datagram - 16) / (n + 1) - 12;
+		if (share < c.t38_max_data)
+			c.t38_max_data = share > 16 ? share : 16;
+	}
 	c.no_ecm = cfg->no_ecm ? 1 : 0;
 	c.max_bps = cfg->max_bps;
 	g->gw = t38gw_create(&c);

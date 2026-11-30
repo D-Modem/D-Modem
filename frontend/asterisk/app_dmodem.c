@@ -33,6 +33,7 @@
 
 #include "asterisk/app.h"
 #include "asterisk/channel.h"
+#include "asterisk/causes.h"
 #include "asterisk/cli.h"
 #include "asterisk/config.h"
 #include "asterisk/format_cache.h"
@@ -2043,6 +2044,553 @@ static int detect_exec(struct ast_channel *chan, const char *data)
 	return 0;
 }
 
+/*
+ *    DModemFaxGateway(): a T.38 gateway between the caller and a call it
+ *    places, one leg on T.38 and the other on audio
+ */
+
+static const char app_gateway[] = "DModemFaxGateway";
+static const char gateway_synopsis[] = "Call a number, and be a T.38 gateway between the two legs";
+static const char gateway_descrip[] =
+	"  DModemFaxGateway(dialstring[,timeout[,options]]): calls dialstring\n"
+	"(TECH/data, as Dial()), and when it answers connects the two legs.\n"
+	"The audio goes through until one leg is on T.38: then the gateway\n"
+	"demodulates the fax on the audio leg into T.38 packets, and the other\n"
+	"way round.  A leg goes on T.38 when its end asks for it, or when the\n"
+	"gateway asks it: when it hears a fax (its calling tone or its V.21\n"
+	"frames), it asks the other leg, else the leg itself.  timeout: the\n"
+	"seconds to wait for the answer (default 60).\n"
+	"  Options: n - never ask for T.38 (only take a request); d - the\n"
+	"gateway's steps in the log.  DMODEMFAXOPT(ecm) = no removes ECM from\n"
+	"the DIS, DMODEMFAXOPT(maxrate) the faster modems.\n"
+	"  Sets DMODEMFAXGWSTATUS (SUCCESS: pages went through; FAILED: a fax\n"
+	"with no page; AUDIO: no T.38, the audio went through; or the dial\n"
+	"status: BUSY, NOANSWER, CONGESTION, CHANUNAVAIL), DMODEMFAXGWPAGES,\n"
+	"DMODEMFAXGWRATE, DMODEMFAXGWECM, DMODEMFAXGWT38 (caller, called or\n"
+	"no), DMODEMFAXGWAUDIOID and DMODEMFAXGWT38ID (the TSI or CSI of the\n"
+	"fax on each leg).\n";
+
+AST_APP_OPTIONS(gateway_app_options, BEGIN_OPTIONS
+	AST_APP_OPTION('n', 1 << 0),
+	AST_APP_OPTION('d', 1 << 1),
+END_OPTIONS);
+
+/* a leg of the gateway: its channel, its audio's law and format, what
+   listens on its audio for a fax before T.38, and its T.38 state */
+struct gw_leg {
+	struct ast_channel *chan;
+	const char *who;                /* "caller" or "called" */
+	enum dmodem_law law;
+	struct ast_format *fmt;
+	struct dmodem_faxdetect *cng;   /* its calling tone */
+	struct dmodem_faxgw *ear;       /* its V.21 frames (status fax) */
+	int heard;                      /* a fax heard on its audio */
+	int asked;                      /* we asked it for T.38 */
+	struct timeval asked_at;
+	int refused;                    /* it refused T.38 (or no answer) */
+	int our_version;                /* the version we offered it */
+};
+
+/* the leg's listeners freed */
+static void gw_leg_free(struct gw_leg *l)
+{
+	if (l->cng)
+		dmodem_faxdetect_destroy(l->cng);
+	if (l->ear)
+		dmodem_faxgw_destroy(l->ear);
+	l->cng = NULL;
+	l->ear = NULL;
+}
+
+/* the called leg for dialstring (TECH/data), the caller's ID and
+   variables its, fmt its audio; NULL (and *status the dial status) if
+   it can't be called */
+static struct ast_channel *gw_request(struct ast_channel *chan,
+				      const char *dialstring,
+				      struct ast_format *fmt,
+				      const char **status)
+{
+	struct ast_format_cap *cap;
+	struct ast_channel *b;
+	char tech[64], dest[256];
+	const char *slash = strchr(dialstring, '/');
+	int cause = 0;
+
+	*status = "CHANUNAVAIL";
+	if (!slash || (size_t)(slash - dialstring) >= sizeof(tech))
+		return NULL;
+	snprintf(tech, sizeof(tech), "%.*s", (int)(slash - dialstring),
+		 dialstring);
+	snprintf(dest, sizeof(dest), "%s", slash + 1);
+	cap = ast_format_cap_alloc(AST_FORMAT_CAP_FLAG_DEFAULT);
+	if (!cap)
+		return NULL;
+	ast_format_cap_append(cap, ast_format_ulaw, 0);
+	ast_format_cap_append(cap, ast_format_alaw, 0);
+	b = ast_request(tech, cap, NULL, chan, dest, &cause);
+	ao2_ref(cap, -1);
+	if (!b) {
+		ast_log(LOG_WARNING, "%s: %s: no %s: %s\n",
+			ast_channel_name(chan), app_gateway, dialstring,
+			ast_cause2str(cause));
+		if (cause == AST_CAUSE_BUSY)
+			*status = "BUSY";
+		else if (cause == AST_CAUSE_CONGESTION)
+			*status = "CONGESTION";
+		return NULL;
+	}
+	ast_channel_lock_both(chan, b);
+	ast_connected_line_copy_from_caller(ast_channel_connected(b),
+					    ast_channel_caller(chan));
+	ast_channel_inherit_variables(chan, b);
+	ast_channel_datastore_inherit(chan, b);
+	ast_max_forwards_decrement(b);
+	ast_channel_req_accountcodes(b, chan,
+				     AST_CHANNEL_REQUESTOR_BRIDGE_PEER);
+	ast_channel_unlock(b);
+	ast_channel_unlock(chan);
+	(void)fmt;
+	if (ast_call(b, dest, 0)) {
+		ast_log(LOG_WARNING, "%s: %s: cannot call %s\n",
+			ast_channel_name(chan), app_gateway, dialstring);
+		ast_hangup(b);
+		return NULL;
+	}
+	return b;
+}
+
+/* the called leg b's answer (ms at most), its ringing and progress to
+   chan: 0 when it answered, else -1 with *status the dial status
+   (CANCEL: chan hung up) */
+static int gw_wait_answer(struct ast_channel *chan, struct ast_channel *b,
+			  long ms, const char **status)
+{
+	struct timeval start = ast_tvnow();
+
+	*status = "NOANSWER";
+	for (;;) {
+		struct ast_channel *cs[2] = { chan, b }, *w;
+		struct ast_frame *f;
+		long left = ms - ast_tvdiff_ms(ast_tvnow(), start);
+		int wait = left > IDLE_MS ? IDLE_MS : (int)left;
+
+		if (left <= 0)
+			return -1;
+		w = ast_waitfor_n(cs, 2, &wait);
+		if (!w)
+			continue;
+		f = ast_read(w);
+		if (!f) {
+			if (w == chan)
+				*status = "CANCEL";
+			return -1;
+		}
+		if (w == b && f->frametype == AST_FRAME_CONTROL) {
+			int c = f->subclass.integer;
+			ast_frfree(f);
+			switch (c) {
+			case AST_CONTROL_ANSWER:
+				return 0;
+			case AST_CONTROL_RINGING:
+			case AST_CONTROL_PROGRESS:
+				ast_indicate(chan, c);
+				break;
+			case AST_CONTROL_BUSY:
+				*status = "BUSY";
+				return -1;
+			case AST_CONTROL_CONGESTION:
+				*status = "CONGESTION";
+				return -1;
+			case AST_CONTROL_HANGUP:
+				return -1;
+			default:
+				break;
+			}
+			continue;
+		}
+		if (w == chan && f->frametype == AST_FRAME_CONTROL &&
+		    f->subclass.integer == AST_CONTROL_HANGUP) {
+			ast_frfree(f);
+			*status = "CANCEL";
+			return -1;
+		}
+		ast_frfree(f);
+	}
+}
+
+/* a listener of a leg's audio: a gateway with nothing to send to, whose
+   status says when a V.21 frame went through it */
+static struct dmodem_faxgw *gw_ear(enum dmodem_law law)
+{
+	struct dmodem_faxgw_config c = { 0 };
+	c.law = law;
+	c.t38_ifp = 1;
+	return dmodem_faxgw_create(&c);
+}
+
+/* the leg's voice frame f heard for a fax (its CNG, its V.21 frames) */
+static void gw_listen(struct gw_leg *l, const struct ast_frame *f)
+{
+	unsigned char scratch[LINE_MAX_SAMPLES];
+	struct dmodem_faxgw_status st;
+	int n = f->datalen < LINE_MAX_SAMPLES ? f->datalen : LINE_MAX_SAMPLES;
+
+	if (l->heard || n <= 0)
+		return;
+	if (l->cng && dmodem_faxdetect_process_g711(l->cng, f->data.ptr, n))
+		l->heard = 1;
+	if (l->ear) {
+		dmodem_faxgw_process_g711(l->ear, f->data.ptr, scratch, n);
+		dmodem_faxgw_status(l->ear, &st);
+		if (st.fax)
+			l->heard = 1;
+	}
+	if (l->heard)
+		ast_verb(3, "%s: %s: a fax on the %s's audio\n",
+			 ast_channel_name(l->chan), app_gateway, l->who);
+}
+
+/* we ask leg l for T.38 (version 0, the rate of fs) */
+static void gw_ask(struct gw_leg *l, const struct dmbridge_fax *fs)
+{
+	struct ast_control_t38_parameters t;
+	t38_ours(&t, 0, fs->max_bps, AST_T38_REQUEST_NEGOTIATE);
+	l->our_version = 0;
+	if (ast_indicate_data(l->chan, AST_CONTROL_T38_PARAMETERS, &t,
+			      sizeof(t))) {
+		l->refused = 1;
+		return;
+	}
+	l->asked = 1;
+	l->asked_at = ast_tvnow();
+	ast_verb(3, "%s: %s: T.38 asked of the %s\n",
+		 ast_channel_name(l->chan), app_gateway, l->who);
+}
+
+/* a leg that may go on T.38: not refused, and its channel may have it */
+static int gw_may_t38(const struct gw_leg *l)
+{
+	enum ast_t38_state ts = ast_channel_get_t38_state(l->chan);
+	return !l->refused &&
+		(ts == T38_STATE_UNKNOWN || ts == T38_STATE_NEGOTIATING);
+}
+
+/* the gateway's result as the variables */
+static void gw_variables(struct ast_channel *chan, const char *status,
+			 const struct dmodem_faxgw_status *st,
+			 const char *t38)
+{
+	char pages[16], rate[16];
+	snprintf(pages, sizeof(pages), "%d", st->pages);
+	snprintf(rate, sizeof(rate), "%d", (int)st->bps);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXGWSTATUS", status);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXGWPAGES", pages);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXGWRATE", rate);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXGWECM",
+				  st->ecm ? "yes" : "no");
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXGWT38", t38);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXGWAUDIOID", st->audio_ident);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXGWT38ID", st->t38_ident);
+}
+
+/* the gateway's audio leg: n octets in (NULL: silence) through it, its
+   n octets out to the leg */
+static void gw_audio(struct gw_leg *l, struct dmodem_faxgw *g,
+		     const unsigned char *in, int n, unsigned char *out)
+{
+	struct ast_frame wf = { .frametype = AST_FRAME_VOICE, .src = app };
+	unsigned char sil[LINE_MAX_SAMPLES];
+
+	if (n > LINE_MAX_SAMPLES)
+		n = LINE_MAX_SAMPLES;
+	if (!in) {
+		memset(sil, l->law == DMODEM_LAW_ALAW ? 0xD5 : 0xFF, n);
+		in = sil;
+	}
+	dmodem_faxgw_process_g711(g, in, out + AST_FRIENDLY_OFFSET, n);
+	wf.subclass.format = l->fmt;
+	wf.data.ptr = out + AST_FRIENDLY_OFFSET;
+	wf.offset = AST_FRIENDLY_OFFSET;
+	wf.datalen = wf.samples = n;
+	ast_write(l->chan, &wf);
+}
+
+/* DModemFaxGateway(dialstring[,timeout[,options]]): the called leg, the
+   audio through, and the gateway once a leg is on T.38; -1 if the
+   caller hung up */
+static int gateway_exec(struct ast_channel *chan, const char *data)
+{
+	AST_DECLARE_APP_ARGS(args, AST_APP_ARG(dial); AST_APP_ARG(timeout);
+			     AST_APP_ARG(options););
+	struct ast_flags opts = { 0 };
+	struct dmbridge_fax fs;
+	struct gw_leg leg[2];
+	struct dmodem_faxgw *gw = NULL;
+	struct dmodem_faxgw_status st = { 0 }, last = { 0 };
+	struct timeval audio_at = { 0 };
+	unsigned char out[AST_FRIENDLY_OFFSET + LINE_MAX_SAMPLES];
+	char *parse = ast_strdupa(S_OR(data, ""));
+	const char *status = "AUDIO", *t38_who = "no";
+	struct ast_channel *b;
+	int k, res = 0, t38 = -1, no_ask, debug, any_t38 = 0;
+	long timeout = 60000;
+
+	AST_STANDARD_APP_ARGS(args, parse);
+	memset(leg, 0, sizeof(leg));
+	if (ast_strlen_zero(args.dial)) {
+		ast_log(LOG_WARNING, "%s needs a dial string\n", app_gateway);
+		gw_variables(chan, "CHANUNAVAIL", &st, "no");
+		return 0;
+	}
+	if (!ast_strlen_zero(args.timeout) && atoi(args.timeout) > 0)
+		timeout = atoi(args.timeout) * 1000L;
+	if (!ast_strlen_zero(args.options) &&
+	    ast_app_parse_options(gateway_app_options, &opts, NULL,
+				  args.options)) {
+		ast_log(LOG_WARNING, "%s: bad options '%s'\n", app_gateway,
+			args.options);
+		gw_variables(chan, "CHANUNAVAIL", &st, "no");
+		return 0;
+	}
+	no_ask = ast_test_flag(&opts, 1 << 0);
+	debug = ast_test_flag(&opts, 1 << 1);
+	load_fax_settings(&fs);
+	faxopt_apply(chan, &fs);
+
+	leg[0].chan = chan;
+	leg[0].who = "caller";
+	leg[0].law = channel_law(chan);
+	leg[0].fmt = leg[0].law == DMODEM_LAW_ALAW ? ast_format_alaw :
+		ast_format_ulaw;
+	b = gw_request(chan, args.dial, leg[0].fmt, &status);
+	if (!b) {
+		gw_variables(chan, status, &st, "no");
+		return 0;
+	}
+	if (gw_wait_answer(chan, b, timeout, &status)) {
+		ast_hangup(b);
+		gw_variables(chan, status, &st, "no");
+		return strcmp(status, "CANCEL") ? 0 : -1;
+	}
+	leg[1].chan = b;
+	leg[1].who = "called";
+	leg[1].law = channel_law(b);
+	leg[1].fmt = leg[1].law == DMODEM_LAW_ALAW ? ast_format_alaw :
+		ast_format_ulaw;
+	if (ast_channel_state(chan) != AST_STATE_UP && ast_answer(chan)) {
+		ast_hangup(b);
+		return -1;
+	}
+	for (k = 0; k < 2; k++) {
+		if (ast_set_read_format(leg[k].chan, leg[k].fmt) ||
+		    ast_set_write_format(leg[k].chan, leg[k].fmt)) {
+			ast_log(LOG_WARNING, "%s: %s: cannot set %s\n",
+				ast_channel_name(leg[k].chan), app_gateway,
+				ast_format_get_name(leg[k].fmt));
+			ast_hangup(b);
+			gw_variables(chan, "CHANUNAVAIL", &st, "no");
+			return 0;
+		}
+		leg[k].cng = dmodem_faxdetect_create(leg[k].law);
+		leg[k].ear = gw_ear(leg[k].law);
+	}
+	ast_verb(3, "%s: %s: %s answered, the audio through\n",
+		 ast_channel_name(chan), app_gateway, ast_channel_name(b));
+	/* the caller asked for T.38 before: its request again, to answer */
+	if (ast_channel_get_t38_state(chan) == T38_STATE_NEGOTIATING) {
+		struct ast_control_t38_parameters t = {
+			.request_response = AST_T38_REQUEST_PARMS };
+		if (ast_indicate_data(chan, AST_CONTROL_T38_PARAMETERS, &t,
+				      sizeof(t)) == AST_T38_REQUEST_PARMS) {
+			t38_ours(&t, 3, fs.max_bps, AST_T38_NEGOTIATED);
+			leg[0].our_version = 3;
+			ast_indicate_data(chan, AST_CONTROL_T38_PARAMETERS, &t,
+					  sizeof(t));
+		}
+	}
+
+	for (;;) {
+		const struct ast_control_t38_parameters *tp;
+		struct ast_channel *cs[2] = { leg[0].chan, leg[1].chan }, *w;
+		struct ast_frame *f;
+		int ms = T38_TICK_MS, i, o;
+
+		w = ast_waitfor_n(cs, 2, &ms);
+		/* the gateway's time with no audio coming: silence in */
+		if (gw && ast_tvdiff_ms(ast_tvnow(), audio_at) > 3 * T38_TICK_MS) {
+			gw_audio(&leg[1 - t38], gw, NULL, 160, out);
+			audio_at = ast_tvnow();
+		}
+		if (!w) {
+			if (ms < 0)
+				break;
+			continue;
+		}
+		i = w == leg[0].chan ? 0 : 1;
+		o = 1 - i;
+		f = ast_read(w);
+		if (!f || (f->frametype == AST_FRAME_CONTROL &&
+			   f->subclass.integer == AST_CONTROL_HANGUP)) {
+			if (f)
+				ast_frfree(f);
+			if (i == 0)
+				res = -1;
+			ast_verb(3, "%s: %s: the %s hung up\n",
+				 ast_channel_name(chan), app_gateway, leg[i].who);
+			break;
+		}
+		if ((tp = t38_frame(f))) {
+			struct ast_control_t38_parameters t;
+			switch (tp->request_response) {
+			case AST_T38_REQUEST_NEGOTIATE:
+				/* a leg asks: yes if no other leg has T.38 */
+				leg[i].our_version = 3;
+				t38_ours(&t, 3, fs.max_bps,
+					 t38 < 0 || t38 == i ? AST_T38_NEGOTIATED :
+					 AST_T38_REFUSED);
+				ast_indicate_data(leg[i].chan,
+						  AST_CONTROL_T38_PARAMETERS,
+						  &t, sizeof(t));
+				break;
+			case AST_T38_NEGOTIATED: {
+				struct dmodem_faxgw_config c = { 0 };
+				if (t38 >= 0)
+					break;
+				c.law = leg[o].law;
+				c.t38_ifp = 1;
+				c.t38_version = (int)tp->version < leg[i].our_version ?
+					(int)tp->version : leg[i].our_version;
+				c.t38_max_datagram = tp->max_ifp;
+				c.t38_send = t38_send;
+				c.t38_ctx = leg[i].chan;
+				c.no_ecm = !fs.ecm;
+				c.max_bps = fs.max_bps < 14400 ? fs.max_bps : 0;
+				gw = dmodem_faxgw_create(&c);
+				if (!gw) {
+					ast_log(LOG_WARNING, "%s: %s: no memory\n",
+						ast_channel_name(chan),
+						app_gateway);
+					break;
+				}
+				t38 = i;
+				any_t38 = 1;
+				t38_who = leg[i].who;
+				leg[0].asked = leg[1].asked = 0;
+				gw_leg_free(&leg[0]);
+				gw_leg_free(&leg[1]);
+				audio_at = ast_tvnow();
+				ast_verb(3, "%s: %s: T.38 on the %s (version "
+					 "%d, IFP packets up to %u octets), the "
+					 "%s on audio\n", ast_channel_name(chan),
+					 app_gateway, leg[i].who, c.t38_version,
+					 tp->max_ifp, leg[o].who);
+				break;
+			}
+			case AST_T38_REFUSED:
+				if (leg[i].asked)
+					leg[i].refused = 1;
+				leg[i].asked = 0;
+				break;
+			case AST_T38_TERMINATED:
+			case AST_T38_REQUEST_TERMINATE:
+				/* back on audio: the audio through again */
+				if (t38 == i && gw) {
+					dmodem_faxgw_status(gw, &st);
+					last = st;
+					dmodem_faxgw_destroy(gw);
+					gw = NULL;
+					t38 = -1;
+					ast_verb(3, "%s: %s: the %s is off T.38\n",
+						 ast_channel_name(chan),
+						 app_gateway, leg[i].who);
+				}
+				leg[i].asked = 0;
+				break;
+			default:
+				break;
+			}
+		} else if (t38 == i) {
+			/* the T.38 leg's packets */
+			if (f->frametype == AST_FRAME_MODEM &&
+			    f->subclass.integer == AST_MODEM_T38 &&
+			    f->datalen > 0)
+				dmodem_faxgw_t38_rx(gw, f->data.ptr, f->datalen);
+		} else if (t38 == o) {
+			/* the audio leg through the gateway, a frame out for
+			   each in */
+			if (f->frametype == AST_FRAME_VOICE && f->datalen > 0 &&
+			    ast_format_cmp(f->subclass.format, leg[i].fmt) ==
+			    AST_FORMAT_CMP_EQUAL) {
+				gw_audio(&leg[i], gw, f->data.ptr, f->datalen, out);
+				audio_at = ast_tvnow();
+			}
+		} else if (f->frametype == AST_FRAME_VOICE) {
+			/* no T.38: the audio through, heard for a fax */
+			if (ast_format_cmp(f->subclass.format, leg[i].fmt) ==
+			    AST_FORMAT_CMP_EQUAL)
+				gw_listen(&leg[i], f);
+			ast_write(leg[o].chan, f);
+		} else if (f->frametype == AST_FRAME_DTMF_BEGIN ||
+			   f->frametype == AST_FRAME_DTMF_END) {
+			ast_write(leg[o].chan, f);
+		}
+		ast_frfree(f);
+
+		if (gw) {
+			dmodem_faxgw_status(gw, &st);
+			if (debug && (st.pages != last.pages ||
+				      st.bps != last.bps || st.done != last.done))
+				ast_verb(3, "%s: %s: %d pages, %d bit/s%s%s\n",
+					 ast_channel_name(chan), app_gateway,
+					 st.pages, (int)st.bps,
+					 st.ecm ? " (ECM)" : "",
+					 st.done ? ", DCN" : "");
+			last = st;
+		}
+		/* asked, no answer in time: as refused */
+		for (k = 0; k < 2; k++)
+			if (leg[k].asked && ast_tvdiff_ms(ast_tvnow(),
+			    leg[k].asked_at) > fs.t38_timeout) {
+				leg[k].asked = 0;
+				leg[k].refused = 1;
+			}
+		/* a fax heard and no T.38: ask the other leg, else this one */
+		if (t38 < 0 && !no_ask && fs.t38 && !leg[0].asked &&
+		    !leg[1].asked) {
+			for (k = 0; k < 2; k++) {
+				struct gw_leg *other = &leg[1 - k];
+				if (!leg[k].heard)
+					continue;
+				if (gw_may_t38(other))
+					gw_ask(other, &fs);
+				else if (gw_may_t38(&leg[k]))
+					gw_ask(&leg[k], &fs);
+				break;
+			}
+		}
+	}
+
+	if (gw) {
+		dmodem_faxgw_status(gw, &st);
+		dmodem_faxgw_destroy(gw);
+	} else {
+		st = last;
+	}
+	gw_leg_free(&leg[0]);
+	gw_leg_free(&leg[1]);
+	if (t38 >= 0)
+		t38_stop(leg[t38].chan == chan && res ? b : leg[t38].chan);
+	ast_hangup(b);
+	if (any_t38)
+		status = st.pages > 0 ? "SUCCESS" : "FAILED";
+	ast_verb(3, "%s: %s: %s, %d pages at %d bit/s%s, T.38 on the %s, "
+		 "audio fax '%s', T.38 fax '%s'\n", ast_channel_name(chan),
+		 app_gateway, status, st.pages, (int)st.bps,
+		 st.ecm ? " (ECM)" : "", t38_who, st.audio_ident, st.t38_ident);
+	gw_variables(chan, status, &st, t38_who);
+	return res;
+}
+
 /* libdmodem's log level: debug of [general] (0 if none) */
 static void load_general(void)
 {
@@ -2066,6 +2614,7 @@ static int unload_module(void)
 	r |= ast_unregister_application(app_send);
 	r |= ast_unregister_application(app_recv);
 	r |= ast_unregister_application(app_detect);
+	r |= ast_unregister_application(app_gateway);
 	r |= ast_custom_function_unregister(&faxopt_function);
 	ast_cli_unregister_multiple(fax_cli, ARRAY_LEN(fax_cli));
 	r |= ast_manager_unregister("DModemFaxSessions");
@@ -2090,6 +2639,8 @@ static int load_module(void)
 				     recv_descrip) ||
 	    ast_register_application(app_detect, detect_exec,
 				     detect_synopsis, detect_descrip) ||
+	    ast_register_application(app_gateway, gateway_exec,
+				     gateway_synopsis, gateway_descrip) ||
 	    ast_custom_function_register(&faxopt_function) ||
 	    ast_cli_register_multiple(fax_cli, ARRAY_LEN(fax_cli)) ||
 	    ast_manager_register("DModemFaxSessions", EVENT_FLAG_REPORTING,

@@ -32,6 +32,9 @@
  *    Stasis(<app>,faxdetect[,<seconds>[,<options>]]) listens for a fax
  *    machine (DModemFaxDetect): its CNG, or its T.38 offer on the SIP
  *    side, and continues the call at the fax extension.
+ *    Stasis(<app>,faxgateway,<dialstring>[,<seconds>[,<options>]]) calls
+ *    dialstring and is a T.38 gateway between the two legs
+ *    (DModemFaxGateway; t38 = yes only: each leg a SIP leg of ours).
  *
  *    One thread reads ARI's events (the WebSocket); each call has a
  *    thread of its own.
@@ -385,7 +388,7 @@ struct Rtp {
  */
 
 /* what a call is for: the first of Stasis()'s arguments */
-enum Kind { MODEM, SENDFAX, RECEIVEFAX, FAXDETECT };
+enum Kind { MODEM, SENDFAX, RECEIVEFAX, FAXDETECT, FAXGATEWAY };
 
 struct Call {
 	std::string id, name;           /* the channel (id: its uniqueid) */
@@ -1011,6 +1014,7 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
    once answered, gone once hung up */
 struct Leg {
 	std::atomic<bool> started{false}, up{false}, gone{false};
+	std::atomic<int> cause{0};      /* its hangup cause, once gone */
 };
 std::map<std::string, std::shared_ptr<Leg>> legs;
 
@@ -1691,6 +1695,428 @@ bool run_detect(Call &c)
 	return jumped;
 }
 
+/*
+ *    faxgateway: a T.38 gateway between the caller and a call it places
+ *    (DModemFaxGateway)
+ */
+
+/* one leg of the gateway: its channel, its line (a SIP leg of ours in a
+   bridge with it), what listens on its audio for a fax before T.38, and
+   our T.38 request to it */
+struct GwSide {
+	const Call *call = nullptr;
+	const char *who = "";           /* "caller" or "called" */
+	enum dmodem_law law = DMODEM_LAW_UNKNOWN;
+	Line line;
+	struct dmodem_faxdetect *cng = nullptr;  /* its calling tone */
+	struct dmodem_faxgw *ear = nullptr;     /* its V.21 frames */
+	bool heard = false;             /* a fax heard on its audio */
+	bool asked = false;             /* we asked it for T.38 */
+	s64 asked_at = 0;
+	bool refused = false;           /* it refused T.38 (or no answer) */
+	s64 rx_at = 0;                  /* its last audio packet */
+
+	/* the listeners freed */
+	void free_ears()
+	{
+		if (cng)
+			dmodem_faxdetect_destroy(cng);
+		if (ear)
+			dmodem_faxgw_destroy(ear);
+		cng = nullptr;
+		ear = nullptr;
+	}
+	/* (see free_ears()) */
+	~GwSide() { free_ears(); }
+};
+
+/* the dial status for a channel that hung up before it answered, from
+   its hangup cause (Q.850) */
+const char *gw_dial_status(int cause)
+{
+	switch (cause) {
+	case 17:                        /* user busy */
+		return "BUSY";
+	case 34: case 38: case 41: case 42: case 44:
+		return "CONGESTION";
+	case 1: case 2: case 3: case 20: case 27: case 28: case 66:
+		return "CHANUNAVAIL";
+	default:
+		return "NOANSWER";
+	}
+}
+
+/* the gateway's result as the channel's variables, as DModemFaxGateway
+   sets them */
+void gw_variables(const Call &c, const char *status,
+		  const struct dmodem_faxgw_status &st, const char *t38)
+{
+	set_var(c.id, "DMODEMFAXGWSTATUS", status);
+	set_var(c.id, "DMODEMFAXGWPAGES", std::to_string(st.pages));
+	set_var(c.id, "DMODEMFAXGWRATE", std::to_string(st.bps));
+	set_var(c.id, "DMODEMFAXGWECM", st.ecm ? "yes" : "no");
+	set_var(c.id, "DMODEMFAXGWT38", t38);
+	set_var(c.id, "DMODEMFAXGWAUDIOID", st.audio_ident);
+	set_var(c.id, "DMODEMFAXGWT38ID", st.t38_ident);
+}
+
+/* a listener of a leg's audio: a gateway with nothing to send to, whose
+   status says when a V.21 frame went through it */
+struct dmodem_faxgw *gw_ear(enum dmodem_law law)
+{
+	struct dmodem_faxgw_config g = {};
+	g.law = law;
+	g.t38_ifp = 1;
+	return dmodem_faxgw_create(&g);
+}
+
+/* the n octets of side s's audio heard for a fax (its CNG, its V.21
+   frames) */
+void gw_listen(GwSide &s, const u8 *in, s16 n)
+{
+	u8 scratch[MAX_SAMPLES];
+	struct dmodem_faxgw_status st;
+
+	if (s.heard)
+		return;
+	if (s.cng && dmodem_faxdetect_process_g711(s.cng, in, n))
+		s.heard = true;
+	if (s.ear) {
+		dmodem_faxgw_process_g711(s.ear, in, scratch, n);
+		dmodem_faxgw_status(s.ear, &st);
+		if (st.fax)
+			s.heard = true;
+	}
+	if (s.heard && verbose >= 1)
+		say("%s: dmodem fax gateway: a fax on the %s's audio",
+		    s.call->name.c_str(), s.who);
+}
+
+/* the called leg for dialstring on a channel of ours, dialled, the
+   caller ringing until it answers (seconds at most): its id, or "" with
+   *status the dial status (CANCEL: the caller hung up) */
+std::string gw_dial(Call &c, const std::string &dialstring, double seconds,
+		    const char **status)
+{
+	std::string id = new_id("gw");
+	auto l = add_leg(id);
+	bool ringing = false;
+
+	*status = "CHANUNAVAIL";
+	if (!ari_call("POST", "channels/create?endpoint=" +
+		      ari::url_encode(dialstring) + "&app=" +
+		      ari::url_encode(app) + "&appArgs=leg&channelId=" +
+		      ari::url_encode(id) + "&originator=" +
+		      ari::url_encode(c.id)) ||
+	    !leg_started(*l, 5000)) {
+		say("WARNING %s: dmodem fax gateway: no channel %s",
+		    c.name.c_str(), dialstring.c_str());
+		ari_call("DELETE", "channels/" + id);
+		forget_leg(id);
+		return std::string();
+	}
+	set_var(id, "CALLERID(num)", c.caller);
+	if (!c.caller_name.empty())
+		set_var(id, "CALLERID(name)", c.caller_name);
+	if (!ari_call("POST", "channels/" + id + "/dial?timeout=" +
+		      std::to_string(static_cast<int>(seconds)))) {
+		ari_call("DELETE", "channels/" + id);
+		forget_leg(id);
+		return std::string();
+	}
+	if (c.state != "Up")
+		ringing = ari_call("POST", "channels/" + c.id + "/ring");
+	s64 end = now_us() + static_cast<s64>(seconds * 1e6);
+	while (!l->up && !l->gone && !c.hungup && now_us() < end)
+		usleep(10000);
+	if (ringing && !c.hungup)
+		ari_call("DELETE", "channels/" + c.id + "/ring");
+	if (l->up && !l->gone && !c.hungup)
+		return id;
+	*status = c.hungup ? "CANCEL" : l->gone ? gw_dial_status(l->cause) :
+		"NOANSWER";
+	ext_end(id);
+	return std::string();
+}
+
+/* we ask side s for T.38 (our SIP leg's re-INVITE, which Asterisk takes
+   to the leg's end) */
+void gw_ask(GwSide &s)
+{
+	if (!sip.ask_t38(s.line.leg)) {
+		s.refused = true;
+		return;
+	}
+	s.asked = true;
+	s.asked_at = now_us();
+	if (verbose >= 1)
+		say("%s: dmodem fax gateway: T.38 asked of the %s",
+		    s.call->name.c_str(), s.who);
+}
+
+/* Stasis(app,faxgateway,dialstring[,seconds[,options]]): dialstring
+   called (seconds for the answer, default 60) and the caller answered;
+   each leg's line a SIP leg of ours; the audio through, each side heard
+   for a fax; once a leg is on T.38 (its end asked, or we asked it when
+   a fax was heard: the other leg first) the gateway between the two,
+   until a leg hangs up.  Options: n never ask for T.38, d the gateway's
+   steps in the log.  DMODEMFAXGW* as DModemFaxGateway sets them */
+void run_gateway(Call &c)
+{
+	struct dmbridge_fax fs;
+	struct dmodem_faxgw_status st = {}, last = {};
+	struct dmodem_faxgw *gw = nullptr;
+	GwSide side[2];
+	T38Peer peer = { -1, {} };
+	Call b;
+	u8 in[MAX_SAMPLES], out[MAX_SAMPLES];
+	const char *status = "AUDIO", *t38_who = "no";
+	double secs = c.ident.empty() ? 60 : atof(c.ident.c_str());
+	bool no_ask = false, debug = false, any_t38 = false;
+	int t38 = -1;
+	s64 audio_at = 0;
+
+	for (char ch : c.fax_options) {
+		if (ch == 'n')
+			no_ask = true;
+		else if (ch == 'd')
+			debug = true;
+		else {
+			say("WARNING %s: faxgateway: bad options '%s'",
+			    c.name.c_str(), c.fax_options.c_str());
+			gw_variables(c, "CHANUNAVAIL", st, "no");
+			return;
+		}
+	}
+	if (c.file.empty() || !use_sip) {
+		say("WARNING %s: faxgateway needs %s", c.name.c_str(),
+		    c.file.empty() ? "a dial string" :
+		    "t38 = yes (the SIP legs)");
+		gw_variables(c, "CHANUNAVAIL", st, "no");
+		return;
+	}
+	if (secs <= 0)
+		secs = 60;
+	fax_read_settings(c);
+	general_fax(&fs);
+	fax_channel_settings(c, &fs);
+
+	b.id = gw_dial(c, c.file, secs, &status);
+	if (b.id.empty()) {
+		if (!c.hungup)
+			gw_variables(c, status, st, "no");
+		return;
+	}
+	b.name = c.file;
+	b.state = "Up";
+	side[0].call = &c;
+	side[0].who = "caller";
+	side[1].call = &b;
+	side[1].who = "called";
+	side[0].law = call_law(c, DMODEM_LAW_UNKNOWN);
+	side[1].law = call_law(b, DMODEM_LAW_UNKNOWN);
+	if (!open_line(c, side[0].law, side[0].line, fs.t38) ||
+	    !open_line(b, side[1].law, side[1].line, fs.t38, false)) {
+		for (GwSide &s : side)
+			close_line(s.line);
+		ext_end(b.id);
+		if (!c.hungup)
+			gw_variables(c, "CHANUNAVAIL", st, "no");
+		return;
+	}
+	for (GwSide &s : side) {
+		s.cng = dmodem_faxdetect_create(s.law);
+		s.ear = gw_ear(s.law);
+		s.rx_at = now_us();
+	}
+	if (verbose >= 1)
+		say("%s: dmodem fax gateway: %s answered, the audio through",
+		    c.name.c_str(), c.file.c_str());
+
+	std::shared_ptr<Leg> bl;
+	{
+		std::lock_guard<std::mutex> lk(calls_lock);
+		bl = legs[b.id];
+	}
+	for (;;) {
+		struct pollfd pf[3];
+		int npf = 0, k;
+		ari::SipLeg sl[2] = { sip.get(side[0].line.leg),
+				      sip.get(side[1].line.leg) };
+
+		if (c.hungup || bl->gone || sl[0].gone || sl[1].gone) {
+			if (verbose >= 1)
+				say("%s: dmodem fax gateway: the %s hung up",
+				    c.name.c_str(),
+				    c.hungup || sl[0].gone ? "caller" : "called");
+			break;
+		}
+		/* a leg on T.38, or off it again */
+		for (k = 0; k < 2; k++) {
+			GwSide &s = side[k], &o = side[1 - k];
+			if (t38 < 0 && sl[k].t38 == ari::T38_ON) {
+				struct dmodem_faxgw_config g = {};
+				const ari::T38Params &p = sl[k].t38_peer;
+				g.law = o.law;
+				g.t38_version = p.version;
+				g.t38_ec = p.redundancy ?
+					DMODEM_T38_EC_REDUNDANCY :
+					DMODEM_T38_EC_NONE;
+				g.t38_max_datagram = p.max_datagram;
+				g.t38_send = t38_send;
+				g.t38_ctx = &peer;
+				g.no_ecm = !fs.ecm;
+				g.max_bps = fs.max_bps < 14400 ? fs.max_bps : 0;
+				peer.fd = s.line.udptl;
+				peer.to = {};
+				peer.to.sin_family = AF_INET;
+				peer.to.sin_port = htons(static_cast<u16>(p.port));
+				inet_pton(AF_INET, p.addr.c_str(),
+					  &peer.to.sin_addr);
+				gw = dmodem_faxgw_create(&g);
+				if (!gw) {
+					say("WARNING %s: dmodem fax gateway: no "
+					    "memory", c.name.c_str());
+					break;
+				}
+				/* the other leg stays on audio */
+				sip.accept_t38(o.line.leg, false);
+				t38 = k;
+				any_t38 = true;
+				t38_who = s.who;
+				side[0].asked = side[1].asked = false;
+				side[0].free_ears();
+				side[1].free_ears();
+				audio_at = now_us();
+				gw_variables(c, "FAILED", last, t38_who);
+				if (verbose >= 1)
+					say("%s: dmodem fax gateway: T.38 on the "
+					    "%s (version %d, %s:%" PRId32 "), the "
+					    "%s on audio", c.name.c_str(), s.who,
+					    p.version, p.addr.c_str(), p.port,
+					    o.who);
+			} else if (t38 == k && sl[k].t38 != ari::T38_ON) {
+				/* back on audio: the audio through again */
+				dmodem_faxgw_status(gw, &st);
+				last = st;
+				dmodem_faxgw_destroy(gw);
+				gw = nullptr;
+				t38 = -1;
+				sip.accept_t38(o.line.leg, fs.t38);
+				if (verbose >= 1)
+					say("%s: dmodem fax gateway: the %s is "
+					    "off T.38", c.name.c_str(), s.who);
+			}
+			if (s.asked && (sl[k].t38 == ari::T38_REFUSED ||
+					now_us() - s.asked_at >
+					fs.t38_timeout * 1000LL)) {
+				s.asked = false;
+				s.refused = sl[k].t38 != ari::T38_ON;
+			}
+		}
+
+		for (k = 0; k < 2; k++)
+			pf[npf++] = { side[k].line.rtp.fd, POLLIN, 0 };
+		if (t38 >= 0)
+			pf[npf++] = { side[t38].line.udptl, POLLIN, 0 };
+		poll(pf, npf, 20);
+		if (t38 >= 0) {
+			unsigned char pkt[2048];
+			ssize_t n;
+			while ((n = recv(side[t38].line.udptl, pkt, sizeof(pkt),
+					 MSG_DONTWAIT)) > 0)
+				dmodem_faxgw_t38_rx(gw, pkt,
+						    static_cast<s32>(n));
+		}
+		for (k = 0; k < 2; k++) {
+			GwSide &s = side[k], &o = side[1 - k];
+			s16 n;
+			/* (a packet each time: their clock is the calls') */
+			while ((n = s.line.rtp.recv(in, MAX_SAMPLES, 0)) > 0) {
+				s.rx_at = now_us();
+				if (t38 < 0) {
+					gw_listen(s, in, n);
+					o.line.rtp.send(in, n);
+				} else if (t38 == 1 - k) {
+					dmodem_faxgw_process_g711(gw, in, out, n);
+					s.line.rtp.send(out, n);
+					audio_at = now_us();
+				}
+			}
+			/* nothing from this leg for a while: silence on
+			   through (nothing paces our two legs but the
+			   packets) */
+			if (t38 < 0 && now_us() - s.rx_at > IDLE_MS * 1000LL) {
+				memset(in, s.law == DMODEM_LAW_ALAW ? 0xd5 : 0xff,
+				       160);
+				o.line.rtp.send(in, 160);
+				s.rx_at = now_us();
+			}
+		}
+		/* the gateway's time with no audio coming: silence in */
+		if (gw && now_us() - audio_at > 60000) {
+			GwSide &a = side[1 - t38];
+			memset(in, a.law == DMODEM_LAW_ALAW ? 0xd5 : 0xff, 160);
+			dmodem_faxgw_process_g711(gw, in, out, 160);
+			a.line.rtp.send(out, 160);
+			audio_at = now_us();
+		}
+		if (gw) {
+			dmodem_faxgw_status(gw, &st);
+			if (st.pages != last.pages || st.bps != last.bps ||
+			    st.done != last.done ||
+			    strcmp(st.t38_ident, last.t38_ident) ||
+			    strcmp(st.audio_ident, last.audio_ident)) {
+				if (debug)
+					say("%s: dmodem fax gateway: %d pages, %"
+					    PRId32 " bit/s%s%s", c.name.c_str(),
+					    st.pages, st.bps,
+					    st.ecm ? " (ECM)" : "",
+					    st.done ? ", DCN" : "");
+				/* the variables as they are now: the legs
+				   may hang up as soon as the fax ends */
+				gw_variables(c, st.pages > 0 ? "SUCCESS" :
+					     "FAILED", st, t38_who);
+			}
+			last = st;
+		}
+		/* a fax heard and no T.38: ask the other leg, else this one */
+		if (t38 < 0 && !no_ask && fs.t38 && !side[0].asked &&
+		    !side[1].asked) {
+			for (k = 0; k < 2; k++) {
+				GwSide &o = side[1 - k];
+				if (!side[k].heard)
+					continue;
+				if (!o.refused)
+					gw_ask(o);
+				else if (!side[k].refused)
+					gw_ask(side[k]);
+				break;
+			}
+		}
+	}
+
+	if (gw) {
+		dmodem_faxgw_status(gw, &st);
+		dmodem_faxgw_destroy(gw);
+	} else {
+		st = last;
+	}
+	for (GwSide &s : side)
+		close_line(s.line);
+	ext_end(b.id);
+	if (any_t38)
+		status = st.pages > 0 ? "SUCCESS" : "FAILED";
+	if (verbose >= 1)
+		say("%s: dmodem fax gateway: %s, %d pages at %" PRId32
+		    " bit/s%s, T.38 on the %s, audio fax '%s', T.38 fax '%s'",
+		    c.name.c_str(), status, st.pages, st.bps,
+		    st.ecm ? " (ECM)" : "", t38_who, st.audio_ident,
+		    st.t38_ident);
+	if (!c.hungup)
+		gw_variables(c, status, st, t38_who);
+}
+
 /* a call's thread: what it is for on its line (the modem, or a fax to
    send or receive), the line taken down, and the call back to the
    dialplan (if it is still there) */
@@ -1703,6 +2129,14 @@ void run_call(std::shared_ptr<Call> c)
 	Line line;
 	bool up = false;
 
+	if (c->kind == FAXGATEWAY) {
+		run_gateway(*c);
+		if (!c->hungup)
+			ari_call("POST", "channels/" + c->id + "/continue");
+		std::lock_guard<std::mutex> lk(calls_lock);
+		calls.erase(c->id);
+		return;
+	}
 	if (c->kind == FAXDETECT) {
 		bool jumped = run_detect(*c);
 		if (!c->hungup && !jumped)
@@ -1805,6 +2239,13 @@ void event(const ari::Json &e)
 			c->file = e["args"][1].str();
 			c->ident = e["args"][2].str();
 			c->fax_options = e["args"][3].str();
+		} else if (what == "faxgateway") {
+			/* (the dial string in file, the seconds in ident,
+			   options in fax_options) */
+			c->kind = FAXGATEWAY;
+			c->file = e["args"][1].str();
+			c->ident = e["args"][2].str();
+			c->fax_options = e["args"][3].str();
 		} else if (what == "faxdetect") {
 			/* (seconds in file, options in fax_options) */
 			c->kind = FAXDETECT;
@@ -1827,8 +2268,11 @@ void event(const ari::Json &e)
 		if (it != calls.end())
 			it->second->hungup = true;
 		auto l = legs.find(id);
-		if (l != legs.end())
+		if (l != legs.end()) {
+			if (!e["cause"].null())
+				l->second->cause = static_cast<int>(e["cause"].n);
 			l->second->gone = true;
+		}
 	}
 	/* a leg of ours answered */
 	if (type == "ChannelStateChange" && ch["state"].str() == "Up") {

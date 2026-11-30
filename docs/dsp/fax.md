@@ -97,6 +97,9 @@ the fax as data packets instead of sound. The built-in fax machine
 and the class 1 fax modem can both use T.38. A call can change to it
 during the call.
 
+D-Modem is also a **T.38 gateway**: it connects a fax machine on the
+sound of one call to T.38 on a different call.
+
 ## Tests
 
 The fax tests do these checks:

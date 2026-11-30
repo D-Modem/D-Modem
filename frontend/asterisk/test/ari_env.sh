@@ -29,6 +29,7 @@ ari_setup() {
 	sed -i -e 's/DModemSendFax(\(.*\))/Stasis(dmodem,sendfax,\1)/' \
 		-e 's/DModemReceiveFax(\(.*\))/Stasis(dmodem,receivefax,\1)/' \
 		-e 's/DModemFaxDetect(\(.*\))/Stasis(dmodem,faxdetect,\1)/' \
+		-e 's/DModemFaxGateway(\(.*\))/Stasis(dmodem,faxgateway,\1)/' \
 		-e 's/DModem(\([a-z]*\),o)/Stasis(dmodem,\1,o)/' \
 		-e 's/DModem(\([a-z]*\))/Stasis(dmodem,\1)/' \
 		-e 's/DMODEMFAXOPT(\([a-z0-9]*\))/DMODEMFAXOPT_\U\1\E/g' \
