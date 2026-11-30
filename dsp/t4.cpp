@@ -105,13 +105,23 @@ static const struct code ext_codes[] = {
 };
 
 /* two dimensional modes (Table 4); the vertical ones by their offset */
-enum { M_PASS = 100, M_HORIZ, M_V0 = 110 };   /* M_V0 + d, d -3..3 */
+enum { M_PASS = 100, M_HORIZ, M_V0 = 110,     /* M_V0 + d, d -3..3 */
+       M_UNC = 120 };                           /* uncompressed mode */
 
 static const struct code mode_codes[] = {
 	{M_PASS, "0001"}, {M_HORIZ, "001"},
 	{M_V0, "1"}, {M_V0 + 1, "011"}, {M_V0 + 2, "000011"},
 	{M_V0 + 3, "0000011"}, {M_V0 - 1, "010"}, {M_V0 - 2, "000010"},
 	{M_V0 - 3, "0000010"},
+	{M_UNC, "0000001111"},          /* the 2-D extension 111 (Table 5) */
+	{-1, nullptr}
+};
+
+/* the entrance to the uncompressed mode on a one dimensional row
+   (Table 5): in the trees of both colours, as a run of this length */
+#define RUN_UNC 30000
+static const struct code unc_1d_code[] = {
+	{RUN_UNC, "000000001111"},
 	{-1, nullptr}
 };
 
@@ -164,8 +174,10 @@ static void trees_build(void)
 	}
 	tree_add(&white_tree, white_codes);
 	tree_add(&white_tree, ext_codes);
+	tree_add(&white_tree, unc_1d_code);
 	tree_add(&black_tree, black_codes);
 	tree_add(&black_tree, ext_codes);
+	tree_add(&black_tree, unc_1d_code);
 	tree_add(&mode_tree, mode_codes);
 }
 
@@ -408,6 +420,175 @@ void T4Page::encode_mh(T4Bits *out, s16 min_bits, s16 align, s16 rtc) const
 
 
 /*
+ *    the MR and MMR encoders
+ */
+
+/* a mode code (Table 4): M_PASS, M_HORIZ or M_V0 + d */
+void T4Bits::put_mode(s16 mode)
+{
+	put_code(code_of(mode_codes, mode));
+}
+
+/* one row two dimensionally (T.4 4.2.1.3): its n changes ch against
+   the nref changes ref of the row above; both end with the width
+   twice, as row_changes() gives them */
+void T4Bits::put_2d(s16 width, const s16 *ref, s16 nref, const s16 *ch, s16 n)
+{
+	s16 a0 = -1, colour = 0, i, j = 0, a1, a2, b1, b2;
+
+	while (a0 < width) {
+		/* a1: the next change on this row right of a0; a2 the one
+		   after it */
+		while (j < n && ch[j] <= a0)
+			j++;
+		a1 = j < n ? ch[j] : width;
+		a2 = j + 1 < n ? ch[j + 1] : width;
+		/* b1: the first change on the row above right of a0 to the
+		   colour opposite a0's; b2 the one after it */
+		for (i = 0; i < nref; i++)
+			if (ref[i] > a0 && (i & 1) == colour)
+				break;
+		b1 = i < nref ? ref[i] : width;
+		b2 = i + 1 < nref ? ref[i + 1] : width;
+		if (b2 < a1) {
+			put_mode(M_PASS);
+			a0 = b2;
+		} else if (a1 - b1 >= -3 && a1 - b1 <= 3) {
+			put_mode(M_V0 + (a1 - b1));
+			a0 = a1;
+			colour ^= 1;
+		} else {
+			s16 x = a0 < 0 ? 0 : a0;
+			put_mode(M_HORIZ);
+			put_run(a1 - x, colour);
+			put_run(a2 - a1, !colour);
+			a0 = a2;
+		}
+	}
+}
+
+/* the bits of another string added at the end */
+void T4Bits::append(const T4Bits *b)
+{
+	for (size_t i = 0; i < b->n; i++)
+		put(static_cast<u16>(t4_bits_get(b, i)), 1);
+}
+
+/* a whole row in the uncompressed mode (T.4 Table 5): the entrance
+   (two_d: the code of a row coded against the row above, else that of
+   a one dimensional row), the pels, the exit with the last white ones
+   (tag bit 0) */
+void T4Bits::put_unc(const unsigned char *row, s16 width, s16 two_d)
+{
+	s16 x, z = 0;
+	put_code(two_d ? "0000001111" : "000000001111");
+	for (x = 0; x < width; x++) {
+		if (!pel(row, x)) {
+			if (++z == 5) {
+				put_code("000001");
+				z = 0;
+			}
+			continue;
+		}
+		put(1, static_cast<s16>(z + 1));        /* z zeros, then 1 */
+		z = 0;
+	}
+	put(1, static_cast<s16>(z + 7));                /* (6 + z) zeros, 1 */
+	put(0, 1);                                      /* the tag */
+}
+
+/* a row in two dimensions, or (unc, if shorter) uncompressed, at the
+   end of out; ch and ref as put_2d() */
+static void put_row_2d(T4Bits *out, const unsigned char *row, s16 width, const s16 *ref, s16 nref,
+		       const s16 *ch, s16 n, s16 unc)
+{
+	T4Bits a, b;
+	if (!unc) {
+		out->put_2d(width, ref, nref, ch, n);
+		return;
+	}
+	a.put_2d(width, ref, nref, ch, n);
+	b.put_unc(row, width, 1);
+	out->append(b.n < a.n ? &b : &a);
+	a.release();
+	b.release();
+}
+
+/* the page in MR (T.4 4.2): after each EOL a tag bit, 1 for a row in
+   MH, 0 for one coded against the row above; one row in MH, then at
+   most k - 1 in two dimensions (k: 2 at standard resolution, 4 at
+   fine).  min_bits, align and rtc as encode_mh() (RTC: six EOL + 1).
+   unc: a row in the uncompressed mode where that is shorter (only if
+   the receiver takes it, DIS bit 26) */
+void T4Page::encode_mr(T4Bits *out, s16 k, s16 min_bits, s16 align, s16 rtc, s16 unc) const
+{
+	s16 stride = T4_STRIDE(width), i;
+	s32 y;
+	std::vector<s16> ch_, ref_;
+
+	if (k < 1 || !alloc_zeroed(ch_, width + 2) || !alloc_zeroed(ref_, width + 2))
+		return;
+	s16 *ch = ch_.data(), *ref = ref_.data(), nref = 0;
+	for (y = 0; y < rows; y++) {
+		size_t start = out->n;
+		const unsigned char *row = bits.data() + static_cast<size_t>(y) * stride;
+		s16 n = row_changes(row, width, ch);
+		s16 one_d = y % k == 0;
+		out->put_eol(align);
+		out->put(one_d, 1);
+		if (one_d) {
+			T4Bits a, b;
+			s16 a0 = 0;
+			for (i = 0; i <= n; i++) {
+				s16 end = i < n ? ch[i] : width;
+				a.put_run(end - a0, i & 1);
+				a0 = end;
+			}
+			if (unc)
+				b.put_unc(row, width, 0);
+			out->append(unc && b.n < a.n ? &b : &a);
+			a.release();
+			b.release();
+		} else {
+			put_row_2d(out, row, width, ref, nref, ch, n, unc);
+		}
+		while (out->n - start < static_cast<size_t>(min_bits))
+			out->put(0, 1);
+		nref = row_changes(row, width, ref);
+	}
+	if (rtc)
+		for (i = 0; i < 6; i++) {
+			out->put_eol(align);
+			out->put(1, 1);
+		}
+}
+
+/* the page in MMR (T.6): each row coded against the row above (a white
+   row above the first), no EOLs, no fill, EOFB (two EOLs) at the end,
+   then zeros to the end of the octet; unc as encode_mr() */
+void T4Page::encode_mmr(T4Bits *out, s16 unc) const
+{
+	s16 stride = T4_STRIDE(width);
+	std::vector<s16> ch_, ref_;
+
+	if (!alloc_zeroed(ch_, width + 2) || !alloc_zeroed(ref_, width + 2))
+		return;
+	s16 *ch = ch_.data(), *ref = ref_.data(), nref = 0;
+	ref[0] = ref[1] = width;
+	for (s32 y = 0; y < rows; y++) {
+		const unsigned char *row = bits.data() + static_cast<size_t>(y) * stride;
+		s16 n = row_changes(row, width, ch);
+		put_row_2d(out, row, width, ref, nref, ch, n, unc);
+		nref = row_changes(row, width, ref);
+	}
+	out->put(1, EOL_BITS);
+	out->put(1, EOL_BITS);
+	while (out->n % 8)
+		out->put(0, 1);
+}
+
+
+/*
  *    decoders
  */
 
@@ -419,6 +600,7 @@ struct T4Reader {
 	s16 bit();
 	s16 code(const struct tree *t);
 	s32 run_length(s16 black);
+	s16 uncompressed(s16 width, s16 *x, s16 *ch, s16 *n);
 	s16 decode_1d(s16 width, s16 *ch);
 	s16 decode_2d(s16 width, const s16 *ref, s16 nref, s16 *ch);
 };
@@ -460,9 +642,59 @@ s32 T4Reader::run_length(s16 black)
 		v = code(t);
 		if (v < 0)
 			return v;
+		if (v == RUN_UNC)
+			return run ? -2 : -3;   /* (not after a make-up code) */
 		run += v;
 	} while (v >= 64);
 	return run;
+}
+
+/* the uncompressed mode (T.4 Table 5) from pel *x: its pels as changes
+   into ch (*n of them, the colour at *x that of their parity), to the
+   exit code.  *x is then after the last pel, and the colour of the next
+   run (the tag bit) is that of the parity of *n.  0, or -1 on an
+   error */
+s16 T4Reader::uncompressed(s16 width, s16 *x, s16 *ch, s16 *n)
+{
+	for (;;) {
+		s16 z = 0, b;
+		while ((b = bit()) == 0)
+			z++;
+		if (b < 0 || z > 10)
+			return -1;
+		/* z white pels, then (z < 5) a black one; 5 zeros and a 1
+		   are 5 white pels; 6 to 10 zeros, a 1 and the tag: the exit
+		   after z - 6 white pels */
+		s16 whites = z <= 5 ? z : z - 6;
+		if (*x + whites > width)
+			return -1;
+		if (whites && (*n & 1)) {
+			if (*n > width)
+				return -1;
+			ch[(*n)++] = *x;
+		}
+		*x += whites;
+		if (z < 5) {
+			if (*x >= width)
+				return -1;
+			if (!(*n & 1)) {
+				if (*n > width)
+					return -1;
+				ch[(*n)++] = *x;
+			}
+			(*x)++;
+		} else if (z > 5) {
+			s16 tag = bit();
+			if (tag < 0)
+				return -1;
+			if (tag != (*n & 1)) {
+				if (*n > width)
+					return -1;
+				ch[(*n)++] = *x;
+			}
+			return 0;
+		}
+	}
 }
 
 /* one MH row into ch; the number of changes, -1 on an error */
@@ -472,6 +704,14 @@ s16 T4Reader::decode_1d(s16 width, s16 *ch)
 	s16 n = 0, black = 0;
 	while (x < width) {
 		run = run_length(black);
+		if (run == -3) {
+			s16 xx = static_cast<s16>(x);
+			if (uncompressed(width, &xx, ch, &n) < 0)
+				return -1;
+			x = xx;
+			black = n & 1;
+			continue;
+		}
 		if (run < 0)
 			return -1;
 		x += run;
@@ -506,6 +746,17 @@ s16 T4Reader::decode_2d(s16 width, const s16 *ref, s16 nref, s16 *ch)
 		mode = code(&mode_tree);
 		if (mode < 0)
 			return -1;
+		if (mode == M_UNC) {
+			s16 x = a0 < 0 ? 0 : a0;
+			if (uncompressed(width, &x, ch, &n) < 0)
+				return -1;
+			a0 = x;
+			colour = n & 1;
+			/* (at the right edge: the row ends) */
+			if (a0 >= width)
+				break;
+			continue;
+		}
 		if (mode == M_PASS) {
 			if (b2 >= width)
 				return -1;
@@ -535,6 +786,119 @@ s16 T4Reader::decode_2d(s16 width, const s16 *ref, s16 nref, s16 *ch)
 		n--;
 	ch[n] = ch[n + 1] = width;
 	return n;
+}
+
+
+/*
+ *    MMR rows without a page (T.88 6.2.6)
+ */
+
+/* the largest width that the changing element arrays (s16) can hold */
+#define MMR_MAX_WIDTH   32000
+
+/* decode MMR rows into packed bits; see t4.h */
+s32 t4_mmr_decode(const unsigned char *data, size_t len, s32 width, s32 rows,
+		  std::vector<unsigned char> *bits, size_t *used)
+{
+	std::vector<s16> ch_, ref_;
+	s16 n, nref, w = (s16)width;
+	s32 y;
+	size_t stride = T4_STRIDE(width);
+	T4Reader rd = { data, 0, len * 8, 1 };
+
+	if (used)
+		*used = 0;
+	if (width < 1 || width > MMR_MAX_WIDTH || rows < 0)
+		return -1;
+	std::call_once(trees_once, trees_build);
+	if (!alloc_zeroed(*bits, stride * (size_t)rows) ||
+	    !alloc_zeroed(ch_, w + 4) || !alloc_zeroed(ref_, w + 4))
+		return -1;
+	ref_[0] = ref_[1] = w;          /* white above the first row */
+	nref = 0;
+	for (y = 0; y < rows; y++) {
+		unsigned char *row = bits->data() + stride * y;
+		n = rd.decode_2d(w, ref_.data(), nref, ch_.data());
+		if (n < 0)
+			break;
+		row_from_changes(row, w, ch_.data(), n);
+		memcpy(ref_.data(), ch_.data(), sizeof(s16) * (n + 2));
+		nref = n;
+	}
+	/* an EOFB (two EOLs) after the rows */
+	if (y == rows && rd.pos + 24 <= rd.end) {
+		size_t at = rd.pos;
+		s16 k, eofb = 1;
+		for (k = 0; k < 24; k++)
+			if (rd.bit() != (k == 11 || k == 23))
+				eofb = 0;
+		if (!eofb)
+			rd.pos = at;
+	}
+	if (used)
+		*used = (rd.pos + 7) / 8;
+	return y;
+}
+
+/* encode MMR rows from packed bits; see t4.h */
+void t4_mmr_encode(const unsigned char *bits, s32 width, s32 rows, s16 eofb,
+		   std::vector<unsigned char> *out)
+{
+	std::vector<s16> cur_, ref_;
+	s16 w = (s16)width, ncur, nref, i;
+	s32 y;
+	size_t stride = T4_STRIDE(width);
+	T4Bits b;
+
+	out->clear();
+	if (width < 1 || width > MMR_MAX_WIDTH || rows < 0)
+		return;
+	std::call_once(trees_once, trees_build);
+	if (!alloc_zeroed(cur_, w + 4) || !alloc_zeroed(ref_, w + 4))
+		return;
+	s16 *cur = cur_.data(), *ref = ref_.data();
+	ref[0] = ref[1] = w;
+	nref = 0;
+	for (y = 0; y < rows; y++) {
+		s16 a0 = -1, colour = 0, j = 0;
+		ncur = row_changes(bits + stride * y, w, cur);
+		while (a0 < w) {
+			s16 a1, a2, b1, b2;
+			/* a1: the next change on this row right of a0 */
+			while (j < ncur && cur[j] <= a0)
+				j++;
+			a1 = j < ncur ? cur[j] : w;
+			a2 = j + 1 < ncur ? cur[j + 1] : w;
+			/* b1, b2: as the decoder finds them */
+			for (i = 0; i < nref; i++)
+				if (ref[i] > a0 && (i & 1) == colour)
+					break;
+			b1 = i < nref ? ref[i] : w;
+			b2 = i + 1 < nref ? ref[i + 1] : w;
+			if (b2 < a1) {
+				b.put_code(code_of(mode_codes, M_PASS));
+				a0 = b2;
+			} else if (a1 - b1 >= -3 && a1 - b1 <= 3) {
+				b.put_code(code_of(mode_codes, M_V0 + (a1 - b1)));
+				a0 = a1;
+				colour ^= 1;
+			} else {
+				s16 x = a0 < 0 ? 0 : a0;
+				b.put_code(code_of(mode_codes, M_HORIZ));
+				b.put_run(a1 - x, colour);
+				b.put_run(a2 - a1, !colour);
+				a0 = a2;
+			}
+		}
+		memcpy(ref, cur, sizeof(s16) * (ncur + 2));
+		nref = ncur;
+	}
+	if (eofb) {
+		b.put(1, 12);
+		b.put(1, 12);
+	}
+	out->assign(b.buf.begin(), b.buf.begin() + (b.n + 7) / 8);
+	b.release();
 }
 
 
@@ -611,6 +975,7 @@ s16 T4Rx::bit(s16 bit)
 {
 	if (done)
 		return 1;
+	since_eol++;
 	if (tag_pending) {
 		/* MR: after the EOL, 1 for a one dimensional row */
 		tag_pending = 0;
@@ -636,6 +1001,7 @@ s16 T4Rx::bit(s16 bit)
 		line.n = 0;
 		started = 1;
 		zeros = 0;
+		since_eol = 0;
 		if (mr)
 			tag_pending = 1;
 		if (eols >= 6) {             /* RTC */

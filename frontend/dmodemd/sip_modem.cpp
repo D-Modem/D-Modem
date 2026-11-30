@@ -24,12 +24,12 @@
 
 #include "dm_types.h"
 #include "portable.h"
-#ifndef _WIN32
+#include "sip_modem.h"
+#ifdef DMODEMD_HAVE_PTY
 #include "pty.h"
 #endif
 #include "run_loop.h"
 #include "sip.h"
-#include "sip_modem.h"
 
 #define ERR(fmt, ...) dcore::log_printf(0, "error: " fmt, ##__VA_ARGS__)
 #define DBG(fmt, ...) dcore::log_printf(1, "dmodemd: " fmt, ##__VA_ARGS__)
@@ -49,7 +49,8 @@ const size_t CONTROL_MAX = 255;
 
 /* T.38: the far end's datagrams if it says nothing of them, and the
    least we take; the octets of a datagram an IFP packet's own headers
-   need; the IFP packets each one repeats (redundancy); the longest
+   need; the IFP packets each one repeats (redundancy), or that each FEC
+   message covers; the longest
    datagram we read; the loop's longest wait while on T.38 (ms), and
    the most of its clock made up after a pause (samples) */
 const s16 T38_DATAGRAM = 400;
@@ -58,6 +59,8 @@ const s16 T38_IFP_HEADERS = 16;
 const s16 T38_DEPTH = 3;
 const s16 T38_RX_MAX = 2048;
 const s32 T38_WAIT_MS = 20;
+/* TCP: the most octets of TPKT that wait for the connection */
+const size_t T38_TCP_QUEUE_MAX = 65536;
 const u64 T38_CATCH_UP = RATE;
 
 } // namespace
@@ -127,21 +130,30 @@ public:
 	   -1 if the answer can't be written */
 	s16 audio(dcore::Modem &m);
 
-	/* the call's UDPTL socket while on T.38, -1 if none */
+	/* the call's T.38 socket while on T.38 (UDPTL, RTP, or TCP: the
+	   listening or the connected socket), -1 if none */
 	int t38_fd() const { return t38_; }
 	/* the call went over to T.38: the modem's fax engine on it */
 	void t38_begin(dcore::Modem &m);
 	/* off T.38: its socket closed */
 	void t38_end();
-	/* the UDPTL socket is readable: its IFP packets to the modem */
+	/* the T.38 socket is readable: its IFP packets to the modem (TCP:
+	   the far end's connection taken first, if it listens) */
 	void t38_receive(dcore::Modem &m);
-	/* the fax engine's time on T.38: the samples due by the clock */
+	/* the fax engine's time on T.38: the samples due by the clock.
+	   TCP: the connection finished, and the octets that wait sent */
 	void t38_clock(dcore::Modem &m);
 
 private:
-	/* an IFP packet out of UDPTL (UdptlRx::packet()'s callback) */
+	/* an IFP packet out of UDPTL, RTP or TPKT (their callback) */
 	static void ifp_in(void *ctx, const unsigned char *ifp, s16 len,
 			   u16 seq);
+	/* TCP: the connection made (if it is not yet), the octets of out_
+	   sent as far as the socket takes them; false if the connection
+	   failed or closed (the call dropped) */
+	bool tcp_flush(dcore::Modem &m);
+	/* TCP: the connection failed or closed (why): the call dropped */
+	void tcp_down(dcore::Modem &m, const char *why);
 
 	Dte &dte_;
 	int audio_ = -1;
@@ -161,6 +173,16 @@ private:
 	s32 datagram_ = T38_DATAGRAM;
 	dsp::UdptlTx tx_ = {};
 	dsp::UdptlRx rx_ = {};
+	/* the transport (sip::T38's UDPTL, RTP or TCP); RTP each way;
+	   TCP: TPKT received, the far end not connected yet (we listen),
+	   our connection not made yet, the TPKT octets that wait */
+	s16 transport_ = sip::T38::UDPTL;
+	dsp::RtpT38Tx rtp_tx_ = {};
+	dsp::RtpT38Rx rtp_rx_ = {};
+	dsp::TpktRx tpkt_ = {};
+	bool listening_ = false;
+	bool connecting_ = false;
+	std::string out_;
 	u64 t38_start_ = 0;
 	u64 t38_samples_ = 0;
 	/* the modem t38_receive() gives the packets to */
@@ -303,43 +325,108 @@ void SipLine::t38_begin(dcore::Modem &m)
 	}
 	t38_end();
 	t38_ = t.fd;
+	transport_ = t.transport;
 #ifdef _WIN32
 	/* (no MSG_DONTWAIT) */
 	dmd::set_nonblocking(t38_);
+#else
+	if (transport_ == sip::T38::TCP)
+		dmd::set_nonblocking(t38_);
 #endif
+	listening_ = transport_ == sip::T38::TCP && t.listening;
+	connecting_ = transport_ == sip::T38::TCP && !t.listening;
+	out_.clear();
+	tpkt_.init();
+	/* (an SSRC of the call's own) */
+	rtp_tx_.init(t.rtp_tx_pt, static_cast<u32>(dcore::monotonic_ms() *
+						   2654435761u));
+	rtp_rx_.init(t.rtp_rx_pt);
 	peer_ = t.peer;
 	peer_len_ = t.peer_len;
 	version_ = t.version;
 	datagram_ = t.max_datagram > 0 ? t.max_datagram : T38_DATAGRAM;
 	if (datagram_ < T38_DATAGRAM_MIN)
 		datagram_ = T38_DATAGRAM_MIN;
-	tx_.init(t.redundancy ? dsp::T38_EC_REDUNDANCY : dsp::T38_EC_NONE,
+	tx_.init(t.fec ? dsp::T38_EC_FEC :
+		 t.redundancy ? dsp::T38_EC_REDUNDANCY : dsp::T38_EC_NONE,
 		 T38_DEPTH);
 	rx_.init();
 	t38_start_ = dcore::monotonic_ms();
 	t38_samples_ = 0;
-	if (m.t38_start(datagram_ - T38_IFP_HEADERS) < 0) {
+	if (m.t38_start(datagram_ - T38_IFP_HEADERS -
+			(transport_ == sip::T38::RTP ? RTP_HEADER : 0)) < 0) {
 		ERR("T.38: the modem's fax can't go over to it\n");
 		t38_end();
 		return;
 	}
-	DBG("T.38 on: version %d, datagrams of %" PRId32 " octets, %s\n",
-	    version_, datagram_, t.redundancy ? "redundancy" : "no redundancy");
+	if (transport_ == sip::T38::TCP)
+		DBG("T.38 on: version %d, TCP (TPKT), %s\n", version_,
+		    listening_ ? "the far end connects" : "connecting");
+	else if (transport_ == sip::T38::RTP)
+		DBG("T.38 on: version %d, RTP (payload types %d out, %d "
+		    "in), packets of %" PRId32 " octets\n", version_,
+		    rtp_tx_.pt, rtp_rx_.pt, datagram_);
+	else
+		DBG("T.38 on: version %d, datagrams of %" PRId32
+		    " octets, %s\n", version_, datagram_, t.fec ? "FEC" :
+		    t.redundancy ? "redundancy" : "no redundancy");
 }
 
-/* off T.38: the UDPTL socket closed */
+/* off T.38: the T.38 socket closed */
 void SipLine::t38_end()
 {
 	if (t38_ >= 0) {
 		dmd::fd_close(t38_);
 		t38_ = -1;
 	}
+	out_.clear();
+	listening_ = connecting_ = false;
+}
+
+/* see the class */
+void SipLine::tcp_down(dcore::Modem &m, const char *why)
+{
+	ERR("T.38: TCP %s\n", why);
+	t38_end();
+	m.line_dropped();
+}
+
+/* see the class */
+bool SipLine::tcp_flush(dcore::Modem &m)
+{
+	if (t38_ < 0 || listening_)
+		return t38_ >= 0;
+	if (connecting_) {
+		int st = dmd::connect_state(t38_);
+		if (st < 0) {
+			tcp_down(m, "connection refused or failed");
+			return false;
+		}
+		if (st == 0)
+			return true;
+		connecting_ = false;
+		DBG("T.38: TCP connected\n");
+	}
+	while (!out_.empty()) {
+		int n = dmd::fd_write(t38_, out_.data(),
+				      static_cast<int>(out_.size()));
+		if (n > 0) {
+			out_.erase(0, static_cast<size_t>(n));
+			continue;
+		}
+		if (n < 0 && (errno == EAGAIN || errno == EINTR ||
+			      errno == EWOULDBLOCK))
+			break;
+		tcp_down(m, "connection closed");
+		return false;
+	}
+	return true;
 }
 
 /* an IFP packet of the fax engine's: encoded for the version agreed,
    in a UDPTL datagram to the far end (one that can't be made is
    dropped) */
-void SipLine::t38_send(dcore::Modem &, const void *ifp)
+void SipLine::t38_send(dcore::Modem &m, const void *ifp)
 {
 	unsigned char pkt[UDPTL_IFP_MAX], dgram[2 * UDPTL_IFP_MAX];
 	s16 n, len, max;
@@ -350,6 +437,32 @@ void SipLine::t38_send(dcore::Modem &, const void *ifp)
 				version_, pkt, sizeof(pkt));
 	if (n < 0)
 		return;
+	if (transport_ == sip::T38::TCP) {
+		/* (the octets wait while the connection is not up; a far
+		   end that takes none for long has them dropped) */
+		s32 k = dsp::t38_tpkt_encode(pkt, n, dgram, sizeof(dgram));
+		if (k <= 0)
+			return;
+		if (out_.size() < T38_TCP_QUEUE_MAX)
+			out_.append(reinterpret_cast<const char *>(dgram),
+				    static_cast<size_t>(k));
+		tcp_flush(m);
+		return;
+	}
+	if (transport_ == sip::T38::RTP) {
+		s32 k;
+		/* (the timestamp: the fax engine's time, 8000 Hz) */
+		rtp_tx_.ts = static_cast<u32>(t38_samples_);
+		k = rtp_tx_.packet(pkt, n, dgram, sizeof(dgram));
+		if (k <= 0)
+			return;
+		if (sendto(t38_, reinterpret_cast<const char *>(dgram),
+			   static_cast<int>(k), 0,
+			   reinterpret_cast<const struct sockaddr *>(&peer_),
+			   peer_len_) < 0)
+			DBG("T.38 send: %s\n", strerror(errno));
+		return;
+	}
 	max = datagram_ < static_cast<s32>(sizeof(dgram)) ?
 		      static_cast<s16>(datagram_) :
 		      static_cast<s16>(sizeof(dgram));
@@ -378,18 +491,50 @@ void SipLine::ifp_in(void *ctx, const unsigned char *ifp, s16 len,
 		line->rx_modem_->t38_rx(&p);
 }
 
-/* every datagram waiting, until the socket is closed meanwhile */
+/* every datagram waiting (TCP: the octets of the stream), until the
+   socket is closed meanwhile */
 void SipLine::t38_receive(dcore::Modem &m)
 {
 	unsigned char buf[T38_RX_MAX];
 
 	rx_modem_ = &m;
+	if (transport_ == sip::T38::TCP) {
+		if (listening_) {
+			int s = dmd::accept_nonblocking(t38_);
+			if (s < 0)
+				return;
+			dmd::fd_close(t38_);
+			t38_ = s;
+			listening_ = false;
+			DBG("T.38: TCP connection of the far end taken\n");
+		}
+		if (!tcp_flush(m) || connecting_)
+			return;
+		while (t38_ >= 0) {
+			int n = dmd::fd_read(t38_, buf, sizeof(buf));
+			if (n < 0 && (errno == EAGAIN || errno == EINTR ||
+				      errno == EWOULDBLOCK))
+				break;
+			if (n <= 0) {
+				tcp_down(m, "connection closed by the far end");
+				return;
+			}
+			if (tpkt_.data(buf, n, ifp_in, this) < 0) {
+				tcp_down(m, "stream is not TPKT");
+				return;
+			}
+		}
+		return;
+	}
 	while (t38_ >= 0) {
 		ssize_t n = recv(t38_, reinterpret_cast<char *>(buf),
 				 sizeof(buf), MSG_DONTWAIT);
 		if (n < 0)
 			break;
-		rx_.packet(buf, static_cast<int>(n), ifp_in, this);
+		if (transport_ == sip::T38::RTP)
+			rtp_rx_.packet(buf, static_cast<s32>(n), ifp_in, this);
+		else
+			rx_.packet(buf, static_cast<int>(n), ifp_in, this);
 	}
 }
 
@@ -403,6 +548,8 @@ void SipLine::t38_clock(dcore::Modem &m)
 	u64 due;
 
 	if (t38_ < 0)
+		return;
+	if (transport_ == sip::T38::TCP && !tcp_flush(m))
 		return;
 	due = (dcore::monotonic_ms() - t38_start_) * (RATE / 1000);
 	if (due - t38_samples_ > T38_CATCH_UP)
@@ -538,7 +685,7 @@ void Control::act(const char *s, dcore::Modem &m, SipLine &line)
  *    the DTEs
  */
 
-#ifndef _WIN32
+#ifdef DMODEMD_HAVE_PTY
 /* see sip_modem.h */
 int PtyDte::fd() const
 {

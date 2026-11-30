@@ -10,8 +10,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <vector>
 
 #include "v8bis.h"
@@ -255,4 +257,49 @@ TEST(V8bis, Messages)
 		rx.run(0);
 	EXPECT_TRUE(rx.msgs.empty());
 	EXPECT_EQ(rx.bad, 1);
+}
+
+/* the K56flex block of a CL and an MS (issue #246): the I and S fields
+   are parsed as trees, so the Par(2) block of the data mode in the S
+   field (`81 c2`, as in the CL of libv90modem and of a Conexant server)
+   is not read as the non-standard field */
+TEST(V8bis, K56flexBlock)
+{
+	/* D-Modem's CL (dsp/v34_k56.h) and SM56's MS: no Par(2) block */
+	const u8 dm_cl[] = { 0x12, 0xc9, 0x80, 0x80, 0x80,
+			     0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0xe1 };
+	const u8 sm56_ms[] = { 0x11, 0xc9, 0x80, 0x80, 0x80,
+			       0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0x21 };
+	EXPECT_EQ(k56flex_block(dm_cl, sizeof(dm_cl), CL), 5);
+	EXPECT_EQ(k56flex_block(sm56_ms, sizeof(sm56_ms), MS), 5);
+	/* libv90modem's CL (modem/v8bismsg.c, versions 1 and 2) and the
+	   real client's MS: a data Par(2) block before the NS field */
+	const u8 lv_cl[] = { 0x12, 0xc9, 0x80, 0x80, 0x81, 0xc2,
+			     0x09, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0x43,
+			     0x46, 0xe0 };
+	const u8 rc_ms[] = { 0x11, 0xc9, 0x80, 0x80, 0x81, 0xc2,
+			     0x09, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x81, 0x02,
+			     0x47, 0x85 };
+	EXPECT_EQ(k56flex_block(lv_cl, sizeof(lv_cl), CL), 6);
+	EXPECT_EQ(lv_cl[6 + 7], 0x43);
+	EXPECT_EQ(k56flex_block(rc_ms, sizeof(rc_ms), MS), 6);
+	/* the incorrect type */
+	EXPECT_EQ(k56flex_block(lv_cl, sizeof(lv_cl), MS), -1);
+	/* the block is not all in the message */
+	EXPECT_EQ(k56flex_block(lv_cl, sizeof(lv_cl) - 1, CL), -1);
+	/* no NS field in the I field's NPar(1) */
+	u8 no_ns[sizeof(lv_cl)];
+	std::copy(std::begin(lv_cl), std::end(lv_cl), no_ns);
+	no_ns[1] = 0x89;
+	EXPECT_EQ(k56flex_block(no_ns, sizeof(no_ns), CL), -1);
+	/* the product's K56flex bit is not set */
+	u8 no_k56[sizeof(lv_cl)];
+	std::copy(std::begin(lv_cl), std::end(lv_cl), no_k56);
+	no_k56[6 + 6] = 0x82;
+	EXPECT_EQ(k56flex_block(no_k56, sizeof(no_k56), CL), -1);
+	/* another vendor's block first, then K56flex's */
+	const u8 two[] = { 0x12, 0xc9, 0x80, 0x80, 0x80,
+			   0x03, 0x00, 0x01, 0x22,
+			   0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0x61 };
+	EXPECT_EQ(k56flex_block(two, sizeof(two), CL), 9);
 }

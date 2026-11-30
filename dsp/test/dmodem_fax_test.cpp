@@ -138,40 +138,51 @@ INSTANTIATE_TEST_SUITE_P(Law, DmodemFax,
 		return std::string(i.param == DMODEM_LAW_ALAW ? "alaw" : "ulaw");
 	});
 
-/* a side's UDPTL packets on their way to the other; every lose'th lost */
+/* a side's UDPTL packets on their way to the other; every lose'th lost;
+   the first one kept */
 struct T38Line {
 	std::vector<std::vector<unsigned char>> pkts;
 	int lose, sent;
+	std::vector<unsigned char> first;
 };
 
 /* a side's packet onto its line, unless it is the lose'th */
 static void t38_send(void *ctx, const unsigned char *pkt, int len)
 {
 	T38Line *l = static_cast<T38Line *>(ctx);
+	if (l->first.empty())
+		l->first.assign(pkt, pkt + len);
 	if (l->lose && ++l->sent % l->lose == 0)
 		return;
 	l->pkts.push_back(std::vector<unsigned char>(pkt, pkt + len));
 }
 
-/* the same document over T.38 through the API, UDPTL with redundancy
-   and every sixth packet lost each way (20 ms ticks, the packets one
-   tick late): both end OK by the DCN, complete before, the pages the
-   same */
-TEST(DmodemFaxT38, SendsTheDocument)
+/* the same document over T.38 through the API, in version, with ec on
+   transport and every lose'th packet lost each way (20 ms ticks, the
+   packets one tick late): both end OK by the DCN, complete before, the
+   pages the same; the first packet the sender sent into *first; v34:
+   both offer V.34 over T.38 (then the pages at 33600 bit/s) */
+static void sends_over_t38(int version, enum dmodem_t38_ec ec,
+			   enum dmodem_t38_transport transport, int lose,
+			   std::vector<unsigned char> *first, int v34 = 0)
 {
 	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
 	struct dmodem_fax_config fc = {};
 	struct dmodem_fax *sender, *receiver;
 	struct dmodem_fax_status ss = {}, rs = {};
-	T38Line ab = { {}, 6, 0 }, ba = { {}, 6, 0 };
+	T38Line ab = { {}, lose, 0, {} }, ba = { {}, lose, 0, {} };
 	int n, s_complete = -1;
 
 	ASSERT_TRUE(write_test_doc(in, true));
 	dmodem_init();
 	fc.law = DMODEM_LAW_ULAW;
 	fc.t38 = 1;
-	fc.t38_version = 0;
-	fc.t38_ec = DMODEM_T38_EC_REDUNDANCY;
+	fc.t38_version = version;
+	fc.t38_ec = ec;
+	fc.t38_transport = transport;
+	fc.t38_rtp_pt = 98;
+	fc.t38_rtp_ssrc = 0xcafe;
+	fc.t38_v34 = v34;
 	fc.t38_max_datagram = 400;
 	fc.t38_send = t38_send;
 	fc.dir = DMODEM_FAX_SEND;
@@ -212,10 +223,62 @@ TEST(DmodemFaxT38, SendsTheDocument)
 	EXPECT_GE(s_complete, 0);
 	EXPECT_EQ(ss.pages, 2);
 	EXPECT_TRUE(ss.ecm);
+	EXPECT_EQ(ss.bps, v34 ? 33600 : 14400);
 	EXPECT_STREQ(ss.remote_ident, "+1 555 0199");
 	dmodem_fax_destroy(sender);
 	dmodem_fax_destroy(receiver);
 	EXPECT_TRUE(same_pages(in, out));
+	*first = ab.first;
+}
+
+/* UDPTL with redundancy, every sixth packet lost */
+TEST(DmodemFaxT38, SendsTheDocument)
+{
+	std::vector<unsigned char> first;
+	sends_over_t38(0, DMODEM_T38_EC_REDUNDANCY, DMODEM_T38_UDPTL, 6,
+		       &first);
+}
+
+/* UDPTL with FEC (T38FaxUdpEC t38UDPFEC), every sixth packet lost: the
+   first packet's FEC has no packets before it */
+TEST(DmodemFaxT38, Fec)
+{
+	std::vector<unsigned char> first;
+	sends_over_t38(2, DMODEM_T38_EC_FEC, DMODEM_T38_UDPTL, 6, &first);
+	ASSERT_GE(first.size(), 4u);
+	EXPECT_EQ(std::vector<unsigned char>(first.end() - 4, first.end()),
+		  std::vector<unsigned char>({ 0x80, 0x01, 0x00, 0x00 }));
+}
+
+/* RTP (9.2), none lost: the packets of RTP, payload type 98 */
+TEST(DmodemFaxT38, Rtp)
+{
+	std::vector<unsigned char> first;
+	sends_over_t38(2, DMODEM_T38_EC_NONE, DMODEM_T38_RTP, 0, &first);
+	ASSERT_GE(first.size(), 13u);
+	EXPECT_EQ(first[0], 0x80);
+	EXPECT_EQ(first[1], 98);
+	EXPECT_EQ(first[11], 0xfe);
+}
+
+/* TPKT on TCP (7.1.3), none lost: each packet after its TPKT header */
+TEST(DmodemFaxT38, Tpkt)
+{
+	std::vector<unsigned char> first;
+	sends_over_t38(3, DMODEM_T38_EC_NONE, DMODEM_T38_TPKT, 0, &first);
+	ASSERT_GE(first.size(), 5u);
+	EXPECT_EQ(first[0], 3);
+	EXPECT_EQ(first[1], 0);
+	EXPECT_EQ((size_t)(first[2] << 8 | first[3]), first.size());
+}
+
+/* V.34 half-duplex over T.38 (T38FaxVersion 3), every sixth packet
+   lost (the redundancy has them) */
+TEST(DmodemFaxT38, V34)
+{
+	std::vector<unsigned char> first;
+	sends_over_t38(3, DMODEM_T38_EC_REDUNDANCY, DMODEM_T38_UDPTL, 6,
+		       &first, 1);
 }
 
 /* the same with IFP packets (t38_ifp: the UDPTL a program's own), the
@@ -284,10 +347,7 @@ TEST(DmodemFaxT38, IfpPackets)
 	EXPECT_TRUE(same_pages(in, out));
 }
 
-/* a fax machine on audio (G.711) through the API's gateway to a fax
-   machine over T.38, each way; UDPTL with redundancy and every sixth
-   packet lost each way, then IFP packets of 72 octets at most: both
-   end OK, the gateway saw the two pages, the pages the same */
+/* a gateway call: who sends, and IFP packets or UDPTL */
 struct GwCall {
 	bool audio_sends;
 	bool ifp;
@@ -295,6 +355,10 @@ struct GwCall {
 
 class DmodemFaxGateway : public testing::TestWithParam<GwCall> {};
 
+/* a fax machine on audio (G.711) through the API's gateway to a fax
+   machine over T.38, each way; UDPTL with redundancy and every sixth
+   packet lost each way, then IFP packets of 72 octets at most: both
+   end OK, the gateway saw the two pages, the pages the same */
 TEST_P(DmodemFaxGateway, SendsTheDocument)
 {
 	const GwCall &gc = GetParam();

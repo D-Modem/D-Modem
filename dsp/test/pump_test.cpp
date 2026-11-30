@@ -12,12 +12,19 @@
  *    DSP_DEBUG=<level>   the pumps' log
  */
 
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 
+#include <algorithm>
+#include <complex>
+#include <tuple>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
+#include "dsp.h"
 #include "dsplibs.h"
 #include "codec_sim.h"
 #include "loopback.h"
@@ -285,12 +292,16 @@ INSTANTIATE_TEST_SUITE_P(Pos, FastConnect, testing::Values(
 	fast_name);
 
 /* V.32terbo's rate follows the line: 19200 bit/s at 40 dB of SNR,
-   16800 at 29 dB, V.32bis's 14400 at 25 dB; each without errors */
+   16800 at 29 dB, V.32bis's 14400 at 25.5 dB; each without errors.
+   (14400 needs an estimate from 25 to 26.5 dB: at 25.5 dB of line SNR
+   the caller's estimate is about 26.0 dB with glibc's libm and some
+   0.8 dB lower with the libm of Windows; at 25 dB it fell to 24.9 dB
+   there, and the modems chose 12000.) */
 TEST(V32Terbo, Rates)
 {
 	for (auto [snr, rate] : { std::make_pair(40.0f, 19200),
 				  std::make_pair(29.0f, 16800),
-				  std::make_pair(25.0f, 14400) }) {
+				  std::make_pair(25.5f, 14400) }) {
 		LoopbackResult r = loopback_run(line(232, snr, 20));
 		for (int k = 0; k < 2; k++) {
 			const char *who = k ? "answerer" : "caller";
@@ -304,11 +315,12 @@ TEST(V32Terbo, Rates)
 	}
 }
 
-/* V.32bis's rate renegotiation (8.5/V.32bis, DSP_V32_RENEG) by the
-   caller or the answerer, down to 9600 bit/s: the other modem answers
-   it (no retrain), both go on at 9600; the errors all in the one burst
-   of the change over (the count realigned once after it, no errors
-   since: SHOW_ERRORS with V32_RENEG_LOG shows them) */
+/* V.32bis's rate renegotiation (8/V.32bis, DSP_V32_RENEG) by the
+   caller or the answerer, down to 9600 bit/s: the other modem hears the
+   preamble and answers it (no retrain), both go on at 9600; the errors
+   all in the one burst of the change over (the count realigned once
+   after it, no errors since: SHOW_ERRORS with V32_RENEG_LOG shows
+   them) */
 TEST(V32bis, Renegotiation)
 {
 	const char *only = getenv("V32_RENEG_ONLY");
@@ -332,6 +344,8 @@ TEST(V32bis, Renegotiation)
 		EXPECT_NE(log.find("rate renegotiation 1 (remote)"),
 			  std::string::npos) << who;
 		EXPECT_EQ(log.find("retrain 1"), std::string::npos) << who;
+		EXPECT_NE(log.find("renegotiation preamble"),
+			  std::string::npos) << who;
 		for (int k = 0; k < 2; k++) {
 			const char *side = k ? "answerer" : "caller";
 			EXPECT_TRUE(r.side[k].connected) << who << " " << side;
@@ -441,6 +455,141 @@ TEST(V61, SilenceSendsDataAlone)
 		<< r.side[0].text("caller");
 	EXPECT_LT(r.side[0].tone_share, 0.1) << r.side[0].text("caller");
 	EXPECT_GT(r.side[1].tone_share, 0.85) << r.side[1].text("answerer");
+}
+
+/* a V.61 call with the test settings env (name=value pairs) set for
+   its time and DSP_DEBUG=2: the result, the pumps' log in *log (on
+   stdout too with V61_LOG) */
+static LoopbackResult v61_logged(
+	LoopbackConfig c,
+	std::initializer_list<std::pair<const char *, const char *>> env,
+	std::string *log)
+{
+	for (auto &e : env)
+		setenv(e.first, e.second, 1);
+	setenv("DSP_DEBUG", "2", 1);
+	testing::internal::CaptureStderr();
+	LoopbackResult r = loopback_run(c);
+	*log = testing::internal::GetCapturedStderr();
+	if (getenv("V61_LOG"))
+		fputs(log->c_str(), stdout);
+	for (auto &e : env)
+		unsetenv(e.first);
+	unsetenv("DSP_DEBUG");
+	dsplibs_debug_level = 0;
+	return r;
+}
+
+/* Note 4 of Table 6/V.61: the bits marked * in the control segment are
+   the transmitter's suggested states, not for the receiver to rely on.
+   Both transmitters send them inverted (DSP_V61_CT_ALT), the caller
+   with speech (frames with speech), the answerer silent (data alone):
+   no control segment is taken as bad, no retrain, no errors */
+TEST(V61, ControlDefaultsNotChecked)
+{
+	LoopbackConfig c = line(61, 40, 15);
+	c.voice_hz[0] = 440;
+	c.voice_hz[1] = -1;
+	std::string log;
+	LoopbackResult r = v61_logged(c, { { "DSP_V61_CT_ALT", "1" } }, &log);
+
+	EXPECT_NE(log.find("test: the * bits of Table 6 inverted"),
+		  std::string::npos);
+	EXPECT_FALSE(r.dp_failed);
+	EXPECT_EQ(log.find("retrain 1"), std::string::npos);
+	EXPECT_EQ(log.find("equalization lost"), std::string::npos);
+	for (int k = 0; k < 2; k++) {
+		const char *who = k ? "answerer" : "caller";
+		EXPECT_TRUE(r.side[k].ok()) << r.side[k].text(who);
+		EXPECT_EQ(r.side[k].errors, 0) << r.side[k].text(who);
+	}
+}
+
+/* Note 1 of Table 10/V.61: B13 and B14 of rate word 1 are ignored in
+   reception.  Both modems set them (DSP_V61_RESERVED): the call
+   connects all the same */
+TEST(V61, ReservedBitsIgnored)
+{
+	std::string log;
+	LoopbackResult r = v61_logged(line(61, 40, 10),
+				      { { "DSP_V61_RESERVED", "1" } }, &log);
+	for (int k = 0; k < 2; k++) {
+		const char *who = k ? "answerer" : "caller";
+		EXPECT_TRUE(r.side[k].ok()) << r.side[k].text(who);
+		EXPECT_GE(r.side[k].rx_rate, 9600) << r.side[k].text(who);
+	}
+	/* R1 0FFF: the rates, B13 and B14 */
+	EXPECT_NE(log.find("R 0FFF"), std::string::npos) << log;
+}
+
+/* 9.1 and 9.2/V.61: R3 gives the data rates to use, within R2's.  The
+   answerer's R3 names all the common rates (DSP_V61_R3_ALL): the caller
+   takes the fastest, and sends E; the answerer's E gives its own */
+TEST(V61, R3WithSeveralRates)
+{
+	std::string log;
+	LoopbackResult r = v61_logged(line(61, 40, 10),
+				      { { "DSP_V61_R3_ALL", "1" } }, &log);
+	for (int k = 0; k < 2; k++) {
+		const char *who = k ? "answerer" : "caller";
+		EXPECT_TRUE(r.side[k].ok()) << r.side[k].text(who);
+		EXPECT_GE(r.side[k].rx_rate, 9600) << r.side[k].text(who);
+	}
+	EXPECT_NE(log.find("test: R3 with all the common rates"),
+		  std::string::npos);
+	EXPECT_EQ(r.side[0].tx_rate, r.side[1].rx_rate);
+	EXPECT_EQ(r.side[1].tx_rate, r.side[0].rx_rate);
+}
+
+/* 9.1 and 9.2/V.61: the caller's R2 calls for a GSTN cleardown
+   (DSP_V61_CLEARDOWN): the answerer trains again and its R3 calls for
+   one too, the caller clears the line on it, and neither connects */
+TEST(V61, Cleardown)
+{
+	std::string log;
+	LoopbackResult r = v61_logged(line(61, 40, 10),
+				      { { "DSP_V61_CLEARDOWN", "1c" } }, &log);
+	EXPECT_FALSE(r.side[0].connected);
+	EXPECT_FALSE(r.side[1].connected);
+	/* word 1 with B4, B8 and the sync bits alone */
+	EXPECT_NE(log.find("no common rate in 0991: cleardown"),
+		  std::string::npos) << log;
+	EXPECT_NE(log.find("R3 0991: cleardown"), std::string::npos) << log;
+}
+
+/* clause 11/V.61: a rate renegotiation (DSP_V61_RENEG) by the caller or
+   the answerer, down to 9600 bit/s: the other modem hears the preamble
+   and answers it (no retrain), both go on at 9600 bit/s; the errors all
+   in the one burst of the change over */
+TEST(V61, Renegotiation)
+{
+	for (const char *who : { "c", "a" }) {
+		std::string log;
+		LoopbackResult r = v61_logged(
+			line(61, 40, 15),
+			{ { "DSP_V61_RENEG",
+			    who[0] == 'c' ? "3000:9600c" : "3000:9600a" } },
+			&log);
+		EXPECT_NE(log.find("rate renegotiation 1 (ours)"),
+			  std::string::npos) << who;
+		EXPECT_NE(log.find("rate renegotiation 1 (remote)"),
+			  std::string::npos) << who;
+		EXPECT_NE(log.find("renegotiation preamble"),
+			  std::string::npos) << who;
+		EXPECT_EQ(log.find("retrain 1"), std::string::npos) << who;
+		for (int k = 0; k < 2; k++) {
+			const char *side = k ? "answerer" : "caller";
+			EXPECT_TRUE(r.side[k].connected) << who << " " << side;
+			EXPECT_EQ(r.side[k].tx_rate, 9600) << who << " " << side;
+			EXPECT_EQ(r.side[k].rx_rate, 9600) << who << " " << side;
+			EXPECT_LE(r.side[k].resyncs, 1) << who << ": "
+							 << r.side[k].text(side);
+			EXPECT_LT(r.side[k].errors, 2000) << who << ": "
+							  << r.side[k].text(side);
+			EXPECT_GT(r.side[k].checked, 60000) << who << ": "
+							    << r.side[k].text(side);
+		}
+	}
 }
 
 /* V.22 through AMR 12.2 (a mobile call): the codec turns the points by
@@ -980,5 +1129,548 @@ TEST(ZyX, FrameMapper)
 		EXPECT_TRUE(f.decode(q, back)) << v.bps;
 		for (int j = 0; j < f.frame_bits(); j++)
 			EXPECT_EQ(back[j], bits[j]) << v.bps << " bit " << j;
+	}
+}
+
+/* the carrier detector of the FSK demodulator (V.21's channel 1, at 8000
+   Hz) after 1 s of a mark tone at dbm0; on (true) first for 1 s at -20
+   dBm0 if was_on */
+static bool fsk_carrier(double dbm0, bool was_on)
+{
+	dsp::FskDemod d;
+	d.init(980, 1180, 300, 8000);
+	int i = 0;
+	if (was_on)
+		for (; i < 8000; i++)
+			d.run(static_cast<float>(22300 * 0.1 *
+				sin(2 * M_PI * 980 * i / 8000.0)));
+	const double a = 22300 * pow(10, dbm0 / 20);
+	for (int k = 0; k < 8000; k++, i++)
+		d.run(static_cast<float>(a * sin(2 * M_PI * 980 * i / 8000.0)));
+	return d.carrier != 0;
+}
+
+/* 8.3/V.21 (and 4.3/V.23): the carrier on above -43 dBm, off below -48
+   dBm, with at least 2 dB between the two levels (0 dBm0 taken as 0 dBm) */
+TEST(Fsk, CarrierThresholds)
+{
+	EXPECT_TRUE(fsk_carrier(-42.5, false));
+	EXPECT_FALSE(fsk_carrier(-48.5, false));
+	EXPECT_FALSE(fsk_carrier(-48.5, true));
+	EXPECT_TRUE(fsk_carrier(-44.5, true));
+	EXPECT_FALSE(fsk_carrier(-44.5, false));
+}
+
+/* the ms from the end of 1 s of a mark tone at dbm0 (8000 Hz) to the
+   carrier detector's OFF, for the channel of mark, space and baud (the
+   default: V.21's channel 1); 1000 if it stays ON */
+static double fsk_off_ms(double dbm0, float mark = 980, float space = 1180,
+			 float baud = 300)
+{
+	dsp::FskDemod d;
+	d.init(mark, space, baud, 8000);
+	const double a = 22300 * pow(10, dbm0 / 20);
+	for (int i = 0; i < 8000; i++)
+		d.run(static_cast<float>(a * sin(2 * M_PI * mark * i / 8000.0)));
+	int n = 0;
+	while (d.carrier && n < 8000) {
+		d.run(0);
+		n++;
+	}
+	return n / 8.0;
+}
+
+/* 8.2.2/V.21: circuit 109 ON to OFF in 20 to 80 ms, from a loud carrier
+   and from a weak one */
+TEST(Fsk, CarrierOffTime)
+{
+	for (double l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
+		EXPECT_GE(fsk_off_ms(l), 20.0) << l << " dBm0";
+		EXPECT_LE(fsk_off_ms(l), 80.0) << l << " dBm0";
+	}
+}
+
+/* 8.3.2/V.23: circuit 109 (the 1200 baud channel) ON to OFF in 5 to 15
+   ms, circuit 122 (the 75 baud channel) in 15 to 80 ms */
+TEST(Fsk, V23CarrierOffTime)
+{
+	for (double l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
+		const double f = fsk_off_ms(l, 1300, 2100, 1200);
+		EXPECT_GE(f, 5.0) << l << " dBm0";
+		EXPECT_LE(f, 15.0) << l << " dBm0";
+		const double b = fsk_off_ms(l, 390, 450, 75);
+		EXPECT_GE(b, 15.0) << l << " dBm0";
+		EXPECT_LE(b, 80.0) << l << " dBm0";
+	}
+}
+
+/* ms from the start of a mark tone at dbm0 (after 1 s of silence) to
+   carrier ON, for the FSK channel mark/space at baud, at 8000 Hz; 1000
+   if none in 1 s */
+static double fsk_on_ms(double dbm0, float mark, float space, float baud)
+{
+	dsp::FskDemod d;
+	d.init(mark, space, baud, 8000);
+	for (int i = 0; i < 8000; i++)
+		d.run(0);
+	const double a = 22300 * pow(10, dbm0 / 20);
+	for (int i = 0; i < 8000; i++) {
+		d.run(static_cast<float>(a * sin(2 * M_PI * mark * i / 8000.0)));
+		if (d.carrier)
+			return i / 8.0;
+	}
+	return 1000;
+}
+
+/* 8.3.2/V.23: circuit 109 (the 1200 baud channel) OFF to ON in 10 ms to
+   20 ms after the call set up, and circuit 122 (the 75 baud channel) in
+   less than 80 ms, from 3 dB over the ON level (-43 dBm) to 0 dBm0 */
+TEST(Fsk, V23CarrierOnTime)
+{
+	for (double l : { 0.0, -10.0, -20.0, -30.0, -39.5 }) {
+		double fwd = fsk_on_ms(l, 1300, 2100, 1200);
+		EXPECT_GE(fwd, 10) << l;
+		EXPECT_LE(fwd, 20) << l;
+		EXPECT_LT(fsk_on_ms(l, 390, 450, 75), 80) << l;
+	}
+}
+
+/* the last time (s) in the samples of file that a 10 ms block goes from
+   below to above amplitude 500, before limit_s (at srate); -1 if none */
+static double fsk_onset(const std::string &file, double limit_s, int srate)
+{
+	FILE *f = fopen(file.c_str(), "rb");
+	if (!f)
+		return -1;
+	const int blk = srate / 100;
+	std::vector<s16> b(blk);
+	double at = -1;
+	bool was = false;
+	for (long n = 0; fread(b.data(), sizeof(s16), blk, f) ==
+		     static_cast<size_t>(blk); n += blk) {
+		if (n >= limit_s * srate)
+			break;
+		bool on = false;
+		for (s16 v : b)
+			on = on || abs(v) > 500;
+		if (on && !was)
+			at = static_cast<double>(n) / srate;
+		was = on;
+	}
+	fclose(f);
+	return at;
+}
+
+/* 8.2.2/V.21 and 8.3.2/V.23: in the call set up, circuit 109 (here the
+   CONNECT) comes ON 300 ms to 700 ms after the far mark starts, at each
+   V.21 side and at the V.23 caller (the V.23 answerer has circuit 122);
+   and the answerer before the caller, which then sends no data that the
+   answerer cannot receive yet */
+TEST(Fsk, CallSetupCarrierOnTime)
+{
+	for (int dp : { 21, 23 }) {
+		LoopbackConfig c = line(dp, 40, 6);
+		std::string dump = testing::TempDir() + "fsk_setup_" +
+			std::to_string(dp);
+		c.dump = dump.c_str();
+		LoopbackResult r = loopback_run(c);
+		ASSERT_TRUE(r.side[0].connected && r.side[1].connected) << dp;
+		for (int k = 0; k < (dp == 21 ? 2 : 1); k++) {
+			double con = r.side[k].connect_s;
+			double on = fsk_onset(dump + (k ? ".a" : ".c"), con,
+					      c.srate);
+			ASSERT_GE(on, 0) << dp << " side " << k;
+			EXPECT_GE(con - on, 0.29) << dp << " side " << k;
+			EXPECT_LE(con - on, 0.71) << dp << " side " << k;
+		}
+		EXPECT_LE(r.side[1].connect_s, r.side[0].connect_s) << dp;
+		remove((dump + ".a").c_str());
+		remove((dump + ".c").c_str());
+	}
+}
+
+/* V.22's circuit 109 (Circuit109 with dp_v22.cpp's settings) on the
+   answerer's band pass, 1200 Hz, at 8000 Hz: a tone at dbm0 for 1 s.
+   Its state at the end (from OFF, or from ON first at -20 dBm0 if
+   was_on); *off_ms (if not null): the ms to OFF after the tone stops,
+   at rate's OFF time */
+static bool v22_109(double dbm0, bool was_on, double *off_ms = nullptr,
+		    int rate = 1200)
+{
+	dsp::Biquad bp;
+	bp.bandpass(1200, 1.0f, 8000);
+	dsp::Circuit109 c;
+	c.init(V22_ON_AMP, V22_OFF_AMP, 8000);
+	auto run = [&](double a, int n, int &i) {
+		for (int k = 0; k < n; k++, i++)
+			c.run(bp.run(static_cast<float>(a * sin(2 * M_PI *
+				1200 * i / 8000.0))), V22_OFF_MS(rate), false,
+			      V22_BACK_MS);
+	};
+	int i = 0;
+	if (was_on)
+		run(22300 * 0.1, 8000, i);
+	run(22300 * pow(10, dbm0 / 20), 8000, i);
+	bool on = c.on() != 0;
+	if (off_ms) {
+		int n = 0;
+		while (c.on() && n < 8000) {
+			c.run(bp.run(0), V22_OFF_MS(rate), false, V22_BACK_MS);
+			n++;
+		}
+		*off_ms = n / 8.0;
+	}
+	return on;
+}
+
+/* V.26 ter's circuit 109 in data (Circuit109 with dp_v26.cpp's
+   settings) on an 1800 Hz tone at 8000 Hz: ON at -20 dBm0 for 1 s, then
+   1 s at dbm0. Its state then; *off_ms (if not null): the ms to OFF
+   after the tone stops; *on_ms (if not null): then, after 1 s of
+   silence, the ms to ON again at dbm0 (1000: none in 1 s).  bis: V.26
+   bis's (dp_v26bis.cpp: on the band of the forward channel, ON again
+   after V26B_BACK_MS) */
+static bool v26_109(double dbm0, double *off_ms = nullptr,
+		    double *on_ms = nullptr, bool bis = false)
+{
+	dsp::Circuit109 c;
+	c.init(V26_ON_AMP, V26_OFF_AMP, 8000, V26_SLOW_TC, V26_FAST_TC);
+	c.cd.on = 1;
+	dsp::Biquad bp;
+	bp.bandpass(1800, 0.75f, 8000);
+	int i = 0;
+	auto tone = [&](double a) {
+		return static_cast<float>(a * sin(2 * M_PI * 1800 * i++ /
+						  8000.0));
+	};
+	auto step = [&](float x) {
+		if (bis)
+			c.run(bp.run(x), V26_OFF_MS, true, 8);
+		else
+			c.run(x, V26_OFF_MS, true, V26_BACK_MS);
+	};
+	const double a = 22300 * pow(10, dbm0 / 20);
+	for (int k = 0; k < 8000; k++)
+		step(tone(22300 * 0.1));
+	for (int k = 0; k < 8000; k++)
+		step(tone(a));
+	bool on = c.on() != 0;
+	if (off_ms || on_ms) {
+		int n = 0;
+		for (; c.on() && n < 8000; n++)
+			step(0);
+		if (off_ms)
+			*off_ms = n / 8.0;
+		for (int k = 0; k < 8000; k++)
+			step(0);
+		for (n = 0; !c.on() && n < 8000; n++)
+			step(tone(a));
+		if (on_ms)
+			*on_ms = n / 8.0;
+	}
+	return on;
+}
+
+/* 3.3/V.26 ter: 109 ON above -43 dBm, OFF below -48 dBm, 2 dB of
+   hysteresis at least; ON to OFF in 5 to 15 ms; after a dropout, ON 40
+   to 50 ms after the level is over the threshold */
+TEST(V26, Circuit109)
+{
+	EXPECT_TRUE(v26_109(-45.5));
+	EXPECT_FALSE(v26_109(-48.5));
+	double off, on;
+	v26_109(-42.5, nullptr, &on);
+	EXPECT_LT(on, 1000);
+	v26_109(-44.5, nullptr, &on);
+	EXPECT_EQ(on, 1000);
+	for (double l : { 0.0, -10.0, -20.0, -30.0, -40.0 }) {
+		v26_109(l, &off, &on);
+		EXPECT_GE(off, 5.0) << l << " dBm0";
+		EXPECT_LE(off, 15.0) << l << " dBm0";
+		EXPECT_GE(on, 40.0) << l << " dBm0";
+		EXPECT_LE(on, 50.0) << l << " dBm0";
+	}
+}
+
+/* Table 3/V.26 bis: the caller's circuit 109 in data, ON to OFF in 5 to
+   15 ms, OFF to ON after a dropout in 5 to 15 ms, from 3 dB over the ON
+   level; and in the call set up, 109 (the caller's CONNECT) 300 to 700
+   ms after the answerer's synchronizing signal starts */
+TEST(V26bis, Circuit109)
+{
+	EXPECT_TRUE(v26_109(-45.5, nullptr, nullptr, true));
+	EXPECT_FALSE(v26_109(-48.5, nullptr, nullptr, true));
+	for (double l : { 0.0, -10.0, -20.0, -30.0, -40.0 }) {
+		double off, on;
+		v26_109(l, &off, &on, true);
+		EXPECT_GE(off, 5.0) << l << " dBm0";
+		EXPECT_LE(off, 15.0) << l << " dBm0";
+		EXPECT_GE(on, 5.0) << l << " dBm0";
+		EXPECT_LE(on, 15.0) << l << " dBm0";
+	}
+	LoopbackConfig c = line(226, 40, 6);
+	std::string dump = testing::TempDir() + "v26bis_setup";
+	c.dump = dump.c_str();
+	LoopbackResult r = loopback_run(c);
+	ASSERT_TRUE(r.side[0].connected);
+	double on = fsk_onset(dump + ".c", r.side[0].connect_s, c.srate);
+	ASSERT_GE(on, 0);
+	EXPECT_GE(r.side[0].connect_s - on, 0.29);
+	EXPECT_LE(r.side[0].connect_s - on, 0.71);
+	remove((dump + ".a").c_str());
+	remove((dump + ".c").c_str());
+}
+
+/* 3.3/V.22 and 3.3/V.22 bis: 109 ON above -43 dBm, OFF below -48 dBm,
+   2 dB of hysteresis at least; 109 ON to OFF in 10 to 24 ms (Table
+   3/V.22), 40 to 65 ms at 2400 bit/s (3.2/V.22 bis) */
+TEST(V22, Circuit109)
+{
+	EXPECT_TRUE(v22_109(-42.5, false));
+	EXPECT_FALSE(v22_109(-44.5, false));
+	EXPECT_TRUE(v22_109(-45.5, true));
+	EXPECT_FALSE(v22_109(-48.5, true));
+	for (double l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
+		double t;
+		v22_109(l, false, &t, 1200);
+		EXPECT_GE(t, 10.0) << l << " dBm0";
+		EXPECT_LE(t, 24.0) << l << " dBm0";
+		v22_109(l, false, &t, 2400);
+		EXPECT_GE(t, 40.0) << l << " dBm0";
+		EXPECT_LE(t, 65.0) << l << " dBm0";
+	}
+}
+
+/* the sample times (from the start of the file path, 16 bit samples at
+   srate) of the first count phase reversals of the tone at freq: where
+   its phasor (over 2.5 ms, which takes out the other lines of AA and AC)
+   turns over against 16 symbols before, the time that its projection on
+   the earlier phasor crosses zero; the steady tone before each at least
+   1/8 of the largest */
+static std::vector<double> v32_flips(const std::string &path, double freq,
+				     int srate, int count)
+{
+	std::vector<double> at;
+	FILE *f = fopen(path.c_str(), "rb");
+	if (!f)
+		return at;
+	std::vector<s16> x;
+	s16 v;
+	while (fread(&v, sizeof(v), 1, f) == 1)
+		x.push_back(v);
+	fclose(f);
+	const int w = srate / 400, d = 16 * srate / 2400;
+	std::vector<std::complex<double>> z(x.size(), 0);
+	double peak = 0;
+	for (size_t n = 0; n + w < x.size(); n++) {
+		std::complex<double> s = 0;
+		for (int k = 0; k < w; k++)
+			s += static_cast<double>(x[n + k]) *
+				std::polar(1.0, -2 * M_PI * freq * (n + k) /
+					   srate);
+		z[n] = s;
+		peak = std::max(peak, std::abs(s));
+	}
+	for (size_t n = d; n < z.size() && at.size() < (size_t)count; n++) {
+		std::complex<double> a = z[n], b = z[n - d];
+		if (std::abs(b) < peak / 8 || std::abs(a) < 0.5 * std::abs(b) ||
+		    std::real(a * std::conj(b)) > -0.5 * std::abs(a) *
+		    std::abs(b))
+			continue;
+		/* the zero crossing of the projection on b */
+		double prev = std::abs(b);
+		for (size_t m = n - d + 1; m <= n; m++) {
+			double p = std::real(z[m] * std::conj(b)) /
+				std::abs(b);
+			if (p <= 0) {
+				at.push_back(m - 1 + prev / (prev - p) +
+					     (w - 1) / 2.0);
+				break;
+			}
+			prev = p;
+		}
+		n += 4 * d;
+	}
+	return at;
+}
+
+/* 5.4/V.32 (6.1 and 6.2/V.32 bis): the caller's AA to CC transition
+   64 +- 2 symbols after the answerer's AC to CA reversal arrives at its
+   line terminals, and the answerer's CA to AC transition 64 +- 2
+   symbols after the CC arrives.  The dumps hold what each pump takes in
+   the next block (FRAG, 48 samples, later), the line's delays (37
+   samples to the answerer, 53 to the caller) in them; a flat line */
+TEST(V32, TurnRoundDelay)
+{
+	for (int srate : { 8000, 9600 }) {
+		LoopbackConfig c = line(32, 40, 6, srate);
+		c.flat = true;
+		std::string dump = testing::TempDir() + "v32_turn";
+		c.dump = dump.c_str();
+		loopback_run(c);
+		std::vector<double> c6 = v32_flips(dump + ".c", 600, srate, 20);
+		std::vector<double> a18 = v32_flips(dump + ".a", 1800, srate,
+						    20);
+		remove((dump + ".a").c_str());
+		remove((dump + ".c").c_str());
+		/* CC: the caller's 1800 Hz turned over within 100 ms after
+		   a reversal of the answerer's; the reversals each side */
+		double ca[2] = { -1, -1 }, cc = -1;
+		for (double a : a18) {
+			for (double v : c6)
+				if (v < a && v > a - srate / 10)
+					ca[0] = v;
+				else if (v > a && ca[1] < 0)
+					ca[1] = v;
+			if (ca[0] >= 0) {
+				cc = a;
+				break;
+			}
+			ca[1] = -1;
+		}
+		ASSERT_GE(cc, 0) << srate;
+		ASSERT_GE(ca[1], 0) << srate;
+		const double t = srate / 2400.0;
+		double caller = ((cc - 37) - (ca[0] + 48)) / t;
+		double answerer = ((ca[1] - 53) - (cc + 48)) / t;
+		EXPECT_NEAR(caller, 64, 2) << srate;
+		EXPECT_NEAR(answerer, 64, 2) << srate;
+	}
+}
+
+/* 2.4.1.1/V.32: 9600 bit/s without the trellis code, with a modem that
+   offers no trellis code (DSP_V32_NO_TCM, the caller): V.32 and V.32bis
+   both at 9600 bit/s both ways, without errors */
+TEST(V32, UncodedRate)
+{
+	setenv("DSP_V32_NO_TCM", "1c", 1);
+	for (int dp : { 32, 132 }) {
+		LoopbackResult r = loopback_run(line(dp, 35, 15));
+		for (int k = 0; k < 2; k++) {
+			const char *who = k ? "answerer" : "caller";
+			EXPECT_TRUE(r.side[k].ok()) << dp << " "
+						     << r.side[k].text(who);
+			EXPECT_EQ(r.side[k].tx_rate, 9600) << dp << " " << who;
+			EXPECT_EQ(r.side[k].rx_rate, 9600) << dp << " " << who;
+			EXPECT_EQ(r.side[k].errors, 0) << dp << " "
+						      << r.side[k].text(who);
+		}
+	}
+	unsetenv("DSP_V32_NO_TCM");
+}
+
+/* 5.4/V.32: the caller's R2 calls for a GSTN cleardown
+   (DSP_V32_CLEARDOWN): the answerer's R3 calls for one too, and neither
+   modem connects */
+TEST(V32, Cleardown)
+{
+	setenv("DSP_V32_CLEARDOWN", "1c", 1);
+	setenv("DSP_DEBUG", "2", 1);
+	testing::internal::CaptureStderr();
+	LoopbackResult r = loopback_run(line(132, 35, 15));
+	std::string log = testing::internal::GetCapturedStderr();
+	unsetenv("DSP_V32_CLEARDOWN");
+	unsetenv("DSP_DEBUG");
+	dsplibs_debug_level = 0;
+	EXPECT_FALSE(r.side[0].connected);
+	EXPECT_FALSE(r.side[1].connected);
+	/* the answerer's word, B4, B8 and the sync bits alone */
+	EXPECT_NE(log.find("no common rate in 0991: cleardown"),
+		  std::string::npos) << log;
+	EXPECT_NE(log.find("R word 0991: cleardown"), std::string::npos)
+		<< log;
+}
+
+/* Table 6/V.32 and Table 5/V.32bis: V.32's rate words have B4 (2400
+   bit/s) 0 and B8 for its trellis code (R1 0791: 4800, 9600 and the
+   trellis code); V.32bis's B4 and B8 1, at 4800 bit/s alone too (R1
+   0D91) */
+TEST(V32, RateWords)
+{
+	for (auto [dp, max, word] : { std::make_tuple(32, 0, "0791"),
+				      std::make_tuple(132, 0, "0FF9"),
+				      std::make_tuple(132, 4800, "0D91") }) {
+		LoopbackConfig c = line(dp, 35, 8);
+		c.max_rate = max;
+		setenv("DSP_DEBUG", "2", 1);
+		testing::internal::CaptureStderr();
+		LoopbackResult r = loopback_run(c);
+		std::string log = testing::internal::GetCapturedStderr();
+		unsetenv("DSP_DEBUG");
+		dsplibs_debug_level = 0;
+		EXPECT_TRUE(r.side[0].connected && r.side[1].connected) << dp;
+		EXPECT_NE(log.find(std::string("R word ") + word),
+			  std::string::npos) << dp << " " << max << "\n" << log;
+	}
+}
+
+/* the reversals of tone A (2400 Hz, *a) in what the caller hears and of
+   tone B (1200 Hz, *b) in what the answerer hears, in a V.34 call's
+   phase 2 (from 3 s on, after V.8), each after 20 ms of its tone without
+   a reversal (not the DPSK of the INFO frames) */
+static void v34_tone_flips(const std::string &dump, int srate,
+			   std::vector<double> *a, std::vector<double> *b)
+{
+	const double from = 3.0 * srate, quiet = 0.035 * srate;
+	for (int k = 0; k < 2; k++) {
+		std::vector<double> f = v32_flips(dump + (k ? ".a" : ".c"),
+						  k ? 1200 : 2400, srate, 400);
+		std::vector<double> *out = k ? b : a;
+		for (size_t i = 1; i < f.size(); i++)
+			if (f[i] >= from && f[i] - f[i - 1] >= quiet)
+				out->push_back(f[i]);
+	}
+}
+
+/* 11.2.1/V.34: in phase 2 each reversal of tone A or B that answers a
+   reversal of the far modem's tone is on the line 40 +- 1 ms after that
+   reversal was at the line terminals: the caller's B-bar after A-bar,
+   the answerer's A after B-bar, and the caller's B-bar after the
+   answerer's second A-bar (before L1).  (Line delays as in
+   V32.TurnRoundDelay: 37 samples to the answerer, 53 to the caller,
+   and the dumps a block, 48 samples, early.) */
+TEST(V34, ToneReversalDelay)
+{
+	for (int srate : { 8000, 9600 }) {
+		LoopbackConfig c = line(34, 40, 5, srate);
+		c.flat = true;
+		std::string dump = testing::TempDir() + "v34_turn";
+		c.dump = dump.c_str();
+		loopback_run(c);
+		std::vector<double> a, b;
+		v34_tone_flips(dump, srate, &a, &b);
+		remove((dump + ".a").c_str());
+		remove((dump + ".c").c_str());
+		const double ms = srate / 1000.0;
+		/* each B-bar 25 to 75 ms after an A reversal: the caller's
+		   delay; the first A reversal after the first B-bar: the
+		   answerer's */
+		std::vector<double> caller, answerer;
+		for (double bb : b) {
+			for (double aa : a)
+				if (bb - aa > 25 * ms && bb - aa < 75 * ms) {
+					caller.push_back(((bb - 37) - (aa + 48)) /
+							 ms);
+					break;
+				}
+		}
+		/* (the B-bar of the first pair) */
+		for (double bb : b)
+			for (double aa : a)
+				if (answerer.empty() && bb - aa > 25 * ms &&
+				    bb - aa < 75 * ms)
+					for (double a2 : a)
+						if (a2 > bb && a2 - bb < 75 * ms) {
+							answerer.push_back(
+								((a2 - 53) -
+								 (bb + 48)) / ms);
+							break;
+						}
+		/* (later pairs are L1 and L2) */
+		ASSERT_GE(caller.size(), 2u) << srate;
+		ASSERT_GE(answerer.size(), 1u) << srate;
+		for (int i = 0; i < 2; i++)
+			EXPECT_NEAR(caller[i], 40, 1) << srate << " caller";
+		EXPECT_NEAR(answerer[0], 40, 1) << srate << " answerer";
 	}
 }

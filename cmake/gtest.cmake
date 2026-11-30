@@ -47,7 +47,13 @@ function(dmodem_gtest target)
 	if(G_RUN_SERIAL)
 		list(APPEND _steady RUN_SERIAL TRUE)
 	endif()
+	# DISCOVERY_TIMEOUT: the default of 5 seconds is sometimes too
+	# short on the Windows runner (windows-msvc), where the first start
+	# of a new program through the bash launcher can take longer; then
+	# ctest stops with "Process terminated due to timeout" before it
+	# runs a test
 	set(_args DISCOVERY_MODE PRE_TEST NO_PRETTY_VALUES
+		DISCOVERY_TIMEOUT 60
 		WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 	# the known flaky ones (flaky_tests.cmake) apart, last and serially
 	# (test_logs.cmake): the program's tests found twice, the others,

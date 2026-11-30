@@ -29,6 +29,124 @@ nav:
     - Environment variables: reference/environment.md
     - CMake options: reference/cmake.md
     - ITU-T Recommendations: specs/README.md
+    - The standards in STE:
+      - Index: standards/README.md
+      - "V.8": standards/v8.md
+      - "V.8: technical details": standards/v8-details.md
+      - "V.8 bis": standards/v8bis.md
+      - "V.8 bis: technical details": standards/v8bis-details.md
+      - "V.13": standards/v13.md
+      - "V.13: technical details": standards/v13-details.md
+      - "V.21": standards/v21.md
+      - "V.21: technical details": standards/v21-details.md
+      - "V.22": standards/v22.md
+      - "V.22: technical details": standards/v22-details.md
+      - "V.22 bis": standards/v22bis.md
+      - "V.22 bis: technical details": standards/v22bis-details.md
+      - "V.23": standards/v23.md
+      - "V.23: technical details": standards/v23-details.md
+      - "V.26 bis": standards/v26bis.md
+      - "V.26 bis: technical details": standards/v26bis-details.md
+      - "V.26 ter": standards/v26ter.md
+      - "V.26 ter: technical details": standards/v26ter-details.md
+      - "V.27 ter": standards/v27ter.md
+      - "V.27 ter: technical details": standards/v27ter-details.md
+      - "V.29": standards/v29.md
+      - "V.29: technical details": standards/v29-details.md
+      - "V.32": standards/v32.md
+      - "V.32: technical details": standards/v32-details.md
+      - "V.32 bis": standards/v32bis.md
+      - "V.32 bis: technical details": standards/v32bis-details.md
+      - "V.33": standards/v33.md
+      - "V.33: technical details": standards/v33-details.md
+      - "V.17": standards/v17.md
+      - "V.17: technical details": standards/v17-details.md
+      - "V.34": standards/v34.md
+      - "V.34: technical details": standards/v34-details.md
+      - "V.90": standards/v90.md
+      - "V.90: technical details": standards/v90-details.md
+      - "V.91": standards/v91.md
+      - "V.91: technical details": standards/v91-details.md
+      - "V.92": standards/v92.md
+      - "V.92: technical details": standards/v92-details.md
+      - "V.18": standards/v18.md
+      - "V.18: technical details": standards/v18-details.md
+      - "V.61": standards/v61.md
+      - "V.61: technical details": standards/v61-details.md
+      - "T.30": standards/t30.md
+      - "T.30: technical details": standards/t30-details.md
+      - "T.4": standards/t4.md
+      - "T.4: technical details": standards/t4-details.md
+      - "T.6": standards/t6.md
+      - "T.6: technical details": standards/t6-details.md
+      - "T.31": standards/t31.md
+      - "T.31: technical details": standards/t31-details.md
+      - "T.32": standards/t32.md
+      - "T.32: technical details": standards/t32-details.md
+      - "T.38": standards/t38.md
+      - "T.38: technical details": standards/t38-details.md
+      - "T.82": standards/t82.md
+      - "T.82: technical details": standards/t82-details.md
+      - "T.85": standards/t85.md
+      - "T.85: technical details": standards/t85-details.md
+      - "T.42": standards/t42.md
+      - "T.42: technical details": standards/t42-details.md
+      - "T.43": standards/t43.md
+      - "T.43: technical details": standards/t43-details.md
+      - "T.44": standards/t44.md
+      - "T.44: technical details": standards/t44-details.md
+      - "T.45": standards/t45.md
+      - "T.45: technical details": standards/t45-details.md
+      - "T.88": standards/t88.md
+      - "T.88: technical details": standards/t88-details.md
+      - "T.434": standards/t434.md
+      - "T.434: technical details": standards/t434-details.md
+      - "V.42": standards/v42.md
+      - "V.42: technical details": standards/v42-details.md
+      - "V.42 bis": standards/v42bis.md
+      - "V.42 bis: technical details": standards/v42bis-details.md
+      - "V.44": standards/v44.md
+      - "V.44: technical details": standards/v44-details.md
+      - "X.75": standards/x75.md
+      - "X.75: technical details": standards/x75-details.md
+      - "V.110": standards/v110.md
+      - "V.110: technical details": standards/v110-details.md
+      - "V.120": standards/v120.md
+      - "V.120: technical details": standards/v120-details.md
+      - "V.150.1": standards/v150-1.md
+      - "V.150.1: technical details": standards/v150-1-details.md
+      - "V.152": standards/v152.md
+      - "V.152: technical details": standards/v152-details.md
+      - "V.70": standards/v70.md
+      - "V.70: technical details": standards/v70-details.md
+      - "V.75": standards/v75.md
+      - "V.75: technical details": standards/v75-details.md
+      - "V.76": standards/v76.md
+      - "V.76: technical details": standards/v76-details.md
+      - "H.245": standards/h245.md
+      - "H.245: technical details": standards/h245-details.md
+      - "G.729": standards/g729.md
+      - "G.729: technical details": standards/g729-details.md
+      - "G.711": standards/g711.md
+      - "G.711: technical details": standards/g711-details.md
+      - "V.250": standards/v250.md
+      - "V.250: technical details": standards/v250-details.md
+      - "V.251": standards/v251.md
+      - "V.251: technical details": standards/v251-details.md
+      - "V.253": standards/v253.md
+      - "V.253: technical details": standards/v253-details.md
+      - "V.80": standards/v80.md
+      - "V.80: technical details": standards/v80-details.md
+      - "V.25": standards/v25.md
+      - "V.25: technical details": standards/v25-details.md
+      - "V.54": standards/v54.md
+      - "V.54: technical details": standards/v54-details.md
+      - "V.52 and O.153": standards/v52.md
+      - "V.52 and O.153: technical details": standards/v52-details.md
+      - "V.58": standards/v58.md
+      - "V.58: technical details": standards/v58-details.md
+      - "V.59": standards/v59.md
+      - "V.59: technical details": standards/v59-details.md
   - The modem:
     - The modem core: core.md
     - The data pumps: dsp/README.md

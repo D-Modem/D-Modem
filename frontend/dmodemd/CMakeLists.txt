@@ -9,13 +9,17 @@
 #                        two descriptors, the main loop, a line recorder),
 #                        for the 32 bit interop tests
 
-set(_front options.cpp datafile.cpp run_loop.cpp line_recorder.cpp)
+set(_front options.cpp datafile.cpp nvram_file.cpp run_loop.cpp line_recorder.cpp)
 if(WIN32)
 	# the DTE a COM port, a pipe, the virtual modem driver or a TCP
 	# connection (windows_dte.cpp), for the pty and the pipe modems of
 	# POSIX; with --driver's frames
 	# (platforms/windows/winmodem/wire.cpp)
 	list(APPEND _front windows_dte.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "MacOS9")
+	# (the classic Mac OS: no ptys. The built-in modem gives its DTE
+	# on a socket, FdDte.)
+	list(APPEND _front pipe_modem.cpp dsvd_audio.cpp)
 else()
 	list(APPEND _front pty.cpp pipe_modem.cpp dsvd_audio.cpp)
 endif()
@@ -410,6 +414,14 @@ if(DMODEM_DMODEMD)
 			${CMAKE_CURRENT_SOURCE_DIR})
 		dmodem_flags(rtp_red_test EXTRA NOOPT)
 		dmodem_gtest(rtp_red_test LABELS quick)
+		# test/nvram_file_test.cpp: the stored profile in a file
+		# (nvram_file.h): read-only, cannot be made, the default path
+		add_executable(nvram_file_test test/nvram_file_test.cpp)
+		target_link_libraries(nvram_file_test PRIVATE dmodem_sip)
+		target_include_directories(nvram_file_test PRIVATE
+			${CMAKE_CURRENT_SOURCE_DIR})
+		dmodem_flags(nvram_file_test EXTRA NOOPT)
+		dmodem_gtest(nvram_file_test LABELS quick)
 		# test/v150_test.cpp: V.150.1's modem relay (v150.h)
 		add_executable(v150_test test/v150_test.cpp v150.cpp)
 		target_include_directories(v150_test PRIVATE
@@ -512,6 +524,13 @@ if(DMODEM_DMODEMD)
 			$<TARGET_FILE:dmodemd>)
 		set_tests_properties(dmodemd_anonymous PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# T.38 over TCP (TPKT) and over RTP, both ways: the
+		# script's own SIP peer and far end of T.38
+		dmodem_add_test(dmodemd_t38_transport ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/test/t38_transport_test.py
+			$<TARGET_FILE:dmodemd>)
+		set_tests_properties(dmodemd_t38_transport PROPERTIES
+			LABELS quick TIMEOUT 120)
 		# a host's name found as RFC 3263 has it (NAPTR, SRV over
 		# UDP and TCP), the script's own DNS server and SIP peer
 		dmodem_add_test(dmodemd_dns ${Python3_EXECUTABLE}
@@ -539,6 +558,13 @@ if(DMODEM_DMODEMD)
 			${CMAKE_CURRENT_SOURCE_DIR}/test/clearmode_test.py
 			$<TARGET_FILE:dmodemd> --red)
 		set_tests_properties(dmodemd_red PROPERTIES LABELS quick
+			TIMEOUT 60)
+		# the same with a far end of 10 ms packets (V.152's
+		# a=maxmptime and a=ptime): none of ours longer
+		dmodem_add_test(dmodemd_ptime ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/test/clearmode_test.py
+			$<TARGET_FILE:dmodemd> --ptime10)
+		set_tests_properties(dmodemd_ptime PROPERTIES LABELS quick
 			TIMEOUT 60)
 		# --misdn: two dmodemd on fake mISDN cards calling each
 		# other through the script's ISDN network

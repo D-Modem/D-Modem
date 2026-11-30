@@ -15,9 +15,8 @@
 
 #include <charconv>
 #include <cstddef>
-#include <iomanip>
+#include <cstdio>
 #include <limits>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -123,13 +122,22 @@ inline s32 leading_long(std::string_view s)
 	return neg ? -v : v;
 }
 
-/* v with prec digits after the point ("%.*f" in the C locale) */
+/* v with prec digits after the point ("%.*f" in the C locale).
+   (snprintf(), not a stream: the libc++ for Mac OS X 10.0 to 10.3 has no
+   streams and no locales. A comma that the locale gives for the point
+   becomes a point.) */
 inline std::string fixed(double v, s16 prec)
 {
-	std::ostringstream o;
-	o.imbue(std::locale::classic());
-	o << std::fixed << std::setprecision(prec) << v;
-	return o.str();
+	char buf[64];
+	int n = std::snprintf(buf, sizeof(buf), "%.*f", static_cast<int>(prec), v);
+	if (n < 0)
+		return std::string();
+	std::string s(buf, static_cast<std::size_t>(n) < sizeof(buf) ?
+			      static_cast<std::size_t>(n) : sizeof(buf) - 1);
+	for (char &c : s)
+		if (c == ',')
+			c = '.';
+	return s;
 }
 
 /* s begins with prefix */

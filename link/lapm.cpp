@@ -40,6 +40,9 @@ static const u8 ADDR_ORIG = 0x03, ADDR_ANS = 0x01;
    as a whole (N(R) and P/F are in the second octet), U frames with
    their P/F bit (PF) masked off */
 static const u8 S_RR = 0x01, S_RNR = 0x05, S_REJ = 0x09, S_SREJ = 0x0d;
+/* the first octet of a UI frame's information field, bit 8 apart
+   (Table 12/V.42) */
+static const u8 UI_BRK = 0x40, UI_BRKACK = 0x60;
 static const u8 U_SABME = 0x6f, U_DM = 0x0f, U_UI = 0x03, U_DISC = 0x43,
 	U_UA = 0x63, U_FRMR = 0x87, U_XID = 0xaf, U_TEST = 0xe3;
 static const u8 PF = 0x10;
@@ -89,10 +92,13 @@ enum {
 	SEQ_MASK = 0x7f,                /* sequence numbers modulo 128 */
 	XID_DELAY = 384,                /* the originator's flags before its
 					   first XID (48 octets) */
-	NO_LIMIT = INT32_C(1) << 30,    /* a V.44 parameter the remote does
-					   not limit */
+	NO_LIMIT = INT32_C(1) << 30,    /* the largest received value that
+					   we keep */
 	V42BIS_DFLT_N2 = 512,           /* V.42bis's defaults (5.1) */
 	V42BIS_DFLT_N7 = 6,
+	V44_DFLT_P1 = 1024,             /* V.44's defaults (Table 10/V.44);
+					   P3's is 3 x P1 */
+	V44_DFLT_P2 = 255,
 	XID_MAX = 90 + HAYES_SETS_LEN,  /* our longest XID frame (V.42bis
 					   and V.44 both offered, and the
 					   Hayes sets) */
@@ -200,6 +206,35 @@ static void for_each_param(const u8 *p, s16 n, Fn fn)
 	}
 }
 
+/* the groups of the XID information field x of len octets (12.2.2),
+   after its format identifier: the parameters of the parameter
+   negotiation group to param, of the private group to priv, of the user
+   data subfield (the last, with no GL) to user, each as for
+   for_each_param(); a group that runs past the end ends them */
+template <class Param, class Priv, class User>
+static void for_each_group(const u8 *x, s16 len, Param param, Priv priv,
+			   User user)
+{
+	for (s16 i = 1; i < len;) {
+		const u8 gi = x[i];
+		if (gi == GI_USER) {
+			for_each_param(x + i + 1, len - i - 1, user);
+			break;
+		}
+		if (i + 3 > len)
+			break;
+		const s32 gl =
+			static_cast<s32>(x[i + 1]) << 8 | x[i + 2];
+		if (i + 3 + gl > len)
+			break;
+		if (gi == GI_PARAM)
+			for_each_param(x + i + 3, gl, param);
+		else if (gi == GI_PRIVATE)
+			for_each_param(x + i + 3, gl, priv);
+		i += 3 + gl;
+	}
+}
+
 
 /*
  *    the call
@@ -221,10 +256,12 @@ void Lapm::init(Link *link, s16 tx_win, s16 rx_win, s16 tx_info,
 	v76_ = false;
 	fcs32_asked_ = fcs32_ = false;
 	no_zstd_ = false;
+	xid_done_ = false;
 	hayes_rx_ = false;
 	cmd_ud_.clear();
 	rsp_ud_.clear();
 	rtx_count_ = 0;
+	vrb_ = 0;
 	backlog_.clear();
 	cmd_addr_ = link->caller() ? ADDR_ORIG : ADDR_ANS;
 	rsp_addr_ = link->caller() ? ADDR_ANS : ADDR_ORIG;
@@ -358,11 +395,15 @@ void Lapm::reset()
 }
 
 /* the data phase begins, after a sequence reset: the link is up (once
-   in this call or again) */
+   in this call or again).  Up again: the compression starts again too
+   (C-INIT on L-ESTABLISH, 5.2/V.42bis, 7.5/V.44), as at the other
+   end */
 void Lapm::connect()
 {
 	reset();
 	state_ = DATA;
+	if (was_up_ && !v76_)
+		link_->comp_restart();
 	was_up_ = true;
 	link_->logf("ec: connected.");
 	link_->status(Status::Up);
@@ -380,6 +421,8 @@ void Lapm::configure()
 	}
 	tx_xid(cmd_addr_);
 	timer_start();
+	if (zstd_last(0))
+		link_->set_timer(2 * t401_bits(), Link::Timer::T401);
 }
 
 /* T401 (9.2.1), in bits: 2 s (Config::t401_s) at the data pump's rate
@@ -433,18 +476,17 @@ void Lapm::t401_timeout()
 	if (state_ == DATA)
 		link_->stats().timeouts++;
 	if (rtx_count_ < MAX_RTX) {
-		rtx_count_++;
-		/* an XID unanswered by a remote whose ADP said it has
-		   V.42: offered again without zstd's private set, which
-		   an older V.42 takes for a reason to ignore the frame
-		   (the USRobotics Courier answering); not after V.8,
-		   whose first XIDs a noisy start of the line may take */
-		if (config_ && !was_up_ && link_->caller() &&
-		    link_->phase_v42() && !link_->detect_far() &&
-		    link_->cfg().zstd && !no_zstd_) {
+		/* the last XID with zstd unanswered (zstd_last()): a new
+		   negotiation (8.10.2) with an XID without zstd's private
+		   set, T401 and N400 from the start */
+		if (zstd_last(rtx_count_)) {
 			no_zstd_ = true;
 			link_->logf("ec: XID unanswered: offered without zstd.");
+			tx_xid(cmd_addr_);
+			timer_start();
+			return;
 		}
+		rtx_count_++;
 		if (config_)
 			tx_xid(cmd_addr_);
 		else if (state_ == ESTAB)
@@ -453,7 +495,8 @@ void Lapm::t401_timeout()
 			tx_unnum(cmd_addr_, static_cast<u8>(U_DISC | PF));
 		else
 			tx_super(cmd_addr_, busy_ ? S_RNR : S_RR, 1);
-		link_->set_timer(t401_bits(), Link::Timer::T401);
+		link_->set_timer((config_ && zstd_last(rtx_count_) ? 2 : 1) *
+				 t401_bits(), Link::Timer::T401);
 		return;
 	}
 	rtx_count_ = 0;
@@ -481,6 +524,24 @@ void Lapm::t401_timeout()
 	case IDLE:
 		break;
 	}
+}
+
+
+/* whether our XID sent after n retransmissions is the last that offers
+   zstd: we negotiate before the link is first up, as the originator,
+   with zstd still offered, and the remote's ADP said it has V.42.  An
+   older V.42 ignores an XID with zstd's private set (the USRobotics
+   Courier answering), so after this XID the offer has no zstd: after
+   the first XID, or after V.8 (whose first XIDs a noisy start of the
+   line may take) after the second.  Its T401 runs twice as long (9.2.1
+   sets no value), so that a late response to it comes before an XID
+   with another offer goes: XID responses have no sequence number */
+bool Lapm::zstd_last(s16 n) const
+{
+	const s16 last = link_->detect_far() ? ZSTD_RETRY_V8 - 1 : 0;
+	return config_ && !was_up_ && !v76_ && link_->caller() &&
+		link_->phase_v42() && link_->cfg().zstd && !no_zstd_ &&
+		n >= last;
 }
 
 
@@ -642,12 +703,18 @@ s16 Lapm::tx_xid(u8 addr)
 		p = put_id(p, PI_V44_SET, "V44");
 		p = put_param(p, PI_V44_C0, 0, 1);
 		p = put_param(p, PI_V44_P0, p0_44, 1);
+		/* T: our encoder, R: our decoder (after XID they can
+		   differ) */
+		auto rx = [](s32 r, s32 t) { return r < 0 ? t : r; };
 		p = put_param(p, PI_V44_P1T, c.v44_codewords, 2);
-		p = put_param(p, PI_V44_P1R, c.v44_codewords, 2);
+		p = put_param(p, PI_V44_P1R,
+			      rx(c.v44_codewords_r, c.v44_codewords), 2);
 		p = put_param(p, PI_V44_P2T, c.v44_max_string, 1);
-		p = put_param(p, PI_V44_P2R, c.v44_max_string, 1);
+		p = put_param(p, PI_V44_P2R,
+			      rx(c.v44_max_string_r, c.v44_max_string), 1);
 		p = put_param(p, PI_V44_P3T, c.v44_history, 2);
-		p = put_param(p, PI_V44_P3R, c.v44_history, 2);
+		p = put_param(p, PI_V44_P3R,
+			      rx(c.v44_history_r, c.v44_history), 2);
 	}
 	if (mnp_upgrade() && (!response || mnp_agreed_)) {
 		if (!user)
@@ -1015,15 +1082,19 @@ void Lapm::rx_super_rsp(Frame *f)
 /* a U command, in any state: SABME (re-)establishes and is always
    accepted (8.3.2.1, 8.4.9.1); DISC releases (8.7.2), or gets a DM
    while disconnected (8.8); an XID is answered with what was agreed
-   (8.10); a UI in the data phase goes to the USRobotics remote feature
-   upgrade (usr_feature.h), as a Courier sends its answers in UI
-   commands; break (UI) and TEST (loop-back) are not implemented */
+   (8.10); a UI in the data phase is a break (BRK, 8.13) or goes to the
+   USRobotics remote feature upgrade (usr_feature.h), as a Courier sends
+   its answers in UI commands; TEST (loop-back) is not implemented */
 void Lapm::rx_unnum_cmd(Frame *f)
 {
 	const u8 pf = f->buf[1] & PF;
 
 	switch (f->buf[1] & ~PF) {
 	case U_SABME:
+		/* no XID before the first SABME (7.2.2, 8.3/V.42: the
+		   originator may omit the negotiation): V.42's defaults */
+		if (state_ == IDLE && !was_up_ && !xid_done_ && !v76_)
+			xid_defaults();
 		fcs_seen(f, true);
 		connect();
 		tx_unnum(rsp_addr_, static_cast<u8>(U_UA | pf));
@@ -1042,7 +1113,15 @@ void Lapm::rx_unnum_cmd(Frame *f)
 		link_->status(Status::Released);
 		break;
 	case U_XID:
-		rx_xid(f, false);
+		/* an XID command that we cannot read, before the link is
+		   first up: our response and the link have V.42's
+		   defaults */
+		if (!rx_xid(f, false) && state_ == IDLE && !was_up_ && !v76_)
+			xid_defaults();
+		if (xid_bad_) {
+			xid_error();
+			break;
+		}
 		tx_xid(rsp_addr_);
 		/* MNP 10 agreed: MNP once the response is out */
 		if (mnp_agreed_) {
@@ -1058,7 +1137,11 @@ void Lapm::rx_unnum_cmd(Frame *f)
 		}
 		break;
 	case U_UI:
-		if (state_ == DATA)
+		if (state_ != DATA)
+			break;
+		if (f->count >= 3 && (f->buf[2] & 0x7f) == UI_BRK)
+			rx_break(f->buf + 2, static_cast<s16>(f->count - 2), pf);
+		else
 			link_->usr_rx(f->buf + 2, static_cast<s16>(f->count - 2));
 		break;
 	case U_TEST:
@@ -1117,6 +1200,21 @@ void Lapm::rx_unnum_rsp(Frame *f)
 			   would establish, is the Courier's turn to HST */
 			link_->hst_switch();
 		} else if (state_ == IDLE && !was_up_ && !hst_pending_) {
+			/* our XID sent again: the remote may have agreed
+			   to an earlier one in a response that we did not
+			   get (Appendix III.3/V.42), so we cannot know its
+			   parameters */
+			if (config_ && rtx_count_ && !v76_) {
+				config_ = false;
+				link_->logf("ec: DM after our XID was sent "
+					    "again: parameters not known.");
+				release(true);
+				break;
+			}
+			/* else the remote agreed to nothing: V.42's
+			   defaults */
+			if (!xid_done_ && !v76_)
+				xid_defaults();
 			config_ = false;
 			establish();
 		} else if (state_ == DATA)
@@ -1125,7 +1223,27 @@ void Lapm::rx_unnum_rsp(Frame *f)
 	case U_XID:
 		if (!config_)
 			break;
-		rx_xid(f, true);
+		/* the answer to an XID from before our offer changed: T401
+		   runs on for the answer to the current one */
+		if (xid_stale(f)) {
+			link_->logf("ec: XID response with zstd after our "
+				    "offer without it: ignored.");
+			break;
+		}
+		/* a response that we cannot read, before the link is first
+		   up: we do not know what the remote agreed */
+		if (!rx_xid(f, true) && state_ == IDLE && !was_up_ &&
+		    !v76_) {
+			config_ = false;
+			link_->logf("ec: XID response not read: release.");
+			release(true);
+			break;
+		}
+		if (xid_bad_) {
+			config_ = false;
+			xid_error();
+			break;
+		}
 		config_ = false;
 		timer_stop();
 		/* HST both ways: a DM (F 0) as the Courier sends, then HST,
@@ -1166,8 +1284,8 @@ void Lapm::rx_unnum_rsp(Frame *f)
    end): k and N401 settled by 9.2.3 and 9.2.4, the compression it asks
    for (V.42bis's private parameters, V.44's user data subfield) to
    the Link, which decides; nothing without the general purpose
-   format */
-void Lapm::rx_xid(Frame *f, bool response)
+   format; false if it has no such format */
+bool Lapm::rx_xid(Frame *f, bool response)
 {
 	const u8 *x = f->buf + 2;
 	const s16 len = f->count - 2;
@@ -1175,8 +1293,10 @@ void Lapm::rx_xid(Frame *f, bool response)
 	if (len < 1 || x[0] != FI_GENERAL) {
 		link_->logf("ec: XID %s without parameters.",
 			    response ? "response" : "command");
-		return;
+		return false;
 	}
+	if (state_ == IDLE && !was_up_)
+		xid_done_ = true;
 	Config r;
 	bool hdlc32 = false;
 	s16 p0 = 0;
@@ -1190,7 +1310,8 @@ void Lapm::rx_xid(Frame *f, bool response)
 	r.zstd_window = ZSTD_WINDOW_LOG;
 	r.dict_size = V42BIS_DFLT_N2;
 	r.max_string = V42BIS_DFLT_N7;
-	r.v44_codewords = r.v44_max_string = r.v44_history = NO_LIMIT;
+	/* V.44's parameters that the XID does not have: the defaults */
+	s32 p1t = -1, p1r = -1, p2t = -1, p2r = -1, p3t = -1, p3r = -1;
 	/* Table 11a's directions are the initiator's (its Note 2): ours
 	   when this answers our command */
 	u16 &info_i = response ? tx_info_ : rx_info_;
@@ -1256,16 +1377,22 @@ void Lapm::rx_xid(Frame *f, bool response)
 			v44_p0 = v;
 			break;
 		case PI_V44_P1T:
+			p1t = v;
+			break;
 		case PI_V44_P1R:
-			r.v44_codewords = std::min(r.v44_codewords, v);
+			p1r = v;
 			break;
 		case PI_V44_P2T:
+			p2t = v;
+			break;
 		case PI_V44_P2R:
-			r.v44_max_string = std::min(r.v44_max_string, v);
+			p2r = v;
 			break;
 		case PI_V44_P3T:
+			p3t = v;
+			break;
 		case PI_V44_P3R:
-			r.v44_history = std::min(r.v44_history, v);
+			p3r = v;
 			break;
 		case PI_HST_SET:
 			/* (PI_MNPI's too) */
@@ -1286,24 +1413,16 @@ void Lapm::rx_xid(Frame *f, bool response)
 		}
 	};
 
-	for (s16 i = 1; i < len;) {
-		const u8 gi = x[i];
-		if (gi == GI_USER) {
-			for_each_param(x + i + 1, len - i - 1, user);
-			break;
-		}
-		if (i + 3 > len)
-			break;
-		const s32 gl =
-			static_cast<s32>(x[i + 1]) << 8 | x[i + 2];
-		if (i + 3 + gl > len)
-			break;
-		if (gi == GI_PARAM)
-			for_each_param(x + i + 3, gl, param);
-		else if (gi == GI_PRIVATE)
-			for_each_param(x + i + 3, gl, priv);
-		i += 3 + gl;
-	}
+	for_each_group(x, len, param, priv, user);
+
+	/* V.44: T is the direction of the remote's encoder, R of its
+	   decoder, in a command and in a response (7.4/V.44) */
+	r.v44_codewords = p1t >= 0 ? p1t : V44_DFLT_P1;
+	r.v44_codewords_r = p1r >= 0 ? p1r : V44_DFLT_P1;
+	r.v44_max_string = p2t >= 0 ? p2t : V44_DFLT_P2;
+	r.v44_max_string_r = p2r >= 0 ? p2r : V44_DFLT_P2;
+	r.v44_history = p3t >= 0 ? p3t : 3 * r.v44_codewords;
+	r.v44_history_r = p3r >= 0 ? p3r : 3 * r.v44_codewords_r;
 
 	/* V.44 when its set is named and it asks for a direction: its P0
 	   then says which */
@@ -1361,7 +1480,111 @@ void Lapm::rx_xid(Frame *f, bool response)
 		    r.zstd ? (r.v44 ? " (zstd, V.44)" : " (zstd)") :
 		    r.v44 ? " (V.44)" : "", tx_win_, rx_win_, tx_info_,
 		    rx_info_, r.fcs32 ? ", FCS-32" : "");
+	xid_bad_ = !link_->update_config(r);
+	return true;
+}
+
+/* no XID agreed before the link is first up (the remote sent its SABME
+   or DM without one, or an XID command that we cannot read): V.42's
+   defaults (9.2), the same at the two ends: no compression (V.42bis,
+   V.44, zstd, ADC), no Hayes sets, no MNP 10, the 16-bit FCS, k 15 and
+   N401 128 */
+void Lapm::xid_defaults()
+{
+	Config r;
+	xid_done_ = true;
+	fcs32_asked_ = fcs32_ = false;
+	hayes_rx_ = false;
+	mnp_agreed_ = false;
+	tx_win_ = rx_win_ = LAPM_DFLT_WIN;
+	tx_info_ = rx_info_ = LAPM_DFLT_INFO;
+	link_->hdlc().set_tx_fcs32(false);
+	link_->hdlc().set_rx_fcs(RX_FCS16);
+	r.comp = 0;
+	r.v44 = r.zstd = false;
+	r.hst = 0;
+	r.fcs32 = false;
+	r.tx_win = r.rx_win = LAPM_DFLT_WIN;
+	r.tx_info = r.rx_info = LAPM_DFLT_INFO;
+	r.ec = r.detect = true;
+	link_->logf("ec: no XID agreed: V.42's defaults.");
 	link_->update_config(r);
+}
+
+/* a BRK message (8.13.3.2, 12.3.1) in the UI command x (n octets, P
+   pf): a new one (N(SB) = V(RB)) is logged (the DTE interface has no
+   break signal) and V(RB) is complemented; a destructive one (D 1)
+   resets the link's state (Table 5, note a): the data not yet
+   delivered and not yet sent is discarded, the sequence variables are
+   0 and the compression starts again, as at the sender.  The BRKACK
+   with N(RB) = V(RB) and F = P answers new and repeated BRKs alike */
+void Lapm::rx_break(const u8 *x, s16 n, u8 pf)
+{
+	if ((x[0] >> 7) == vrb_) {
+		const bool discard = n >= 2 && (x[1] & 0x80);
+		const bool expedited = n >= 2 && (x[1] & 0x40);
+		const unsigned ms = n >= 3 ? x[2] * 10u : 0;
+		link_->logf("ec: break (%s, %s, %u ms): not passed to the "
+			    "DTE.", discard ? "destructive" : "non-destructive",
+			    expedited ? "expedited" : "in sequence", ms);
+		vrb_ ^= 1;
+		if (discard) {
+			reset();
+			backlog_.clear();
+			timer_stop();
+			link_->comp_restart();
+		}
+	}
+	Frame *f = ctrl_frame();
+	if (!f)
+		return;
+	f->buf[0] = rsp_addr_;
+	f->buf[1] = static_cast<u8>(U_UI | pf);
+	f->buf[2] = static_cast<u8>(vrb_ << 7 | UI_BRKACK);
+	f->size = 3;
+}
+
+/* a procedural error in the remote's XID (a compression parameter less
+   than its minimum, 5.1/V.42bis, 7.4/V.44): the connection stops.  In
+   the data phase DISC; before it, no response and no SABME, and V.42's
+   defaults for a SABME that comes after it */
+void Lapm::xid_error()
+{
+	xid_bad_ = false;
+	link_->logf("err: ec: XID with a compression parameter out of "
+		    "range: procedural error, release.");
+	if (state_ == DATA) {
+		disconnect();
+		return;
+	}
+	/* no XID agreed: if a SABME comes after all, the link has no
+	   compression (V.42's defaults), not what we asked for */
+	if (!was_up_ && !v76_)
+		xid_defaults();
+	reset();
+	state_ = IDLE;
+	timer_stop();
+	link_->status(Status::Released);
+}
+
+/* whether the XID response f answers an XID of ours from before our
+   offer changed: it names zstd's private set after we offered it no
+   more (XID frames have no sequence number) */
+bool Lapm::xid_stale(const Frame *f) const
+{
+	const u8 *x = f->buf + 2;
+	const s16 len = f->count - 2;
+	bool zstd = false;
+
+	if (!no_zstd_ || len < 1 || x[0] != FI_GENERAL)
+		return false;
+	auto none = [](u8, const u8 *, s16) {};
+	auto priv = [&](u8 pi, const u8 *pv, s16 pl) {
+		if (pi == PI_ZSTD_SET && pl == 3 && !memcmp(pv, "ZST", 3))
+			zstd = true;
+	};
+	for_each_group(x, len, none, priv, none);
+	return zstd;
 }
 
 /* the FCS of a received frame f, while the 32-bit FCS is agreed and

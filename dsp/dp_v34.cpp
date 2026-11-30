@@ -48,6 +48,7 @@
 #include "v91.h"
 #include "v92.h"
 #include "v92a.h"
+#include "v8bis.h"
 #include "vcvm_startup.h"
 
 namespace dsp {
@@ -64,20 +65,26 @@ namespace dsp {
 #define PROBE_PERIOD    64      /* L1/L2 repeat at 150 Hz */
 #define TRN3_LEN        5120    /* TRN symbols in phase 3 */
 #define TRN4_LEN        5120    /* and in phase 4 (about 1.5 s, as the original) */
-/* a reversal reaches the line this long after we decide on it (the
-   pulse shaping), and we see the remote's reversal this long after it
-   was on the line: answers that must follow 40 ms after a reversal
-   wait the rest */
+/* a reversal reaches the line CC_TX_DELAY after we decide on it (the
+   pulse shaping), and we decide on the remote's reversal CC_RX_DELAY
+   after it was on the line: answers that must follow 40 ms after a
+   reversal wait the rest (V34Pump::rev_wait()).  At 8000 Hz the
+   converters add RS_PATH_DELAY each way.  (Measured with
+   V34.ToneReversalDelay of pump_test.  13 ms of CC_RX_DELAY, and no
+   converter delay, gave 28 to 29 ms at 9600 Hz and 31 to 50 ms at 8000
+   Hz in place of 40 +- 1 ms, and a round trip estimate 13 ms short.) */
 #define CC_TX_DELAY     (4 * CC_SPS)
-#define CC_RX_DELAY     (13 * static_cast<s32>(V34_SRATE) / 1000)
-#define REV_WAIT        (ms2samples(40, V34_SRATE) - CC_TX_DELAY - CC_RX_DELAY)
+#define CC_RX_DELAY     CC_SPS
+/* a converter's delay, samples at 9600 Hz: half of the 480 taps of its
+   prototype at 48 kHz (5 ms), and one sample of the FIFO */
+#define RS_PATH_DELAY   49
 
 /* our CM / JM: V-series data call; V.34, V.32bis, V.22bis, V.23 (duplex)
    and V.21; LAPM, PSTN access (a JM: of the modulations, what both have) */
 static const unsigned char v8_msg[] = { 0xe0, 0xc1, 0x45, 0x13, 0x94, 0x2a, 0x0d };
 /* and a fax call's (V.34 half-duplex): the call function (filled in),
    V.34 half-duplex; V.17, V.29 and V.27ter, V.21; PSTN access */
-static const unsigned char v8_fax_msg[] = { 0xe0, 0x81, 0x85, 0x74, 0x90, 0x0d };
+static const unsigned char v8_fax_msg[] = { 0xe0, 0x81, 0x85, 0xd4, 0x90, 0x0d };
 /* x2's client's CM, the Courier's: V.34 alone, no protocol octet, PSTN
    access (the I-modem offers x2 in its INFO0 after this one, and not
    after ours) */
@@ -107,6 +114,9 @@ static const unsigned char v8_x2c_msg[] = { 0xe0, 0xc1, 0x45, 0x10, 0x10, 0x0d }
 #define V8_CAT_PCM      0x07
 #define V8_CAT_CALLF    0x01    /* the call function (Table 3/V.8) */
 #define V8_ACCESS_DIGITAL 0x80
+#define V8_ACCESS_CALL_CELL 0x20 /* the call DCE on a cellular link */
+#define V8_CAT_PROT     0x0A    /* the protocol category (Table 6/V.8) */
+#define V8_PROT_LAPM    0x20    /* prot0's option bits 100: LAPM */
 #define V8_PCM_ANALOGUE 0x20    /* V.90 / V.92 analogue modem */
 #define V8_PCM_DIGITAL  0x40    /* V.90 / V.92 digital modem */
 #define V8_PCM_V91      0x80
@@ -612,6 +622,8 @@ struct V34Moh {
 	s32 mh_seen;            /* when */
 	s16 moh_resp;           /* what we answer it with */
 	s16 moh_drop;           /* MHcda after our MHnack: disconnect */
+	s32 moh_ack_end;        /* the end of our first MHack (-1: not yet):
+				   T1 counts from it (9.10.2.1/V.92) */
 	s32 moh_end;            /* on hold (or reconnecting): disconnect then
 				   unless phase 1 has come */
 	s16 moh_req;            /* what we send of ours: MHreq, then MHfrr or
@@ -628,6 +640,14 @@ struct V34Moh {
 	void moh_back();
 	s32 moh_ans;            /* MOH_BACK: samples of the remote's ANSam */
 	s16 moh_backed;         /* we took the remote back (for the log) */
+	/* V.59's lastMOHaction (Table 12's code + 1, 0: none),
+	   mOHTimeout's T1 code (-1 + 1: none) and lastMOHduration (ms,
+	   -1: none); when the hold began (moh_t0_on) */
+	s16 moh_last, moh_last_t1;
+	s32 moh_t0, moh_ms;
+	s16 moh_t0_on, moh_ms_on;
+	void moh_record(s16 code, s16 t1);
+	void moh_up();
 	void moh_request(s32 hold_secs);
 	void moh_req_test();
 	s16 moh_step(s32 c);
@@ -846,6 +866,8 @@ struct V34Qc {
 	u16 qc_frame;           /* bits 20:29, the first in bit 0 */
 	s16 ev_qc;
 	s16 qc_done;            /* QC1a answered (or tried) */
+	s16 qc_used;            /* the call came up by quick connect (V.59's
+				   lastCallSP1) */
 	s16 qc_lapm;
 	Goertzel toneq_g;       /* TONEq, 980 Hz */
 	Goertzel toneq_space_g; /* V.21(L)'s space, 1180 Hz: CM, not TONEq */
@@ -879,6 +901,24 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 
 	/* (srate: of the pump, 9600) */
 	s32 line_rate;          /* 9600, or 8000 through the converters */
+	/* our reversal's delay from the decision to the line, and the
+	   remote's from the line to our decision (samples at 9600 Hz) */
+	s32 cc_tx_delay() const
+	{
+		return CC_TX_DELAY + (line_rate == V34_SRATE ? 0 : RS_PATH_DELAY);
+	}
+	/* (see cc_tx_delay()) */
+	s32 cc_rx_delay() const
+	{
+		return CC_RX_DELAY + (line_rate == V34_SRATE ? 0 : RS_PATH_DELAY);
+	}
+	/* from our decision on the remote's reversal to our decision on
+	   the reversal that answers it 40 ms later on the line */
+	s32 rev_wait() const
+	{
+		return ms2samples(40, V34_SRATE) - cc_tx_delay() -
+			cc_rx_delay();
+	}
 	s16 analog;             /* an analogue line: 9600 Hz, or 8000 Hz
 				   with dp_runtime_set_analog() */
 	s16 digital_line;       /* not an analogue line: 8000 Hz with the
@@ -1518,6 +1558,21 @@ void V34V8<P>::v8_make_msg(BitQ *q)
 		if ((pcm_ & (V8_PCM_DIGITAL | V8_PCM_V91)) &&
 		    (c & 0x1F) == V8_CAT_ACCESS)
 			c |= V8_ACCESS_DIGITAL;
+		/* a JM's protocol octet: only for a CM that asks for LAPM
+		   (Table 6/V.8, 7.4/V.8) */
+		if (!self.caller && (c & 0x1F) == V8_CAT_PROT) {
+			s16 r = v8_remote_cat(V8_CAT_PROT);
+			if (r < 0 || (r & 0xE0) != V8_PROT_LAPM)
+				continue;
+		}
+		/* a JM's b5 of the PSTN access octet: the CM's b5, and
+		   nothing else (7.4/V.8) */
+		if (!self.caller && (c & 0x1F) == V8_CAT_ACCESS) {
+			s16 r = v8_remote_cat(V8_CAT_ACCESS);
+			c &= ~V8_ACCESS_CALL_CELL;
+			if (r >= 0)
+				c |= r & V8_ACCESS_CALL_CELL;
+		}
 		/* (not the sync octet) */
 		if (i)
 			put(c);
@@ -1943,7 +1998,7 @@ template <class P>
 s32 V34Cc<P>::rev_on_line()
 {
 	P &self = static_cast<P &>(*this);
-	return cc_rev ? -1 : self.total - rev_sent - CC_TX_DELAY;
+	return cc_rev ? -1 : self.total - rev_sent - self.cc_tx_delay();
 }
 
 /* one 64 sample period of L1/L2 (10.1.2.4/V.34), at V34_LEVEL rms */
@@ -2636,6 +2691,35 @@ static s16 moh_t1_secs(s16 code)
 	return code > 0 && code < 14 ? t[code] : 60;
 }
 
+/* the result of a modem-on-hold transaction for V.59 (Table 12/V.59:
+   0 accepted, 1 declined, 2 denied, 3 cleared down), with the T1 code
+   granted (-1: none); an accepted one starts the hold's time */
+template <class P>
+void V34Moh<P>::moh_record(s16 code, s16 t1)
+{
+	P &self = static_cast<P &>(*this);
+	moh_last = static_cast<s16>(code + 1);
+	if (t1 >= 0)
+		moh_last_t1 = static_cast<s16>(t1 + 1);
+	if (code == 0) {
+		moh_t0 = self.total;
+		moh_t0_on = 1;
+	}
+}
+
+/* data again after a hold: how long it held (lastMOHduration) */
+template <class P>
+void V34Moh<P>::moh_up()
+{
+	P &self = static_cast<P &>(*this);
+	if (!moh_t0_on)
+		return;
+	moh_ms = static_cast<s32>((s64{self.total} - moh_t0) * 1000 /
+				  self.srate);
+	moh_ms_on = 1;
+	moh_t0_on = 0;
+}
+
 /* an MH sequence from the remote, in a retrain (that is how it begins:
    its tone A, then MH sequences instead of the reversal) or while we
    answer one */
@@ -2653,6 +2737,7 @@ s16 V34Moh<P>::mh_event()
 		/* the answer to ours (Table 34/V.92) */
 		if (moh_req == MH_REQ && mh_sig == MH_ACK) {
 			moh_req_t1 = mh_info;
+			moh_record(0, mh_info);
 			DSP_DBG("v34: MHack, T1 %d s: the remote on hold for "
 				"%d s\n", moh_t1_secs(mh_info), moh_req_hold);
 			/* then our silence (9.10.2.1/V.92), for longer than
@@ -2667,6 +2752,7 @@ s16 V34Moh<P>::mh_event()
 			/* denied: a fast reconnect (or a cleardown,
 			   with DSP_V92_MOH_REQ's hold time 0) */
 			moh_req = moh_req_hold ? MH_FRR : MH_CDA;
+			moh_record(moh_req == MH_CDA ? 3 : 2, -1);
 			DSP_DBG("v34: MHnack: %s\n", mh_name(moh_req));
 			self.cctx.make_mh(moh_req, moh_req);
 			self.cc_send();
@@ -2697,6 +2783,7 @@ s16 V34Moh<P>::mh_event()
 		/* after our MHnack it would rather clear down */
 		if (self.state == MOH_RESP && moh_resp == MH_NACK) {
 			DSP_DBG("v34: MHcda: cleardown\n");
+			moh_record(3, -1);
 			moh_drop = 1;
 		}
 		break;
@@ -2714,6 +2801,9 @@ void V34Moh<P>::moh_respond(s16 sig)
 		sig == MH_ACK ? " (on hold)" : "");
 	moh_resp = sig;
 	moh_drop = 0;
+	moh_ack_end = -1;
+	moh_record(sig == MH_ACK ? 0 : sig == MH_NACK ? 2 : 3,
+		   sig == MH_ACK ? moh_t1 : -1);
 	self.cctx.make_mh(sig, sig == MH_ACK ? moh_t1 : sig);
 	self.cc_send();
 	self.rt_blocks = self.rt_heard = self.quiet_blocks = 0;
@@ -2727,10 +2817,13 @@ template <class P>
 void V34Moh<P>::moh_hold(s16 secs)
 {
 	P &self = static_cast<P &>(*this);
-	DSP_DBG("v34: on hold%s, ANSam for %d s\n",
-		moh_resp == MH_ACK ? "" : " (reconnect)", secs);
-	moh_end = secs ? self.total + static_cast<s32>(secs) * self.srate :
-		-1;
+	/* on hold: T1 from the end of our first MHack (9.10.2.1/V.92) */
+	s32 from = moh_resp == MH_ACK && moh_ack_end >= 0 ? moh_ack_end :
+		self.total;
+	DSP_DBG("v34: on hold%s, ANSam for %d s, from %" PRId32 " ms ago\n",
+		moh_resp == MH_ACK ? "" : " (reconnect)", secs,
+		(self.total - from) * 1000 / self.srate);
+	moh_end = secs ? from + static_cast<s32>(secs) * self.srate : -1;
 	/* phase 1 from scratch (9.10.2.1/V.92: what earlier phase 1
 	   signals said does not count) */
 	self.caller = 0;
@@ -2761,6 +2854,8 @@ void V34Moh<P>::moh_back()
 {
 	P &self = static_cast<P &>(*this);
 	DSP_DBG("v34: taking the remote back from hold\n");
+	/* (the end of the hold, for V.59's lastMOHduration) */
+	moh_up();
 	self.caller = 1;
 	self.pcm = self.v90a_on = 0;
 	self.v8_ok = self.v8_cj = self.v8_sync = 0;
@@ -3850,6 +3945,8 @@ s16 V34Pump::v92a_up_fail(const char *why)
    constellation; V.34's data encoder after our E */
 s16 V34Pump::v90a_data_setup()
 {
+	/* (back from a hold: its time, for V.59) */
+	moh_up();
 	const V90Mp &mp = v90rx.mp;
 	s16 mask = v90a_cp.rate_mask & 0x1FFF, n;
 	V34Params p;
@@ -4071,6 +4168,8 @@ void V34Pump::fs_data(unsigned char *b, s16 n)
 /* the upstream data mode, as our MP asked for it */
 s16 V34Pump::v90_data_setup()
 {
+	/* (back from a hold: its time, for V.59) */
+	moh_up();
 	V34Params p;
 	s16 n, mask = cp.rate_mask & 0x1FFF;
 
@@ -4205,11 +4304,22 @@ void V34Pump::stat_link()
 		stats->info_bits = m;
 		stats->have |= DP_STATS_INFO;
 	}
+	/* V.92's quick connect and modem-on-hold, for V.59 */
+	if (v92 || v92a) {
+		stats->v92_qc = ((v92 ? qc_ok : qca_ok) ? 1 : 0) |
+			(qc_used ? 2 : 0);
+		stats->moh_last = moh_last;
+		stats->moh_t1 = moh_last_t1 - 1;
+		stats->moh_ms = moh_ms_on ? moh_ms : -1;
+		stats->have |= DP_STATS_V92;
+	}
 }
 
 /* both MP sequences are known: set up the data mode */
 s16 V34Pump::data_setup()
 {
+	/* (back from a hold: its time, for V.59) */
+	moh_up();
 	const V34Mp *l = &ptx.mp, *r = &prx.mp;
 	s16 mask = l->rate_mask & r->rate_mask, ntx, nrx;
 	s16 ca = l->rate_ca < r->rate_ca ? l->rate_ca : r->rate_ca;
@@ -4738,9 +4848,7 @@ s16 V34V8<P>::v8_step(s32 c)
 		    !self.k8_tried) {
 			/* K56flex: V.8bis first, MRe */
 			self.k8_tried = 1;
-			self.k8_o1.set_freq(1375, self.srate);
-			self.k8_o2.set_freq(2002, self.srate);
-			self.k8_a1 = self.k8_a2 = V34_TONE_AMP / 2;
+			self.k8_mre_start();
 			self.txm = TXM_K8;
 			self.set_state(K8_MRE);
 			DSP_DBG("v34: V.8bis MRe\n");
@@ -4815,6 +4923,9 @@ s16 V34V8<P>::v8_step(s32 c)
 			return DPSTAT_FAX;
 		}
 		if (v8_ok) {
+			/* (the remote's CM ends a hold: V.59's
+			   lastMOHduration) */
+			self.moh_up();
 			/* back from hold with a CM of no modulations: a
 			   cleardown (9.10.2.1/V.92) */
 			if (self.moh_end && !v8_remote_v34()) {
@@ -5121,6 +5232,7 @@ s16 V34Qc<P>::qc_step(s32 c)
 		break;
 	case QCC_GAP:
 		if (c >= ms2samples(75, self.srate)) {
+			self.qc_used = 1;
 			/* phase 2 as after V.8 for V.90, we the analogue
 			   modem, as the V.34 answerer (9.2.2/V.90) */
 			DSP_DBG("v34: V.92 quick connect: V.90 with us as the "
@@ -5184,7 +5296,9 @@ s16 V34Qc<P>::qc_step(s32 c)
 			   silence */
 			self.ccr.init(2400);
 			self.set_state(QCA_TONEQ);
-		} else if (c >= ms2samples(2000, self.srate)) {
+		} else if (c >= ms2samples(2000 - 75, self.srate)) {
+			/* (2 s from the end of QCA1d, our 75 ms of silence
+			   in them) */
 			DSP_DBG("v34: no TONEq: V.8\n");
 			self.pcm_tx = 0;
 			self.v90tx.fclock = nullptr;
@@ -5205,6 +5319,7 @@ s16 V34Qc<P>::qc_step(s32 c)
 		break;
 	case QCA_GAP2:
 		if (c >= ms2samples(75, self.srate)) {
+			self.qc_used = 1;
 			/* phase 2 as after V.8 for V.90 */
 			self.pcm_tx = 0;
 			self.pcm = 1;
@@ -5258,7 +5373,8 @@ s16 V34Moh<P>::moh_step(s32 c)
 				break;
 			}
 			/* none in 2 s and a round trip: retrain */
-			if (c >= ms2samples(600 + 2500, self.srate)) {
+			if (c >= ms2samples(600 + 2000, self.srate) +
+			    self.rtd) {
 				DSP_DBG("v34: no answer to MHreq\n");
 				self.retrain("no answer to MHreq");
 			}
@@ -5307,6 +5423,8 @@ s16 V34Moh<P>::moh_step(s32 c)
 	case MOH_RESP:
 		/* repeated, each right after the one before (9.10.1/V.92) */
 		if (!self.cc_busy()) {
+			if (moh_resp == MH_ACK && moh_ack_end < 0)
+				moh_ack_end = self.total;
 			self.cctx.make_mh(moh_resp,
 				     moh_resp == MH_ACK ? moh_t1 : moh_resp);
 			self.cc_send();
@@ -5619,7 +5737,7 @@ s16 V34Pump::hdx_step(s32 c)
 		}
 		break;
 	case P2H_S_40:
-		if (c >= REV_WAIT) {
+		if (c >= rev_wait()) {
 			set_state(P2H_S_REV);
 			cc_rev = 1;
 		}
@@ -6123,8 +6241,8 @@ s16 V34Pump::handshake()
 		if (!ev_rev && info0_resend(c))
 			break;
 		if (ev_rev && rev_time > rev_sent) {
-			rtd = rev_time - rev_sent - CC_TX_DELAY -
-				CC_RX_DELAY - ms2samples(40, srate);
+			rtd = rev_time - rev_sent - cc_tx_delay() -
+				cc_rx_delay() - ms2samples(40, srate);
 			DSP_DBG("v34: round trip %ld ms\n",
 				static_cast<long>(rtd) * 1000 / srate);
 			stat_rtd(rtd);
@@ -6133,7 +6251,7 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2A_S2_40:
-		if (c >= REV_WAIT) {
+		if (c >= rev_wait()) {
 			set_state(P2A_S2_10);
 			cc_rev = 1;
 		}
@@ -6150,7 +6268,7 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2A_ABAR_40:
-		if (c >= REV_WAIT) {
+		if (c >= rev_wait()) {
 			set_state(P2A_A_10);
 			cc_rev = 1;
 		}
@@ -6324,7 +6442,7 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2C_B_40:
-		if (c >= REV_WAIT) {
+		if (c >= rev_wait()) {
 			set_state(P2C_BBAR_10);
 			cc_rev = 1;
 			ev_rev = 0;
@@ -6338,8 +6456,8 @@ s16 V34Pump::handshake()
 		break;
 	case P2C_SILENCE:
 		if (ev_rev && !rtd) {
-			rtd = rev_time - rev_sent - CC_TX_DELAY -
-				CC_RX_DELAY - ms2samples(40, srate);
+			rtd = rev_time - rev_sent - cc_tx_delay() -
+				cc_rx_delay() - ms2samples(40, srate);
 			DSP_DBG("v34: round trip %ld ms\n",
 				static_cast<long>(rtd) * 1000 / srate);
 			stat_rtd(rtd);
@@ -6374,7 +6492,7 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2C_B2_40:
-		if (c >= REV_WAIT) {
+		if (c >= rev_wait()) {
 			set_state(P2C_BBAR2_10);
 			cc_rev = 1;
 		}
@@ -6817,6 +6935,8 @@ s16 V34Pump::handshake()
 			v90a_quiet = 0;
 			if (retraining && connected) {
 				retraining = 0;
+				/* (the end of a hold: its time, for V.59) */
+				moh_up();
 				DSP_DBG("v34: V.92 %s " RATE_FMT
 					" (analogue modem)\n",
 					moh_end || moh_backed ?
@@ -6928,6 +7048,8 @@ s16 V34Pump::handshake()
 			set_rates(rate_tx, rate_rx);
 			v90a_quiet = 0;
 			retraining = 0;
+			/* (the end of a hold: its time, for V.59) */
+			moh_up();
 			DSP_DBG("v34: V.90 %s " RATE_FMT " (analogue modem)\n",
 				moh_end || moh_backed ? "back from hold," :
 				"retrained", rate_tx, rate_rx);
@@ -7302,6 +7424,8 @@ s16 V34Pump::handshake()
 			rn_max = rate_rx / 2400;
 			if (retraining && connected) {
 				retraining = 0;
+				/* (the end of a hold: its time, for V.59) */
+				moh_up();
 				DSP_DBG("v34: V.90 %s, " RATE_FMT "\n",
 					moh_end || moh_backed ?
 					"back from hold" : "retrained",
@@ -7366,6 +7490,8 @@ s16 V34Pump::handshake()
 			if (retraining && connected) {
 				/* the link goes on (V.42 knows nothing of it) */
 				retraining = 0;
+				/* (the end of a hold: its time, for V.59) */
+				moh_up();
 				DSP_DBG("v34: %s, " RATE_FMT "\n",
 					moh_end || moh_backed ?
 					"back from hold" : "retrained",
@@ -7707,6 +7833,8 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 				if (retraining && connected) {
 					/* after a retrain, or back from hold:
 					   the link goes on */
+					/* (the end of a hold: its time, for V.59) */
+					moh_up();
 					DSP_DBG("v34: V.92 %s, " RATE_FMT "\n",
 						moh_end || moh_backed ?
 						"back from hold" : "retrained",
@@ -7905,6 +8033,7 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	if (moh_t1 < 0 || moh_t1 > 13)
 		moh_t1 = 5;
 	ev_mh = moh_resp = moh_drop = 0;
+	moh_ack_end = -1;
 	moh_end = 0;
 	/* PCM upstream: DSP_V92_PCMUP=0 does not offer it */
 	pcmup_ok = env_on("DSP_V92_PCMUP");

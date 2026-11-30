@@ -43,6 +43,7 @@
  *               [-a app] [-v]...
  *
  */
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cerrno>
@@ -797,12 +798,15 @@ s64 now_us()
    for the answer (silence on the line) before it starts on the audio; a
    sender takes it when asked.  The wait ends after 6 s by the clock or
    6 s of the line's audio, whichever comes first: the audio's time is
-   the fax machines' (their timers count its samples), and it can run
-   ahead of the clock.  Between two of our calls on one Asterisk nothing
-   paces the packets (each side sends one for each it gets), so if the
-   answer never comes (Asterisk drops the request when the other leg is
-   not in its bridge yet) a wait by the clock alone is the sender's T1
-   (35 s of audio) in a second or two: "no fax machine" */
+   the fax machines' (their timers count its samples).  Between two of
+   our calls on one Asterisk nothing paces the packets (each side sends
+   one for each it gets), so while it waits the receiver sends its
+   silence no faster than the clock; else the audio runs ahead, and
+   6 s of it are gone in a fraction of a second.
+   When the other leg is not in its bridge yet, Asterisk holds the
+   request for that leg's channel, and refuses it after 5 s.  A request
+   refused before a page has gone is sent once again: the other leg is
+   then in its bridge, and T.38 comes */
 void run_fax(Call &c, Line &line, enum dmodem_law law,
 	     enum dmodem_fax_dir dir, const std::string &file,
 	     const struct dmbridge_fax &fs, const FaxRun &ro)
@@ -813,7 +817,7 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
 	u8 in[MAX_SAMPLES], out[MAX_SAMPLES];
 	bool sending = dir == DMODEM_FAX_SEND, told = false, t38 = false;
 	bool may_switch = line.leg != nullptr && fs.t38 && !ro.audio_only;
-	bool asking = false;
+	bool asking = false, retried = false;
 	T38Peer peer = { line.udptl, {} };
 	s64 t0 = 0, samples = 0, asked = 0, waited = 0;
 	int session = ++fax_session_seq;
@@ -871,7 +875,9 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
 				dmodem_fax_destroy(f);
 				cfg.t38 = 1;
 				cfg.t38_version = l.t38_peer.version;
-				cfg.t38_ec = l.t38_peer.redundancy ?
+				cfg.t38_ec = l.t38_peer.fec ?
+					DMODEM_T38_EC_FEC :
+					l.t38_peer.redundancy ?
 					DMODEM_T38_EC_REDUNDANCY :
 					DMODEM_T38_EC_NONE;
 				cfg.t38_max_datagram = l.t38_peer.max_datagram;
@@ -897,6 +903,7 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
 					    "%s:%" PRId32 "%s)", c.name.c_str(),
 					    l.t38_peer.version,
 					    l.t38_peer.addr.c_str(), l.t38_peer.port,
+					    l.t38_peer.fec ? ", FEC" :
 					    l.t38_peer.redundancy ?
 					    ", redundancy" : "");
 				t38 = true;
@@ -907,6 +914,19 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
 				/* a page has gone on audio: it stays */
 				sip.accept_t38(line.leg, false);
 				may_switch = false;
+			} else if (may_switch && asked && !retried &&
+				   l.t38 == ari::T38_REFUSED &&
+				   sip.ask_t38(line.leg)) {
+				/* refused before a page: once again (Asterisk
+				   refuses when the other leg was not in its
+				   bridge yet; now it can be) */
+				retried = true;
+				asked = now_us();
+				waited = 0;
+				l.t38 = ari::T38_ASKED;
+				if (verbose >= 1)
+					say("%s: dmodem fax: T.38 asked for again",
+					    c.name.c_str());
 			}
 			asking = asked && l.t38 == ari::T38_ASKED &&
 				now_us() - asked < fs.t38_timeout * 1000LL &&
@@ -952,7 +972,14 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
 				break;
 			}
 			if (asking) {
-				/* (T.38 or not: the fax machine waits) */
+				/* (T.38 or not: the fax machine waits, the
+				   silence it sends no faster than the clock:
+				   else the wait is gone in a fraction of a
+				   second when nothing paces the line) */
+				s64 ahead = waited * 125 - (now_us() - asked);
+				if (ahead > 0)
+					usleep(static_cast<useconds_t>(
+						std::min<s64>(ahead, 20000)));
 				memset(out, law == DMODEM_LAW_ALAW ? 0xd5 : 0xff,
 				       n);
 				line.rtp.send(out, n);

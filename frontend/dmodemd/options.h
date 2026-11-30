@@ -59,6 +59,10 @@ struct Options {
 	/* the speaker on a sound device (--speaker, speaker_out.h): its
 	   name; NULL: none */
 	const char *speaker = nullptr;
+	/* the file of the stored profile (--nvram, else DMODEM_NVRAM;
+	   nvram_file.h); NULL:
+	   the default file (NvramFile::default_path()), "none": no NVRAM */
+	const char *nvram = nullptr;
 	/* a pico-serial WB's transmit level and hybrid input gain, dB
 	   (--usb-wb-tx-gain, --usb-wb-rx-gain) */
 	double usb_wb_tx_gain = 0, usb_wb_rx_gain = 0;

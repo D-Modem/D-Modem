@@ -33,6 +33,11 @@ The code is in `core/`. For the full technical description, refer to
     the desktop apps.
   - `AT!R` shows an init string of all the settings that
     you changed from the defaults. You can paste it into your next session.
+  - `AT&W` writes the settings to the NVRAM of the modem. The modem uses
+    them when it starts and after `ATZ`. `AT&F` sets the defaults.
+    `dmodemd` keeps the NVRAM in `~/.config/d-modem/<name>.nvram`, or in
+    `%APPDATA%\D-Modem\<name>.nvram` on Windows (`--nvram` or
+    `DMODEM_NVRAM` gives a different file; `--nvram` wins). `dmodem-ari` has no NVRAM: use an init string.
 - **Runs the call.** It moves a call from idle, to dialling or
   answering, to connecting, to online. When you type `+++`, you go back to
   command mode, and the modem does not hang up. `ATO` puts you online again.

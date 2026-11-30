@@ -54,9 +54,9 @@
       0 A: ERROR\r\n
       0 A< ATS0?S1?S2?\r
       0 A: ATS0?S1?S2?\r\r\n
-      0 A: 0\r\n
-      0 A: 0\r\n
-      0 A: 43\r\n
+      0 A: 000\r\n
+      0 A: 000\r\n
+      0 A: 043\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATS0=2\r
@@ -64,7 +64,7 @@
       0 A: OK\r\n
       0 A< ATS0?\r
       0 A: ATS0?\r\r\n
-      0 A: 2\r\n
+      0 A: 002\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATS300=1\r
@@ -72,13 +72,13 @@
       0 A: ERROR\r\n
       0 A< ATS7=45S7?\r
       0 A: ATS7=45S7?\r\r\n
-      0 A: 45\r\n
+      0 A: 045\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATS09=6S9?S010=7S10?\r
       0 A: ATS09=6S9?S010=7S10?\r\r\n
-      0 A: 6\r\n
-      0 A: 7\r\n
+      0 A: 006\r\n
+      0 A: 007\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATS\r
@@ -183,8 +183,8 @@
       0 A: ERROR\r\n
       0 A< ATS44?S45?\r
       0 A: ATS44?S45?\r\r\n
-      0 A: 0\r\n
-      0 A: 0\r\n
+      0 A: 000\r\n
+      0 A: 000\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATS44=3\r
@@ -246,7 +246,7 @@
       0 A: OK\r\n
       0 A< AT+GCAP\r
       0 A: AT+GCAP\r\r\n
-      0 A: +GCAP: +FCLASS,+MS\r\n
+      0 A: +GCAP: +FCLASS,+MS,+MV18S,+ES,+DS\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+GCAP=?\r
@@ -376,7 +376,7 @@
       0 A: ERROR\r\n
       0 A< AT+FIS=?;+FIS?;+FIS=0,3;+FIS?\r
       0 A: AT+FIS=?;+FIS?;+FIS=0,3;+FIS?\r\r\n
-      0 A: (0,1),(0-13),(0),(0-2),(0),(0-2),(0),(0-7)\r\n
+      0 A: (0,1),(0-13),(0-2),(0-2),(0),(0-2),(0),(0-7)\r\n
       0 A: 1,5,0,2,0,0,0,0\r\n
       0 A: 0,3,0,2,0,0,0,0\r\n
       0 A: \r\n
@@ -481,12 +481,12 @@
       0 A: OK\r\n
       0 A< ATS70?S60?S71?S62?S104?S28?\r
       0 A: ATS70?S60?S71?S62?S104?S28?\r\r\n
-      0 A: 7\r\n
-      0 A: 1\r\n
-      0 A: 1\r\n
-      0 A: 1\r\n
-      0 A: 2\r\n
-      0 A: 1\r\n
+      0 A: 000\r\n
+      0 A: 000\r\n
+      0 A: 000\r\n
+      0 A: 001\r\n
+      0 A: 002\r\n
+      0 A: 001\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT\\V1\r
@@ -495,18 +495,18 @@
       0 A< AT&V0\r
       0 A: AT&V0\r\r\n
       0 A: ACTIVE PROFILE:\r\n
-      0 A: E1 L3 M1 N1 Q0 T V1 X4 Y0 &A7 &C1 &E1 &H1 &P1 \A3 \N3 \V1 %C2 %E0 -K0\r\n
+      0 A: E1 L3 M1 N1 Q0 T V1 X4 Y0 &A0 &C0 &E0 &H1 &P1 \A3 \N3 \V1 %C2 %E0 -K0\r\n
       0 A: -Q2 )M0 @M0 *H0 :T191\r\n
-      0 A: S00:002 S01:000 S02:043 S03:013 S04:010 S05:008 S06:002 S07:045 S08:004\r\n
+      0 A: S00:002 S01:000 S02:043 S03:013 S04:010 S05:008 S06:002 S07:060 S08:004\r\n
       0 A: S09:006 S10:007 S11:100 S12:050 S13:001 S14:000 S15:001 S16:001 S24:007\r\n
-      0 A: S28:001 S29:001 S30:003 S31:001 S32:056 S39:000 S56:004 S60:001 S62:001\r\n
-      0 A: S70:007 S71:001 S92:002 S103:003 S104:002 S105:003 S106:001 S161:000\r\n
-      0 A: +MS=56,1,1200,14400 +FCLASS=0 +GCI=b4 +PMH=0 +PMHT=5 #CID=1 +IFC=1,1\r\n
+      0 A: S28:001 S29:001 S30:003 S31:001 S32:092 S39:000 S56:004 S60:000 S62:001\r\n
+      0 A: S70:000 S71:000 S92:002 S103:003 S104:002 S105:003 S106:001 S161:000\r\n
+      0 A: +MS=92,1,300,56000 +FCLASS=0 +GCI=b4 +PMH=0 +PMHT=5 #CID=0 +IFC=2,2\r\n
       0 A: +ICF=3,3 +IPR=0 +ILRR=0 +IDSR=0 +ILSD=0 +MR=0 +ER=0 +DR=0 +ES=3,0,2\r\n
       0 A: +ESA=0,0,0,0,0,0,255,255 +ITF=383,128,0 +A8E=1,1,0,0 +DSVD=0 +ASVD=0\r\n
       0 A: +DS=3,0,2048,34 +DS44=3,0,0,4096,4096,255,255,12288,12288 +DSZ=1,1 +B2=0\r\n
-      0 A: +X2UP=0,16,0 +CBST=0,0,0 +CRC=0 +PCW=2 +PIG=1 +FAA=0 +FPR=0 -SEC=0 +EF=5\r\n
-      0 A: +CVM=63,8000,0 +DEBC=1,0,37\r\n
+      0 A: +X2UP=0,16,0 +CBST=0,0,0 +CRC=0 +PCW=2 +PIG=1 +FAA=0 +FPR=0 +FAR=0\r\n
+      0 A: +FCL=0 +FDD=0 +FIT=0,0 -SEC=0 +EF=5 +CVM=63,8000,0 +DEBC=1,0,37\r\n
       0 A: STORED PROFILES: none\r\n
       0 A: \r\n
       0 A: OK\r\n
@@ -524,18 +524,18 @@
       0 A< AT&V\r
       0 A: AT&V\r\r\n
       0 A: ACTIVE PROFILE:\r\n
-      0 A: E1 L3 M1 N1 Q0 T V1 X4 Y0 &A7 &C1 &E1 &H1 &P1 \A3 \N3 \V0 %C2 %E0 -K0\r\n
+      0 A: E1 L3 M1 N1 Q0 T V1 X4 Y0 &A0 &C0 &E0 &H1 &P1 \A3 \N3 \V0 %C2 %E0 -K0\r\n
       0 A: -Q2 )M0 @M0 *H0 :T191\r\n
-      0 A: S00:002 S01:000 S02:043 S03:013 S04:010 S05:008 S06:002 S07:045 S08:004\r\n
+      0 A: S00:002 S01:000 S02:043 S03:013 S04:010 S05:008 S06:002 S07:060 S08:004\r\n
       0 A: S09:006 S10:007 S11:100 S12:050 S13:001 S14:000 S15:001 S16:001 S24:007\r\n
-      0 A: S28:001 S29:001 S30:003 S31:001 S32:056 S39:000 S56:004 S60:001 S62:001\r\n
-      0 A: S70:007 S71:001 S92:002 S103:003 S104:002 S105:003 S106:000 S161:000\r\n
-      0 A: +MS=56,1,1200,14400 +FCLASS=0 +GCI=b4 +PMH=0 +PMHT=5 #CID=1 +IFC=1,1\r\n
+      0 A: S28:001 S29:001 S30:003 S31:001 S32:092 S39:000 S56:004 S60:000 S62:001\r\n
+      0 A: S70:000 S71:000 S92:002 S103:003 S104:002 S105:003 S106:000 S161:000\r\n
+      0 A: +MS=92,1,300,56000 +FCLASS=0 +GCI=b4 +PMH=0 +PMHT=5 #CID=0 +IFC=2,2\r\n
       0 A: +ICF=3,3 +IPR=0 +ILRR=0 +IDSR=0 +ILSD=0 +MR=0 +ER=0 +DR=0 +ES=3,0,2\r\n
       0 A: +ESA=0,0,0,0,0,0,255,255 +ITF=383,128,0 +A8E=1,1,0,0 +DSVD=0 +ASVD=0\r\n
       0 A: +DS=3,0,2048,34 +DS44=3,0,0,4096,4096,255,255,12288,12288 +DSZ=1,1 +B2=0\r\n
-      0 A: +X2UP=0,16,0 +CBST=0,0,0 +CRC=0 +PCW=2 +PIG=1 +FAA=0 +FPR=0 -SEC=0 +EF=5\r\n
-      0 A: +CVM=63,8000,0 +DEBC=1,0,37\r\n
+      0 A: +X2UP=0,16,0 +CBST=0,0,0 +CRC=0 +PCW=2 +PIG=1 +FAA=0 +FPR=0 +FAR=0\r\n
+      0 A: +FCL=0 +FDD=0 +FIT=0,0 -SEC=0 +EF=5 +CVM=63,8000,0 +DEBC=1,0,37\r\n
       0 A: STORED PROFILES: none\r\n
       0 A: \r\n
       0 A: OK\r\n
@@ -550,8 +550,8 @@
       0 A: OK\r\n
       0 A< ATS104?S39?\r
       0 A: ATS104?S39?\r\r\n
-      0 A: 2\r\n
-      0 A: 1\r\n
+      0 A: 002\r\n
+      0 A: 001\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT%X\r
@@ -562,8 +562,8 @@
       0 A: OK\r\n
       0 A< ATS103?S105?\r
       0 A: ATS103?S105?\r\r\n
-      0 A: 3\r\n
-      0 A: 2\r\n
+      0 A: 003\r\n
+      0 A: 002\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT\\N5\r
@@ -587,7 +587,7 @@
       0 A: OK\r\n
       0 A< ATS103?\r
       0 A: ATS103?\r\r\n
-      0 A: 3\r\n
+      0 A: 003\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+ES=4,0,2\r
@@ -595,7 +595,7 @@
       0 A: OK\r\n
       0 A< ATS103?\r
       0 A: ATS103?\r\r\n
-      0 A: 3\r\n
+      0 A: 003\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+ES=,4,6\r
@@ -603,7 +603,7 @@
       0 A: OK\r\n
       0 A< ATS103?\r
       0 A: ATS103?\r\r\n
-      0 A: 5\r\n
+      0 A: 005\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATS103=0\r
@@ -625,7 +625,7 @@
       0 A: OK\r\n
       0 A< ATS104?\r
       0 A: ATS104?\r\r\n
-      0 A: 1\r\n
+      0 A: 001\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT&K2\r
@@ -633,7 +633,7 @@
       0 A: OK\r\n
       0 A< ATS104?\r
       0 A: ATS104?\r\r\n
-      0 A: 3\r\n
+      0 A: 003\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATZ\r
@@ -641,9 +641,9 @@
       0 A: OK\r\n
       0 A< ATS103?S104?S105?\r
       0 A: ATS103?S104?S105?\r\r\n
-      0 A: 3\r\n
-      0 A: 3\r\n
-      0 A: 3\r\n
+      0 A: 003\r\n
+      0 A: 003\r\n
+      0 A: 003\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< AT+ES?\r
@@ -749,9 +749,9 @@
       0 A: OK\r\n
       0 A< ATS30?S29?S31?\r
       0 A: ATS30?S29?S31?\r\r\n
-      0 A: 2\r\n
-      0 A: 2\r\n
-      0 A: 0\r\n
+      0 A: 002\r\n
+      0 A: 002\r\n
+      0 A: 000\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATL9\r
@@ -762,7 +762,7 @@
       0 A: OK\r\n
       0 A< ATS16?\r
       0 A: ATS16?\r\r\n
-      0 A: 0\r\n
+      0 A: 000\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATT\r
@@ -770,7 +770,7 @@
       0 A: OK\r\n
       0 A< ATS16?\r
       0 A: ATS16?\r\r\n
-      0 A: 1\r\n
+      0 A: 001\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATX3Y1\r
@@ -778,8 +778,8 @@
       0 A: OK\r\n
       0 A< ATS56?S161?\r
       0 A: ATS56?S161?\r\r\n
-      0 A: 3\r\n
-      0 A: 1\r\n
+      0 A: 003\r\n
+      0 A: 001\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATX5\r
@@ -804,7 +804,7 @@
       0 A: OK\r\n
       0 A< ATS0?\r
       0 A: ATS0?\r\r\n
-      0 A: 2\r\n
+      0 A: 002\r\n
       0 A: \r\n
       0 A: OK\r\n
       0 A< ATS0\x08\x08\x08\x08ATI0\r

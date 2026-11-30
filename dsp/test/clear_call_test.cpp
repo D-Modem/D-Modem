@@ -21,11 +21,13 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -552,7 +554,8 @@ TEST(Clear, X75Dropout)
 						   << a.data.size();
 }
 
-/* ATH at the caller: its DISC, NO CARRIER at the answerer too */
+/* ATH at the caller: its DISC, the answerer's UA, NO CARRIER at the
+   answerer too */
 TEST(Clear, X75Release)
 {
 	debug();
@@ -567,6 +570,430 @@ TEST(Clear, X75Release)
 		disc = disc || (f.size() == 2 && f[0] == 0x01 &&
 				(f[1] & ~0x10) == 0x43);
 	EXPECT_TRUE(disc);
+	/* (the answerer's UA to the DISC on the line too: its second) */
+	auto fa = hdlc_frames(l.tap_ac);
+	EXPECT_GE(std::count(fa.begin(), fa.end(),
+			     std::vector<unsigned char>{ 0x01, 0x73 }), 2);
+}
+
+namespace {
+
+/* a scripted X.75 peer's side of the line: HDLC frames (FCS added, zero
+   insertion) between flags, each octet's first bit its most
+   significant, as hdlc_frames() reads them */
+struct HdlcTx {
+	std::deque<int> bits;
+	/* one flag's bits */
+	void flag()
+	{
+		static const int f[8] = { 0, 1, 1, 1, 1, 1, 1, 0 };
+		bits.insert(bits.end(), f, f + 8);
+	}
+	/* f with its FCS between flags */
+	void frame(std::vector<unsigned char> f)
+	{
+		unsigned fcs = ~fcs16(f.data(), f.size()) & 0xffff;
+		f.push_back(static_cast<unsigned char>(fcs));
+		f.push_back(static_cast<unsigned char>(fcs >> 8));
+		flag();
+		int ones = 0;
+		for (unsigned char o : f)
+			for (int k = 0; k < 8; k++) {
+				int b = o >> k & 1;
+				bits.push_back(b);
+				ones = b ? ones + 1 : 0;
+				if (ones == 5) {
+					bits.push_back(0);
+					ones = 0;
+				}
+			}
+		flag();
+	}
+	/* the next n octets: the queued bits, then flags */
+	std::vector<unsigned char> octets(size_t n)
+	{
+		while (bits.size() < n * 8)
+			flag();
+		std::vector<unsigned char> o(n, 0);
+		for (size_t i = 0; i < n; i++)
+			for (int k = 0; k < 8; k++) {
+				o[i] = static_cast<unsigned char>(o[i] << 1 |
+								  bits.front());
+				bits.pop_front();
+			}
+		return o;
+	}
+};
+
+/* the good HDLC frames (without FCS) in octets as they come, as
+   hdlc_frames() finds them, decoded bit by bit */
+struct HdlcRx {
+	std::vector<std::vector<unsigned char>> frames;
+	std::vector<int> bits;
+	int ones = 0;
+	bool in = false;
+	/* the octets o, each one's first bit its most significant */
+	void feed(const std::vector<unsigned char> &o)
+	{
+		for (unsigned char c : o)
+			for (int k = 7; k >= 0; k--)
+				bit(c >> k & 1);
+	}
+	/* one bit: a flag (0, six 1s, 0) ends a frame (its last 6 bits
+	   the flag's), seven 1s abort it, a 0 after five 1s is taken
+	   out */
+	void bit(int b)
+	{
+		if (b) {
+			if (++ones >= 7)
+				in = false;
+			else if (ones <= 5 && in)
+				bits.push_back(1);
+			return;
+		}
+		if (ones == 6) {
+			if (in && bits.size() >= 6) {
+				bits.resize(bits.size() - 6);
+				end_frame();
+			}
+			bits.clear();
+			in = true;
+			ones = 0;
+			return;
+		}
+		if (ones != 5 && in)
+			bits.push_back(0);
+		ones = 0;
+	}
+	/* the bits as octets (low bit first): a frame if the FCS is
+	   good */
+	void end_frame()
+	{
+		if (bits.size() % 8 || bits.size() < 32)
+			return;
+		std::vector<unsigned char> f(bits.size() / 8, 0);
+		for (size_t i = 0; i < bits.size(); i++)
+			f[i / 8] = static_cast<unsigned char>(f[i / 8] |
+							      bits[i] << (i % 8));
+		if (fcs16(f.data(), f.size()) != 0xf0b8)
+			return;
+		f.resize(f.size() - 2);
+		frames.push_back(f);
+	}
+};
+
+/* the scripted caller: what it sends, and the answerer's frames */
+struct Peer {
+	HdlcTx tx;
+	HdlcRx rx;
+};
+
+/* a scripted caller against the answerer a: the peer's frames on the
+   line toward a, a's frames decoded; secs, or until stop(a's frames).
+   With read false the answerer's DTE does not read */
+template <class Stop>
+const std::vector<std::vector<unsigned char>> &run_peer(
+	Channel &l, Peer &peer, End &a, double secs, Stop stop,
+	bool read = true)
+{
+	const size_t n = 160;
+	std::vector<unsigned char> ao(n);
+	long end = l.t + static_cast<long>(secs * 8000);
+	while (l.t < end) {
+		std::vector<unsigned char> ai = peer.tx.octets(n);
+		dmodem_process_g711(a.m, ai.data(), ao.data(),
+				    static_cast<int32_t>(n));
+		l.t += static_cast<long>(n);
+		peer.rx.feed(ao);
+		if (read)
+			a.take();
+		else
+			dmodem_poll_dte(a.m);
+		if (stop(peer.rx.frames))
+			break;
+	}
+	return peer.rx.frames;
+}
+
+/* f among fs from index from */
+bool has(const std::vector<std::vector<unsigned char>> &fs,
+	 const std::vector<unsigned char> &f, size_t from = 0)
+{
+	return from < fs.size() &&
+		std::find(fs.begin() + static_cast<long>(from), fs.end(), f) !=
+		fs.end();
+}
+
+/* the answerer online with a scripted caller: flags, then the
+   caller's SABM (01h 3Fh) and the answerer's UA (01h 73h) */
+bool peer_up(Channel &l, Peer &peer, End &a)
+{
+	if (dmodem_answer(a.m))
+		return false;
+	run_peer(l, peer, a, 0.3, [](const auto &) { return false; });
+	peer.tx.frame({ 0x01, 0x3f });
+	auto &fa = run_peer(l, peer, a, 1, [&](const auto &fs) {
+		return has(fs, { 0x01, 0x73 }) && a.online;
+	});
+	return has(fa, { 0x01, 0x73 }) && a.online;
+}
+
+} // namespace
+
+/* X.75 2.3.4.10 and 2.4.8.3: an I frame whose N(R) acknowledges a frame
+   never sent gets an FRMR (Z, the rejected control field, V(S) and
+   V(R)), its data stays from the DTE; in the frame rejection condition
+   a poll gets the FRMR again with F 1; the caller's SABM resets the
+   link and data goes again */
+TEST(Clear, X75FrameReject)
+{
+	debug();
+	Channel l;
+	Peer peer;
+	End a("answerer", "ATE0+MS=CLEAR\r");
+	ASSERT_TRUE(peer_up(l, peer, a)) << a.text;
+	a.data.clear();
+	peer.tx.frame({ 0x01, 0x60, 'n', 'o' });
+	auto &fa = run_peer(l, peer, a, 1, [](const auto &fs) {
+		return has(fs, { 0x01, 0x87, 0x60, 0x00, 0x08 });
+	});
+	EXPECT_TRUE(has(fa, { 0x01, 0x87, 0x60, 0x00, 0x08 }));
+	peer.tx.frame({ 0x01, 0x11 });
+	run_peer(l, peer, a, 1, [](const auto &fs) {
+		return has(fs, { 0x01, 0x97, 0x60, 0x00, 0x08 });
+	});
+	EXPECT_TRUE(has(fa, { 0x01, 0x97, 0x60, 0x00, 0x08 }));
+	peer.tx.frame({ 0x01, 0x3f });
+	peer.tx.frame({ 0x01, 0x00, 'o', 'k' });
+	run_peer(l, peer, a, 1, [&](const auto &) { return !a.data.empty(); });
+	EXPECT_EQ(a.data, "ok");
+}
+
+/* X.75 2.3.4.10: an S frame with an information field gets an FRMR
+   with W and X; an unknown S frame (SREJ, 0Dh) one with W */
+TEST(Clear, X75FrameRejectFormat)
+{
+	debug();
+	Channel l;
+	Peer peer;
+	End a("answerer", "ATE0+MS=CLEAR\r");
+	ASSERT_TRUE(peer_up(l, peer, a)) << a.text;
+	peer.tx.frame({ 0x01, 0x01, 0x55 });
+	auto &fa = run_peer(l, peer, a, 1, [](const auto &fs) {
+		return has(fs, { 0x01, 0x87, 0x01, 0x00, 0x03 });
+	});
+	EXPECT_TRUE(has(fa, { 0x01, 0x87, 0x01, 0x00, 0x03 }));
+	peer.tx.frame({ 0x01, 0x3f });
+	peer.tx.frame({ 0x01, 0x0d });
+	run_peer(l, peer, a, 1, [](const auto &fs) {
+		return has(fs, { 0x01, 0x87, 0x0d, 0x00, 0x01 });
+	});
+	EXPECT_TRUE(has(fa, { 0x01, 0x87, 0x0d, 0x00, 0x01 }));
+}
+
+/* X.75 2.4.4.5.1: the called end's SABM (03h 3Fh, after 4 T1s with no
+   SABM) and the caller's cross: a UA from each, and the answerer takes
+   I frames only after the caller's UA */
+TEST(Clear, X75SabmsCross)
+{
+	debug();
+	Channel l;
+	Peer peer;
+	End a("answerer", "ATE0+MS=CLEAR\r");
+	ASSERT_EQ(dmodem_answer(a.m), 0);
+	auto &fa = run_peer(l, peer, a, 10, [](const auto &fs) {
+		return has(fs, { 0x03, 0x3f });
+	});
+	ASSERT_TRUE(has(fa, { 0x03, 0x3f }));
+	peer.tx.frame({ 0x01, 0x3f });
+	peer.tx.frame({ 0x01, 0x00, 'n', 'o' });
+	run_peer(l, peer, a, 1, [](const auto &fs) {
+		return has(fs, { 0x01, 0x73 });
+	});
+	EXPECT_TRUE(has(fa, { 0x01, 0x73 }));
+	run_peer(l, peer, a, 0.2, [](const auto &) { return false; });
+	EXPECT_EQ(a.data.find("no"), std::string::npos) << a.data;
+	peer.tx.frame({ 0x03, 0x73 });
+	peer.tx.frame({ 0x01, 0x00, 'o', 'k' });
+	run_peer(l, peer, a, 1, [&](const auto &) {
+		return a.data.find("ok") != std::string::npos;
+	});
+	EXPECT_NE(a.data.find("ok"), std::string::npos) << a.data;
+}
+
+/* X.75 2.3.4.10: after a go back (the caller's REJ 0), an N(R) up to
+   the last N(S) that went out is valid. The caller's RR 2 comes while
+   the answerer sends I frames 0 and 1 again: no FRMR, and the link
+   stays up */
+TEST(Clear, X75AckAfterGoBack)
+{
+	debug();
+	Channel l;
+	Peer peer;
+	End a("answerer", "ATE0+MS=CLEAR\r");
+	ASSERT_TRUE(peer_up(l, peer, a)) << a.text;
+	for (const char *d : { "ab", "cd" }) {
+		size_t from = peer.rx.frames.size();
+		a.dte.write_some(d, 0);
+		run_peer(l, peer, a, 1, [&](const auto &fs) {
+			for (size_t i = from; i < fs.size(); i++)
+				if (fs[i].size() == 4 && fs[i][0] == 0x03)
+					return true;
+			return false;
+		});
+	}
+	size_t from = peer.rx.frames.size();
+	peer.tx.frame({ 0x03, 0x09 });
+	peer.tx.frame({ 0x03, 0x41 });
+	auto &fa = run_peer(l, peer, a, 0.5,
+			    [](const auto &) { return false; });
+	bool frmr = false;
+	for (size_t i = from; i < fa.size(); i++)
+		frmr = frmr || (fa[i].size() == 5 &&
+				(fa[i][1] & ~0x10) == 0x87);
+	EXPECT_FALSE(frmr);
+	EXPECT_TRUE(a.online);
+	EXPECT_EQ(a.text.find("NO CARRIER"), std::string::npos) << a.text;
+}
+
+/* X.75 2.4.7.2 and 2.4.4.5.2: the caller's FRMR (at 03h) makes the
+   answerer reset the link with a SABM (03h 3Fh); the caller's DISC
+   crosses it: a DM (01h 1Fh), no UA, and NO CARRIER */
+TEST(Clear, X75DiscCrossesSabm)
+{
+	debug();
+	Channel l;
+	Peer peer;
+	End a("answerer", "ATE0+MS=CLEAR\r");
+	ASSERT_TRUE(peer_up(l, peer, a)) << a.text;
+	size_t first = peer.rx.frames.size();
+	peer.tx.frame({ 0x03, 0x87, 0x00, 0x00, 0x01 });
+	auto &fa = run_peer(l, peer, a, 1, [&](const auto &fs) {
+		return has(fs, { 0x03, 0x3f }, first);
+	});
+	ASSERT_TRUE(has(fa, { 0x03, 0x3f }, first));
+	first = fa.size();
+	peer.tx.frame({ 0x01, 0x53 });
+	run_peer(l, peer, a, 1, [&](const auto &fs) {
+		return has(fs, { 0x01, 0x1f }, first);
+	});
+	EXPECT_TRUE(has(fa, { 0x01, 0x1f }, first));
+	EXPECT_FALSE(has(fa, { 0x01, 0x73 }, first));
+	run_peer(l, peer, a, 1, [&](const auto &) { return a.no_carriers > 0; });
+	EXPECT_EQ(a.no_carriers, 1) << a.text;
+}
+
+/* X.75 2.4.5.9: the caller goes silent with an I frame of the answerer
+   not acknowledged: N2 polls (RR, P 1), then a link reset with a SABM
+   (03h 3Fh), and no DISC */
+TEST(Clear, X75ResetAfterN2)
+{
+	debug();
+	Channel l;
+	Peer peer;
+	End a("answerer", "ATE0+MS=CLEAR\r");
+	ASSERT_TRUE(peer_up(l, peer, a)) << a.text;
+	a.dte.write_some("data\r\n", 0);
+	const size_t first = peer.rx.frames.size();
+	auto &fa = run_peer(l, peer, a, 12, [&](const auto &fs) {
+		return has(fs, { 0x03, 0x3f }, first);
+	});
+	int polls = 0;
+	bool disc = false;
+	for (size_t i = first; i < fa.size(); i++) {
+		if (fa[i] == std::vector<unsigned char>{ 0x03, 0x11 })
+			polls++;
+		disc = disc || (fa[i].size() == 2 && fa[i][0] == 0x03 &&
+				(fa[i][1] & ~0x10) == 0x43);
+	}
+	EXPECT_EQ(polls, 4);
+	EXPECT_TRUE(has(fa, { 0x03, 0x3f }, first));
+	EXPECT_FALSE(disc);
+}
+
+/* X.75 2.4.5.8: the answerer's DTE does not read, so its receiver gets
+   busy (RNR); an I frame that comes then is dropped; once the DTE
+   reads again, the busy condition ends with a REJ (03h, 09h with
+   N(R)), not an RR.
+
+   The wait for the REJ includes time by the clock: under Wine, 2
+   seconds of the channel alone were sometimes not sufficient, and the
+   test failed */
+TEST(Clear, X75BusyEndsWithRej)
+{
+	debug();
+	Channel l;
+	Peer peer;
+	End a("answerer", "ATE0+MS=CLEAR\r");
+	ASSERT_TRUE(peer_up(l, peer, a)) << a.text;
+	a.data.clear();
+	std::string sent;
+	unsigned vs = 0, va = 0;
+	size_t seen = peer.rx.frames.size();
+	bool rnr = false;
+	/* (I frames of 1000 octets while the window lets them go, until
+	   an RNR) */
+	auto send = [&] {
+		std::vector<unsigned char> f = { 0x01,
+			static_cast<unsigned char>(vs << 1) };
+		for (int k = 0; k < 1000; k++) {
+			char c = static_cast<char>('a' + (sent.size() + k) % 26);
+			f.push_back(static_cast<unsigned char>(c));
+		}
+		sent.append(f.begin() + 2, f.end());
+		peer.tx.frame(f);
+		vs = (vs + 1) & 7;
+	};
+	auto acks = [&](const std::vector<std::vector<unsigned char>> &fs) {
+		for (; seen < fs.size(); seen++) {
+			const auto &f = fs[seen];
+			if (f.size() != 2 || f[0] != 0x01 || !(f[1] & 1) ||
+			    (f[1] & 3) == 3)
+				continue;
+			va = f[1] >> 5;
+			if ((f[1] & 0x0f) == 0x05)
+				rnr = true;
+		}
+	};
+	while (!rnr && sent.size() < 8000000) {
+		while (((vs - va) & 7) < 7 && peer.tx.bits.size() < 64000)
+			send();
+		run_peer(l, peer, a, 0.2, [](const auto &) { return false; },
+			 false);
+		acks(peer.rx.frames);
+	}
+	ASSERT_TRUE(rnr);
+	/* (one more that it drops: the old frames' N(S) start again
+	   after the REJ) */
+	if (((vs - va) & 7) == 0)
+		send();
+	run_peer(l, peer, a, 1, [](const auto &) { return false; }, false);
+	const size_t before = peer.rx.frames.size();
+	bool rej = false, rr = false;
+	auto ended = [&](const auto &fs) {
+		for (size_t i = before; i < fs.size(); i++) {
+			if (fs[i].size() == 2 && fs[i][0] == 0x03 &&
+			    (fs[i][1] & 0x1f) == 0x09)
+				rej = true;
+			if (fs[i].size() == 2 && fs[i][0] == 0x03 &&
+			    (fs[i][1] & 0x1f) == 0x01)
+				rr = true;
+		}
+		return rej || rr;
+	};
+	/* (the DTE reads again: 20 ms of the channel at a time, with 10 ms
+	   by the clock between, for 5 seconds of the channel at most.  The
+	   modem can write to its DTE socket again only when the system
+	   lets it, and that takes time by the clock: under Wine, more than
+	   the channel's steps take) */
+	for (int k = 0; k < 250 && !rej && !rr; k++) {
+		run_peer(l, peer, a, 0.02, ended);
+		if (!rej && !rr)
+			std::this_thread::sleep_for(
+				std::chrono::milliseconds(10));
+	}
+	EXPECT_TRUE(rej);
+	EXPECT_FALSE(rr);
 }
 
 /* PPP (+B2=5): the caller's DTE sends async frames (control characters
@@ -628,6 +1055,12 @@ const std::pair<int, unsigned> CBST_RATES[] = {
 struct V110Seen {
 	int frames = 0, bad = 0, rest_not_ones = 0;
 	unsigned e123 = 0, s = 1, x = 1;
+	std::vector<unsigned> e7;       /* each good frame's E7 */
+	std::vector<unsigned char> d;   /* each good frame's 48 D bits */
+	std::vector<unsigned> sx;       /* each good frame's S | X << 1 */
+	/* the good frames with S OFF and the D bits 0 (a disconnect,
+	   7.1.4/V.110), and how many of them had X ON */
+	int exits = 0, exits_x_on = 0;
 };
 
 /* (see V110Seen) line's frames with k bits an octet */
@@ -668,8 +1101,21 @@ V110Seen v110_seen(const std::vector<unsigned char> &line, int k)
 		v.frames++;
 		const unsigned char *f = bits.data() + at;
 		v.e123 = f[41] | f[42] << 1 | f[43] << 2;
+		v.e7.push_back(f[47]);
+		bool zeros = true;
+		for (int o : { 1, 2, 3, 4, 6, 7, 8, 9 })
+			for (int b = 1; b < 7; b++) {
+				v.d.push_back(f[o * 8 + b]);
+				zeros = zeros && !f[o * 8 + b];
+			}
 		v.s = f[15] | f[31] | f[39] | f[55] | f[71] | f[79];
 		v.x = f[23] | f[63];
+		v.sx.push_back(v.s | v.x << 1);
+		if (v.s && zeros) {
+			v.exits++;
+			if (!v.x)
+				v.exits_x_on++;
+		}
 	}
 	return v;
 }
@@ -735,20 +1181,172 @@ TEST(Clear, V110Frames)
 	EXPECT_EQ(v.e123, 0x6u);
 	EXPECT_EQ(v.s, 0u);
 	EXPECT_EQ(v.x, 0u);
-	/* 1200 bit/s: 8 kbit/s, E1-E3 0, 1, 0; 14400: 32 kbit/s, 1, 0, 1 */
-	for (auto [speed, k, e] : { std::tuple{ 66, 1, 0x2u },
-				    std::tuple{ 75, 4, 0x5u },
-				    std::tuple{ 81, 8, 0x6u } }) {
+	/* 1200 bit/s: 8 kbit/s, E1-E3 0, 1, 0; 14400 synchronous: 32
+	   kbit/s, 1, 0, 1; 14400 asynchronous: 19200's frames (RA0), 0,
+	   1, 1 */
+	for (auto [speed, name, k, e] : { std::tuple{ 66, 0, 1, 0x2u },
+					  std::tuple{ 75, 1, 4, 0x5u },
+					  std::tuple{ 75, 0, 4, 0x6u },
+					  std::tuple{ 81, 0, 8, 0x6u } }) {
 		Channel m;
-		End c2("caller", cbst_init("ATE0X3\\N0", speed).c_str()),
-			a2("answerer", cbst_init("ATE0\\N0", speed).c_str());
+		End c2("caller",
+		       cbst_init("ATE0X3\\N0", speed, name).c_str()),
+			a2("answerer",
+			   cbst_init("ATE0\\N0", speed, name).c_str());
 		ASSERT_TRUE(call(m, c2, a2, 2)) << c2.text << a2.text;
 		run(m, c2, a2, 0.3, [] { return false; });
 		V110Seen w = v110_seen(from_start(m.tap_ca), k);
-		EXPECT_EQ(w.bad, 0) << speed;
-		EXPECT_EQ(w.rest_not_ones, 0) << speed;
-		EXPECT_EQ(w.e123, e) << speed;
+		EXPECT_EQ(w.bad, 0) << speed << "," << name;
+		EXPECT_EQ(w.rest_not_ones, 0) << speed << "," << name;
+		EXPECT_EQ(w.e123, e) << speed << "," << name;
 	}
+}
+
+/* asynchronous 14400 and 28800 bit/s (RA0, 5.3.3 and Table 8/V.110):
+   on the frames of 19200 and 38400 bit/s, CONNECT at the user rate,
+   and the characters no faster than the user rate: stop elements
+   added, so that two start bits are 13 or more bits apart */
+TEST(Clear, V110Ra0)
+{
+	debug();
+	for (auto [speed, rate, k] : { std::tuple{ 75, 14400, 4 },
+				       std::tuple{ 80, 28800, 8 } }) {
+		SCOPED_TRACE(rate);
+		Channel l;
+		End c("caller", cbst_init("ATE0X3\\N0", speed).c_str()),
+			a("answerer", cbst_init("ATE0X3\\N0", speed).c_str());
+		ASSERT_TRUE(call(l, c, a, 2)) << c.text << a.text;
+		EXPECT_NE(c.text.find("CONNECT " + std::to_string(rate)),
+			  std::string::npos) << c.text;
+		EXPECT_NE(a.text.find("CONNECT " + std::to_string(rate)),
+			  std::string::npos) << a.text;
+		run(l, c, a, 0.1, [] { return false; });
+		EXPECT_TRUE(exchange(l, c, a, rate / 20, 5));
+		V110Seen v = v110_seen(from_start(l.tap_ca), k);
+		EXPECT_EQ(v.bad, 0);
+		EXPECT_EQ(v.e123, 0x6u);
+		/* the characters on the D bits: the gaps between them */
+		size_t chars = 0, close = 0, bits = 0, first = 0, last = 0;
+		for (size_t i = 0; i + 10 <= v.d.size();) {
+			if (v.d[i]) {
+				i++;
+				continue;
+			}
+			if (chars) {
+				if (i - last < 13)
+					close++;
+			} else {
+				first = i;
+			}
+			last = i;
+			chars++;
+			i += 10;
+		}
+		bits = last - first;
+		ASSERT_GT(chars, size_t(rate / 40));
+		EXPECT_EQ(close, 0u);
+		/* back to back in a burst: 40/3 bits a character (13, 13,
+		   14, ...) */
+		EXPECT_GE(bits * 3 + 40, (chars - 1) * 40);
+	}
+}
+
+/* E7 (Table 5/V.110): 1 in every frame, but at 600 bit/s (300 bit/s
+   rides on it) 0 in every fourth, for the 4 x 80 bit multiframe of
+   X.30 (Note 2) */
+TEST(Clear, V110E7)
+{
+	debug();
+	for (auto [speed, k, every4] : { std::tuple{ 65, 1, true },
+					 std::tuple{ 66, 1, false },
+					 std::tuple{ 75, 4, false } }) {
+		SCOPED_TRACE(speed);
+		Channel l;
+		End c("caller", cbst_init("ATE0X3\\N0", speed).c_str()),
+			a("answerer", cbst_init("ATE0\\N0", speed).c_str());
+		ASSERT_TRUE(call(l, c, a, 3)) << c.text << a.text;
+		run(l, c, a, 0.3, [] { return false; });
+		V110Seen v = v110_seen(from_start(l.tap_ca), k);
+		ASSERT_GT(v.e7.size(), 8u);
+		size_t zeros = 0, first = v.e7.size();
+		for (size_t i = 0; i < v.e7.size(); i++)
+			if (!v.e7[i]) {
+				zeros++;
+				first = std::min(first, i);
+			}
+		if (!every4) {
+			EXPECT_EQ(zeros, 0u);
+			continue;
+		}
+		ASSERT_LT(first, 4u);
+		for (size_t i = 0; i < v.e7.size(); i++)
+			EXPECT_EQ(v.e7[i], (i % 4 == first % 4) ? 0u : 1u) << i;
+	}
+}
+
+/* ATH at the caller (7.1.4/V.110): its frames S OFF, X ON, the D
+   bits 0; the answerer's the same in answer; NO CARRIER at both ends
+   at once */
+TEST(Clear, V110Disconnect)
+{
+	debug();
+	Channel l;
+	End c("caller", cbst_init("ATE0X3\\N0", 71).c_str()),
+		a("answerer", cbst_init("ATE0X3\\N0", 71).c_str());
+	ASSERT_TRUE(call(l, c, a, 2)) << c.text << a.text;
+	run(l, c, a, 0.2, [] { return false; });
+	dmodem_hangup(c.m);
+	run(l, c, a, 0.5, [&] {
+		return a.no_carriers > 0 && c.no_carriers > 0;
+	});
+	EXPECT_EQ(a.no_carriers, 1) << a.text;
+	EXPECT_EQ(c.no_carriers, 1) << c.text;
+	V110Seen vc = v110_seen(from_start(l.tap_ca), 2),
+		va = v110_seen(from_start(l.tap_ac), 2);
+	EXPECT_GE(vc.exits_x_on, 3);
+	EXPECT_EQ(vc.exits, vc.exits_x_on);
+	EXPECT_GE(va.exits_x_on, 3);
+	EXPECT_EQ(va.exits, va.exits_x_on);
+}
+
+/* the frames lost (7.1.5/V.110): S stays ON and X goes OFF while out
+   of sync; back within 3 s, the data goes on; lost for longer, S and X
+   OFF with the D bits 0, and the call ends */
+TEST(Clear, V110LostSync)
+{
+	debug();
+	{
+		Channel l;
+		End c("caller", cbst_init("ATE0X3\\N0", 71).c_str()),
+			a("answerer", cbst_init("ATE0X3\\N0", 71).c_str());
+		ASSERT_TRUE(call(l, c, a, 2)) << c.text << a.text;
+		l.drop_at = static_cast<double>(l.t) / 8000 + 0.1;
+		l.drop_s = 1;
+		run(l, c, a, 1.5, [] { return false; });
+		EXPECT_EQ(c.no_carriers + a.no_carriers, 0);
+		V110Seen v = v110_seen(from_start(l.tap_ca), 2);
+		EXPECT_EQ(v.exits, 0);
+		/* (from the data phase on: S and X ON) */
+		auto on = std::find(v.sx.begin(), v.sx.end(), 0u);
+		EXPECT_NE(std::find(on, v.sx.end(), 2u), v.sx.end())
+			<< "no frame with S ON and X OFF";
+		EXPECT_EQ(std::find(on, v.sx.end(), 3u), v.sx.end())
+			<< "S OFF out of sync";
+		EXPECT_TRUE(exchange(l, c, a, 500, 3));
+	}
+	Channel l;
+	End c("caller", cbst_init("ATE0X3\\N0", 71).c_str()),
+		a("answerer", cbst_init("ATE0X3\\N0", 71).c_str());
+	ASSERT_TRUE(call(l, c, a, 2)) << c.text << a.text;
+	l.drop_at = static_cast<double>(l.t) / 8000 + 0.1;
+	l.drop_s = 10;
+	run(l, c, a, 5, [&] {
+		return a.no_carriers > 0 && c.no_carriers > 0;
+	});
+	EXPECT_EQ(c.no_carriers, 1) << c.text;
+	EXPECT_EQ(a.no_carriers, 1) << a.text;
+	V110Seen v = v110_seen(from_start(l.tap_ca), 2);
+	EXPECT_GE(v.exits - v.exits_x_on, 3);
 }
 
 /* an answerer with no V.110 rate of its own (+CBST=0, the default)
@@ -757,8 +1355,10 @@ TEST(Clear, V110FoundByAnswerer)
 {
 	debug();
 	for (auto [speed, rate] : CBST_RATES) {
-		if (rate == 300 || rate == 56000)
-			continue;       /* (600's frames; no frames) */
+		if (rate == 300 || rate == 56000 || rate == 14400 ||
+		    rate == 28800)
+			continue;       /* (600's, 19200's and 38400's frames;
+					   no frames) */
 		SCOPED_TRACE(rate);
 		Channel l;
 		End c("caller", cbst_init("ATE0X3\\N0", speed).c_str()),
@@ -863,8 +1463,9 @@ TEST(Clear, HdlcPeerWithoutOnes)
 	EXPECT_TRUE(ua);
 }
 
-/* V.120 (+B2=9): Q.921's frames for logical link 256 (address 08 01
-   for the caller's commands, 0A 01 for the answerer's), set up with
+/* V.120 (+B2=9): the frames for logical link 256 (address 08 01 for
+   the commands of the two ends, C/R 0, and 0A 01 for their responses,
+   C/R 1: Table 4/V.120), set up with
    SABME, I frames in extended mode (two control octets) whose
    information starts with the terminal adaption header 0x83; the data
    through byte for byte, CONNECT 64000/V.120; DISC on hangup */
@@ -884,7 +1485,7 @@ TEST(Clear, V120)
 	ASSERT_GE(fc.size(), 2u);
 	ASSERT_GE(fa.size(), 2u);
 	EXPECT_EQ(fc[0], (std::vector<unsigned char>{ 0x08, 0x01, 0x7f }));
-	EXPECT_EQ(fa[0], (std::vector<unsigned char>{ 0x08, 0x01, 0x73 }));
+	EXPECT_EQ(fa[0], (std::vector<unsigned char>{ 0x0a, 0x01, 0x73 }));
 	bool ci = false, ai = false;
 	for (auto &f : fc)
 		if (f.size() > 5 && !(f[2] & 1)) {
@@ -897,7 +1498,8 @@ TEST(Clear, V120)
 		}
 	for (auto &f : fa)
 		if (f.size() > 5 && !(f[2] & 1)) {
-			EXPECT_EQ(f[0], 0x0a);
+			EXPECT_EQ(f[0], 0x08);
+			EXPECT_EQ(f[1], 0x01);
 			EXPECT_EQ(f[4], 0x83);
 			ai = true;
 			break;

@@ -217,10 +217,14 @@ struct V34DataTx {
 	V34Precoder pc;
 	cplx sym[8];
 	s16 pos;
+	s16 b1_left;            /* B1's mapping frames still to send: ones
+				   in place of the link's bits (0: the
+				   link's bits from the first frame) */
 
 	s16 vfc_sh;             /* V.FC: the short frame pattern's state */
 
 	void init(const V34Params *p_);
+	void frame_bits(unsigned char *bits, s16 n);
 	void encode_frame(u32 *scr, s16 tap);
 	void vfc_frame(u32 *scr, s16 tap);
 	cplx symbol(u32 *scr, s16 tap);
@@ -763,6 +767,7 @@ struct V34CcRx {
 				   signal is not ours) until resync() */
 	float pin;              /* the power in the band (fast) */
 	float level;            /* and its level when there (slow) */
+	s16 level_n;            /* the symbols in level (to V34CC_LEVEL_N) */
 	s32 sym;
 	float mse;
 	/* what came: PPh, Sh then S-bar h, AC, an MPh, E */

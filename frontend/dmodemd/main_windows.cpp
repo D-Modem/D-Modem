@@ -37,6 +37,7 @@
 
 #include "dm_types.h"
 #include "datafile.h"
+#include "nvram_file.h"
 #include "options.h"
 #include "portable.h"
 #include "run_loop.h"
@@ -255,6 +256,13 @@ int main(int argc, char *argv[])
 
 	dmd::DataFile data(data_path(name).c_str());
 	data.load(&m->dsp_info());
+	/* the stored profile (AT&W); --nvram none: no NVRAM */
+	std::unique_ptr<dmd::NvramFile> nvram;
+	if (!opt.nvram || strcmp(opt.nvram, "none")) {
+		nvram.reset(new dmd::NvramFile(opt.nvram ? std::string(opt.nvram) :
+					       dmd::NvramFile::default_path(name)));
+		m->set_nvram(nvram.get());
+	}
 #ifdef DMODEM_USB
 	usb.set_leds(opt.usb_leds);
 	usb.set_wake(opt.usb_wake);

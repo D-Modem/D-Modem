@@ -75,6 +75,10 @@ dmodem_gtest(v34_hdx_test LABELS quick)
 dmodem_test_exe(vfc_test vfc_test.cpp test_util.cpp)
 target_link_libraries(vfc_test PRIVATE dmodem_dsp)
 dmodem_gtest(vfc_test LABELS quick)
+# V.34's data transmitter: B1's ones before the link's bits
+dmodem_test_exe(v34_b1_test v34_b1_test.cpp test_util.cpp)
+target_link_libraries(v34_b1_test PRIVATE dmodem_dsp)
+dmodem_gtest(v34_b1_test LABELS quick)
 # bits.h: fields, the V.34 and frame CRCs, the HDLC FCS
 dmodem_test_exe(bits_test bits_test.cpp)
 dmodem_gtest(bits_test LABELS quick)
@@ -147,7 +151,8 @@ target_link_libraries(x2_rx_test PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_gtest(x2_rx_test LABELS quick)
 dmodem_test_exe(rs_test rs_test.cpp ${S}/rs.cpp)
 dmodem_gtest(rs_test LABELS quick)
-# jbig.h: T.82's coder test and artificial image, T.85's markers
+# jbig.h: T.82's coder test and artificial image (sequential and
+# progressive), its tables, T.85's markers
 dmodem_test_exe(jbig_test jbig_test.cpp ${S}/jbig.cpp ${S}/t4.cpp)
 dmodem_gtest(jbig_test LABELS quick)
 # jpeg.h: T.4 Annex E's JPEG, T.42's CIELAB
@@ -157,8 +162,24 @@ dmodem_gtest(jpeg_test LABELS quick)
 dmodem_test_exe(t43_test t43_test.cpp ${S}/t43.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t4.cpp)
 dmodem_gtest(t43_test LABELS quick)
 # t44.h: T.44's mixed raster content, mode 1: stripes, layers, coders
-dmodem_test_exe(t44_test t44_test.cpp ${S}/t44.cpp ${S}/t43.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t4.cpp)
+dmodem_test_exe(t44_test t44_test.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t43.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t4.cpp)
 dmodem_gtest(t44_test LABELS quick)
+# jbig2.h: T.88 (JBIG2) coding
+dmodem_test_exe(jbig2_test jbig2_test.cpp ${S}/jbig2.cpp ${S}/t45.cpp ${S}/t4.cpp)
+dmodem_gtest(jbig2_test LABELS quick)
+# the JBIG2 corpus (jbig2_corpus/): its streams made again, decoded, coded
+# again with jbig2_recode() and compared with the files in the tree (the
+# program includes jbig2.cpp)
+dmodem_test_exe(jbig2_corpus jbig2_corpus.cpp ${S}/t45.cpp ${S}/t4.cpp)
+if(DMODEM_TESTS_RUN)
+	dmodem_add_test(jbig2_corpus $<TARGET_FILE:jbig2_corpus> --check
+		${CMAKE_CURRENT_SOURCE_DIR}/jbig2_corpus)
+	set_property(TEST jbig2_corpus APPEND PROPERTY LABELS quick)
+endif()
+
+# t45.h: T.45's run-length colour encoding
+dmodem_test_exe(t45_test t45_test.cpp ${S}/t45.cpp)
+dmodem_gtest(t45_test LABELS quick)
 # t434.h: T.434's BINARY-DATA message in BER
 dmodem_test_exe(t434_test t434_test.cpp ${S}/t434.cpp)
 dmodem_gtest(t434_test LABELS quick)
@@ -239,35 +260,35 @@ set(_tiffcp "${TIFFCP}")
 if(NOT TIFFCP)
 	set(_tiffcp "")
 endif()
-dmodem_test_exe(fax_test fax_test.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp ${S}/t30.cpp ${S}/fax_header.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp
+dmodem_test_exe(fax_test fax_test.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp ${S}/t30.cpp ${S}/fax_header.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t434.cpp ${S}/t38.cpp
 	${S}/t4.cpp ${S}/tiff.cpp ${_fax})
 target_compile_definitions(fax_test PRIVATE "TIFFCP=\"${_tiffcp}\"")
 dmodem_gtest(fax_test LABELS quick)
 # T.38: its packets, UDPTL, and two T.30 machines over it
 dmodem_test_exe(t38_test t38_test.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp
-	${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp ${_fax})
+	${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp ${_fax})
 dmodem_gtest(t38_test LABELS quick)
 # the T.38 gateway: our T.30 machine on audio through it to our T.30
 # machine on T.38, each way
 dmodem_test_exe(t38_gateway_test t38_gateway_test.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp
-	${S}/t38_gateway.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp ${_fax})
+	${S}/t38_gateway.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp ${_fax})
 dmodem_gtest(t38_gateway_test LABELS quick)
 # T.30 Annex F: two T.30 machines on V.34 half-duplex, and with one
 # without it
 dmodem_test_exe(t30_v34_test t30_v34_test.cpp fax_docs.cpp test_util.cpp
-	${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp)
+	${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp)
 target_link_libraries(t30_v34_test PRIVATE dmodem_dsp)
 dmodem_gtest(t30_v34_test LABELS quick)
 # class 1 over T.38: a DTE of its own through T.30 on the engine, our
 # T.30 machine at the other end
 dmodem_test_exe(class1_t38_test class1_t38_test.cpp fax_docs.cpp fax_stubs.cpp
-	v34_hdx_stubs.cpp test_util.cpp ${S}/fax_class1.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp
+	v34_hdx_stubs.cpp test_util.cpp ${S}/fax_class1.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp
 	${S}/tiff.cpp ${_fax})
 dmodem_gtest(class1_t38_test LABELS quick)
 # class 1.0: a DTE of its own on V.34 half-duplex (T.31's V.34 data
 # mode) against our T.30 machine on it, sending and receiving
 dmodem_test_exe(class1_v34_test class1_v34_test.cpp fax_docs.cpp test_util.cpp
-	${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp)
+	${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp)
 target_link_libraries(class1_v34_test PRIVATE dmodem_dsp)
 dmodem_gtest(class1_v34_test LABELS quick)
 # fixed-line SMS's TPDUs: SMS-SUBMIT and SMS-DELIVER, the 7-bit
@@ -329,7 +350,7 @@ if(SPANDSP_FOUND)
 	# against its (fax_state_t), both ways, with and without error
 	# correction mode, ECM also with line hits
 	dmodem_test_exe(spandsp_test spandsp_test.cpp spandsp_tx.cpp
-		t30_spandsp.cpp t38_spandsp.cpp t38gw_spandsp.cpp ${S}/t38_gateway.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp
+		t30_spandsp.cpp t38_spandsp.cpp t38gw_spandsp.cpp ${S}/t38_gateway.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t45.cpp ${S}/jbig2.cpp ${S}/t434.cpp ${S}/t38.cpp
 		${S}/t4.cpp ${S}/tiff.cpp ${_fax})
 	target_include_directories(spandsp_test PRIVATE ${SPANDSP_INCLUDE_DIRS})
 	target_link_libraries(spandsp_test PRIVATE ${SPANDSP_LDFLAGS})

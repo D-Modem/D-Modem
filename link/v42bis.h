@@ -21,6 +21,8 @@ namespace dlink {
 enum {
 	V42BIS_MAX_CODEWORDS = 2048,    /* N2 we offer */
 	V42BIS_MAX_STRING = 34,         /* N7 we offer */
+	V42BIS_MIN_CODEWORDS = 512,     /* P1's minimum and default (5.1) */
+	V42BIS_MIN_STRING = 6,          /* P2's minimum and default (5.1) */
 };
 
 class V42bis {
@@ -38,6 +40,8 @@ public:
 	s16 config(s32 dict_size, s32 max_string);
 	/* frees the dictionary (not ready() any more) */
 	void exit();
+	/* C-INIT (5.2): the initial state again, the output dropped */
+	void c_init();
 	/* init() was done */
 	bool ready() const { return dict_ != nullptr; }
 

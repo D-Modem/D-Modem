@@ -83,6 +83,25 @@ struct FaxTx {
 };
 
 
+/* V.29's circuit 109 (5.2/V.29) as the fax receiver's detector has
+   it: ON at -27 dBm0 (above -26), OFF at -30 dBm0 (below -31, 3 dB of
+   hysteresis), the OFF condition 20 ms (with the detector's 5 to 14 ms,
+   25 to 34 ms in all: 30 +- 9) */
+#define V29_ON_AMP      996.0f
+#define V29_OFF_AMP     706.0f
+#define V29_OFF_MS      20
+
+/* V.17's circuit 109 OFF time (3.6/V.17: 30 to 50 ms after the level
+   falls): the OFF condition 27 ms (with the detector's 5 to 14 ms) */
+#define V17_OFF_MS      27
+
+/* V.33's circuit 109 (5.2/V.33, a leased line): ON at -27 dBm0 (above
+   -26), OFF at -32 dBm0 (below -33, 5 dB of hysteresis), the OFF
+   condition 30 ms (with the detector's 5 to 14 ms: 40 +- 10) */
+#define V33_ON_AMP      996.0f
+#define V33_OFF_AMP     560.0f
+#define V33_OFF_MS      30
+
 struct FaxRxMemory;
 
 struct FaxRx {
@@ -114,6 +133,11 @@ struct FaxRx {
 	float det_pwr, det_alpha;        /* fast power for carrier detection */
 	float det_floor, det_level;     /* noise floor, signal level */
 	s32 det_hold;                   /* samples before a carrier may start */
+	/* the detector's ON and OFF levels (tone amplitudes: 150 and 100,
+	   about -43.4 and -47 dBm0, unless set), and the samples that the
+	   OFF condition must last (0 unless set) */
+	float det_on_amp, det_off_amp;
+	s32 det_off_min, det_off_n;
 	float agc_alpha;                /* the normal AGC speed */
 	s32 onset;                      /* symbols since the carrier came on */
 	float sym_pow, mid_pow;         /* timing check on the alternations */
@@ -126,8 +150,11 @@ struct FaxRx {
 	cplx good_eq[QAM_MAX_EQ];       /* recent equalizer with good data */
 	cplx new_eq[QAM_MAX_EQ];
 	float good_gain, new_gain;
+	float good_t_adj, new_t_adj;    /* ... and the timing loop's
+					   integrator (the clock offset) */
 	s16 have_good, have_new;
 	float mem_gain;                 /* its AGC gain in the data */
+	float mem_t_adj;                /* ... its clock offset */
 	s16 use_mem;
 	s16 bridge_hits;        /* V.17 short train: the bridge is there? */
 	u16 bridge;             /* the V.17 bridge word expected (V.33: the
@@ -159,6 +186,9 @@ struct FaxRx {
 	/* V.17: the bridge word w, its symbols checked against the
 	   reference (strict): the reference made again.  -1: no memory */
 	s16 set_bridge(u16 w, s16 strict);
+	/* the carrier detector's levels (tone amplitudes) and the time
+	   (ms) the OFF condition must last: a leased line's (V.29) */
+	void set_detector(float on_amp, float off_amp, s32 off_ms);
 	/* free what init took */
 	void release();
 	void bits_out(s16 q, s16 n, s16 msb_first);
@@ -176,6 +206,8 @@ struct FaxRxMemory {
 	enum fax_mod mod;
 	cplx eq[QAM_MAX_EQ];
 	float agc_gain;
+	float t_adj;                    /* the timing loop's integrator: the
+					   clock offset, samples a symbol */
 	s16 valid;
 };
 

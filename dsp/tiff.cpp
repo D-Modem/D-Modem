@@ -395,8 +395,9 @@ s16 TiffIn::read_pix(T4Page *p, u64 so_e, u64 sc_e, u64 nstrips, u64 width, u64 
 	return p->rows ? 1 : -1;
 }
 
-/* the next page (scaled to T4_WIDTH if narrower or wider, superfine to
-   fine); 1, 0 when there are no more, -1 on an error */
+/* the next page (scaled to T4_WIDTH if narrower or wider, but with
+   wide a B4 or A3 page as it is; superfine to fine); 1, 0 when there
+   are no more, -1 on an error */
 s16 TiffIn::read_page(T4Page *p)
 {
 	u64 e, ifd = next_ifd, nstrips = 0, so_e = 0, sc_e = 0;
@@ -491,8 +492,10 @@ s16 TiffIn::read_page(T4Page *p)
 			src.bits[j] ^= 0xff;
 	}
 
-	p->init(T4_WIDTH, fine);
-	if (src.width == T4_WIDTH && step == 1) {
+	/* B4 and A3 (T.4 2.2) as they are, if wide */
+	s16 w = wide && (src.width == T4_WIDTH_B4 || src.width == T4_WIDTH_A3) ? src.width : T4_WIDTH;
+	p->init(w, fine);
+	if (src.width == w && step == 1) {
 		*p = std::move(src);
 		p->fine = fine;
 		return 1;

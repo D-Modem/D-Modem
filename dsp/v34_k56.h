@@ -36,6 +36,9 @@ struct V34K56 : HdlcTx<V34K56<P>, 64, HdlcK8>, HdlcRx<V34K56<P>, 64, HdlcK8> {
 	/* the V.8bis tones we send (MRe), and the remote's (CRd) */
 	Osc k8_o1, k8_o2;
 	float k8_a1, k8_a2;
+	/* the gain on our MRe (a test: DSP_K56_MRE_DB=<dB>, -12 to +12;
+	   issue #119) */
+	float k8_mre_gain;
 	Goertzel k8_g[3];       /* 1529, 2225, 1900 Hz */
 	s16 k8_dual;            /* CRd's dual tone blocks in a row */
 	s16 k8_crd;             /* its dual tone heard */
@@ -95,6 +98,7 @@ struct V34K56 : HdlcTx<V34K56<P>, 64, HdlcK8>, HdlcRx<V34K56<P>, 64, HdlcK8> {
 	s32 k8_ans;             /* ANSam's samples after V.8bis */
 
 	void k8_init();
+	void k8_mre_start();
 	s16 k56_start();
 	s16 k56_step(s32 c);
 	s16 k56_sample();
@@ -130,10 +134,24 @@ static constexpr unsigned char k8_cl[] = {
 	0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0xe1 };
 static_assert(k8_cl[sizeof(k8_cl) - 1] & 0x80,
 	      "the CL's K56flex block ends at its 7th octet");
-/* the analogue modem's MS: the SM56 client's, the block without 0x40 */
+/* the analogue modem's MS: the SM56 client's.  Its last octet is the
+   version octet; k8_ms_from() puts the CL's there, as SM56 does */
 static const unsigned char k8_ms[] = {
 	0x11, 0xc9, 0x80, 0x80, 0x80,
 	0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0x21 };
+/* the index of the version octet in k8_ms */
+static constexpr s16 K8_MS_VER = 12;
+
+/* our MS (n octets of k8_ms) into ms, to the CL's version octet ver:
+   SM56 echoes it without 0x40 (the digital modem) and 0x80 (the
+   delimiter of the HCF controller).  Thus the CL of a server that offers
+   versions 1 and 2 (0x43, libv90modem) gets 0x03, not version 1 alone
+   (0x21), and D-Modem's CL (0xe1) gets 0x21 as before (issue #246) */
+static inline void k8_ms_from(unsigned char ver, unsigned char *ms)
+{
+	memcpy(ms, k8_ms, sizeof(k8_ms));
+	ms[K8_MS_VER] = static_cast<unsigned char>(ver & 0x3f);
+}
 
 /* for a new call */
 template <class P>
@@ -141,6 +159,7 @@ void V34K56<P>::k8_init()
 {
 	P &self = static_cast<P &>(*this);
 	k56_on = 0;
+	k8_mre_gain = 1;
 	k8_dual = k8_crd = 0;
 	k8_crd_end = 0;
 	if (self.caller) {
@@ -159,6 +178,27 @@ void V34K56<P>::k8_init()
 	this->hdlc_rx_reset();
 	k8_msg_n = 0;
 	k8_ev = 0;
+}
+
+/* the start of our MRe (the digital modem): segment 1's tones, at the
+   level of the SM56 tests (about -20.6 dBm0, the two tones together).
+   DSP_K56_MRE_DB=<dB> changes the level of the two segments, for a
+   test with a caller that does not hear MRe (issue #119) */
+template <class P>
+void V34K56<P>::k8_mre_start()
+{
+	P &self = static_cast<P &>(*this);
+	double db = env_double("DSP_K56_MRE_DB", 0);
+	if (db < -12)
+		db = -12;
+	if (db > 12)
+		db = 12;
+	k8_mre_gain = static_cast<float>(std::pow(10.0, db / 20));
+	k8_o1.set_freq(1375, self.srate);
+	k8_o2.set_freq(2002, self.srate);
+	k8_a1 = k8_a2 = V34_TONE_AMP / 2 * k8_mre_gain;
+	if (db != 0)
+		DSP_DBG("v34: V.8bis MRe %+.1f dB\n", db);
 }
 
 /* an HDLC frame of n octets into q (7.1/V.8bis): ones, three flags,
@@ -246,32 +286,14 @@ void V34K56<P>::k8_rx_sample(float x)
 }
 
 /* the last message, of type (K8_MSG_*), offers K56flex: its
-   non-standard block (L > 6, T.35 code 0xb5 0x02, bit 0 of its 6th
-   octet) */
+   non-standard field has K56flex's block (v8bis::k56flex_block(): the I
+   and S fields parsed as trees, so a Par(2) block in the S field is
+   skipped; issue #246) */
 template <class P>
 bool V34K56<P>::k8_msg_k56(s16 type) const
 {
-	const unsigned char *o = k8_msg;
-	s16 n = k8_msg_n, i = 1, k;
-	if (n < 2 || (o[0] & 0x0f) != type || !(o[1] & 0x40))
-		return false;
-	/* the identification field's NPar(1) and SPar(1), the standard
-	   field's: each up to the octet with bit 7 set */
-	for (k = 0; k < 4; k++) {
-		while (i < n && !(o[i] & 0x80))
-			i++;
-		i++;
-	}
-	while (i < n) {
-		s16 L = o[i];
-		if (i + L >= n + 1)
-			return false;
-		if (L > 6 && o[i + 1] == 0xb5 && o[i + 2] == 0x02 &&
-		    (o[i + 6] & 1))
-			return true;
-		i = static_cast<s16>(i + L + 1);
-	}
-	return false;
+	return v8bis::k56flex_block(k8_msg, static_cast<size_t>(k8_msg_n),
+				    static_cast<u8>(type)) >= 0;
 }
 
 /* the responder's MS selects K56flex */
@@ -292,7 +314,7 @@ s16 V34K56<P>::k8_step(s32 c)
 		/* MRe (8.2/V.8bis): 1375 + 2002 Hz 400 ms, 650 Hz 100 ms */
 		if (c == ms2samples(400, self.srate)) {
 			k8_o1.set_freq(650, self.srate);
-			k8_a1 = V34_TONE_AMP;
+			k8_a1 = V34_TONE_AMP * k8_mre_gain;
 			k8_a2 = 0;
 		}
 		if (c >= ms2samples(500, self.srate)) {
@@ -402,16 +424,26 @@ s16 V34K56<P>::k8_step(s32 c)
 	case KC8_CL:
 		if (k8_ev) {
 			k8_ev = 0;
+			char buf[200];
+			s16 i, n = 0;
+			for (i = 0; i < k8_msg_n && n < 190; i++)
+				n += snprintf(buf + n, sizeof(buf) - n, " %02x",
+					      k8_msg[i]);
+			DSP_DBG("v34: V.8bis message:%s\n", buf);
 			if ((k8_msg[0] & 0x0f) != K8_MSG_CL)
 				break;
-			if (!k8_msg_k56(K8_MSG_CL)) {
+			long b = v8bis::k56flex_block(
+				k8_msg, static_cast<size_t>(k8_msg_n), K8_MSG_CL);
+			if (b < 0) {
 				DSP_DBG("v34: V.8bis CL: no K56flex, V.8\n");
 				self.set_state(KC8_ANS);
 				break;
 			}
-			DSP_DBG("v34: V.8bis CL: K56flex; MS\n");
-			k8_frame(&self.v8tx, k8_ms,
-				 static_cast<s16>(sizeof(k8_ms)));
+			unsigned char ms[sizeof(k8_ms)];
+			k8_ms_from(k8_msg[b + 7], ms);
+			DSP_DBG("v34: V.8bis CL: K56flex (version octet %02x); "
+				"MS %02x\n", k8_msg[b + 7], ms[K8_MS_VER]);
+			k8_frame(&self.v8tx, ms, static_cast<s16>(sizeof(ms)));
 			self.v8tx_repeat = 0;
 			self.fsk.init(1650, 1850, V34_TONE_AMP, 300,
 				      self.srate, 1);

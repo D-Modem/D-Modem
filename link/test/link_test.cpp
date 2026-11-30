@@ -132,7 +132,7 @@ static std::vector<uint8_t> v44_roundtrip(const char *name,
 }
 
 /* V.44 round trips (text, flushes, small parameters, noise, repeats,
-   a mix), and the decoder's transparent mode */
+   a mix), the encoder's transparent mode (7.11.5) and the decoder's */
 TEST(Link, V44)
 {
 	rnd_state = 12345;
@@ -143,19 +143,39 @@ TEST(Link, V44)
 	line = v44_roundtrip("text", t, 4096, 255, 12288, 0);
 	CHECK(line.size() < t.size() / 2, "text: %zu octets", line.size());
 	v44_roundtrip("text, flush every 100", t, 4096, 255, 12288, 100);
-	v44_roundtrip("text, flush every one", text(5000), 4096, 255, 12288, 1);
+	line = v44_roundtrip("text, flush every one", text(5000), 4096, 255,
+			     12288, 1);
+	/* FLUSH after each character costs more than the character:
+	   transparent mode */
+	CHECK(line.size() < 5000 + 16, "flush every one: %zu octets",
+	      line.size());
 	v44_roundtrip("text, 256 codewords, strings of 32, history 512", t,
 		      256, 32, 512, 0);
 	v44_roundtrip("text, 1024 codewords, strings of 100", t, 1024, 100,
 		      4096, 37);
-	v44_roundtrip("noise (8 bit ordinals)", z, 4096, 255, 12288, 0);
+	line = v44_roundtrip("noise (transparent mode)", z, 4096, 255, 12288, 0);
+	/* ETM, and one EID for each escape character (1 in 256) */
+	CHECK(line.size() < z.size() * 101 / 100, "noise: %zu octets",
+	      line.size());
+	CHECK(line.size() > 1 && line[1] != 0, "noise: no ETM");
 	v44_roundtrip("repeats (extensions)", rep, 4096, 255, 12288, 0);
 	std::vector<uint8_t> mixed = text(30000);
 	std::vector<uint8_t> z2 = noise(30000);
 	mixed.insert(mixed.end(), z2.begin(), z2.end());
 	std::vector<uint8_t> t2 = text(30000);
 	mixed.insert(mixed.end(), t2.begin(), t2.end());
-	v44_roundtrip("text, noise, text", mixed, 4096, 255, 12288, 0);
+	line = v44_roundtrip("text, noise, text", mixed, 4096, 255, 12288, 0);
+	/* transparent mode for the noise, then compressed again */
+	CHECK(line.size() < 30000 + 2 * 30000 / 2, "text, noise, text: %zu",
+	      line.size());
+	/* noise, then each escape character value in turn, many times:
+	   EID in transparent mode, the escape character 51 more each time */
+	std::vector<uint8_t> esc = noise(3000);
+	for (int i = 0; i < 3000; i++)
+		esc.push_back(static_cast<uint8_t>(i * 51));
+	v44_roundtrip("noise, escape characters", esc, 4096, 255, 12288, 0);
+	v44_roundtrip("noise, escape characters, flush every 7", esc, 1024,
+		      32, 1024, 7);
 
 	/* transparent mode (the decoder only): ETM, then octets with the
 	   escape character 0 (EID: the character; ECM: compressed again,
@@ -184,6 +204,14 @@ TEST(Link, V44)
 	std::vector<uint8_t> want = { 'h', 'i', 0, 'A' };
 	CHECK(o == want, "transparent: %zu octets", o.size());
 	printf("  transparent mode, EID, ECM: ok\n");
+
+	/* EPM (parameter mode, 7.4.2) is a procedural error: our C0 asks
+	   for XID negotiation */
+	V44 dec2;
+	CHECK(!dec2.init(4096, 255, 12288), "init");
+	CHECK(dec2.decode(0x01) >= 0 && dec2.decode(0x00) >= 0 &&
+		      dec2.decode(0x02) < 0, "EPM: no error");
+	printf("  transparent mode, EPM: an error\n");
 }
 
 /* typical short messages of a slow mobile data call */
@@ -1834,6 +1862,41 @@ TEST(Link, LapmV42bisParameters)
 	transfer("lapm, v42bis 1024/16", p, 20000, 20000, 9600 * 60);
 }
 
+/* V.44's parameters for each direction (7.4/V.44): the encoder of one
+   end has the smaller of its P1T and the other end's P1R, and the same
+   for P2 and P3; a caller that offers less for its decoder than for its
+   encoder, and the data through each way */
+TEST(Link, LapmV44Directions)
+{
+	rnd_state = 12345;
+	Config cc = lapm_config(3), ca = lapm_config(3);
+	cc.v44_codewords_r = 1024;
+	cc.v44_max_string_r = 64;
+	cc.v44_history_r = 4096;
+	Pair p(cc, ca);
+	p.start(true, true);
+	p.run(9600 * 3);
+	CHECK(p.dc.up && p.da.up, "LAPM up");
+	const Config &c = p.lc.config(), &a = p.la.config();
+	CHECK(c.v44 && a.v44 && c.comp == 3 && a.comp == 3, "V.44 both ways");
+	CHECK(c.v44_codewords == 4096 && c.v44_max_string == 255 &&
+	      c.v44_history == 12288 && c.v44_codewords_r == 1024 &&
+	      c.v44_max_string_r == 64 && c.v44_history_r == 4096,
+	      "caller: encoder %d/%d/%d, decoder %d/%d/%d",
+	      (int)c.v44_codewords, (int)c.v44_max_string, (int)c.v44_history,
+	      (int)c.v44_codewords_r, (int)c.v44_max_string_r,
+	      (int)c.v44_history_r);
+	CHECK(a.v44_codewords == 1024 && a.v44_max_string == 64 &&
+	      a.v44_history == 4096 && a.v44_codewords_r == 4096 &&
+	      a.v44_max_string_r == 255 && a.v44_history_r == 12288,
+	      "answerer: encoder %d/%d/%d, decoder %d/%d/%d",
+	      (int)a.v44_codewords, (int)a.v44_max_string, (int)a.v44_history,
+	      (int)a.v44_codewords_r, (int)a.v44_max_string_r,
+	      (int)a.v44_history_r);
+	transfer("lapm + v44, each direction its own", p, 60000, 60000,
+		 9600 * 120);
+}
+
 /* bit errors: REJ and T401 recovery, and no link error */
 TEST(Link, LapmBitErrors)
 {
@@ -2103,6 +2166,515 @@ TEST(Link, LapmN400)
 
 
 /*
+ *    XID not agreed, and XID offers that change (#196, #197)
+ *
+ */
+
+/* a scripted remote for the Link l: the frames it sends (send()) and
+   the frames that l sent (out()), in rounds of 600 bits each way; it
+   takes each FCS */
+struct Script {
+	NullOwner o;
+	Link side;
+	Hdlc tx, rx;
+	FrameSource src, dst;
+	Link &l;
+	/* the remote of link */
+	explicit Script(Link &link) : l(link) {
+		side.init(&o, true, Config());
+		tx.start(&side);
+		rx.start(&side);
+		tx.set_framer(&src, true);
+		rx.set_framer(&dst, false);
+		rx.set_rx_fcs(RX_FCS16 | RX_FCS32);
+	}
+	/* the frame f to l */
+	void send(const std::vector<uint8_t> &f) { src.tx.push_back(f); }
+	/* n rounds each way */
+	void rounds(int n) {
+		uint8_t bits[600];
+		for (int k = 0; k < n; k++) {
+			tx.get_bits(1, bits, sizeof(bits));
+			l.put_bits(1, bits, sizeof(bits));
+			l.get_bits(1, bits, sizeof(bits));
+			rx.put_bits(1, bits, sizeof(bits));
+		}
+	}
+	/* the frames that l sent */
+	const std::vector<std::vector<uint8_t>> &out() const {
+		return dst.rx;
+	}
+};
+
+/* whether the frame f contains the three characters of id (a set's
+   name in an XID) */
+static bool names_set(const std::vector<uint8_t> &f, const char *id)
+{
+	return std::search(f.begin(), f.end(), id, id + 3) != f.end();
+}
+
+/* whether f is an XID frame */
+static bool is_xid(const std::vector<uint8_t> &f)
+{
+	return f.size() >= 2 && (f[1] & 0xef) == 0xaf;
+}
+
+/* the information fields of the I frames in frames with the address
+   addr, in sequence */
+static std::vector<uint8_t> info_of(
+	const std::vector<std::vector<uint8_t>> &frames, uint8_t addr)
+{
+	std::vector<uint8_t> v;
+	for (auto &f : frames)
+		if (f.size() > 3 && f[0] == addr && !(f[1] & 1))
+			v.insert(v.end(), f.begin() + 3, f.end());
+	return v;
+}
+
+/* the link l is up with V.42's defaults (no compression, FCS-16), and
+   the scripted remote s and l exchange characters without a change:
+   l's I frames have its DTE d's characters, and the remote's I frame
+   (address addr) gets to d unchanged */
+static void check_plain(const char *name, Script &s, Link &l, Dte &d,
+			uint8_t addr)
+{
+	CHECK(d.up, "%s: up", name);
+	CHECK(l.config().comp == 0 && !l.config().v44 && !l.config().zstd,
+	      "%s: compression %d (V.44 %d, zstd %d)", name, l.config().comp,
+	      l.config().v44, l.config().zstd);
+	CHECK(!l.hdlc().tx_fcs32() && l.hdlc().rx_fcs() == RX_FCS16,
+	      "%s: FCS-16", name);
+	l.set_online(true);
+	const std::string out = "from the D-Modem, plain text";
+	const std::string in = "from the remote, plain text";
+	d.to_send.assign(out.begin(), out.end());
+	d.pos = 0;
+	d.got.clear();
+	std::vector<uint8_t> i = { addr, 0x00, 0x00 };
+	i.insert(i.end(), in.begin(), in.end());
+	const size_t before = s.out().size();
+	s.send(i);
+	s.rounds(8);
+	std::vector<std::vector<uint8_t>> after(s.out().begin() + before,
+						s.out().end());
+	const uint8_t own = addr == 0x01 ? 0x03 : 0x01;
+	CHECK(d.got == std::vector<uint8_t>(in.begin(), in.end()),
+	      "%s: %zu octets in, %zu out", name, in.size(), d.got.size());
+	CHECK(info_of(after, own) ==
+	      std::vector<uint8_t>(out.begin(), out.end()),
+	      "%s: our I frames are not the plain text", name);
+}
+
+/* an answerer with V.44 (and zstd off) that gets a SABME with no XID
+   before it (7.2.2, 8.3/V.42): V.42's defaults, no V.44 */
+TEST(Link, LapmSabmeWithoutXid)
+{
+	for (int zstd = 0; zstd < 2; zstd++) {
+		Dte d("answerer");
+		Link l;
+		l.init(&d, false, lapm_config(3, true, zstd));
+		l.start(true, false);
+		Script s(l);
+		s.send({ 0x03, 0x7f });
+		s.rounds(4);
+		CHECK(!s.out().empty() && s.out().back() ==
+		      std::vector<uint8_t>({ 0x03, 0x73 }), "UA to the SABME");
+		check_plain(zstd ? "sabme, zstd" : "sabme", s, l, d, 0x03);
+	}
+}
+
+/* an answerer that gets an XID command it cannot read (no general
+   format, or nothing), then the SABME: its response names no
+   compression, and the link has V.42's defaults */
+TEST(Link, LapmBadXidThenSabme)
+{
+	const std::vector<std::vector<uint8_t>> bad = {
+		{ 0x03, 0xaf },
+		{ 0x03, 0xaf, 0x81 },
+		{ 0x03, 0xbf, 0x00, 0x80, 0x00, 0x00 },
+	};
+	for (auto &x : bad) {
+		Dte d("answerer");
+		Link l;
+		Config c = lapm_config(3, true, true);
+		l.init(&d, false, c);
+		l.start(true, false);
+		Script s(l);
+		s.send(x);
+		s.rounds(4);
+		CHECK(s.out().size() == 1 && is_xid(s.out()[0]),
+		      "an XID response (%zu frames)", s.out().size());
+		if (!s.out().empty()) {
+			const auto &r = s.out()[0];
+			CHECK(!names_set(r, "V42") && !names_set(r, "V44") &&
+			      !names_set(r, "ZST"),
+			      "the response names compression");
+		}
+		s.send({ 0x03, 0x7f });
+		s.rounds(4);
+		check_plain("bad xid", s, l, d, 0x03);
+	}
+}
+
+/* an originator with V.44 (zstd off) whose only XID gets a DM (F = 0,
+   8.8/V.42): the remote agreed to nothing, so V.42's defaults; a DM
+   after the XID was sent again, or an XID response that it cannot read,
+   releases the link: the remote may have agreed to parameters that we
+   do not know */
+TEST(Link, LapmCallerXidNotAgreed)
+{
+	{
+		Dte d("caller");
+		Link l;
+		l.init(&d, true, lapm_config(3));
+		l.start(true, false);
+		Script s(l);
+		s.rounds(3);
+		CHECK(s.out().size() == 1 && is_xid(s.out()[0]),
+		      "the caller's XID (%zu frames)", s.out().size());
+		s.send({ 0x03, 0x0f });
+		s.rounds(4);
+		CHECK(!s.out().empty() && s.out().back() ==
+		      std::vector<uint8_t>({ 0x03, 0x7f }), "SABME after the DM");
+		s.send({ 0x03, 0x73 });
+		s.rounds(4);
+		check_plain("dm", s, l, d, 0x01);
+	}
+	{
+		Dte d("caller");
+		Link l;
+		l.init(&d, true, lapm_config(3));
+		l.start(true, false);
+		Script s(l);
+		s.rounds(40);
+		int xids = 0;
+		for (auto &f : s.out())
+			xids += is_xid(f);
+		CHECK(xids == 2, "%d XIDs before the DM", xids);
+		s.send({ 0x03, 0x0f });
+		s.rounds(4);
+		CHECK(d.released && !d.up, "released on the DM after the XID "
+		      "was sent again");
+		CHECK(s.out().size() == 2, "%zu frames after the DM (last "
+		      "%02x %02x)", s.out().size(), s.out().back()[0],
+		      s.out().back()[1]);
+	}
+	const std::vector<std::vector<uint8_t>> bad = {
+		{ 0x03, 0xaf },
+		{ 0x03, 0xaf, 0x81, 0x80, 0x00, 0x00 },
+	};
+	for (auto &x : bad) {
+		Dte d("caller");
+		Link l;
+		l.init(&d, true, lapm_config(3));
+		l.start(true, false);
+		Script s(l);
+		s.rounds(3);
+		s.send(x);
+		s.rounds(4);
+		CHECK(d.released && !d.up, "released on an XID response that "
+		      "it cannot read (%zu octets)", x.size());
+		CHECK(s.out().size() == 1, "%zu frames after it",
+		      s.out().size());
+	}
+}
+
+/* an answerer with V.44 that gets an XID command with a V.44
+   parameter below its minimum (a procedural error, 7.4/V.44: no
+   response), then a SABME: the link has no compression, as no XID was
+   agreed (#196), with zstd off and on; the XID of #196's report, and
+   the caller's own XID with P2R, P1T or P3R too small */
+TEST(Link, LapmXidOutOfRangeThenSabme)
+{
+	std::vector<std::vector<uint8_t>> bad = { {
+		0x03, 0xaf, 0x82, 0x80, 0x00, 0x13, 0x03, 0x03, 0x8a, 0x89,
+		0x01, 0x05, 0x02, 0x04, 0x00, 0x06, 0x02, 0x04, 0x00, 0x07,
+		0x01, 0x0f, 0x08, 0x01, 0x0f, 0xf0, 0x00, 0x20, 0x00, 0x03,
+		0x56, 0x34, 0x32, 0x01, 0x01, 0x03, 0x02, 0x02, 0x08, 0x00,
+		0x03, 0x01, 0x22, 0x60, 0x03, 0x5a, 0x53, 0x54, 0x61, 0x59,
+		0x03, 0x62, 0x01, 0x0f, 0x63, 0x04, 0x56, 0x43, 0x4d, 0x01,
+		0xff, 0x40, 0x03, 0x56, 0x34, 0x34, 0x41, 0x01, 0x00, 0x42,
+		0x01, 0x03, 0x43, 0x02, 0x10, 0x00, 0x4e, 0x02, 0x39, 0x00,
+		0x45, 0x01, 0xff, 0x46, 0x01, 0x05, 0x47, 0x02, 0x30, 0x00,
+		0x48, 0x02, 0x30, 0x00 } };
+	{
+		/* the caller's own XID (no zstd), one parameter changed */
+		Dte d("caller");
+		Link l;
+		Config c = lapm_config(3);
+		c.fcs32 = false;
+		l.init(&d, true, c);
+		l.start(true, false);
+		Script s(l);
+		s.rounds(3);
+		CHECK(s.out().size() == 1 && is_xid(s.out()[0]),
+		      "the caller's XID");
+		const std::vector<uint8_t> x = s.out().at(0);
+		const struct { uint8_t pi; uint32_t v; } low[] = {
+			{ 0x46, 0x05 }, { 0x43, 0x00ff }, { 0x48, 0x01ff } };
+		for (auto &w : low) {
+			std::vector<uint8_t> y = x;
+			static const char v44[] = "V44";
+			auto at = std::search(y.begin(), y.end(), v44,
+					      v44 + 3);
+			bool done = false;
+			for (size_t i = at - y.begin() + 3; i + 1 < y.size();
+			     i += 2 + y[i + 1])
+				if (y[i] == w.pi) {
+					for (int k = y[i + 1] - 1, b = 0; k >= 0;
+					     k--, b += 8)
+						y[i + 2 + k] = (uint8_t)(w.v >> b);
+					done = true;
+					break;
+				}
+			CHECK(done, "PI %02x in the caller's XID", w.pi);
+			bad.push_back(y);
+		}
+	}
+	for (int zstd = 0; zstd < 2; zstd++)
+		for (size_t n = 0; n < bad.size(); n++) {
+			char name[48];
+			snprintf(name, sizeof(name), "xid %zu, zstd %d", n,
+				 zstd);
+			Dte d("answerer");
+			Link l;
+			l.init(&d, false, lapm_config(3, true, zstd));
+			l.start(true, false);
+			Script s(l);
+			s.send(bad[n]);
+			s.rounds(4);
+			CHECK(s.out().empty(), "%s: %zu frames to the XID",
+			      name, s.out().size());
+			s.send({ 0x03, 0x7f });
+			s.rounds(4);
+			if (!d.up)
+				continue;
+			check_plain(name, s, l, d, 0x03);
+		}
+}
+
+/* the caller's and the answerer's Links, after the detection phase,
+   with the frames between them read and sent again: the caller's
+   dropped by drop(), the answerer's XID responses delayed delay bits */
+struct Relay {
+	Pair p;
+	NullOwner o;
+	Link side;
+	Hdlc c_rx, a_tx, a_rx, c_tx;
+	FrameSource from_c, to_a, from_a, to_c;
+	size_t n_c = 0, n_a = 0;
+	long now = 0, delay = 0;
+	std::vector<std::pair<long, std::vector<uint8_t>>> late;
+	bool (*drop)(const std::vector<uint8_t> &) = nullptr;
+	bool relaying = false;
+	/* a scripted answerer in place of la once the frames are relayed
+	   (script()): the caller's frames get its answers, not la's */
+	bool scripted = false;
+	/* (scripted) the XID commands read, whether the last before the
+	   SABME named zstd, and whether a SABME came */
+	int xids = 0;
+	bool zstd_read = false, sabme = false;
+
+	/* the two Links with their configurations */
+	Relay(const Config &cc, const Config &ca) : p(cc, ca) {
+		side.init(&o, true, Config());
+		for (Hdlc *h : { &c_rx, &a_tx, &a_rx, &c_tx })
+			h->start(&side);
+		c_rx.set_framer(&from_c, false);
+		a_rx.set_framer(&from_a, false);
+		a_tx.set_framer(&to_a, true);
+		c_tx.set_framer(&to_c, true);
+	}
+	/* the call starts: V.8 before it or not (far) */
+	void start(bool far) {
+		p.lc.start(true, true, far);
+		p.la.start(true, true, far);
+	}
+	/* run both ways, 48 bits at a time: bit by bit until the caller's
+	   detection phase is done, then frame by frame */
+	void run(long bits) {
+		std::vector<uint8_t> b(48);
+		for (long k = 0; k < bits; k += 48, now += 48) {
+			if (!relaying && p.lc.phase_v42())
+				relaying = true;
+			p.lc.get_bits(1, b.data(), 48);
+			if (relaying) {
+				c_rx.put_bits(1, b.data(), 48);
+				a_tx.get_bits(1, b.data(), 48);
+			}
+			p.la.put_bits(1, b.data(), 48);
+			p.la.get_bits(1, b.data(), 48);
+			if (relaying) {
+				a_rx.put_bits(1, b.data(), 48);
+				c_tx.get_bits(1, b.data(), 48);
+			}
+			p.lc.put_bits(1, b.data(), 48);
+			for (; n_c < from_c.rx.size(); n_c++)
+				if (scripted)
+					script(from_c.rx[n_c]);
+				else if (!drop || !drop(from_c.rx[n_c]))
+					to_a.tx.push_back(from_c.rx[n_c]);
+			if (scripted)
+				n_a = from_a.rx.size();
+			for (; n_a < from_a.rx.size(); n_a++) {
+				const auto &f = from_a.rx[n_a];
+				late.emplace_back(now + (is_xid(f) ? delay : 0),
+						  f);
+			}
+			while (!late.empty() && late.front().first <= now) {
+				to_c.tx.push_back(late.front().second);
+				late.erase(late.begin());
+			}
+			if (p.dc.up)
+				p.lc.set_online(true);
+			if (p.da.up)
+				p.la.set_online(true);
+		}
+	}
+	/* the scripted answerer's turn on the caller's frame f: an XID
+	   command that names zstd gets a response that agrees V.42bis both
+	   ways, one without zstd a response with no compression (delayed
+	   delay bits); a SABME before the link is up gets UA; one that
+	   drop() takes, nothing */
+	void script(const std::vector<uint8_t> &f) {
+		static const std::vector<uint8_t> plain = { 0x03, 0xaf, 0x82,
+			0x80, 0x00, 0x05, 0x03, 0x03, 0x8a, 0x89, 0x00 };
+		static const std::vector<uint8_t> v42bis = { 0x03, 0xaf, 0x82,
+			0x80, 0x00, 0x05, 0x03, 0x03, 0x8a, 0x89, 0x00,
+			0xf0, 0x00, 0x0f, 0x00, 0x03, 'V', '4', '2', 0x01, 0x01,
+			0x03, 0x02, 0x02, 0x08, 0x00, 0x03, 0x01, 0x20 };
+		if (drop && drop(f))
+			return;
+		if (is_xid(f) && f[0] == 0x03 && !sabme) {
+			xids++;
+			zstd_read = names_set(f, "ZST");
+			late.emplace_back(now + delay, zstd_read ? v42bis : plain);
+		} else if (f.size() == 2 && f[0] == 0x03 && f[1] == 0x7f &&
+			   !sabme) {
+			sabme = true;
+			late.emplace_back(now, std::vector<uint8_t>{ 0x03, 0x73 });
+		}
+	}
+};
+
+/* (Relay::drop) an XID with zstd's set: the answerer ignores it, as a
+   USRobotics Courier does */
+static bool drop_zstd_xid(const std::vector<uint8_t> &f)
+{
+	return is_xid(f) && names_set(f, "ZST");
+}
+
+/* Config::comp seen from the other end: its two bits exchanged */
+static int swap_bits(int comp)
+{
+	return (comp & 1) << 1 | (comp >> 1 & 1);
+}
+
+/* the two ends of r agree on the compression, and text and noise go
+   through each way */
+static void check_agreed(const char *name, Relay &r)
+{
+	const Config &c = r.p.lc.config(), &a = r.p.la.config();
+	CHECK(r.p.dc.up && r.p.da.up && r.p.lc.ec() && r.p.la.ec(),
+	      "%s: LAPM up (%d, %d)", name, r.p.dc.up, r.p.da.up);
+	CHECK(c.comp == swap_bits(a.comp) && c.v44 == a.v44 &&
+	      c.zstd == a.zstd, "%s: caller %d/%d/%d, answerer %d/%d/%d",
+	      name, c.comp, c.v44, c.zstd, a.comp, a.v44, a.zstd);
+	Pair &p = r.p;
+	for (int t = 0; t < 2; t++) {
+		p.dc.to_send = t ? noise(3000) : text(3000);
+		p.da.to_send = t ? noise(3000) : text(3000);
+		p.dc.pos = p.da.pos = 0;
+		p.dc.got.clear();
+		p.da.got.clear();
+		for (long k = 0; k < 9600 * 30 && (p.da.got.size() < 3000 ||
+						   p.dc.got.size() < 3000);
+		     k += 9600)
+			r.run(9600);
+		CHECK(p.da.got == p.dc.to_send && p.dc.got == p.da.to_send,
+		      "%s: %s, %zu and %zu of 3000 octets", name,
+		      t ? "noise" : "text", p.da.got.size(), p.dc.got.size());
+	}
+}
+
+/* XID responses later than T401 from an answerer that agrees V.42bis
+   to an offer with zstd and no compression to one without it, so that a
+   late response to the first offer cannot be told from one to the
+   second: the last XID with zstd waits two T401s, so the response to it
+   comes before the offer changes, and the caller has what the answerer
+   agreed to; with V.8 before the call or not, and with no response to
+   the offers with zstd (the offer changes once) */
+TEST(Link, LapmXidOfferChanges)
+{
+	for (int far = 0; far < 2; far++)
+		for (int ignore = 0; ignore < 2; ignore++) {
+			rnd_state = 12345;
+			Config cc = lapm_config(3, true, true);
+			cc.fcs32 = false;
+			Relay r(cc, lapm_config(3));
+			r.scripted = true;
+			r.delay = ignore ? 0 : 30000;  /* T401: 20928 bits */
+			if (ignore)
+				r.drop = drop_zstd_xid;
+			r.start(far);
+			r.run(9600 * 20);
+			char name[48];
+			snprintf(name, sizeof(name), "%s%s",
+				 ignore ? "zstd ignored" : "late responses",
+				 far ? ", v.8" : "");
+			const Config &c = r.p.lc.config();
+			CHECK(r.sabme && r.p.dc.up && r.p.lc.ec(),
+			      "%s: LAPM up (%d XIDs)", name, r.xids);
+			const int want = r.zstd_read ? 3 : 0;
+			CHECK(c.comp == want && !c.v44 && !c.zstd,
+			      "%s: caller %d (V.44 %d, zstd %d), answerer %d",
+			      name, c.comp, c.v44, c.zstd, want);
+		}
+}
+
+/* an answerer that ignores an XID with zstd's set (a Courier, #92):
+   the caller offers its XID again without it, after V.8 too (from the
+   third XID on), and LAPM comes up */
+TEST(Link, LapmZstdIgnored)
+{
+	for (int far = 0; far < 2; far++) {
+		rnd_state = 12345;
+		Config cc = lapm_config(3, true, true);
+		Config ca = lapm_config(3, true, false);
+		cc.fcs32 = ca.fcs32 = false;
+		Relay r(cc, ca);
+		r.drop = drop_zstd_xid;
+		r.start(far);
+		r.run(9600 * 15);
+		check_agreed(far ? "zstd ignored, v.8" : "zstd ignored", r);
+	}
+}
+
+/* the answerer's XID responses come later than T401: the caller has
+   sent its XID again (without zstd after the first), and must not take
+   the late response to an earlier offer; the two ends agree, with V.8
+   before the call or not */
+TEST(Link, LapmXidResponseLate)
+{
+	for (int far = 0; far < 2; far++)
+		for (long delay : { 25000L, 45000L }) {
+			rnd_state = 12345;
+			Config cc = lapm_config(3, true, true);
+			Config ca = lapm_config(3, true, true);
+			cc.fcs32 = ca.fcs32 = false;
+			Relay r(cc, ca);
+			r.delay = delay;
+			r.start(far);
+			r.run(9600 * 20);
+			char name[64];
+			snprintf(name, sizeof(name), "late %ld bits%s", delay,
+				 far ? ", v.8" : "");
+			check_agreed(name, r);
+		}
+}
+
+
+/*
  *    MNP
  *
  */
@@ -2172,6 +2744,235 @@ static std::vector<uint8_t> line_chars(const std::vector<uint8_t> &bits)
 		i += 10;
 	}
 	return out;
+}
+
+/* an XID command with the V.44 set, C0 and P0 only (the user data
+   subfield, Table A.1/V.44), and pars after them */
+static std::vector<uint8_t> v44_xid(std::vector<uint8_t> pars = {})
+{
+	std::vector<uint8_t> f = { 0x03, 0xaf, 0x82, 0xff, 0x40, 3, 'V', '4',
+				   '4', 0x41, 1, 0, 0x42, 1, 3 };
+	f.insert(f.end(), pars.begin(), pars.end());
+	return f;
+}
+
+/* V.44's parameters that an XID does not have are the defaults of
+   Table 10/V.44 (P1 1024, P2 255, P3 3 x P1), not our own: an answerer
+   that gets them so */
+TEST(Link, LapmV44Defaults)
+{
+	Dte d("answerer");
+	Link l;
+	l.init(&d, false, lapm_config(3));
+	l.start(true, false);
+	Script s(l);
+	s.send(v44_xid({ 0x43, 2, 0x08, 0x00 }));       /* P1T 2048 only */
+	s.rounds(4);
+	CHECK(s.out().size() == 1 && is_xid(s.out()[0]) &&
+	      names_set(s.out()[0], "V44"), "an XID response with V.44");
+	const Config &c = l.config();
+	CHECK(c.v44 && c.v44_codewords == 1024 && c.v44_max_string == 255 &&
+	      c.v44_history == 3072 && c.v44_codewords_r == 2048 &&
+	      c.v44_max_string_r == 255 && c.v44_history_r == 6144,
+	      "encoder %d/%d/%d, decoder %d/%d/%d", (int)c.v44_codewords,
+	      (int)c.v44_max_string, (int)c.v44_history,
+	      (int)c.v44_codewords_r, (int)c.v44_max_string_r,
+	      (int)c.v44_history_r);
+}
+
+/* an answerer in the data phase with V.42's defaults (a SABME with no
+   XID), its DTE online */
+static void up_plain(Script &s, Link &l)
+{
+	s.send({ 0x03, 0x7f });
+	s.rounds(4);
+	l.set_online(true);
+}
+
+/* the frames of l since before, as UI responses' information fields */
+static std::vector<std::vector<uint8_t>> ui_responses(
+	const Script &s, size_t before)
+{
+	std::vector<std::vector<uint8_t>> v;
+	for (size_t i = before; i < s.out().size(); i++) {
+		const auto &f = s.out()[i];
+		if (f.size() >= 3 && f[0] == 0x03 && (f[1] & 0xef) == 0x03)
+			v.emplace_back(f.begin() + 2, f.end());
+	}
+	return v;
+}
+
+/* the break (8.13/V.42): each BRK gets a BRKACK with N(RB) = V(RB) and
+   F = P; a repeated BRK (N(SB) not V(RB)) gets the BRKACK again; a
+   destructive BRK (D 1) resets the sequence variables, so the remote's
+   next I frame is N(S) 0 again */
+TEST(Link, LapmBreak)
+{
+	Dte d("answerer");
+	Link l;
+	l.init(&d, false, lapm_config(3));
+	l.start(true, false);
+	Script s(l);
+	up_plain(s, l);
+	CHECK(d.up, "up");
+
+	size_t before = s.out().size();
+	s.send({ 0x03, 0x03, 0x40, 0x40 });     /* BRK, N(SB) 0, expedited */
+	s.rounds(4);
+	s.send({ 0x03, 0x13, 0x40, 0x00, 10 }); /* again, P 1: repeated */
+	s.rounds(4);
+	s.send({ 0x03, 0x03, 0xc0, 0x00 });     /* N(SB) 1: new */
+	s.rounds(4);
+	auto acks = ui_responses(s, before);
+	CHECK(acks.size() == 3, "%zu BRKACKs", acks.size());
+	if (acks.size() == 3) {
+		CHECK(acks[0] == std::vector<uint8_t>({ 0xe0 }) &&
+		      acks[1] == std::vector<uint8_t>({ 0xe0 }) &&
+		      acks[2] == std::vector<uint8_t>({ 0x60 }),
+		      "BRKACKs %02x %02x %02x", acks[0][0], acks[1][0],
+		      acks[2][0]);
+	}
+	/* F = P */
+	CHECK(s.out().size() >= 2 &&
+	      s.out()[s.out().size() - 2][1] == 0x13,
+	      "the BRKACK to a BRK with P 1 has F 1");
+
+	/* I frame N(S) 0, then a destructive BRK (N(SB) 0), then N(S) 0
+	   again: both I frames to the DTE */
+	const std::string a = "before the break", b = "after the break";
+	std::vector<uint8_t> i = { 0x03, 0x00, 0x00 };
+	i.insert(i.end(), a.begin(), a.end());
+	s.send(i);
+	s.rounds(6);
+	before = s.out().size();
+	s.send({ 0x03, 0x03, 0x40, 0xc0, 0 });
+	s.rounds(4);
+	acks = ui_responses(s, before);
+	CHECK(acks.size() == 1 && acks[0] == std::vector<uint8_t>({ 0xe0 }),
+	      "destructive: %zu BRKACKs", acks.size());
+	i = { 0x03, 0x00, 0x00 };
+	i.insert(i.end(), b.begin(), b.end());
+	s.send(i);
+	s.rounds(6);
+	const std::string ab = a + b;
+	CHECK(d.got == std::vector<uint8_t>(ab.begin(), ab.end()),
+	      "destructive: %zu octets to the DTE", d.got.size());
+	CHECK(d.up && !d.released, "destructive: still up");
+}
+
+/* LAPM up again in the data phase (a SABME, 8.3.2.1): V.44 starts
+   again too (C-INIT on L-ESTABLISH, 7.5/V.44).  The remote's encoder
+   is new after the SABME; the answerer's decoder must be new too */
+TEST(Link, LapmReestablishCInit)
+{
+	Dte d("answerer");
+	Link l;
+	l.init(&d, false, lapm_config(3));
+	l.start(true, false);
+	Script s(l);
+	s.send(v44_xid());              /* the defaults: 1024, 255, 3072 */
+	s.rounds(4);
+	s.send({ 0x03, 0x7f });
+	s.rounds(4);
+	l.set_online(true);
+	CHECK(d.up && l.config().v44, "up with V.44");
+	auto frame = [](const std::string &t, int ns) {
+		V44 e;
+		e.init(1024, 255, 3072);
+		std::vector<uint8_t> f = { 0x03, (uint8_t)(ns << 1), 0x00 };
+		for (char c : t)
+			e.encode((uint8_t)c);
+		e.flush_encoder();
+		uint8_t buf[512];
+		int n;
+		while ((n = e.out(buf, sizeof(buf))) > 0)
+			f.insert(f.end(), buf, buf + n);
+		return f;
+	};
+	const std::string a = "the line the line the line of the modem";
+	const std::string b = "abcabcabcabc xyzxyzxyz 0101010101";
+	s.send(frame(a, 0));
+	s.rounds(6);
+	s.send({ 0x03, 0x7f });         /* up again */
+	s.rounds(4);
+	s.send(frame(b, 0));            /* a new encoder, N(S) 0 */
+	s.rounds(6);
+	const std::string ab = a + b;
+	CHECK(d.got == std::vector<uint8_t>(ab.begin(), ab.end()),
+	      "%zu octets to the DTE: %.*s", d.got.size(), (int)d.got.size(),
+	      (const char *)d.got.data());
+}
+
+/* a compression parameter less than its minimum is a procedural error
+   (5.1/V.42bis, 7.4/V.44): the connection stops.  An answerer with
+   such an XID command sends no response; a caller with such an XID
+   response sends no SABME */
+TEST(Link, LapmXidOutOfRange)
+{
+	struct Case {
+		const char *name;
+		std::vector<uint8_t> xid;
+		bool v44;
+	};
+	/* the private group with V.42bis (Table 9/V.42bis): P0 3, then
+	   N2 and N7 */
+	auto v42 = [](uint8_t n2_hi, uint8_t n2_lo, uint8_t n7) {
+		return std::vector<uint8_t>{ 0x03, 0xaf, 0x82, 0xf0, 0x00,
+					     15, 0x00, 3, 'V', '4', '2',
+					     0x01, 1, 3, 0x02, 2, n2_hi,
+					     n2_lo, 0x03, 1, n7 };
+	};
+	const Case cases[] = {
+		{ "V.44 P1T 255", v44_xid({ 0x43, 2, 0x00, 0xff }), true },
+		{ "V.44 P1R 100", v44_xid({ 0x44, 2, 0x00, 100 }), true },
+		{ "V.44 P2T 31", v44_xid({ 0x45, 1, 31 }), true },
+		{ "V.44 P3R 511", v44_xid({ 0x48, 2, 0x01, 0xff }), true },
+		{ "V.42bis N2 511", v42(0x01, 0xff, 32), false },
+		{ "V.42bis N7 5", v42(0x08, 0x00, 5), false },
+	};
+	for (const Case &k : cases) {
+		Dte d("answerer");
+		Link l;
+		l.init(&d, false, lapm_config(3, k.v44));
+		l.start(true, false);
+		Script s(l);
+		s.send(k.xid);
+		s.rounds(4);
+		CHECK(s.out().empty() && d.released && !d.up,
+		      "%s: %zu frames, released %d", k.name, s.out().size(),
+		      d.released);
+	}
+	/* in range: a response */
+	{
+		Dte d("answerer");
+		Link l;
+		l.init(&d, false, lapm_config(3));
+		l.start(true, false);
+		Script s(l);
+		s.send(v44_xid({ 0x43, 2, 0x01, 0x00, 0x45, 1, 32, 0x48, 2,
+				 0x02, 0x00 }));
+		s.rounds(4);
+		CHECK(s.out().size() == 1 && is_xid(s.out()[0]) &&
+		      !d.released, "in range: no response");
+	}
+	/* the caller: an XID response with V.44's P1R 200 */
+	{
+		Dte d("caller");
+		Link l;
+		l.init(&d, true, lapm_config(3));
+		l.start(true, false);
+		Script s(l);
+		s.rounds(3);
+		CHECK(s.out().size() == 1 && is_xid(s.out()[0]),
+		      "the caller's XID (%zu frames)", s.out().size());
+		std::vector<uint8_t> r = v44_xid({ 0x44, 2, 0x00, 200 });
+		r[0] = 0x01;                    /* a response */
+		s.send(r);
+		s.rounds(4);
+		CHECK(s.out().size() == 1 && d.released && !d.up,
+		      "caller: %zu frames, released %d", s.out().size(),
+		      d.released);
+	}
 }
 
 /* the bodies of the MNP octet frames in chars (good FCS only) */
@@ -4435,4 +5236,110 @@ TEST(Link, V76VoiceHeader)
 	CHECK(find_u(out, 2 << 2 | 3, 0x73, &r) &&
 	      r.type == h245::Type::ClcAck, "UA with CloseLogicalChannelAck");
 	CHECK(!d.on && d.closed == 1, "the voice channel closed");
+}
+
+/* a UI frame on DLCI 30, which no DLC has: dropped.  (First in an
+   exchange() after another: the new transmitter's first frame may
+   not reach the far end) */
+static const std::vector<u8> FILLER = { 30 << 2 | 3, 0x03 };
+
+/* an audio channel's OpenLogicalChannel: G.729 Annex A, UNERM both
+   ways, the audio header, channel lcn */
+static h245::Msg audio_olc(u16 lcn)
+{
+	h245::Msg m;
+	m.type = h245::Type::Olc;
+	m.lcn = m.ch.lcn = lcn;
+	m.ch.port = 1;
+	m.ch.kind = h245::Kind::Audio;
+	m.ch.fwd.erm = m.ch.rev.erm = false;
+	m.ch.fwd.n401 = m.ch.rev.n401 = 11;
+	m.ch.fwd.audio_header = m.ch.rev.audio_header = true;
+	return m;
+}
+
+/* the frames of out equal to f */
+static int count_frames(const std::vector<std::vector<u8>> &out,
+			const std::vector<u8> &f)
+{
+	int n = 0;
+	for (const std::vector<u8> &g : out)
+		n += g.size() >= f.size() &&
+			std::equal(f.begin(), f.end(), g.begin());
+	return n;
+}
+
+/* 6.1.1/V.76 and 6.2.2/V.70: the responder that opens a voice channel
+   itself takes DLCI 63 (its DLCIs count down), its SABME (C/R 0) sent
+   again after a DM with F 0 (7.1.2.1/V.76: ignored); when the
+   initiator's open on DLCI 1 crosses it, the responder gives its own
+   up and takes the initiator's */
+TEST(Link, V76VoiceResponderDlci)
+{
+	VoiceDte d("responder", 500);
+	Link l;
+	l.init(&d, true, lapm_config(0));
+	l.start_v76(false);
+	h245::Msg data;
+	CHECK(h245::decode(OLC_DATA.data(), OLC_DATA.size(), &data), "data");
+	std::vector<std::vector<u8>> out = exchange(l, {
+		u_frame(0 << 2 | 3, 0x7f, &data) }, 70);
+	CHECK(d.up, "the data channel up");
+	h245::Msg m;
+	CHECK(find_u(out, 63 << 2 | 1, 0x7f, &m) &&
+	      m.type == h245::Type::Olc && m.ch.kind == h245::Kind::Audio,
+	      "the responder's voice SABME on DLCI 63");
+	CHECK(!find_u(out, 1 << 2 | 1, 0x7f, &m), "none on DLCI 1");
+
+	out = exchange(l, { FILLER, { 63 << 2 | 1, 0x0f } }, 60);
+	CHECK(count_frames(out, { 63 << 2 | 1, 0x7f }) >= 1,
+	      "a DM with F 0 ignored: the SABME again");
+	CHECK(!d.on, "not open");
+
+	h245::Msg a = audio_olc(5);
+	out = exchange(l, { FILLER, u_frame(1 << 2 | 3, 0x7f, &a) }, 8);
+	CHECK(find_u(out, 1 << 2 | 3, 0x73, &m) &&
+	      m.type == h245::Type::OlcAck && m.lcn == 5,
+	      "the initiator's crossing open taken");
+	CHECK(d.on && d.opened == 1, "the voice channel open");
+}
+
+/* 7.3/V.76: our voice channel's DISC (P 1) goes again until its answer;
+   a UA with F 1 ends it; and the owner hears at once */
+TEST(Link, V76VoiceDiscAgain)
+{
+	VoiceDte d("responder", 500);
+	d.opens = false;
+	Link l;
+	l.init(&d, true, lapm_config(0));
+	l.start_v76(false);
+	h245::Msg data;
+	CHECK(h245::decode(OLC_DATA.data(), OLC_DATA.size(), &data), "data");
+	h245::Msg a = audio_olc(2);
+	exchange(l, { u_frame(0 << 2 | 3, 0x7f, &data),
+		      u_frame(1 << 2 | 3, 0x7f, &a) }, 8);
+	CHECK(d.on, "the voice channel open");
+	l.close_voice();
+	CHECK(!d.on && d.closed == 1, "the owner hears at once");
+	std::vector<std::vector<u8>> out = exchange(l, {}, 130);
+	const int discs = count_frames(out, { 1 << 2 | 1, 0x53 });
+	CHECK(discs >= 2, "the DISC again (%d)", discs);
+	out = exchange(l, { FILLER, { 1 << 2 | 1, 0x73 } }, 130);
+	CHECK(count_frames(out, { 1 << 2 | 1, 0x53 }) <= 1,
+	      "no DISC after the UA");
+	CHECK(d.closed == 1, "closed once");
+}
+
+/* 6.1.1/V.76: a SABME with a two-octet address (DLCI 200) gets a DM at
+   that address, F as P */
+TEST(Link, V76TwoOctetAddress)
+{
+	Dte d("responder");
+	Link l;
+	l.init(&d, true, lapm_config(0));
+	l.start_v76(false);
+	const u8 a0 = (200 >> 7) << 2 | 2, a1 = (200 & 0x7f) << 1 | 1;
+	std::vector<std::vector<u8>> out = exchange(l, { { a0, a1, 0x7f } }, 8);
+	CHECK(count_frames(out, { a0, a1, 0x1f }) == 1,
+	      "DM at the two-octet address");
 }

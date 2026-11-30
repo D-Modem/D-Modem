@@ -54,6 +54,30 @@ at a time. It reads nothing after `<DLE><ETX>`:
   `OK`.
 - In `+FTH`, an empty frame (only `<DLE><ETX>`) ends the transmission
   with `OK` (8.3.5/T.31). A frame of one octet goes out with no change.
+- `+FTM` sends ones after the training until the first data of the
+  DTE, and zeros when its buffer is empty after the data (8.3.3/T.31).
+- When the DTE sends no data for 5 s (`+FTH` after its `CONNECT`, or
+  `+FTM` with its buffer empty), the carrier stops and the result is
+  `ERROR` (8.3.3 and 8.3.5/T.31).
+
+`+FRM` and `+FRH` give `+FCERROR` (`+F4` with `ATV0`) when a different
+signal comes before their `CONNECT` (8.4.1/T.31):
+
+- In `+FRM`, a second receiver listens to V.21 until the training. 4
+  flags in a row are V.21. The V.21 receiver continues after
+  `+FCERROR`, and the next `+FRH=3` gets the frames.
+- With `+FAR=1`, V.21 flags in `+FRM` give `+FRH:3`. Then the engine
+  does `+FRH=3` with no command (8.5.1/T.31).
+- In `+FRH`, a V.21 carrier for 500 ms with no 2 flags in a row is a
+  fast modulation in the band of V.21.
+- On T.38, the indicators and the data types tell the signal.
+
+For more data, refer to [T.31 in D-Modem](../standards/t31-details.md#t31-in-d-modem).
+
+The parameters `+FAR` (0, 1), `+FCL`, `+FDD` (0), `+FIT` and `+FLO` are
+in `core/at.cpp`. `+FIT=<time>,<action>` hangs up after `<time>`
+seconds in command state with no character from the DTE. With
+`<action>` 0, `+FCLASS` is 0 after the hangup (8.5.4/T.31).
 
 `core/test/scripts/fax_dte.txt` tests the three items. It runs in
 `core_equiv` as `CoreScript.FaxDteUntilsCome`.
@@ -213,7 +237,11 @@ controls the speed of the machine.
    `t30_resume()`).
 2. For each page, it waits until the page of the DTE has come and is
    decoded (`next_page()` returns 2 until then).
-3. It waits for the post-page command of `+FET` (`post_page()`).
+3. It waits for the post-page command of `+FET` (`post_page()`). In
+   class 2.0, `<DLE><ppm>` at the end of the page data also gives it
+   (`,` MPS, `;` EOM, `.` EOP, T.32 8.3.3.7). Then the result is `OK`
+   (or `+FHS:00` and `OK` after EOP) when the remote answers, with no
+   `+FPS:`.
 4. It reports the CFR (`T30_EV_TRAINED`) and each MCF
    (`T30_EV_PAGE_SENT`).
 
@@ -221,6 +249,11 @@ controls the speed of the machine.
 the received items, the session (`T30_EV_TRAINED`) and the pages with
 their post-page commands (`T30_EV_POST`), for the results of `ATA` and for
 each `+FDR`.
+
+**Reports:** in class 2.0, `+FNR=<rpr>,<tpr>,<idr>,<nsr>` enables
+`+FIS:` and `+FTC:` (rpr), `+FCS:` (tpr), and `+FTI:`, `+FCI:` and
+`+FPI:` (idr). They are all off at the start (T.32 8.5.1.11). Class 2
+gives all the reports.
 
 **Page data:** the pages of the DTE are MH with EOLs, in the bit order of
 `+FBO`. The engine decodes them into a bitmap and codes them again for
@@ -520,8 +553,18 @@ resolution.
   - The optional segments (skipped: the gamut and illuminant are the
     defaults).
 
-  It does not accept modes 2 and higher (whose start of stripe is
-  different) and JBIG2.
+  It also accepts modes 2 to 4 (Annex A: a start of layer for each
+  layer, and more pairs of a mask and an image; Annex B: JBIG2 masks,
+  shared data and T.45 colour tags), although the DIS offers only
+  mode 1.
+- **Black and white pages (MRCbw, T.4 H.5.5):** the DIS also offers bit
+  115, also without colour (T.30 Note 50: the mode bits are valid with 68
+  or 115). With `mrcbw`, a sender sends black and white pages in T.44
+  when the DIS has bit 115: each stripe is only the mask, in T.85 or MH
+  (mode 4: JBIG2). The DCS has the mode bits without 68, and bit 115 is
+  0. A standard page goes at 200 by 200 pels an inch (each row two
+  times). For such a DCS, the receiver does not use the image layers,
+  and makes a black and white page from the masks.
 
 `t44.cpp` is the format (T.44 clause 9):
 

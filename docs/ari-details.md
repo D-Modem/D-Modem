@@ -359,8 +359,14 @@ the audio.
   T.38 with their own re-INVITE (as the `ReceiveFAX` of Asterisk does).
   They wait for the answer for a maximum of 6 seconds, measured by the
   clock or by the audio of the line (the first of the two), with silence
-  on the line. If T.38 is refused or nothing answers, the fax continues
-  on the audio.
+  on the line. They do not send the silence faster than the clock. If
+  T.38 is refused before the first page, they ask one more time. If T.38
+  is refused again or nothing answers, the fax continues on the audio.
+- **The second request** is necessary when the other leg is not in its
+  bridge yet. Then Asterisk keeps the request for the channel of that
+  leg, and refuses it after 5 seconds. Between two calls of dmodem-ari
+  on one Asterisk, this occurs when the receiver starts before the
+  sender.
 - **`sendfax`** accepts T.38 when the other end asks for it (as `SendFAX`
   does while it sends CNG), at any time before its first page. After a
   page has gone on the audio, it stays on the audio.
@@ -408,7 +414,9 @@ Over T.38, the fax machine is a T.38 terminal (libdmodem, `dsp/t38.cpp`
 and `dsp/t30.cpp`). It has these items:
 
 - The IFP packets of T.38 versions 0 to 3.
-- UDPTL, with earlier packets repeated for redundancy.
+- UDPTL, with earlier packets repeated for redundancy, or with the
+  forward error correction (FEC) of T.38 Annex C when the far end gives
+  `t38UDPFEC`.
 - Transferred TCF.
 - Rates up to 14400 bit/s.
 - Error correction mode.
@@ -432,9 +440,6 @@ V.91 come through it with no changes, as through external media.
   127.0.0.1. Thus, `dmodem-ari` must run on the host of Asterisk.
 - **The SIP side of T.38** is only for Asterisk: UDP, no authentication,
   and only the calls that Asterisk makes to it.
-- **The FEC of UDPTL:** the program does not send forward error
-  correction. It answers an offer of FEC with redundancy. Of FEC packets
-  that arrive, it uses only the primary packet.
 - **ISDN:** the program does not accept clear channel (ISDN data) calls,
   because the external media of ARI sends only G.711 (refer to
   [isdn.md](isdn.md)).

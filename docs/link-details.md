@@ -22,7 +22,8 @@ It is C++, in `namespace dlink`.
     T400 is three times longer (2.25 s) there. The two directions of
     V.34 can start some hundreds of ms apart, and the ADPs must also
     come back through the round trip. After V.8, the originator keeps
-    zstd in its XID when the first XID gets no answer.
+    zstd in its second XID, because noise at the start of the line can
+    stop the first XID. From the third XID, it removes zstd.
   - Two HDLC flags in sequence show that the remote has V.42. The link
     ignores one flag alone, because it can be noise from a receiver
     that is not yet stable.
@@ -44,8 +45,48 @@ It is C++, in `namespace dlink`.
     come back at the low rates of V.cvm (`Lapm::t401_bits()`).
   - N400 = 5 retransmissions (of an XID, SABME, DISC or the polls of the
     data phase) before LAPM stops.
+  - The break (8.13/V.42): a BRK in a UI command gets a BRKACK with
+    N(RB) = V(RB) and F = P. A repeated BRK gets the same BRKACK. The DTE
+    interface has no break signal, so the link only logs the break. A
+    destructive break (D = 1) discards the data not yet delivered and
+    not yet sent, sets the sequence variables to 0, and starts the
+    compression again (`Lapm::rx_break()`). We never send a BRK.
+  - When LAPM is up again in the data phase (an SABME), V.42bis or V.44
+    starts again from its initial state, as at the other end (C-INIT,
+    5.2/V.42bis, 7.5/V.44: `Link::comp_restart()`).
   - Parameter negotiation in XID, with the private parameters of V.42bis
     (and the zstd set after them) and the user data subfield of V.44.
+  - If no XID is agreed before the link is first up, the two ends use
+    the defaults of V.42: no compression, no Hayes sets, no MNP 10,
+    FCS-16, k = 15 and N401 = 128 (`Lapm::xid_defaults()`). This
+    occurs when:
+    - the answerer gets an SABME and no XID before it;
+    - the answerer gets an XID command that it cannot read (no general
+      format). Its XID response then names no compression;
+    - the originator gets a DM (F = 0) to its first XID;
+    - the answerer gets an XID command with a compression parameter
+      below its minimum (a procedural error). It sends no response and
+      releases, but if an SABME comes after that, the link has no
+      compression.
+  - The originator releases the link (NO CARRIER) before it is up when:
+    - it gets a DM (F = 0) after it sent its XID again. The remote can
+      have agreed to an earlier XID in a response that was lost
+      (Appendix III.3/V.42);
+    - it gets an XID response that it cannot read (empty, or no general
+      format).
+  - XID frames have no sequence number. Thus the originator does not
+    change its offer while a response to an earlier XID can still come:
+    1. T401 of the last XID with zstd is two times longer (9.2.1/V.42
+       sets no value for T401). A response that is later than one T401
+       thus comes before the offer changes.
+    2. When that T401 expires, the originator starts a new negotiation
+       (8.10.2/V.42) with an XID without zstd. T401 and N400 start
+       again.
+    3. After that, it ignores an XID response that names zstd. That
+       response is late, and answers an earlier XID. T401 continues for
+       the response to the current XID.
+    4. A response that is more than two T401s late can still answer
+       the earlier offer. The originator cannot identify it.
   - USRobotics HST in the user data subfield of XID, as a Courier sends
     it (`Config::hst`, for `AT+MS=HST`): the set `HST` (PI 0xFF), the
     capability (PI 0xC0: options, then the forward rates as bits 2 to
@@ -215,11 +256,13 @@ are in [x2-upgrade-details.md](x2-upgrade-details.md).
 
 | Area | Tests | What they check |
 |---|---|---|
-| Compression | `V44`, `V44Preset`, `Zstd`, `ZstdDict`, `V42bis`, `V42bisStepup` | V.42bis, V.44 and zstd round trips (text, noise, escape characters, repeats, small dictionaries, flushes); V.44's transparent mode; V.cvm's preset dictionary and zstd dictionary; two V.42bis STEPUPs taken and a third a C-ERROR |
+| Compression | `V44`, `V44Preset`, `Zstd`, `ZstdDict`, `V42bis`, `V42bisStepup` | V.42bis, V.44 and zstd round trips (text, noise, escape characters, repeats, small dictionaries, flushes); V.44's transparent mode (the encoder's test and the decoder; EPM an error); V.cvm's preset dictionary and zstd dictionary; two V.42bis STEPUPs taken and a third a C-ERROR |
 | HDLC | `Hdlc`, `HdlcFcs32`, `BitsMasked` | 200 frames through a bit error; CRC-32's check value, frames with an FCS-32 (runs of 1s among them) to receivers that take FCS-32, FCS-16 or both, and one with a bit error dropped; every item to the pump `nbits` wide with nothing above it, in every mode |
-| LAPM | `Lapm`, `LapmDirections`, `LapmZstd`, `LapmFcs32`, `LapmV42bis`, `LapmNoCompression`, `LapmOneDirection`, `LapmV42bisParameters` | detection, XID, V.44 both ways; V.42bis when either side has no V.44; `+DS`/`+DS44` directions; zstd when both offer it; the 32-bit FCS (the caller's XID with and without it, the answerer's response, a SABME with each FCS, FCS-16 when either side has it off, and the data with bit errors); no compression; one direction only; each V.42bis parameter the smaller of the two |
+| LAPM | `Lapm`, `LapmDirections`, `LapmZstd`, `LapmFcs32`, `LapmV42bis`, `LapmNoCompression`, `LapmOneDirection`, `LapmV42bisParameters`, `LapmV44Directions`, `LapmV44Defaults`, `LapmXidOutOfRange`, `LapmBreak`, `LapmReestablishCInit` | detection, XID, V.44 both ways; V.42bis when either side has no V.44; `+DS`/`+DS44` directions; zstd when both offer it; the 32-bit FCS (the caller's XID with and without it, the answerer's response, a SABME with each FCS, FCS-16 when either side has it off, and the data with bit errors); no compression; one direction only; each V.42bis parameter the smaller of the two; V.44's parameters for each direction, its defaults, and a parameter less than its minimum (the connection stops); BRK and BRKACK, a destructive break; V.44 new again after a second SABME |
 | HST | `LapmHst`, `Hst` | a recorded Courier's XID command and response: the answerer's response with HST and its turn on the DM; the caller's DM (FCS-16) and its SABME first after HST is up; the start rate between two Links; without HST, LAPM as before; the HST link against a Courier's first frames, and between two Links, with the turns of the channels |
 | LAPM faults | `LapmBadFrames`, `LapmNrPastVs`, `LapmUnsolicitedDm`, `LapmBitErrors`, `LapmSlowDte`, `LapmCompressedSlowDte`, `LapmN400` | frames LAPM must drop; an N(R) past V(S) ignored; an unsolicited DM (F = 0) while idle, which asks for the link (8.8/V.42: an SABME, not the link up; ignored after a release); REJ and T401 recovery; a slow DTE (RNR); five retransmissions of an unanswered XID and five polls with the line cut, no more |
+| XID not agreed | `LapmSabmeWithoutXid`, `LapmBadXidThenSabme`, `LapmCallerXidNotAgreed`, `LapmXidOutOfRangeThenSabme` | an SABME with no XID, and an XID command with no general format, at the answerer; a DM (F = 0) to the first XID, a DM after the XID was sent again, and an XID response that LAPM cannot read, at the originator; an XID command with a V.44 parameter below its minimum, then an SABME, at the answerer: the defaults of V.42 (no compression, FCS-16) with the data unchanged each way, or the release |
+| XID offers that change | `LapmZstdIgnored`, `LapmXidResponseLate`, `LapmXidOfferChanges` | an answerer that ignores an XID with zstd (with and without V.8): the originator removes zstd and LAPM comes up; XID responses later than T401: the two ends agree on the same compression, and text and noise go through each way; an answerer that agrees V.42bis to the offer with zstd and no compression to the offer without it, with its responses later than T401: the originator has what the answerer agreed to |
 | Detection and async | `DetectHangup`, `AdpCellular`, `Async`, `V14`, `OdpUnanswered`, `LapmCallerAsyncRemote` | a hangup during T400; an originator against a cellular answerer's ADPs, "EM" then "EC" (LAPM) or "EM" alone (async after T400); async; an answerer or caller that uses async after T400; a LAPM answerer with an async caller |
 | MNP | `MnpLr`, `MnpResponder`, `MnpResponderNoLr`, `Mnp`, `MnpIdleStart`, `MnpAfterOdp`, `MnpOctets`, `MnpBitErrors`, `MnpSlowDte`, `MnpRequired`, `MnpN400` | our LR octet for octet as the Agere modem's, FCS and all, three of them unanswered, then async; our responder against the Agere modem's LR, then an LA, an LT, an LN (LNA) and an LD as HDLC frames; against SYN DLE STX with no LR after it (async after its wait, nothing sent); no data for 20 s, then the LR of the caller again on T404 and the data phase continues; MNP first, and after ODPs a V.42 answerer did not answer; framing mode 2 and no optimizations; bit errors in both modes; a slow DTE (no credit); MNP required against a modem without it; N400 with the line cut |
 | MNP 5 | `Mnp5`, `MnpMnp5` | round trips (text, noise, runs, every value, flushes); the Agere modem's MNP 5 octets decoded and coded again; MNP with MNP 5 both ways |
@@ -244,8 +287,22 @@ with each other and with ours. `v44.h` describes the tokens.
 | 0x45 / 0x46 | the longest string, transmit / receive |
 | 0x47 / 0x48 | the history, transmit / receive |
 
-For each pair, each side uses the smaller of its own value and the value
-of the remote. The result is the same in the two directions.
+T is the direction of the encoder of the modem that sends the XID, and
+R is the direction of its decoder. Our encoder uses the smaller of our
+T value and the R value of the remote. Our decoder uses the smaller of
+our R value and the T value of the remote. Thus, the two directions can
+have different values.
+
+- We offer the same values for T and R. After XID, our T values are the
+  values of our encoder, and our R values are the values of our decoder
+  (`Config::v44_codewords_r` and the others).
+- If the XID of the remote does not have a parameter, we use the default
+  of Table 10/V.44: 1024 codewords, strings of 255, a history of 3 × P1.
+- A value less than the minimum (256 codewords, strings of 32, a history
+  of 512) is a procedural error. LAPM stops the connection: no XID
+  response, no SABME, or DISC in the data phase. A V.42bis N2 less than
+  512 or N7 less than 6 is also a procedural error. Refer to [V.44:
+  technical details](standards/v44-details.md).
 
 **Coding.** The two sides start in compressed mode, with codewords from
 4 in 6 bits and ordinals of 7 bits.
@@ -257,10 +314,18 @@ of the remote. The result is the same in the two directions.
   when the dictionary or the history is full (the Agere decoder accepts
   no more history than that).
 - It sends FLUSH, with the remaining bits of the octet, when the DTE has
-  no more data at that time. It stays in compressed mode.
-- The decoder also accepts transparent mode (ETM, escapes as in V.42bis,
-  ECM back). The Agere encoder changes to this mode on data that does
-  not compress.
+  no more data at that time.
+- Its compressibility test compares the bits of the codes for the last
+  256 characters with 8 bits for each character. When the codes cost
+  more, it sends ETM and then the characters as octets (transparent
+  mode). When they cost less again, it sends the escape character and
+  ECM, and starts the dictionary again. After each change, the mode
+  stays for 512 characters. Refer to [V.44: technical
+  details](standards/v44-details.md).
+- The decoder accepts transparent mode: ETM, then EID for the escape
+  character in the data, and ECM back. The escape character starts at 0
+  and increases by 51 after each EID. EPM is an error. The Agere encoder
+  also changes to transparent mode on data that does not compress.
 
 **Against the Agere modem** (`ctest -R agere_v44`), 60000 octets of
 text, binary octets, repeats and noise go through in each direction at
@@ -910,14 +975,16 @@ commands:
 | From the DTE | Effect |
 |---|---|
 | `<EM><ecs>` | the escape (`+++` is data here): answers `<EM><ecs>` and OK in online command state; `ATO` goes back |
-| `<EM><eot>` | answers `<EM><eot>` and hangs up (NO CARRIER) |
+| `<EM><eot>` | answers `<EM><eot>` and ends the carrier (NO CARRIER). The line stays off hook in command state until `ATH` (8.8.4.3/V.80) |
 | `<EM><rate>` | sets the highest rate of `+MS` from its `<tx>` code, and the highest receive rate (`MDMPRM_MAX_RX_RATE`) from its `<rx>`, for the next retrain or renegotiation |
 | `<EM><rtn>`, `<EM><rrn>` | ask the pump for a retrain or a renegotiation (`Modem::link_req()`, as `ATO1` and `ATO3`; V.34, V.90, V.92 and the V.32 family only) |
 
 To the DTE:
 
 - When the carrier of the remote stops, the DTE gets `<EM><eot>` before
-  NO CARRIER.
+  NO CARRIER. The line stays off hook until `ATH`, as after
+  `<EM><eot>` from the DTE. If the line ends the call, or DTR goes off,
+  the modem goes on hook.
 - The pump counts retrains and renegotiations in `dp_stats_`. For each
   one that the DTE did not ask for (that is, those of the remote and of
   the pump), the DTE gets `<EM><rtn>` or `<EM><rrn>`, each followed by

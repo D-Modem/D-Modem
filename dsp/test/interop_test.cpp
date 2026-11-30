@@ -391,6 +391,14 @@ std::vector<Call> calls()
 	      ".*k56rx: MP at.*K56flex connect [0-9]+/56000 \\(analogue "
 	      "modem\\)",
 	      "EXPECT_B=(?s)V.8bis MS: K56flex.*K56flex connect 56000/" });
+	/* the test setting for a louder MRe (issue #119): MRe 6 dB up,
+	   and the call is still K56flex */
+	add("open", "open_k56flex_mre_db", "open", "open8", "ATX3;AT+MS=56",
+	    { "NET=9600:8000:ulaw", "BULK=200000", "DSP_K56_MRE_DB=6",
+	      "EXPECT_A=(?s)V.8bis CL: K56flex.*K56flex connect "
+	      "[0-9]+/56000 \\(analogue modem\\)",
+	      "EXPECT_B=(?s)V.8bis MRe \\+6.0 dB.*V.8bis MS: K56flex"
+	      ".*K56flex connect 56000/" });
 	/* a digital pad and robbed bits on the way down: TRN1B finds
 	   them (k56rx's means against SM56's models), our J's octet
 	   says them, and the digital modem codes for them; the rate the
@@ -733,10 +741,23 @@ std::vector<Call> calls()
 	      "[34][0-9]+/5[0-9]+ \\(analogue modem\\)",
 	      "EXPECT_B=(?s)INFO0a V.92 1.*MHreq: MHack \\(on hold\\).*"
 	      "on hold, ANSam.*V.9[02] back from hold" });
+	/* and the objects of V.59 for it (6.8.5/V.59), after the hold
+	   and the data again: the call made with quick connect, the last
+	   hold granted (lastMOHaction 0) for T1 60 s, and about 5 s on
+	   hold */
+	add("open", "open_v92a_moh_tmo", "open", "open8", "ATX3",
+	    { "NET=9600:8000:ulaw", "STREAM=60",
+	      "MIDCALL_A=8:AT+PMHR=5;WAIT 25;AT+TMO V92",
+	      "EXPECT_A=(?s)MHack, T1 60 s: the remote on hold for 5 s.*"
+	      "V.9[02] back from hold.*run cmd: AT\\+TMOV92",
+	      "EXPECT_MIDCALL_A=(?s)lastCallSP1\\{TRUE\\}.*"
+	      "lastMOHaction\\{0\\}.*mOHTimeout\\{60s\\}.*"
+	      "lastMOHduration\\{[5-7]\\.[0-9]s\\}" });
 	add("open", "open_v92a_moh_theirs", "open", "open8", "ATX3",
 	    { "NET=9600:8000:ulaw", "STREAM=50",
 	      "MIDCALL_B=8:AT+PMHR=5;WAIT 12",
-	      "EXPECT_A=(?s)MHreq: MHack \\(on hold\\).*on hold, ANSam.*"
+	      "EXPECT_A=(?s)MHreq: MHack \\(on hold\\).*on hold, ANSam for "
+	      "60 s, from [1-9][0-9]* ms ago.*"
 	      "V.9[02] back from hold, [34][0-9]+/5[0-9]+ \\(analogue modem\\)",
 	      "EXPECT_B=(?s)MHack, T1 60 s: the remote on hold for 5 s.*"
 	      "back from hold: ANSam, V.8 as the call modem.*V.9[02] back "

@@ -82,6 +82,14 @@ std::vector<u8> msg_encode(const Msg &m);
 bool msg_decode(const u8 *p, size_t n, Msg *m);
 /* a type's name, for the log */
 const char *type_name(u8 type);
+/* the K56flex block in the non-standard field of a message of type
+   (MS or CL), p of n octets: the position of its length octet L, or -1.
+   The I and S fields are parsed as trees (8.2.3), thus a Par(2) block in
+   the S field (as in a Conexant server's CL, `81 c2`) is skipped.  The
+   block is K56flex's when L > 6, its octets 1 and 2 are T.35's 0xb5 0x02
+   and bit 0 of its octet 6 is set; it is all in the message.  Its octet 7
+   is the version octet (issue #246, docs/dsp/v8bis-details.md) */
+long k56flex_block(const u8 *p, size_t n, u8 type);
 
 /* the I field's NPar(1) (Table 5-1) */
 enum IdPar : u8 {

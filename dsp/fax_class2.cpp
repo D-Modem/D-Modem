@@ -24,6 +24,10 @@
  *    whole and confirmed (MCF) as they come, whatever the DTE does; it
  *    has them in its time.
  *
+ *    Class 2.0 also ends a page with <DLE><ppm> (',' MPS, ';' EOM, '.'
+ *    EOP: OK, or +FHS:00 and OK, once the remote answered, no +FPS),
+ *    and gives +FIS/+FTC, +FCS and the identities as +FNR says.
+ *
  *    Class 2 says +FCON, +FCSI, +FDIS, +FDCS, +FTSI, +FPTS and +FHNG
  *    instead, and its hangup codes in decimal.  The data is MH whatever
  *    the remote used (MR, ECM: this end decodes and codes it again), its
@@ -107,6 +111,9 @@ struct RxItem {
 	bool session;
 	unsigned params[8];
 	char ident[21];
+	char sub[21], pwd[21];          /* SUB and SID with the DCS */
+	unsigned char nss[T30_NSF_MAX]; /* the NSS with it */
+	s16 nss_len;
 	T4Page page;
 	s16 post;               /* the command after the page, -1 not yet */
 };
@@ -137,12 +144,25 @@ struct Fax2 {
 	bool trained = false;           /* a CFR since the DIS */
 	bool fcs_due = false;           /* +FCS not yet told for it */
 	int fet = -1;                   /* +FET's for the page, -1: none */
+	bool ppm = false;               /* class 2.0: the page ended with
+					   <DLE><ppm>, no +FPS: after it */
 	bool page_sent = false;         /* its MCF came */
 	int page_post = 0;
 	std::string data;               /* the page from the DTE */
 	bool dle = false;
+	/* the page's <DLE> format codes (T.32 Table 9): vr, ln, wd, df;
+	   -1 none */
+	int fmt[4] = { -1, -1, -1, -1 };
+	int abort_code = 0;             /* +FHS for a page that +FFC refused */
+	int vo = 0;                     /* a procedure interrupt agreed: 1
+					   after PIP, 2 after PIN (+FVO) */
+	int ps_set = -1;                /* +FPS for FAX2_info(), -1 none */
 	T4Page ready;                   /* decoded, for next_page() */
 	bool have_ready = false;
+	/* +FFC lnc 2 and 3 (T.32 7.6): the rest of a page longer than the
+	   session's, in partial pages after ready, each one after MPS;
+	   the DTE sees one page */
+	std::deque<T4Page> parts;
 
 	/* receiving */
 	std::deque<RxItem> rx;
@@ -187,7 +207,10 @@ struct Fax2 {
 	std::string params(const unsigned *v) const;
 	void info(const char *c20, const char *c2, const unsigned *v);
 	void ident(const char *c20, const char *c2, const char *id);
+	void addr(const char *c20, const char *s);
+	void nsf(const char *c20, const unsigned char *d, s16 len);
 	int hangup_code(const struct t30_status &st) const;
+	int dte_decode(const struct t30_status &st);
 	void hangup_line(const struct t30_status &st);
 	void end_command(const struct t30_status &st);
 	void dte_page();
@@ -205,8 +228,9 @@ struct Fax2 {
 };
 
 /* the page as octets for the DTE: MH with an RTC, the first bit of an
-   octet its top one if msb, a <DLE> doubled if dle */
-std::string page_octets(const T4Page &page, bool msb, bool dle)
+   octet its top one if msb, a <DLE> doubled if dle; with the packet
+   protocol (pp, T.32 9.6) <SOH> as <DLE>A and <ETB> as <DLE>W */
+std::string page_octets(const T4Page &page, bool msb, bool dle, bool pp = false)
 {
 	T4Bits b;
 	std::string d;
@@ -225,6 +249,11 @@ std::string page_octets(const T4Page &page, bool msb, bool dle)
 		}
 		if (dle && c == static_cast<u8>(DLE))
 			d += DLE;
+		if (pp && (c == 0x01 || c == 0x17)) {
+			d += DLE;
+			d += c == 0x01 ? 'A' : 'W';
+			continue;
+		}
 		d += static_cast<char>(c);
 	}
 	b.release();
@@ -265,23 +294,71 @@ std::string Fax2::params(const unsigned *v) const
 /* +FIS:<v> or the like */
 void Fax2::info(const char *c20, const char *c2, const unsigned *v)
 {
+	/* class 2.0: as +FNR says (+FCS: tpr, +FIS: and +FTC: rpr) */
+	unsigned bit = strcmp(c20, "FCS") == 0 ? 2 : 1;
+	if (set.cls == 20 && !(set.nr & bit))
+		return;
 	text(std::string("+") + name(c20, c2) + ":" + params(v));
 }
 
 /* +FCI:"<id>" or the like (none for no identity) */
 void Fax2::ident(const char *c20, const char *c2, const char *id)
 {
+	/* class 2.0: as +FNR's idr says */
+	if (set.cls == 20 && !(set.nr & 4))
+		return;
 	if (id && *id)
 		text(std::string("+") + name(c20, c2) + ":\"" + id + "\"");
 }
 
-/* the session as +FCS has it (MH, any length, the rows' fill ours) */
+/* +FSA:"<SUB>", +FPA:"<SEP>" or +FPW:"<PWD>" (T.32 8.4.2.5; class 2.0
+   only, none for none) */
+void Fax2::addr(const char *c20, const char *s)
+{
+	if (set.cls == 20 && s && *s)
+		text(std::string("+") + c20 + ":\"" + s + "\"");
+}
+
+/* +FNF:, +FNS: or +FNC: and the frame's FIF in hex, the octets apart
+   (T.32 8.4.2.4; class 2.0, as +FNR's nsr says; none for none) */
+void Fax2::nsf(const char *c20, const unsigned char *d, s16 len)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	if (set.cls != 20 || !(set.nr & 8) || len <= 0)
+		return;
+	std::string t = std::string("+") + c20 + ":";
+	for (s16 k = 0; k < len; k++) {
+		if (k)
+			t += ' ';
+		t += hex[d[k] >> 4];
+		t += hex[d[k] & 15];
+	}
+	text(t);
+}
+
+/* T.32's wd (Table 21) of a width in pels: 0 A4 (also for none), 1 B4,
+   2 A3 */
+static unsigned width_wd(s16 w)
+{
+	return w == T4_WIDTH_A3 ? 2u : w == T4_WIDTH_B4 ? 1u : 0u;
+}
+
+/* the width in pels of T.32's wd (Table 9 and 21: 3 1216 and 4 864
+   too) */
+static s16 wd_width(unsigned wd)
+{
+	static const s16 w[5] = { T4_WIDTH, T4_WIDTH_B4, T4_WIDTH_A3, 1216,
+				  864 };
+	return wd < 5 ? w[wd] : T4_WIDTH;
+}
+
+/* the session as +FCS has it (MH, the rows' fill ours) */
 void Fax2::snapshot(unsigned *v, const struct t30_status &st) const
 {
 	v[0] = st.fine ? 1 : 0;
 	v[1] = br_code(st.bps);
-	v[2] = 0;
-	v[3] = 2;
+	v[2] = width_wd(st.width);
+	v[3] = static_cast<unsigned>(st.length);
 	v[4] = 0;
 	v[5] = st.ecm ? 2 : 0;
 	v[6] = 0;
@@ -292,6 +369,10 @@ void Fax2::snapshot(unsigned *v, const struct t30_status &st) const
 int Fax2::hangup_code(const struct t30_status &st) const
 {
 	bool tx = st.sending != 0;
+	if (abort_code)
+		return abort_code;
+	if (st.interrupt == 3)
+		return 103;     /* A3: our PIP or PIN, then DCN */
 	if (aborted)
 		return 2;
 	switch (st.result) {
@@ -345,10 +426,14 @@ void Fax2::end_command(const struct t30_status &st)
 }
 
 /* +FDT: the DTE's characters, the <DLE> codes taken out; at <DLE><ETX>
-   the page decoded for next_page(), and OK */
+   the page decoded for next_page(), and OK.  Class 2.0 (T.32 8.3.3.7,
+   Table 9): <DLE><ppm> ends the page with its post-page message, ','
+   MPS, ';' EOM, '.' EOP, as +FET=0, 1 or 2 after <DLE><ETX>, without
+   its +FPS: */
 void Fax2::dte_page()
 {
 	char c;
+	int post = -1;
 
 	/* a character at a time: what follows <DLE><ETX> is commands */
 	while (modem_recv_from_tty(modem, &c, 1) == 1) {
@@ -365,25 +450,56 @@ void Fax2::dte_page()
 		} else if (c == SUB) {
 			data += DLE;
 			data += DLE;
-		} else if (c == ETX) {
+		} else if (c == '!' && set.cls == 20) {
+			/* <DLE><pri> (8.3.3.8): PRI-Q after the page */
+			t30_interrupt(t30);
+		} else if (c >= 'a' && c <= 'n') {
+			/* a format code: vr a b, ln c to e, wd f to j, df k
+			   to n */
+			int k = c - 'a';
+			if (k < 2)
+				fmt[0] = k;
+			else if (k < 5)
+				fmt[1] = k - 2;
+			else if (k < 10)
+				fmt[2] = k - 5;
+			else
+				fmt[3] = k - 10;
+		} else if (c == ETX ||
+			   (set.cls == 20 &&
+			    (post = c == ',' ? 0 : c == ';' ? 1 :
+			     c == '.' ? 2 : -1) >= 0)) {
 			struct t30_status st;
 			t30_get_status(t30, &st);
-			ready.release();
-			ready.init(T4_WIDTH, st.fine);
-			ready.decode(reinterpret_cast<const unsigned char *>(
-					     data.data()),
-				     data.size(), 3, 0, set.bo & 1, 0);
+			int code = dte_decode(st);
 			DSP_DBG("fax2: page from the DTE: %zu octets, "
 				"%" PRId32 " rows\n", data.size(),
 				ready.rows);
 			data.clear();
+			std::fill(std::begin(fmt), std::end(fmt), -1);
 			start(CMD_NONE);
+			if (code) {
+				/* +FFC's checking: the session ends */
+				ready.release();
+				abort_code = code;
+				t30_abort(t30);
+				start(CMD_FKS);
+				return;
+			}
 			if (ready.rows <= 0) {
 				ready.release();
 				result(FAX_STATUS_FRAME_ERROR);
 				return;
 			}
 			have_ready = true;
+			if (post >= 0) {
+				/* (the OK, ERROR or +FHS once the remote
+				   answered) */
+				fet = post;
+				ppm = true;
+				start(CMD_FET);
+				return;
+			}
 			result(FAX_STATUS_OK);
 			/* what follows is commands */
 			return;
@@ -391,11 +507,91 @@ void Fax2::dte_page()
 	}
 }
 
+/* the DTE's page (data) into ready at the session's width and
+   resolution.  Its <DLE> format codes (fmt) as +FFC says (T.32
+   8.5.3.6): 0 ignored, 1 checked (a mismatch gives the hangup status
+   to end with: 41 resolution, 45 width, 47 coding), 2 or 3 converted
+   (fine rows dropped or standard ones doubled, the width scaled or
+   centred, MR and MMR decoded).  The length (ln: 0 A4, 1 B4, 2
+   unlimited) against the session's: lnc 1 checks it (a longer one
+   gives 46), lnc 2 and 3 divide a page longer than the session's
+   (its rows) into partial pages (parts).  0, or the hangup status */
+int Fax2::dte_decode(const struct t30_status &st)
+{
+	s16 sw = st.width ? st.width : T4_WIDTH, pw = sw;
+	s16 fine = st.fine ? 1 : 0, pfine = fine, comp = 3;
+	u32 opts = 0;
+	if (fmt[0] >= 0 && fmt[0] != fine) {
+		if (set.ffc[0] == 1)
+			return 41;
+		if (set.ffc[0] >= 2)
+			pfine = static_cast<s16>(fmt[0]);
+	}
+	if (fmt[2] >= 0 && wd_width(static_cast<unsigned>(fmt[2])) != sw) {
+		if (set.ffc[3] == 1)
+			return 45;
+		if (set.ffc[3] >= 2)
+			pw = wd_width(static_cast<unsigned>(fmt[2]));
+	}
+	if (fmt[1] >= 0 && fmt[1] > st.length && set.ffc[2] == 1)
+		return 46;
+	if (fmt[3] > 0) {
+		if (set.ffc[1] == 1)
+			return 47;
+		if (set.ffc[1] >= 2) {
+			if (fmt[3] == 3)
+				comp = 4;
+			else
+				opts = 1;
+		}
+	}
+	T4Page p;
+	p.init(pw, pfine);
+	p.decode(reinterpret_cast<const unsigned char *>(data.data()),
+		 data.size(), comp, opts, set.bo & 1, 0);
+	ready.release();
+	ready.init(sw, fine);
+	if (pfine || !fine) {
+		ready.fit(&p, pfine && !fine ? 2 : 1);
+	} else {
+		/* standard rows for a fine session: each one twice */
+		T4Page q;
+		q.init(sw, 0);
+		q.fit(&p, 1);
+		s16 stride = T4_STRIDE(sw);
+		for (s32 y = 0; y < q.rows; y++) {
+			ready.add_row(q.bits.data() +
+				      static_cast<size_t>(y) * stride);
+			ready.add_row(nullptr);
+		}
+	}
+	parts.clear();
+	if (set.ffc[2] >= 2 && st.length < 2) {
+		/* T.4 2.2: 297 or 364 mm, 3.85 or 7.7 rows a mm */
+		const s32 mm = st.length ? 364 : 297;
+		const s32 most = fine ? mm * 77 / 10 : mm * 385 / 100;
+		if (ready.rows > most) {
+			const s16 stride = T4_STRIDE(sw);
+			T4Page all = std::move(ready);
+			for (s32 y0 = 0; y0 < all.rows; y0 += most) {
+				T4Page q;
+				q.init(sw, fine);
+				for (s32 y = y0; y < all.rows && y < y0 + most; y++)
+					q.add_row(all.bits.data() + static_cast<size_t>(y) * stride);
+				parts.push_back(std::move(q));
+			}
+			ready = std::move(parts.front());
+			parts.pop_front();
+		}
+	}
+	return 0;
+}
+
 /* +FDR's page to the DTE: MH, the octets in +FBO's order, <DLE>
    shielded; +FPS, +FET, OK */
 void Fax2::deliver(RxItem &it)
 {
-	std::string d = page_octets(it.page, set.bo & 1, true);
+	std::string d = page_octets(it.page, set.bo & 1, true, set.pp != 0);
 	char line[64];
 
 	d += DLE;
@@ -425,16 +621,25 @@ void Fax2::step(const struct t30_status &st)
 		} else if (st.sending && st.waiting == T30_WAIT_DCS) {
 			/* the DIS, or (polled) the DTC */
 			unsigned v[8] = { static_cast<unsigned>(st.remote_fine),
-					  br_code(st.remote_bps), 0, 2, 0,
+					  br_code(st.remote_bps),
+					  width_wd(st.remote_width),
+					  static_cast<unsigned>(st.remote_length), 0,
 					  st.remote_ecm ? 2u : 0u, 0, 0 };
 			text(std::string("+") + name("FCO", "FCON"));
 			if (caller) {
+				/* T.32 Table 13: NSF, CSI, DIS */
+				nsf("FNF", st.remote_nsf, st.remote_nsf_len);
 				ident("FCI", "FCSI", st.remote_ident);
 				info("FIS", "FDIS", v);
 				if (st.remote_poll)
 					text(std::string("+") +
 					     name("FPO", "FPOLL"));
 			} else {
+				/* T.32 Table 12: NSC, PWD, SEP, CIG,
+				   DTC */
+				nsf("FNC", st.remote_nsc, st.remote_nsc_len);
+				addr("FPW", st.remote_pwd);
+				addr("FPA", st.remote_sep);
 				ident("FPI", "FCIG", st.remote_ident);
 				info("FTC", "FDTC", v);
 			}
@@ -443,6 +648,10 @@ void Fax2::step(const struct t30_status &st)
 		} else if (!caller && !rx.empty() && rx.front().session) {
 			RxItem &it = rx.front();
 			text(std::string("+") + name("FCO", "FCON"));
+			/* T.32 Table 12: NSS, PWD, SUB, TSI, DCS */
+			nsf("FNS", it.nss, it.nss_len);
+			addr("FPW", it.pwd);
+			addr("FSA", it.sub);
 			ident("FTI", "FTSI", it.ident);
 			info("FCS", "FDCS", it.params);
 			ident_told = true;
@@ -456,7 +665,8 @@ void Fax2::step(const struct t30_status &st)
 			end_command(st);
 		} else if (st.waiting == T30_WAIT_DCS) {
 			t30_session(t30, set.vr != 0, br_bps(set.br),
-				    set.ec != 0);
+				    set.ec != 0, wd_width(set.wd > 2 ? 2 :
+							  set.wd));
 			t30_resume(t30);
 		} else if (trained) {
 			if (fcs_due) {
@@ -477,11 +687,22 @@ void Fax2::step(const struct t30_status &st)
 		dte_page();
 		break;
 	case CMD_FET:
+		if (vo && st.waiting == T30_WAIT_RESUME) {
+			/* the procedure interrupt (8.3.3.7): +FVO, and OK
+			   after PIP, ERROR after PIN */
+			text("+FVO");
+			result(vo == 1 ? FAX_STATUS_OK : FAX_STATUS_FRAME_ERROR);
+			ppm = false;
+			start(CMD_NONE);
+			break;
+		}
 		if (page_sent) {
 			char line[48];
 			snprintf(line, sizeof(line), "+%s:1,0,0,0,0",
 				 name("FPS", "FPTS"));
-			text(line);
+			if (!ppm)
+				text(line);
+			ppm = false;
 			page_sent = false;
 			if (page_post == 2) {
 				/* the DCN, then +FHS */
@@ -497,6 +718,13 @@ void Fax2::step(const struct t30_status &st)
 		}
 		break;
 	case CMD_FDR:
+		if (vo && st.waiting == T30_WAIT_RESUME) {
+			/* our PIP or PIN went (8.3.4.8): +FVO */
+			text("+FVO");
+			result(FAX_STATUS_OK);
+			start(CMD_NONE);
+			break;
+		}
 		if (st.sending && st.waiting == T30_WAIT_DCS) {
 			/* polling: the DTC, then we receive */
 			if (t30_poll(t30) < 0) {
@@ -508,6 +736,8 @@ void Fax2::step(const struct t30_status &st)
 		while (!rx.empty() && rx.front().session) {
 			/* (a poller hears the sender's TSI here first) */
 			if (!ident_told) {
+				nsf("FNS", rx.front().nss,
+				    rx.front().nss_len);
 				ident("FTI", "FTSI", rx.front().ident);
 				ident_told = true;
 			}
@@ -762,10 +992,12 @@ s16 next_page(void *ctx, T4Page *page)
 	return 1;
 }
 
-/* T.30's command after the page: +FET's, or not yet */
+/* T.30's command after the page: MPS after a partial page that more
+   follow (parts), else +FET's, or not yet */
 s16 post_page(void *ctx)
 {
-	return static_cast<s16>(static_cast<Fax2 *>(ctx)->fet);
+	Fax2 *f = static_cast<Fax2 *>(ctx);
+	return static_cast<s16>(!f->parts.empty() ? 0 : f->fet);
 }
 
 /* T.30 receiving: a page came */
@@ -802,12 +1034,19 @@ void event(void *ctx, s16 ev, s16 arg)
 			it.session = true;
 			f->snapshot(it.params, st);
 			std::memcpy(it.ident, st.remote_ident, sizeof(it.ident));
+			std::memcpy(it.sub, st.remote_sub, sizeof(it.sub));
+			std::memcpy(it.pwd, st.remote_pwd, sizeof(it.pwd));
+			std::memcpy(it.nss, st.remote_nss, sizeof(it.nss));
+			it.nss_len = st.remote_nss_len;
 			it.post = -1;
 			std::memcpy(f->session, it.params, sizeof(f->session));
 			f->session_set = true;
 		}
 		break;
 	case T30_EV_POST:
+		/* a PRI-Q (with +FIE): +FPS says PIP (8.4.4.1); the DTE's
+		   +FDR sends it, or what it set */
+		f->ps_set = arg >= 3 ? 5 : 1;
 		/* the page that came last */
 		for (auto it = f->rx.rbegin(); it != f->rx.rend(); ++it)
 			if (!it->session) {
@@ -816,7 +1055,18 @@ void event(void *ctx, s16 ev, s16 arg)
 				break;
 			}
 		break;
+	case T30_EV_INTERRUPT:
+		f->vo = arg;
+		break;
 	case T30_EV_PAGE_SENT:
+		if (!f->parts.empty() && arg == 0) {
+			/* a partial page: the next one, the DTE told
+			   nothing */
+			f->ready = std::move(f->parts.front());
+			f->parts.pop_front();
+			f->have_ready = true;
+			break;
+		}
 		f->page_sent = true;
 		f->page_post = arg;
 		f->fet = -1;
@@ -867,6 +1117,28 @@ void *FAX2_create(struct modem *m, unsigned caller, unsigned srate,
 	c.polled = s->lp != 0;
 	f->set.pi[sizeof(f->set.pi) - 1] = '\0';
 	c.poll_ident = f->set.pi[0] ? f->set.pi : nullptr;
+	/* +FSA, +FPA, +FPW and +FAP (T.32 8.5.1.12, 8.5.1.13) */
+	f->set.sa[sizeof(f->set.sa) - 1] = '\0';
+	f->set.pa[sizeof(f->set.pa) - 1] = '\0';
+	f->set.pw[sizeof(f->set.pw) - 1] = '\0';
+	c.sub = f->set.sa;
+	c.sep = f->set.pa;
+	c.pwd = f->set.pw;
+	c.take_sub = static_cast<s16>(s->ap[0] != 0);
+	c.take_sep = static_cast<s16>(s->ap[1] != 0);
+	c.take_pwd = static_cast<s16>(s->ap[2] != 0);
+	c.nsf = s->ns;
+	c.nsf_len = static_cast<s16>(s->ns_len > T30_NSF_MAX ? T30_NSF_MAX :
+				     s->ns_len);
+	/* +FIS's wd: the widths offered (DIS bits 17 and 18) */
+	c.wide = static_cast<s16>(s->wd >= 2 ? 1 : s->wd == 1 ? 2 : 0);
+	/* ... its ln: the lengths (bits 19 and 20) */
+	c.rec_length = static_cast<s16>(s->ln == 0 ? 1 : s->ln == 1 ? 2 : 0);
+	c.interrupts = static_cast<s16>(s->ie != 0 && s->cls == 20);
+	/* Class 2.0 with +FIE=1: the post-page response after the DTE's
+	   +FDR (T3 at most), so that its +FPS can ask for an interrupt
+	   for that page (8.3.4.8) */
+	c.hold_post = static_cast<s16>(s->ie != 0 && s->cls == 20);
 	/* +FIS's br above 5 (and ECM): V.34 half-duplex offered (T.30
 	   Annex F); V.8 then says whether we send or poll (+FSP) */
 	c.v34 = s->br > 5 && s->ec ? t30_v34() : nullptr;
@@ -971,13 +1243,42 @@ int FAX2_command(void *obj, unsigned cmd, unsigned param,
 	f->set.br = s->br;
 	f->set.ec = s->ec;
 	f->set.bo = s->bo;
+	f->set.nr = s->nr;
+	f->set.wd = s->wd;
+	std::copy(s->ffc, s->ffc + 4, f->set.ffc);
+	f->set.pp = s->pp;
+	t30_set_nsf(f->t30, s->ns, static_cast<s16>(
+			    s->ns_len > T30_NSF_MAX ? T30_NSF_MAX : s->ns_len));
 	switch (cmd) {
 	case FAX2_CMD_FDT:
 		if (!st.sending || f->have_ready)
 			return -1;
 		f->start(CMD_FDT);
 		break;
+	case FAX2_CMD_RESUME:
+		/* ATA or ATD after +FVO (T.32 8.3.1.2, 8.3.2.4): phase B
+		   again */
+		if (st.waiting != T30_WAIT_RESUME)
+			return -1;
+		f->vo = 0;
+		f->caller = param == 0;
+		f->trained = false;
+		f->ident_told = false;
+		t30_restart(f->t30, static_cast<s16>(param != 0));
+		f->start(CMD_CALL);
+		break;
 	case FAX2_CMD_FDR:
+		/* the response to the post-page command, which waits for
+		   this +FDR (hold_post): PIP or PIN as +FPS says (8.3.4.8,
+		   also to a PRI-Q), else MCF or RTN */
+		if (s->ps >= 4 && s->ps <= 5 && f->set.cls == 20) {
+			t30_interrupt(f->t30, static_cast<s16>(s->ps == 4));
+			f->ps_set = 1;  /* (asked once) */
+		}
+		if (st.waiting == T30_WAIT_RESPONSE) {
+			t30_resume(f->t30);
+			t30_get_status(f->t30, &st);
+		}
 		/* (a caller polls, if the remote has a document) */
 		if (st.sending && !(f->caller &&
 				    st.waiting == T30_WAIT_DCS &&
@@ -1015,6 +1316,8 @@ void FAX2_info(void *obj, struct fax2_info *i)
 	std::memcpy(i->session, f->session, sizeof(i->session));
 	i->session_set = f->session_set;
 	i->hangup = f->hangup;
+	i->ps = f->ps_set;
+	f->ps_set = -1;
 }
 
 /* (dsplibs.h) the line becomes T.38: what goes out starts over on it */

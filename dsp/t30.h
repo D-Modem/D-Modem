@@ -54,10 +54,17 @@ enum t30_event {
 				   went out */
 	T30_EV_POST,            /* receiving: a page came whole
 				   (page_received() had it); arg the command
-				   after it, 0 MPS, 1 EOM, 2 EOP */
+				   after it, 0 MPS, 1 EOM, 2 EOP; with
+				   interrupts, 3 PRI-MPS, 4 PRI-EOM, 5
+				   PRI-EOP: the machine waits
+				   (T30_WAIT_RESPONSE) */
 	T30_EV_PAGE_SENT,       /* sending: the receiver confirmed a page
 				   (MCF); arg the command after it, as for
 				   T30_EV_POST */
+	T30_EV_INTERRUPT,       /* a procedure interrupt was agreed (T.30
+				   5.3.6.1.6, .7): the machine stops
+				   (T30_WAIT_RESUME); arg 1 after PIP (the
+				   page good), 2 after PIN */
 };
 
 /* what a machine paced by its host waits for, until t30_resume() */
@@ -67,6 +74,13 @@ enum t30_wait {
 	T30_WAIT_PAGE,          /* the page: next_page() said 2, not yet */
 	T30_WAIT_POST,          /* the command after the page: post_page()
 				   said -1, not yet */
+	T30_WAIT_RESPONSE,      /* receiving, after a PRI-Q (or, with
+				   hold_post, each post-page command):
+				   t30_interrupt() for PIP or PIN, else MCF
+				   or RTN; T3 (8 s) at most, then MCF or
+				   RTN */
+	T30_WAIT_RESUME,        /* the procedure interrupt: t30_restart() or
+				   t30_abort() */
 };
 
 /* a result as text, for the log */
@@ -113,6 +127,10 @@ const struct t30_hdx_ops *t30_v34(void);
 /* t30_config's modems */
 enum { T30_MODEM_V27 = 1, T30_MODEM_V29 = 2, T30_MODEM_V17 = 4 };
 
+/* the longest FIF of a non-standard frame that we send or keep (T.32
+   8.5.1.6) */
+#define T30_NSF_MAX     90
+
 struct t30_config {
 	s16 sending;            /* calls and sends; else answers and
 				   receives */
@@ -158,27 +176,103 @@ struct t30_config {
 	   makes it the sender, as a caller after the DIS (T30_EV_DIS) */
 	s16 polled;
 	const char *poll_ident; /* our CIG when we poll (NULL: ident) */
+	/* T.30 5.3.6.2.8 to 11 (20 characters at most; NULL or "": none):
+	   sending, SUB with the DCS if the DIS has bit 49 and SID (pwd) if
+	   it has bit 50; polling, SEP with the DTC if the DIS has bit 47
+	   and PWD if it has bit 50 */
+	const char *sub;        /* subaddress */
+	const char *sep;        /* selective polling: subaddress or
+				   document */
+	const char *pwd;        /* password */
+	/* the ones we take (T.32 +FAP): bits 49, 47 and 50 of our DIS and
+	   DTC; received, in t30_status */
+	s16 take_sub, take_sep, take_pwd;
+	/* T.32 +FIE: take the remote's procedure interrupts (PRI-Q, and PIP
+	   or PIN to our post-page command): T30_EV_POST's 3 to 5 and
+	   T30_EV_INTERRUPT; else they are MPS, EOM, EOP, MCF and RTN */
+	s16 interrupts;
+	/* T.32 8.3.4.8: receiving, wait for the host (T30_WAIT_RESPONSE,
+	   T3 at most) after each post-page command of a good page, so that
+	   it can ask for a procedure interrupt for that page */
+	s16 hold_post;
+	/* T.30 5.3.6.2.4, T.32 +FNS: the FIF of a non-standard frame
+	   (the T.35 country code first, T30_NSF_MAX octets at most): NSF
+	   with our DIS, NSC with our DTC, NSS with our DCS (nsf_len 0:
+	   none) */
+	const unsigned char *nsf;
+	s16 nsf_len;
 	/* V.34 half-duplex (T.30 Annex F) offered by V.8, with ECM only
 	   (NULL: none; not on T.38): ANSam for CED, CM for CNG; a remote
 	   without it gets V.21 and the fax modulations */
 	const struct t30_hdx_ops *v34;
 	s16 v34_poll;           /* calling: V.8 says we poll (t30_poll()
 				   after the DIS) */
+	s16 t38_v34;            /* T.38 (version 3 and later), with ECM:
+				   V.34 half-duplex over T.38 (T.38
+				   clause 10, t38_v34_create()) offered
+				   as v34 is on audio */
 	struct modem *modem;    /* the core's, for the V.34 modem (its S
 				   registers and settings; NULL: none) */
 	s16 no_t85;             /* with ECM, offer and use only MH and MR,
 				   not T.85 (JBIG) */
+	s16 mh_only;            /* send the pages in MH: not in MR, nor in
+				   MMR (T.6) with ECM */
+	s16 no_unc;             /* send no rows in the uncompressed mode
+				   (T.4 Table 5), though the remote takes
+				   them */
+	s16 wide;               /* 1: offer B4 and A3 (DIS bits 17, 18:
+				   0 1), 2: B4 only (1 0); and send pages
+				   of those widths (TiffIn's wide) at their
+				   width if the remote takes it */
+	s16 duplex;             /* double-sided pages (T.30 bits 113, 114,
+				   Notes 66 to 68): receiving, 1 offer the
+				   alternate mode, 2 both modes; sending,
+				   the pages come (next_page()) 1 front,
+				   back, front ... (alternate), 2 all the
+				   fronts, then all the backs
+				   (continuous), and the DCS says so when
+				   the DIS has that mode */
+	s16 rec_length;         /* the length offered (DIS bits 19, 20):
+				   0 unlimited, 1 A4, 2 A4 and B4 */
 	s16 no_colour;          /* with ECM, offer and send no colour or
 				   grey-scale pages in T.42 (JPEG) */
+	s16 jpeg_bits;          /* the JPEG pages' bits a component: 12
+				   when the remote takes them (DIS bit
+				   71), else 8 (0: 8) */
+	s16 jpeg_ycc;           /* send the JPEG pages in sYCC (T.30
+				   Annex K, T.4 Annex I) when the remote
+				   takes them (DIS bit 127) */
 	s16 no_t43;             /* ... nor in T.43 (lossless JBIG), only
 				   in T.42 */
 	s16 no_mrc;             /* ... nor in T.44 (mixed raster content:
 				   text sharp over a JPEG) */
+	s16 mrcbw;              /* send black and white pages in T.44 too
+				   (MRCbw, T.4 H.5.5: the mask alone) when
+				   the remote takes them (DIS bit 115) */
+	s16 mrc_max;            /* the highest T.44 mode to offer and send
+				   in: 1 to 4 (0: 4) */
+	s16 mrc_ycc;            /* send the T.44 pages with their image
+				   layers in ITU-YCC when the remote
+				   takes them (DIS bit 119), else in
+				   CIELAB */
+	s16 mrc_jbig2;          /* T.44 mode 4: the lossy and other JBIG2
+				   coding of the masks, T30_JBIG2_* (0:
+				   lossless symbol coding only) */
 	s16 bft;                /* with ECM, offer and send binary files
 				   (T.434: a T4Page with file, which
 				   page_received() then takes too); one
 				   the remote can't take is left out */
 };
+
+/* t30_config's mrc_jbig2 */
+#define T30_JBIG2_MATCH    0x01 /* symbol matching (pattern matching and
+				   substitution): lossy */
+#define T30_JBIG2_REFINE   0x02 /* symbol matching, and each symbol
+				   refined to its exact bitmap: lossless,
+				   but not in T.89 profiles 1 to 3 (the
+				   remote must decode T.88 refinement) */
+#define T30_JBIG2_HALFTONE 0x04 /* dithered areas as halftone regions
+				   (T.89 profile 2) */
 
 struct t30_status {
 	enum t30_result result; /* as soon as it is known: a DCN may still
@@ -191,10 +285,25 @@ struct t30_status {
 	s32 bps;                /* the rate of the pages */
 	s16 fine;
 	s16 ecm;                /* the call has error correction mode */
+	s16 mr;                 /* its pages in MR (T.4 two dimensional) */
+	s16 unc;                /* ... with rows in the uncompressed mode
+				   (T.4 Table 5) where shorter */
+	s16 width;              /* ... their width: T4_WIDTH, or B4 or A3
+				   (T4_WIDTH_B4, T4_WIDTH_A3) */
+	s16 length;             /* ... their length: 0 A4 (297 mm), 1 B4
+				   (364 mm), 2 unlimited */
+	s16 duplex;             /* ... double-sided, as the DCS says: 0
+				   no, 1 alternate, 2 continuous mode */
+	s16 mmr;                /* ... in MMR (T.6), with ECM */
 	s16 t85;                /* its pages in T.85 (JBIG) */
 	s16 jpeg;               /* in T.42 (JPEG): 1 grey, 2 colour */
+	s16 jpeg_bits;          /* ... 8 or 12 bits a component */
+	s16 jpeg_ycc;           /* ... in sYCC (T.30 Annex K) */
 	s16 t43;                /* in T.43 (JBIG): 1 grey, 2 colour */
-	s16 mrc;                /* in T.44 (MRC): 1 grey, 2 colour */
+	s16 mrc;                /* in T.44 (MRC): 1 grey, 2 colour, 3
+				   black and white (MRCbw) */
+	s16 mrc_mode;           /* ... its T.44 mode (1 to 4) */
+	s16 mrc_ycc;            /* ... its image layers in YCC (bit 119) */
 	s16 bft;                /* the page is a binary file (T.434) */
 	s16 files;              /* binary files sent or received (not in
 				   pages) */
@@ -207,10 +316,24 @@ struct t30_status {
 	   DIS yet) */
 	s32 remote_bps;
 	s16 remote_fine, remote_ecm;
+	s16 remote_width;       /* the widest page it takes (pels) */
+	s16 remote_length;      /* ... the longest: 0 A4, 1 B4, 2
+				   unlimited (DIS bits 19, 20) */
 	s16 remote_poll;        /* it has a document to be polled */
+	/* received (if we take them, t30_config's take_*): SUB, SEP, and
+	   PWD or SID, in reading order ("": none) */
+	char remote_sub[21], remote_sep[21], remote_pwd[21];
+	/* the last NSF, NSS and NSC received: their FIF in the order
+	   received (len 0: none) */
+	unsigned char remote_nsf[T30_NSF_MAX], remote_nss[T30_NSF_MAX],
+		remote_nsc[T30_NSF_MAX];
+	s16 remote_nsf_len, remote_nss_len, remote_nsc_len;
 	s16 sending;            /* it sends now (a poller receives, the
 				   polled sends) */
 	s16 v34;                /* on V.34 half-duplex (bps its rate) */
+	s16 interrupt;          /* a procedure interrupt: 1 agreed after
+				   PIP, 2 after PIN, 3 our PIP or PIN ended
+				   with DCN; 0 none */
 };
 
 struct T30;
@@ -241,8 +364,23 @@ void t30_resume(T30 *t);
 s16 t30_poll(T30 *t);
 /* host, sending: the session of the next DCS (before the t30_resume()
    of T30_WAIT_DCS): fine resolution, the fastest rate, error correction
-   mode */
-void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm);
+   mode, the page width (pels: narrower if the remote or wide does not
+   take it) */
+void t30_session(T30 *t, s16 fine, s32 max_bps, s16 ecm,
+		 s16 width = T4_WIDTH);
+/* host: a procedure interrupt (T.30 5.3.6.1.6, .7; with ECM, A.6):
+   sending, the next post-page command is PRI-MPS, PRI-EOM or PRI-EOP
+   (PPS-PRI-Q); receiving, the next response is PIP or PIN (at
+   T30_WAIT_RESPONSE: to the command that came); pin: PIN, also for a
+   good page */
+void t30_interrupt(T30 *t, s16 pin = 0);
+/* host, at T30_WAIT_RESUME after a procedure interrupt: phase B again
+   (T.32 8.3.1.2, 8.3.2.4): answer, our DIS and then the DCS or DTC;
+   else as the caller, the remote's DIS */
+void t30_restart(T30 *t, s16 answer);
+/* host: the FIF of our next NSF, NSC or NSS (len octets at d, cut to
+   T30_NSF_MAX; 0: none), as t30_config's nsf; the machine keeps a copy */
+void t30_set_nsf(T30 *t, const unsigned char *d, s16 len);
 /* the line becomes T.38 (on; its packets to t38_tx, max_data octets
    of data in one, 0: 300) or the audio again: what was going out starts
    over on it, the receivers go on there */

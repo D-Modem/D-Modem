@@ -18,6 +18,8 @@
 /* the interface to the modem core: the data pumps register and exchange
    bits through modem_dp.h, read and set parameters through modem_param.h,
    and dsplibs.h is the rest of the library's interface (both ways) */
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "dm_types.h"
@@ -88,6 +90,25 @@ struct dp_runtime {
 	s16 v8bis_sig;          /* V.8 bis: the initiating signal call
 				   progress heard (v8bis::Sig), for
 				   DP_V8BIS */
+	/* remote loop 2 of V.22 and V.22 bis (7.1), signalled by the
+	   pump (dp_runtime_loop2()): the core's command (LOOP2_START,
+	   LOOP2_END), the far end may have it here, the pump's last
+	   event (LOOP2_EV_*), and the pump does it (in data) */
+	s16 loop2_cmd;
+	s16 loop2_grant;
+	s16 loop2_event;
+	s16 loop2_own;
+};
+
+/* dp_runtime's loop2_cmd and loop2_event */
+enum {
+	LOOP2_START = 1, LOOP2_END = 2,
+	LOOP2_EV_UP = 1,        /* A: the far end loops */
+	LOOP2_EV_FAILED = 2,    /* A: no answer */
+	LOOP2_EV_ENDED = 3,     /* A: the termination sent */
+	LOOP2_EV_LOOP = 4,      /* B: loop 2 here */
+	LOOP2_EV_UNLOOP = 5,    /* B: the loop is over */
+	LOOP2_EV_ASKED = 6,     /* B: the far end asks for it */
 };
 
 /*
@@ -222,6 +243,26 @@ struct Resampler {
 	s16 run(float x, float out[2]);
 };
 
+/* sin, cos and atan2 of floats, calculated in double and rounded once:
+   the same on every C library (their float functions can differ in the
+   last bit, and an adaptive receiver then goes another way).  For the
+   receivers' carrier and clock loops. */
+static inline float dsp_sinf(float x)
+{
+	return static_cast<float>(sin(static_cast<double>(x)));
+}
+/* (see dsp_sinf()) */
+static inline float dsp_cosf(float x)
+{
+	return static_cast<float>(cos(static_cast<double>(x)));
+}
+/* (see dsp_sinf()) */
+static inline float dsp_atan2f(float y, float x)
+{
+	return static_cast<float>(atan2(static_cast<double>(y),
+					static_cast<double>(x)));
+}
+
 /* dB helper: power of a sine of amplitude 'a' */
 static inline float tone_power(float a) { return a * a / 2; }
 
@@ -255,6 +296,13 @@ struct FskDemod {
 	Biquad lp_re[2], lp_im[2];
 	cplx prev;
 	PowerMeter pwr;         /* base band power */
+	PowerMeter fast;        /* the same, one bit (4 ms at most): the
+				   carrier's end */
+	s32 low_n, low_max;     /* samples of fast under off_level; the
+				   samples for OFF (5.4 bits, 20 ms at most) */
+	s32 on_n, on_min;       /* samples of fast over on_level; 0, or
+				   the samples for ON from fast alone (12
+				   ms at 600 baud and more) */
 	float dev_avg;          /* average |frequency deviation| */
 	float dev_alpha;
 	float on_level, off_level;
@@ -407,6 +455,76 @@ struct CarrierDetect {
 		return 0;
 	}
 };
+
+/* V.22 and V.22 bis's circuit 109 (dp_v22.cpp): about -43.4 and -47 dBm0 (ON above -43 dBm, OFF below
+   -48 dBm, 2 dB of hysteresis at least: 3.3/V.22, 3.3/V.22 bis); ON to
+   OFF 10 to 24 ms at 1200 bit/s (Table 3/V.22), 40 to 65 ms at 2400
+   (3.2/V.22 bis), after the level falls below the OFF level; after a
+   dropout in data, OFF to ON in 105 to 205 ms (V.22) or 40 to 205 ms
+   (V.22 bis) */
+#define V22_ON_AMP      150.0f
+#define V22_OFF_AMP     100.0f
+#define V22_OFF_MS(rate) ((rate) == 2400 ? 45 : 11)
+#define V22_BACK_MS     110
+
+/* circuit 109 of a pump, from its band passed input: ON when a slow
+   meter (30 ms unless set) is above the ON level, OFF when a fast meter
+   (1.2 ms unless set) stays below the OFF level for off_ms; while
+   hold_on is set (in data, after a dropout), ON only after back_ms
+   above the ON level.  The Recommendations give the two levels and the
+   two times (for example 3.2 and 3.3 of V.22 and V.22 bis, 3.3 of
+   V.26 ter) */
+struct Circuit109 {
+	PowerMeter slow, fast;
+	CarrierDetect cd;
+	s32 srate, end_n, back_n;
+
+	/* the levels as the amplitudes of tones (CarrierDetect's), at
+	   rate; slow_tc, fast_tc: the meters' time constants (s) */
+	void init(float on_amp, float off_amp, s32 rate, float slow_tc = 0.03f,
+		  float fast_tc = 0.0012f)
+	{
+		slow.init(slow_tc, rate);
+		fast.init(fast_tc, rate);
+		cd.init(on_amp, off_amp);
+		srate = rate;
+		end_n = back_n = 0;
+	}
+	/* one sample x: 1 as 109 turns ON, -1 as it turns OFF, else 0 */
+	s16 run(float x, s32 off_ms, bool hold_on, s32 back_ms)
+	{
+		slow.run(x);
+		end_n = fast.run(x) < cd.off_level ? end_n + 1 : 0;
+		float p = slow.power;
+		/* ON to OFF on the fast meter alone */
+		if (cd.on)
+			p = end_n >= off_ms * srate / 1000 ? 0 :
+				std::max(p, cd.off_level);
+		if (cd.on && !p)
+			slow.power = 0;
+		if (hold_on && !cd.on) {
+			back_n = p > cd.on_level ? back_n + 1 : 0;
+			if (back_n < back_ms * srate / 1000)
+				p = 0;
+		} else {
+			back_n = 0;
+		}
+		return cd.run(p);
+	}
+	/* 109 now */
+	s16 on() const { return cd.on; }
+};
+
+/* V.26 ter's circuit 109 in data (3.3): the levels of the start-up's
+   detector (-43.4 and -47.9 dBm0); OFF after 5 ms under the OFF level
+   on a meter of 0.5 ms (6 to 11 ms in all: 5 to 15); ON 40 ms after a
+   dropout (40 to 50) on a meter of 5 ms */
+#define V26_ON_AMP      150.0f
+#define V26_OFF_AMP     90.0f
+#define V26_OFF_MS      5
+#define V26_BACK_MS     40
+#define V26_SLOW_TC     0.005f
+#define V26_FAST_TC     0.0005f
 
 /* a Bell 103 caller's mark and space (1270 and 1070 Hz, its originate
    band) with most of the power in them, in blocks of 20 ms */
