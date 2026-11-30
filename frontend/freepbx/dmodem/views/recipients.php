@@ -34,7 +34,8 @@ use FreePBX\modules\Dmodem as D;
 				<tr>
 					<td><a href="?display=dmodem&amp;view=recipient&amp;recipient=<?php echo urlencode($id); ?>">
 						<?php echo D::h($id); ?></a></td>
-					<td><?php echo D::h($r['name']); ?></td>
+					<td><?php echo D::h($r['name']); ?><?php if ($r['userman']): ?>
+						<span class="label label-info"><?php echo _('User Manager'); ?></span><?php endif; ?></td>
 					<td><?php echo $r['email'] !== '' ? D::h($r['email']) :
 						sprintf(_('User Manager: %s'), D::h($r['user'])); ?></td>
 					<td><?php echo D::h($r['attach'] !== '' ? $r['attach'] :

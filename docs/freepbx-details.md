@@ -179,6 +179,36 @@ module of FreePBX. It operates with the two engines.
 You cannot delete a recipient if a route or a different object still
 refers to it.
 
+#### Recipients from User Manager
+
+The **Fax (D-Modem)** tab of a user or a group in User Manager makes
+users fax recipients, as the Fax tab of the Fax module of FreePBX does:
+
+| setting | key | notes |
+|---|---|---|
+| Fax recipient | `fax_recipient` | Yes or no. A user can also inherit the value of its groups. |
+| Attach | `fax_attach` | Empty (the value of the settings), `pdf`, `tiff` or `both`. |
+
+The module keeps these settings in User Manager (`setModuleSettingByID()`
+and `setModuleSettingByGID()`, module `dmodem`). It reads them with
+`getCombinedModuleSettingByID()`, which merges the user and its groups.
+
+When the settings of a user make it a recipient, the module makes the
+recipient `u_<username>` (the username in lower case; each character
+that is not a letter, a digit or `_` becomes `_`; 32 characters at
+most). Its destination is `app-dmodem,fax-u_<username>,1`. Its name is
+the display name of the user, and its address is the address of the
+user. The Fax recipients tab shows it with the label **User Manager**.
+When the settings change to no, the module deletes the recipient. A
+change of a group changes the recipients of all its users.
+
+If a recipient of the Fax recipients tab already has the id
+`u_<username>`, the module does not change it.
+
+When User Manager deletes a user, the module deletes the recipients of
+that user. A recipient that also has its own email address stays, but
+without the user. Then click **Apply Config**.
+
 The PDF file has one page for each page of the fax, on the paper size of
 the settings. The module makes the PDF file itself (`lib/FaxPdf.php`).
 It does not decode the fax: the coded rows (MH, MR or MMR) go into the PDF
@@ -506,6 +536,40 @@ options and the `DMODEMFAXGW*` variables.
 
 The Fax module of FreePBX has no gateway either. Its engine (Asterisk)
 has `FAXOPT(gateway)`, which you also set in custom dialplan.
+
+### Bulk Handler
+
+The module adds columns to the CSV files of the Bulk Handler module of
+FreePBX (export and import):
+
+| type | column | value |
+|---|---|---|
+| DIDs | `dmodem_fax_detect` | `yes` or `no`: the fax detection of the D-Modem fax tab. |
+| DIDs | `dmodem_fax_listen` | `both`, `cng` or `t38`. |
+| DIDs | `dmodem_fax_wait` | 1 to 30 (seconds). |
+| DIDs | `dmodem_fax_ring` | `yes` or `no`. |
+| DIDs | `dmodem_fax_dest` | The fax destination, for example `app-dmodem,fax-sales,1`. |
+| User Manager users | `dmodem_fax_recipient` | `yes`, `no` or `inherit`. |
+| User Manager users and groups | `dmodem_fax_attach` | Empty, `pdf`, `tiff` or `both`. |
+| User Manager groups | `dmodem_fax_recipient` | `yes` or `no`. |
+
+On import, the module leaves a row without these columns as it is. An
+empty value takes the default of the D-Modem fax tab. A route with
+`dmodem_fax_detect` set to `yes` must have a destination. If not, the
+module leaves the route as it is, and writes the reason to the PHP log.
+
+### Feature code
+
+The feature code **D-Modem: receive a fax** (default `*329`) sends a
+call from an extension to the fax destination
+(`app-dmodem,receivefax,1`). Use it to test the fax path: send a fax
+from an extension to `*329`. The fax goes into the fax log. You can
+change or disable the code in **Admin > Feature Codes**. If the fax
+destination is off in the settings, the code does nothing.
+
+The code is in the context `app-dmodem-fc`, which
+`from-internal-additional` includes. The Fax module of FreePBX has the
+same function ("Dial System FAX", `666`).
 
 ### Line check
 
@@ -903,6 +967,13 @@ It checks:
   User Manager page and its save, the widget list, the folders, the
   poll, the files, delete, send, forward and cancel, and the faxes of
   a different user;
+- the fax recipients from User Manager (`FakeUserman`): the tab of
+  users and groups, inherit, a recipient made by hand left alone, a
+  deleted user and a deleted group;
+- the Bulk Handler columns: export and import of inbound routes,
+  users and groups, the defaults and the bad rows;
+- the feature code: install, the code that the admin sets, no code
+  without the fax destination, uninstall;
 - the fax detection of the inbound routes: the form of the route
   (added, changed, renamed, deleted, bad values), the steps in a route
   as Core writes it for the two engines, the tab and the destination
@@ -947,7 +1018,8 @@ through the `extensions.class.php` of FreePBX instead of the stand-in.
    to the recipient. A fax machine calls the route. The fax must go to
    `fax-sales` and come as a second message. Then a call without a fax
    must go to the destination of the route (`app-dmodem,bbs,1`).
-7. The fax log: a fax to `app-dmodem,receivefax,1` (no recipient) must
+7. The fax log: a fax to the feature code `*329` (in `app-dmodem-fc`), which
+   goes to `app-dmodem,receivefax,1` (no recipient), must
    run `fwconsole dmodem fax2mail` with an empty recipient, and go into
    the log. The test then makes sure that each of the three faxes gave
    its rate, and that the data calls did not run the command.

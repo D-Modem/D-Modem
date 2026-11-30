@@ -174,10 +174,14 @@ class FakeFreePBX
 	}
 }
 
-/* User Manager: its users, as getAllUsers() gives them */
+/* User Manager: its users and groups (each group's 'users': user
+   ids), and the modules' settings of each, as User Manager keeps them */
 class FakeUserman
 {
 	public $users = [];
+	public $groups = [];
+	public $byId = [];
+	public $byGid = [];
 
 	/* the users: each an array of username, email and more */
 	public function getAllUsers()
@@ -192,6 +196,140 @@ class FakeUserman
 			if (isset($u['id']) && (int)$u['id'] === (int)$id)
 				return $u;
 		return [];
+	}
+
+	/* the user of username name, an empty array if there is none */
+	public function getUserByUsername($name)
+	{
+		foreach ($this->users as $u)
+			if (isset($u['username']) && $u['username'] === $name)
+				return $u;
+		return [];
+	}
+
+	/* the groups: each an array of id, groupname and users */
+	public function getAllGroups()
+	{
+		return $this->groups;
+	}
+
+	/* the group of name (User Manager's name for it), [] if none */
+	public function getGroupByUsername($name)
+	{
+		foreach ($this->groups as $g)
+			if (isset($g['groupname']) && $g['groupname'] === $name)
+				return $g;
+		return [];
+	}
+
+	/* setting of module for user id, null if not set */
+	public function getModuleSettingByID($id, $module, $setting, $null = false)
+	{
+		return isset($this->byId[$id][$module][$setting]) ? $this->byId[$id][$module][$setting] : null;
+	}
+
+	/* setting of module for group gid, null if not set */
+	public function getModuleSettingByGID($gid, $module, $setting)
+	{
+		return isset($this->byGid[$gid][$module][$setting]) ? $this->byGid[$gid][$module][$setting] : null;
+	}
+
+	/* the user's setting, else that of the first of its groups that
+	   has it */
+	public function getCombinedModuleSettingByID($id, $module, $setting)
+	{
+		$v = $this->getModuleSettingByID($id, $module, $setting);
+		if ($v !== null)
+			return $v;
+		foreach ($this->groups as $g)
+			if (in_array($id, $g['users'], false) &&
+			    ($v = $this->getModuleSettingByGID($g['id'], $module, $setting)) !== null)
+				return $v;
+		return null;
+	}
+
+	/* setting of module for user id kept (null: not set) */
+	public function setModuleSettingByID($id, $module, $setting, $value)
+	{
+		if ($value === null)
+			unset($this->byId[$id][$module][$setting]);
+		else
+			$this->byId[$id][$module][$setting] = $value;
+	}
+
+	/* setting of module for group gid kept (null: not set) */
+	public function setModuleSettingByGID($gid, $module, $setting, $value)
+	{
+		if ($value === null)
+			unset($this->byGid[$gid][$module][$setting]);
+		else
+			$this->byGid[$gid][$module][$setting] = $value;
+	}
+}
+
+/* Core: the inbound routes, as getAllDIDs() gives them */
+class FakeCore
+{
+	public $dids = [];
+
+	/* the inbound routes: each an array of extension, cidnum and more */
+	public function getAllDIDs()
+	{
+		return $this->dids;
+	}
+}
+
+/* FreePBX's featurecode: module and name, the default code, and the
+   code that the admin set (custom) */
+class featurecode
+{
+	public static $codes = [];
+	private $key;
+
+	/* the feature code name of module */
+	public function __construct($module, $name)
+	{
+		$this->key = $module . '/' . $name;
+	}
+
+	/* its description */
+	public function setDescription($d)
+	{
+		self::$codes[$this->key]['description'] = $d;
+	}
+
+	/* its default code */
+	public function setDefault($c)
+	{
+		self::$codes[$this->key]['default'] = $c;
+	}
+
+	/* it is also a destination */
+	public function setProvideDest()
+	{
+		self::$codes[$this->key]['dest'] = true;
+	}
+
+	/* kept */
+	public function update()
+	{
+		self::$codes[$this->key]['kept'] = true;
+	}
+
+	/* removed */
+	public function delete()
+	{
+		unset(self::$codes[$this->key]);
+	}
+
+	/* the code in use: the custom one, else the default ('' if the
+	   code is off or not there) */
+	public function getCodeActive()
+	{
+		$c = isset(self::$codes[$this->key]) ? self::$codes[$this->key] : [];
+		if (!empty($c['off']))
+			return '';
+		return isset($c['custom']) ? $c['custom'] : (isset($c['default']) ? $c['default'] : '');
 	}
 }
 
@@ -280,6 +418,13 @@ if ($fwext !== '' && is_file($fwext)) {
 	class extensions
 	{
 		public $_exts = [];
+		public $_includes = [];
+
+		/* context inc included in section */
+		public function addInclude($section, $inc, $comment = '')
+		{
+			$this->_includes[$section][] = $inc;
+		}
 
 		/* command added to extension of section (1 first, then n) */
 		public function add($section, $extension, $tag, $command)
@@ -327,6 +472,12 @@ if ($fwext !== '' && is_file($fwext)) {
 					$o .= "\n";
 				}
 				$o .= ";--== end of [$section] ==--;\n\n\n";
+			}
+			foreach ($this->_includes as $section => $incs) {
+				$o .= "[$section]\n";
+				foreach ($incs as $inc)
+					$o .= "include => $inc\n";
+				$o .= "\n";
 			}
 			return $o;
 		}

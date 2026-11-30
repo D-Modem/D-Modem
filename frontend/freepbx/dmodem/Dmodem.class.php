@@ -22,6 +22,7 @@ require_once __DIR__ . '/lib/FaxLog.php';
 require_once __DIR__ . '/lib/FaxSend.php';
 require_once __DIR__ . '/lib/FaxCover.php';
 require_once __DIR__ . '/lib/FaxJunk.php';
+require_once __DIR__ . '/lib/Bulk.php';
 require_once __DIR__ . '/lib/MailParse.php';
 require_once __DIR__ . '/lib/Mail2Fax.php';
 
@@ -34,6 +35,7 @@ use FreePBX\modules\Dmodem\FaxLog;
 use FreePBX\modules\Dmodem\FaxPdf;
 use FreePBX\modules\Dmodem\FaxSend;
 use FreePBX\modules\Dmodem\FaxJunk;
+use FreePBX\modules\Dmodem\Bulk;
 use FreePBX\modules\Dmodem\Mail2Fax;
 
 class Dmodem extends \FreePBX_Helpers implements \BMO
@@ -86,6 +88,15 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		foreach (Config::defaultSettings() as $k => $v)
 			if (!is_array($have) || !array_key_exists($k, $have))
 				$this->setConfig($k, self::stored($v), self::SETTINGS);
+		/* the feature code: an extension dials it, the call goes to
+		   the fax destination (to test the fax path) */
+		$fc = self::faxFeatureCode();
+		if ($fc !== null) {
+			$fc->setDescription(_('D-Modem: receive a fax'));
+			$fc->setDefault('*329');
+			$fc->setProvideDest();
+			$fc->update();
+		}
 		/* the fax queue each minute (FreePBX's jobs: fwconsole job) */
 		$job = $this->jobs();
 		if ($job !== null)
@@ -124,6 +135,9 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		$job = $this->jobs();
 		if ($job !== null)
 			$job->remove('dmodem', 'faxqueue');
+		$fc = self::faxFeatureCode();
+		if ($fc !== null)
+			$fc->delete();
 	}
 
 	/* settings over the defaults */
@@ -1102,6 +1116,321 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		$this->ucpAddGroup($id, $display, $ucpStatus, $data);
 	}
 
+	/* the recipient id of User Manager user name: u_ and the name in
+	   the letters an id has (32 at most) */
+	public static function usermanRecipientId($name)
+	{
+		$n = preg_replace('/[^a-z0-9_]/', '_', strtolower((string)$name));
+		return substr('u_' . $n, 0, 32);
+	}
+
+	/* setting k of this module for User Manager user uid: its own, else
+	   its groups' (combined); for a group gid when group; own only
+	   when own.  null if not set or no User Manager */
+	private function usermanSetting($id, $k, $group = false, $own = false)
+	{
+		$um = $this->module('Userman');
+		$get = $group ? 'getModuleSettingByGID' :
+			($own ? 'getModuleSettingByID' : 'getCombinedModuleSettingByID');
+		if ($um === null || !method_exists($um, $get))
+			return null;
+		$v = $um->$get($id, 'dmodem', $k);
+		return $v === false && $k === 'fax_attach' ? null : $v;
+	}
+
+	/* the fax recipient of User Manager user uid made, changed or
+	   dropped by its settings (its own, else its groups'): on, a
+	   recipient usermanRecipientId() of the user (its email address,
+	   the attachment of the settings); off, none.  A recipient that
+	   the Recipients tab made under that id is left alone.  True if
+	   something changed */
+	public function syncUsermanRecipient($uid)
+	{
+		$um = $this->module('Userman');
+		if ($um === null || !method_exists($um, 'getUserByID'))
+			return false;
+		$u = (array)$um->getUserByID($uid);
+		if (empty($u['username']))
+			return false;
+		$id = self::usermanRecipientId($u['username']);
+		$have = $this->getRecipient($id);
+		if ($have !== null && !$have['userman'])
+			return false;
+		$on = Config::flagValue($this->usermanSetting($uid, 'fax_recipient'));
+		if (!$on) {
+			if ($have === null)
+				return false;
+			$this->deleteRecipient($id);
+			return true;
+		}
+		$attach = (string)$this->usermanSetting($uid, 'fax_attach');
+		$name = trim((string)(isset($u['displayname']) && $u['displayname'] !== '' ?
+				      $u['displayname'] : $u['username']));
+		$r = Config::normalizeRecipient([
+			'id' => $id,
+			'name' => substr(preg_replace('/[\x00-\x1f]/', ' ', $name), 0, 100),
+			'email' => '',
+			'user' => (string)$u['username'],
+			'attach' => in_array($attach, FaxMail::ATTACH, true) ? $attach : '',
+			'userman' => true,
+		]);
+		if ($have == $r)
+			return false;
+		$this->saveRecipient($r);
+		return true;
+	}
+
+	/* syncUsermanRecipient() for each user of ids (all of User
+	   Manager's for null); FreePBX told to reload if something
+	   changed */
+	public function syncUsermanRecipients(?array $ids = null)
+	{
+		$um = $this->module('Userman');
+		if ($um === null)
+			return;
+		if ($ids === null) {
+			$ids = [];
+			foreach ((array)$um->getAllUsers() as $u) {
+				$u = (array)$u;
+				if (isset($u['id']))
+					$ids[] = $u['id'];
+			}
+		}
+		$changed = false;
+		foreach ($ids as $id)
+			$changed = $this->syncUsermanRecipient($id) || $changed;
+		if ($changed && function_exists('needreload'))
+			needreload();
+	}
+
+	/* User Manager's myShowPage hook: the "Fax (D-Modem)" tab of the
+	   user or group shown (the request's action and user or group).
+	   [[title, rawname, content]] */
+	public function usermanShowPage()
+	{
+		$req = $_REQUEST;
+		$action = isset($req['action']) ? (string)$req['action'] : '';
+		if (!in_array($action, ['adduser', 'showuser', 'addgroup', 'showgroup'], true))
+			return [];
+		$group = $action === 'addgroup' || $action === 'showgroup';
+		$rec = null;
+		$attach = '';
+		$id = '';
+		if ($group && $action === 'showgroup' && isset($req['group'])) {
+			$rec = $this->usermanSetting($req['group'], 'fax_recipient', true);
+			$attach = (string)$this->usermanSetting($req['group'], 'fax_attach', true);
+		} elseif (!$group && $action === 'showuser' && isset($req['user'])) {
+			$rec = $this->usermanSetting($req['user'], 'fax_recipient', false, true);
+			$attach = (string)$this->usermanSetting($req['user'], 'fax_attach', false, true);
+			$um = $this->module('Userman');
+			$u = $um !== null ? (array)$um->getUserByID($req['user']) : [];
+			if (!empty($u['username']))
+				$id = self::usermanRecipientId($u['username']);
+		}
+		return [['title' => _('Fax (D-Modem)'), 'rawname' => 'dmodem',
+			 'content' => $this->view('userman_fax', [
+				'mode' => $group ? 'group' : 'user',
+				'recipient' => $rec === null ? null : Config::flagValue($rec),
+				'attach' => $attach,
+				'id' => $id,
+				'settings' => $this->getSettings(),
+			 ])]];
+	}
+
+	/* the form of usermanShowPage() kept for user (or group: gid) id
+	   from the request req (yes, no, or inherit: users only; the
+	   attachment); false if the form was not posted */
+	public function usermanSave($kind, $id, array $req)
+	{
+		$um = $this->module('Userman');
+		$set = $kind === 'group' ? 'setModuleSettingByGID' : 'setModuleSettingByID';
+		if ($um === null || !method_exists($um, $set) ||
+		    !isset($req['dmodem_um_recipient']))
+			return false;
+		$v = (string)$req['dmodem_um_recipient'];
+		$a = isset($req['dmodem_um_attach']) ? (string)$req['dmodem_um_attach'] : '';
+		$um->$set($id, 'dmodem', 'fax_recipient',
+			  $v === 'inherit' && $kind === 'user' ? null : $v === 'yes');
+		$um->$set($id, 'dmodem', 'fax_attach',
+			  in_array($a, FaxMail::ATTACH, true) ? $a : null);
+		return true;
+	}
+
+	/* User Manager's addUser and updateUser hooks: the tab's form kept
+	   (from its page), then the user's recipient brought up to date
+	   (its name or email may have changed too) */
+	public function usermanAddUser($id, $display, $data = null)
+	{
+		if ($display === 'userman')
+			$this->usermanSave('user', $id, $_POST);
+		$this->syncUsermanRecipients([$id]);
+	}
+
+	/* see usermanAddUser() */
+	public function usermanUpdateUser($id, $display, $data = null)
+	{
+		$this->usermanAddUser($id, $display, $data);
+	}
+
+	/* User Manager's addGroup and updateGroup hooks: the tab's form
+	   kept, then the recipients of all users (the group's members may
+	   have changed too) */
+	public function usermanAddGroup($id, $display, $data = null)
+	{
+		if ($display === 'userman')
+			$this->usermanSave('group', $id, $_POST);
+		$this->syncUsermanRecipients();
+	}
+
+	/* see usermanAddGroup() */
+	public function usermanUpdateGroup($id, $display, $data = null)
+	{
+		$this->usermanAddGroup($id, $display, $data);
+	}
+
+	/* User Manager's delGroup hook: the recipients of all users again */
+	public function usermanDelGroup($id, $display, $data = null)
+	{
+		$this->syncUsermanRecipients();
+	}
+
+	/* User Manager's delUser hook (data: the user that was deleted):
+	   the recipients of that user, and of any user that User Manager
+	   no longer has, dropped; one with its own email address only
+	   loses the user */
+	public function usermanDelUser($id, $display, $data = null)
+	{
+		$um = $this->module('Userman');
+		if ($um === null)
+			return;
+		$name = is_array($data) && isset($data['username']) ? (string)$data['username'] : '';
+		$names = [];
+		foreach ((array)$um->getAllUsers() as $u) {
+			$u = (array)$u;
+			if (isset($u['username']) && (string)$u['username'] !== $name)
+				$names[] = (string)$u['username'];
+		}
+		$changed = false;
+		foreach ($this->getRecipients() as $rid => $r) {
+			if ($r['user'] === '' || in_array($r['user'], $names, true))
+				continue;
+			if ($r['userman'] || $r['email'] === '') {
+				$this->deleteRecipient($rid);
+			} else {
+				$r['user'] = '';
+				$this->saveRecipient($r);
+			}
+			$changed = true;
+		}
+		if ($changed && function_exists('needreload'))
+			needreload();
+	}
+
+	/* Bulk Handler's getHeaders hook: our columns of type */
+	public function bulkhandlerGetHeaders($type)
+	{
+		return Bulk::headers($type);
+	}
+
+	/* Bulk Handler's export hook: our columns of each row of type
+	   (dids: by <DID>/<caller ID>; users and groups: by their id) */
+	public function bulkhandlerExport($type)
+	{
+		$out = [];
+		if ($type === 'dids') {
+			$core = $this->module('Core');
+			if ($core === null || !method_exists($core, 'getAllDIDs'))
+				return null;
+			$faxes = $this->getDidFaxes();
+			foreach ((array)$core->getAllDIDs() as $d) {
+				$d = (array)$d;
+				$k = sprintf('%s/%s', isset($d['extension']) ? $d['extension'] : '',
+					     isset($d['cidnum']) ? $d['cidnum'] : '');
+				$key = Config::didKey(isset($d['extension']) ? $d['extension'] : '',
+						      isset($d['cidnum']) ? $d['cidnum'] : '');
+				$out[$k] = Bulk::didRow($key !== null && isset($faxes[$key]) ?
+							$faxes[$key] : null);
+			}
+			return $out;
+		}
+		$um = $this->module('Userman');
+		if ($um === null)
+			return null;
+		if ($type === 'usermanusers') {
+			foreach ((array)$um->getAllUsers() as $u) {
+				$u = (array)$u;
+				if (isset($u['id']))
+					$out[$u['id']] = Bulk::userRow(
+						$this->usermanSetting($u['id'], 'fax_recipient', false, true),
+						$this->usermanSetting($u['id'], 'fax_attach', false, true));
+			}
+			return $out;
+		}
+		if ($type === 'usermangroups' && method_exists($um, 'getAllGroups')) {
+			foreach ((array)$um->getAllGroups() as $g) {
+				$g = (array)$g;
+				if (isset($g['id']))
+					$out[$g['id']] = Bulk::userRow(
+						$this->usermanSetting($g['id'], 'fax_recipient', true),
+						$this->usermanSetting($g['id'], 'fax_attach', true), true);
+			}
+			return $out;
+		}
+		return null;
+	}
+
+	/* Bulk Handler's import hook: our columns of the rows of type kept
+	   (a row without them: left alone; a bad one: logged, left alone) */
+	public function bulkhandlerImport($type, $rawData, $replaceExisting = false)
+	{
+		$changed = false;
+		if ($type === 'dids') {
+			foreach ((array)$rawData as $row) {
+				$r = Bulk::didImport((array)$row, $why);
+				if ($r === null) {
+					if ($why !== null)
+						error_log('dmodem: bulk import of an inbound route: ' . $why);
+					continue;
+				}
+				$this->saveDidFax($r[0], $r[1]);
+				$changed = true;
+			}
+		} elseif ($type === 'usermanusers' || $type === 'usermangroups') {
+			$um = $this->module('Userman');
+			$group = $type === 'usermangroups';
+			$find = $group ? 'getGroupByUsername' : 'getUserByUsername';
+			$set = $group ? 'setModuleSettingByGID' : 'setModuleSettingByID';
+			if ($um === null || !method_exists($um, $find) || !method_exists($um, $set))
+				return;
+			foreach ((array)$rawData as $row) {
+				$row = (array)$row;
+				$v = Bulk::userImport($row, $group);
+				$name = $group ? (isset($row['groupname']) ? $row['groupname'] : '') :
+					(isset($row['username']) ? $row['username'] : '');
+				if ($v === null || $name === '')
+					continue;
+				$who = (array)$um->$find($name);
+				if (!isset($who['id']))
+					continue;
+				$um->$set($who['id'], 'dmodem', 'fax_recipient', $v[0]);
+				$um->$set($who['id'], 'dmodem', 'fax_attach', $v[1]);
+				$changed = true;
+			}
+			if ($changed)
+				$this->syncUsermanRecipients();
+			return;
+		}
+		if ($changed)
+			$this->reload();
+	}
+
+	/* the feature code that sends a call to the fax destination: its
+	   featurecode object, null if this FreePBX has none */
+	private static function faxFeatureCode()
+	{
+		return class_exists('featurecode') ? new \featurecode('dmodem', 'receivefax') : null;
+	}
+
 	/* the HTTP headers h (a list of lines) and the status code sent,
 	   when no output went before them (none from the command line) */
 	private static function headers(array $h, $code)
@@ -1596,6 +1925,17 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 				foreach ($steps as $st)
 					$ext->add($name, $exten, '',
 						  new \ext_dmodem_app($st[0], $st[1]));
+		/* the feature code, from the extensions (from-internal) */
+		$fc = self::faxFeatureCode();
+		$code = $fc !== null ? (string)$fc->getCodeActive() : '';
+		$fcx = Dialplan::featureCode($this->getSettings(), $code);
+		if ($fcx) {
+			foreach ($fcx as $exten => $steps)
+				foreach ($steps as $st)
+					$ext->add(Dialplan::FC_CONTEXT, $exten, '',
+						  new \ext_dmodem_app($st[0], $st[1]));
+			$ext->addInclude('from-internal-additional', Dialplan::FC_CONTEXT);
+		}
 		/* the fax detection of the inbound routes, in Core's routes
 		   (its hook runs first, at 480) before their caller ID step */
 		$s = $this->getSettings();
