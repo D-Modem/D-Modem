@@ -21,11 +21,13 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -912,7 +914,11 @@ TEST(Clear, X75ResetAfterN2)
 /* X.75 2.4.5.8: the answerer's DTE does not read, so its receiver gets
    busy (RNR); an I frame that comes then is dropped; once the DTE
    reads again, the busy condition ends with a REJ (03h, 09h with
-   N(R)), not an RR */
+   N(R)), not an RR.
+
+   The wait for the REJ includes time by the clock: under Wine, 2
+   seconds of the channel alone were sometimes not sufficient, and the
+   test failed */
 TEST(Clear, X75BusyEndsWithRej)
 {
 	debug();
@@ -964,7 +970,7 @@ TEST(Clear, X75BusyEndsWithRej)
 	run_peer(l, peer, a, 1, [](const auto &) { return false; }, false);
 	const size_t before = peer.rx.frames.size();
 	bool rej = false, rr = false;
-	run_peer(l, peer, a, 2, [&](const auto &fs) {
+	auto ended = [&](const auto &fs) {
 		for (size_t i = before; i < fs.size(); i++) {
 			if (fs[i].size() == 2 && fs[i][0] == 0x03 &&
 			    (fs[i][1] & 0x1f) == 0x09)
@@ -974,7 +980,18 @@ TEST(Clear, X75BusyEndsWithRej)
 				rr = true;
 		}
 		return rej || rr;
-	});
+	};
+	/* (the DTE reads again: 20 ms of the channel at a time, with 10 ms
+	   by the clock between, for 5 seconds of the channel at most.  The
+	   modem can write to its DTE socket again only when the system
+	   lets it, and that takes time by the clock: under Wine, more than
+	   the channel's steps take) */
+	for (int k = 0; k < 250 && !rej && !rr; k++) {
+		run_peer(l, peer, a, 0.02, ended);
+		if (!rej && !rr)
+			std::this_thread::sleep_for(
+				std::chrono::milliseconds(10));
+	}
 	EXPECT_TRUE(rej);
 	EXPECT_FALSE(rr);
 }

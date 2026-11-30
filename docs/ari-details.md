@@ -351,8 +351,14 @@ the audio.
   T.38 with their own re-INVITE (as the `ReceiveFAX` of Asterisk does).
   They wait for the answer for a maximum of 6 seconds, measured by the
   clock or by the audio of the line (the first of the two), with silence
-  on the line. If T.38 is refused or nothing answers, the fax continues
-  on the audio.
+  on the line. They do not send the silence faster than the clock. If
+  T.38 is refused before the first page, they ask one more time. If T.38
+  is refused again or nothing answers, the fax continues on the audio.
+- **The second request** is necessary when the other leg is not in its
+  bridge yet. Then Asterisk keeps the request for the channel of that
+  leg, and refuses it after 5 seconds. Between two calls of dmodem-ari
+  on one Asterisk, this occurs when the receiver starts before the
+  sender.
 - **`sendfax`** accepts T.38 when the other end asks for it (as `SendFAX`
   does while it sends CNG), at any time before its first page. After a
   page has gone on the audio, it stays on the audio.
