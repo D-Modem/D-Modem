@@ -154,7 +154,10 @@ def page_cmake():
         for m in re.finditer(r"\boption\(\s*(DMODEM_\w+)\s+\"((?:[^\"\\]|\\.)*)\"\s*([^)]*)\)", src):
             default = m.group(3).strip()
             if default.startswith("${"):
-                default = "ON, but OFF on Windows" if "pbx" in default else default
+                if "pbx" in default:
+                    default = "ON, but OFF on Windows"
+                elif "usb" in default:
+                    default = "ON, but OFF before Mac OS X 10.4"
             opts.append((m.group(1), default or "OFF", m.group(2), rel))
         for m in re.finditer(r"\bset\(\s*(DMODEM_\w+)\s+(\S+)\s+CACHE\s+(\w+)\s*\n?\s*\"((?:[^\"\\]|\\.)*)\"", src):
             default = m.group(2).strip('"')
