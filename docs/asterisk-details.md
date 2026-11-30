@@ -208,11 +208,48 @@ in the `fax` extension answers it.
 | `n` | Do not answer the call (listen on the early media). |
 | `r` | Send the ring tone of the channel's tone zone to the caller while the application listens. |
 | `x` | Do not go to the `fax` extension. The dialplan reads `DMODEMFAXDETECTED` and goes to the fax destination itself. The FreePBX module uses this option on inbound routes. |
+| `b` | Listen in the background. Refer to [Fax detection in the background](#fax-detection-in-the-background). |
+
+Without the option `b`, `DModemFaxDetect` listens only while it runs, as
+an "answer and wait" step at the start of the call. A FreePBX inbound
+route does the same (it answers and waits for the detection time).
+
+#### Fax detection in the background
 
 `FAXOPT(faxdetect)` of Asterisk listens in the background while other
-applications run. `DModemFaxDetect` listens only while it runs, as an
-"answer and wait" step at the start of the call. A FreePBX inbound route
-does the same (it answers and waits for the detection time).
+applications run. The option `b` of `DModemFaxDetect` does the same:
+
+1. The application answers the call (not with the option `n`), sets
+   `DMODEMFAXDETECTED` to `NONE`, and returns immediately. The dialplan
+   continues, for example to an IVR or an announcement.
+2. A frame hook on the channel listens to the caller for `seconds`.
+   With the option `b`, `seconds` 0 is the full call.
+3. When it hears the CNG or a T.38 request, it looks at the context
+   that the call is in at that time. If that context has a `fax`
+   extension, it sets `DMODEMFAXDETECTED` and `DMODEMFAXEXTEN`, stops
+   the playback or the wait, and sends the call to `fax`, priority 1.
+4. If that context has no `fax` extension, the call stays where it is,
+   and the hook continues to listen. A fax machine sends its CNG again
+   each 3.5 seconds, so the call goes to `fax` when it gets to a context
+   that has one.
+
+The options `c` and `t` apply. The options `r` and `x` are not used. A
+second `DModemFaxDetect(...,b)` on the same channel replaces the first.
+Do not put a `fax` extension in a context where a call can be connected
+to a person (for example a context with `Dial()`), because a false
+detection would disconnect that call.
+
+Example (an IVR in custom dialplan):
+
+```
+exten => 5551000,1,DModemFaxDetect(0,b)
+ same => n,Goto(my-ivr,s,1)
+
+[my-ivr]
+exten => s,1,Background(welcome)
+ same => n,WaitExten(10)
+exten => fax,1,DModemReceiveFax(/var/spool/fax/${UNIQUEID}.tif)
+```
 
 Example:
 
@@ -749,7 +786,9 @@ It compares the received data with the sent data. Then it tests the
 fax settings and options (`DMODEMFAXOPT()`, the header line, the lowest
 rate, option `T`), `DModemFaxDetect` (it must hear the CNG of a sender
 that uses V.27ter only, and go to the `fax` extension; with no fax, it
-must set `NONE`), and the CLI commands and AMI.
+must set `NONE`; with the option `b`, it must hear the CNG while the
+call waits in another context, and send the call to the `fax` extension
+of that context), and the CLI commands and AMI.
 
 `test/fax_spandsp.sh` does the same with the fax of Asterisk
 (`res_fax_spandsp`):

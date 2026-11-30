@@ -14,7 +14,8 @@
 // (dial.php, fax2mail.php, sendfax.php); dmodem_test_store() keeps its
 // fax queue and fax log between them.  extensions_dmodem.conf also has an inbound
 // route 5551002 (ext-did-0001, a part of what Core writes) with the
-// module's fax detection.
+// module's fax detection, and route 5551003 that listens during the call
+// and goes to IVR 3 (a stand-in), which has the module's fax extension.
 
 require_once __DIR__ . '/fpbx_env.php';
 require_once __DIR__ . '/../dmodem/lib/Apps.php';
@@ -94,10 +95,24 @@ if (realpath($argv[0]) === __FILE__) {
 		'cidnum' => '', 'dmodem_fax_form' => '1', 'dmodem_fax_detect' => 'yes',
 		'dmodem_fax_listen' => 'both', 'dmodem_fax_wait' => '6', 'dmodem_fax_ring' => 'yes',
 		'gotodmodemfax' => 'dest', 'destdmodemfax' => 'app-dmodem,fax-sales,1']);
+	/* route 5551003: 1 second, then listening during the call, while
+	   the call is in IVR 3 (fpbx_env.php's IVRs) */
+	dmodem_did_post_gen($m, ['action' => 'addIncoming', 'extension' => '5551003',
+		'cidnum' => '', 'dmodem_fax_form' => '1', 'dmodem_fax_detect' => 'yes',
+		'dmodem_fax_listen' => 'both', 'dmodem_fax_wait' => '1', 'dmodem_fax_ring' => '',
+		'dmodem_fax_during' => 'yes',
+		'gotodmodemfax' => 'dest', 'destdmodemfax' => 'app-dmodem,fax-sales,1']);
 	$ext = new extensions();
 	foreach ([['', 'Set', '__FROM_DID=${EXTEN}'], ['did-cid-hook', 'NoOp', 'CallerID Entry Point'],
 		  ['dest-ext', 'Goto', 'app-dmodem,bbs,1']] as $st)
 		$ext->add('ext-did-0001', '5551002', $st[0], new ext_dmodem_app($st[1], $st[2]));
+	foreach ([['', 'Set', '__FROM_DID=${EXTEN}'], ['did-cid-hook', 'NoOp', 'CallerID Entry Point'],
+		  ['dest-ext', 'Goto', 'ivr-3,s,1']] as $st)
+		$ext->add('ext-did-0001', '5551003', $st[0], new ext_dmodem_app($st[1], $st[2]));
+	/* IVR 3, a stand-in: it waits for a digit, as the IVR module's
+	   menu does */
+	foreach ([['', 'Answer', ''], ['', 'WaitExten', '30'], ['', 'Hangup', '']] as $st)
+		$ext->add('ivr-3', 's', $st[0], new ext_dmodem_app($st[1], $st[2]));
 	$m->doDialplanHook($ext, 'asterisk', 500);
 	file_put_contents($dir . '/extensions_dmodem.conf', $ext->generateConf());
 	@mkdir($dir . '/fax');

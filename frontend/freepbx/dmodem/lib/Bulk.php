@@ -14,7 +14,8 @@ class Bulk
 {
 	/* the columns of the inbound routes */
 	const DID_COLUMNS = ['dmodem_fax_detect', 'dmodem_fax_listen',
-			     'dmodem_fax_wait', 'dmodem_fax_ring', 'dmodem_fax_dest'];
+			     'dmodem_fax_wait', 'dmodem_fax_ring', 'dmodem_fax_dest',
+			     'dmodem_fax_during'];
 	/* the columns of the users and the groups */
 	const USER_COLUMNS = ['dmodem_fax_recipient', 'dmodem_fax_attach'];
 
@@ -34,6 +35,8 @@ class Bulk
 					'description' => _('Ring tone while listening: yes or no')],
 				'dmodem_fax_dest' => ['identifier' => _('D-Modem Fax Destination'),
 					'description' => _('Where a fax goes (a destination)')],
+				'dmodem_fax_during' => ['identifier' => _('D-Modem Fax During Call'),
+					'description' => _('Listen during the call (IVRs, announcements): yes or no')],
 			];
 		if ($type === 'usermanusers' || $type === 'usermangroups')
 			return [
@@ -58,6 +61,7 @@ class Bulk
 			'dmodem_fax_wait' => (string)$f['wait'],
 			'dmodem_fax_ring' => $f['ring'] ? 'yes' : 'no',
 			'dmodem_fax_dest' => $f['dest'],
+			'dmodem_fax_during' => $f['during'] ? 'yes' : 'no',
 		];
 	}
 
@@ -85,6 +89,7 @@ class Bulk
 			'wait' => $get('dmodem_fax_wait', 4),
 			'ring' => $get('dmodem_fax_ring', 'yes'),
 			'dest' => $get('dmodem_fax_dest', ''),
+			'during' => $get('dmodem_fax_during', 'no'),
 		]);
 		if ($f['detect'] && ($e = Config::validateDidFax($f))) {
 			$why = implode('; ', $e);

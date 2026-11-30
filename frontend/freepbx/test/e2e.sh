@@ -23,6 +23,9 @@
 # destination (app-dmodem,bbs,1).
 # Then the fax log, with a fax through the module's feature code (*329)
 # to its fax destination.
+# Last (app_dmodem only), listening during the call: route 5551003
+# listens for 1 second, then goes to IVR 3 (a stand-in); a fax machine
+# that starts 4 seconds late is heard there, and goes to the recipient.
 # Then the module sends a fax (sendfax.php, as fwconsole dmodem sendfax:
 # Ghostscript, a cover page) through the dial-out context to a fax
 # machine there, and a fax to a number that does not answer.
@@ -56,6 +59,12 @@ exten => 5559998,1,Hangup(17)
 ; a fax machine for the fax-to-email case: it sends FAXDOC
 [fax-e2e-send]
 exten => s,1,DModemSendFax(${FAXDOC})
+ same => n,Hangup()
+; the same, 4 seconds late: the route's own listening (1 second) is
+; over, and the call is in the IVR
+[fax-e2e-late]
+exten => s,1,Wait(4)
+ same => n,DModemSendFax(${FAXDOC})
  same => n,Hangup()
 
 #include extensions_dmodem.conf
@@ -273,6 +282,15 @@ else
 		cat "$run/etc/fax2mail.log" 2>/dev/null || true
 		ls -la "$run/etc/mail2fax" || true
 	fi
+fi
+
+if [ -z "$ARI" ]; then
+	echo "--- listening during the call: a fax that starts in an IVR"
+	$ast -rx "channel originate Local/5551003@ext-did-0001/n extension s@fax-e2e-late" >/dev/null
+	check_mail 3 "the fax heard in the IVR went to the recipient"
+	grep -q "fax-sales@app-dmodem:1\] NoOp(\"Local/5551003@ext-did-0001" "$run/console.log" &&
+	grep -q "in the background, to the fax extension of ivr-3" "$run/console.log" ||
+		{ echo "FAIL: the fax did not go from the IVR to fax-sales"; r=1; }
 fi
 
 $ast -rx "core stop now" >/dev/null 2>&1 || true

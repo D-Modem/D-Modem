@@ -39,6 +39,7 @@
 #include "asterisk/format_cache.h"
 #include "asterisk/transcap.h"
 #include "asterisk/frame.h"
+#include "asterisk/framehook.h"
 #include "asterisk/indications.h"
 #include "asterisk/localtime.h"
 #include "asterisk/linkedlists.h"
@@ -49,6 +50,7 @@
 #include "asterisk/pbx.h"
 #include "asterisk/paths.h"
 #include "asterisk/strings.h"
+#include "asterisk/translate.h"
 #include "asterisk/utils.h"
 
 #include "dmodem_bridge.h"
@@ -1897,7 +1899,13 @@ static const char detect_descrip[] =
 	"  Options: c - the CNG only; t - the T.38 request only; n - do not\n"
 	"answer (early media); r - ringing to the caller while it listens;\n"
 	"x - do not go to the fax extension (the dialplan reads\n"
-	"DMODEMFAXDETECTED).\n";
+	"DMODEMFAXDETECTED); b - listen in the background: the application\n"
+	"returns at once, and the dialplan continues (an IVR, an\n"
+	"announcement).  When a fax is heard, the call goes to the fax\n"
+	"extension of the context that it is in at that time.  A context\n"
+	"without a fax extension: the call stays, and the listening goes on.\n"
+	"With b, seconds 0 is the whole call, and options r and x are not\n"
+	"used.\n";
 
 AST_APP_OPTIONS(detect_app_options, BEGIN_OPTIONS
 	AST_APP_OPTION('c', 1 << 0),
@@ -1905,6 +1913,7 @@ AST_APP_OPTIONS(detect_app_options, BEGIN_OPTIONS
 	AST_APP_OPTION('n', 1 << 2),
 	AST_APP_OPTION('r', 1 << 3),
 	AST_APP_OPTION('x', 1 << 4),
+	AST_APP_OPTION('b', 1 << 5),
 END_OPTIONS);
 
 /* listens on chan (read in fmt, law) for up to ms: "CNG" when the
@@ -1953,6 +1962,161 @@ static const char *fax_listen(struct ast_channel *chan,
 	return what;
 }
 
+/* the state of a background fax detection (DModemFaxDetect option b) */
+struct fax_bg {
+	struct dmodem_faxdetect *cng;   /* the CNG detector, on signed linear */
+	struct ast_trans_pvt *path;     /* to signed linear at 8000 Hz */
+	struct ast_format *from;        /* the format that path is from */
+	struct timeval start;           /* when the listening started */
+	long ms;                        /* how long it listens, 0: always */
+	int no_cng, no_t38;             /* options t and c */
+	int id;                         /* the framehook's id */
+	int done;                       /* the call went to fax: stop */
+};
+
+/* the frees of a background fax detection, when its framehook goes */
+static void fax_bg_destroy(void *data)
+{
+	struct fax_bg *b = data;
+
+	dmodem_faxdetect_destroy(b->cng);
+	if (b->path)
+		ast_translator_free_path(b->path);
+	ao2_cleanup(b->from);
+	ast_free(b);
+}
+
+/* 1 when the voice frame f of the caller has the fax calling tone in
+   it (b's detector, f made signed linear at 8000 Hz first) */
+static int fax_bg_cng(struct fax_bg *b, struct ast_frame *f)
+{
+	struct ast_format *fmt = f->subclass.format;
+	struct ast_frame *lin = f;
+	int heard = 0;
+
+	if (ast_format_cmp(fmt, ast_format_slin) != AST_FORMAT_CMP_EQUAL) {
+		if (!b->from ||
+		    ast_format_cmp(fmt, b->from) != AST_FORMAT_CMP_EQUAL) {
+			if (b->path)
+				ast_translator_free_path(b->path);
+			ao2_replace(b->from, fmt);
+			b->path = ast_translator_build_path(ast_format_slin,
+							    fmt);
+		}
+		if (!b->path || !(lin = ast_translate(b->path, f, 0)))
+			return 0;
+	}
+	if (lin->samples > 0 &&
+	    lin->datalen >= lin->samples * (int)sizeof(int16_t))
+		heard = dmodem_faxdetect_process(b->cng, lin->data.ptr,
+						 lin->samples);
+	if (lin != f)
+		ast_frfree(lin);
+	return heard;
+}
+
+/* the framehook of a background fax detection: it reads what the
+   caller sends; a fax heard, the call goes to the fax extension of its
+   context (the channel is locked here) */
+static struct ast_frame *fax_bg_event(struct ast_channel *chan,
+				      struct ast_frame *f,
+				      enum ast_framehook_event event,
+				      void *data)
+{
+	struct fax_bg *b = data;
+	const struct ast_control_t38_parameters *tp;
+	const char *what = NULL;
+	const char *ctx;
+
+	if (event != AST_FRAMEHOOK_EVENT_READ || !f || b->done)
+		return f;
+	if (b->ms > 0 && ast_tvdiff_ms(ast_tvnow(), b->start) > b->ms) {
+		b->done = 1;
+		ast_verb(3, "%s: DModem fax detect: the background listening "
+			 "ended, no fax\n", ast_channel_name(chan));
+		ast_framehook_detach(chan, b->id);
+		return f;
+	}
+	if (f->frametype == AST_FRAME_VOICE && !b->no_cng && fax_bg_cng(b, f))
+		what = "CNG";
+	else if ((tp = t38_frame(f)) && !b->no_t38 &&
+		 tp->request_response == AST_T38_REQUEST_NEGOTIATE)
+		what = "T38";
+	if (!what)
+		return f;
+	ctx = ast_channel_context(chan);
+	if (!strcmp(ast_channel_exten(chan), "fax") ||
+	    !ast_exists_extension(chan, ctx, "fax", 1,
+		S_COR(ast_channel_caller(chan)->id.number.valid,
+		      ast_channel_caller(chan)->id.number.str, NULL))) {
+		/* not here: the detector starts again, the CNG repeats */
+		ast_verb(3, "%s: DModem fax detect: %s in the background, no "
+			 "fax extension in %s, listening on\n",
+			 ast_channel_name(chan), what, ctx);
+		dmodem_faxdetect_destroy(b->cng);
+		b->cng = dmodem_faxdetect_create(DMODEM_LAW_ULAW);
+		if (!b->cng) {
+			b->done = 1;
+			ast_framehook_detach(chan, b->id);
+		}
+		return f;
+	}
+	b->done = 1;
+	ast_verb(3, "%s: DModem fax detect: %s in the background, to the fax "
+		 "extension of %s\n", ast_channel_name(chan), what, ctx);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXDETECTED", what);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXEXTEN",
+				  ast_channel_exten(chan));
+	ast_framehook_detach(chan, b->id);
+	if (ast_async_goto(chan, ctx, "fax", 1))
+		ast_log(LOG_WARNING, "%s: cannot go to %s,fax,1\n",
+			ast_channel_name(chan), ctx);
+	return f;
+}
+
+/* DModemFaxDetect(seconds,b): the background detection on chan (it
+   replaces one that is on); 0 on success */
+static int fax_bg_start(struct ast_channel *chan, long ms, int no_cng,
+			int no_t38)
+{
+	struct ast_framehook_interface hook = {
+		.version = AST_FRAMEHOOK_INTERFACE_VERSION,
+		.event_cb = fax_bg_event,
+		.destroy_cb = fax_bg_destroy,
+		.disable_inheritance = 1,
+	};
+	struct fax_bg *b = ast_calloc(1, sizeof(*b));
+	const char *old;
+	char id[16];
+
+	if (!b)
+		return -1;
+	b->cng = dmodem_faxdetect_create(DMODEM_LAW_ULAW);
+	if (!b->cng) {
+		ast_free(b);
+		return -1;
+	}
+	b->start = ast_tvnow();
+	b->ms = ms;
+	b->no_cng = no_cng;
+	b->no_t38 = no_t38;
+	hook.data = b;
+	ast_channel_lock(chan);
+	old = pbx_builtin_getvar_helper(chan, "DMODEMFAXBGID");
+	if (!ast_strlen_zero(old))
+		ast_framehook_detach(chan, atoi(old));
+	b->id = ast_framehook_attach(chan, &hook);
+	if (b->id < 0) {
+		ast_channel_unlock(chan);
+		fax_bg_destroy(b);
+		return -1;
+	}
+	snprintf(id, sizeof(id), "%d", b->id);
+	pbx_builtin_setvar_helper(chan, "DMODEMFAXBGID", id);
+	ast_channel_unlock(chan);
+	return 0;
+}
+
 /* DModemFaxDetect(): a fax machine heard, the call to the fax
    extension; or NONE, the dialplan on */
 static int detect_exec(struct ast_channel *chan, const char *data)
@@ -1969,7 +2133,7 @@ static int detect_exec(struct ast_channel *chan, const char *data)
 
 	AST_STANDARD_APP_ARGS(args, parse);
 	if (!ast_strlen_zero(args.seconds) &&
-	    (sscanf(args.seconds, "%lf", &secs) != 1 || secs <= 0)) {
+	    (sscanf(args.seconds, "%lf", &secs) != 1 || secs < 0)) {
 		ast_log(LOG_WARNING, "%s: bad time '%s'\n", app_detect,
 			args.seconds);
 		secs = 4;
@@ -1986,9 +2150,24 @@ static int detect_exec(struct ast_channel *chan, const char *data)
 			app_detect);
 		return 0;
 	}
+	if (secs == 0 && !ast_test_flag(&opts, 1 << 5))
+		secs = 4;
 	if (!ast_test_flag(&opts, 1 << 2) &&
 	    ast_channel_state(chan) != AST_STATE_UP && ast_answer(chan))
 		return -1;
+	if (ast_test_flag(&opts, 1 << 5)) {
+		pbx_builtin_setvar_helper(chan, "DMODEMFAXDETECTED", "NONE");
+		if (fax_bg_start(chan, (long)(secs * 1000),
+				 ast_test_flag(&opts, 1 << 1),
+				 ast_test_flag(&opts, 1 << 0))) {
+			ast_log(LOG_WARNING, "%s: no background detection\n",
+				ast_channel_name(chan));
+			return 0;
+		}
+		ast_verb(3, "%s: DModem fax detect: listening in the "
+			 "background\n", ast_channel_name(chan));
+		return 0;
+	}
 	law = channel_law(chan);
 	fmt = law == DMODEM_LAW_ALAW ? ast_format_alaw : ast_format_ulaw;
 	old_fmt = ao2_bump(ast_channel_readformat(chan));

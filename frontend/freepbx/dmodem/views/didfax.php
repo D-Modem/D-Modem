@@ -62,6 +62,12 @@ $dest = function_exists('drawselects') ?
 	     _('A person who calls hears the ring tone, not silence, while D-Modem listens.'));
 	$row('dmodem_fax_dest', _('Fax destination'), $dest,
 	     _('Where a fax goes: for example a D-Modem fax recipient (fax to email), or "D-Modem: receive a fax".'));
+	$row('dmodem_fax_during', _('Listen during the call'),
+	     '<input type="checkbox" id="dmodem_fax_during" name="dmodem_fax_during" value="yes"' .
+	     ($f['during'] ? ' checked' : '') . '>',
+	     $settings['engine'] === 'ari' ?
+	     _('Not with the dmodem-ari engine: ARI cannot move a call that is in an IVR. Use a longer time.') :
+	     _('After the time, D-Modem keeps listening while the call is in an IVR or an announcement. A fax heard there goes to the fax destination.'));
 	?>
 </div>
 <script>

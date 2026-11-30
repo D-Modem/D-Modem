@@ -202,6 +202,15 @@ the modem profiles receive (default `/var/spool/asterisk/fax`).
   on T.38 with Asterisk, and the fax application asks for T.38 again on
   its own leg. Option `r` plays `tone:ring` on the channel.
 
+  The option `b` (listen in the background) is not available. ARI can
+  only control a channel that is in `Stasis()`. When the call leaves
+  `Stasis()` (for example to an IVR), dmodem-ari cannot hear the call or
+  move it to the `fax` extension. With the option `b`, dmodem-ari writes
+  a warning and the dialplan continues at the next priority. Use a
+  longer `<seconds>` before the IVR in its place. The FreePBX module
+  does not write the background step for dmodem-ari (refer to
+  [freepbx-details.md](freepbx-details.md#inbound-routes-fax-detection)).
+
 - **`Stasis(dmodem,faxgateway,<dialstring>[,<seconds>[,<options>]])`**
   calls the dial string and is a T.38 gateway between the caller and
   the called leg, as `DModemFaxGateway` does (refer to

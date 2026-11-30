@@ -5,8 +5,8 @@
 // fpbx_env.php - what the module uses of FreePBX, for the tests: the
 // kvstore (DB_Helper's rules: false deletes, scalars come back as
 // strings, arrays as JSON), BMO, the manager (canned CLI output),
-// WriteConfig, needreload(), the destination usage, and the dialplan's
-// extensions class.  With FREEPBX_FRAMEWORK=<a checkout of FreePBX's
+// WriteConfig, needreload(), the destination usage, the IVRs and the
+// announcements, and the dialplan's extensions class.  With FREEPBX_FRAMEWORK=<a checkout of FreePBX's
 // framework> its own extensions.class.php is used instead of ours.
 
 error_reporting(E_ALL);
@@ -374,6 +374,18 @@ function drawselects($goto, $i, $show_custom = false, $table = true)
 }
 
 $GLOBALS['dest_usage'] = [];
+/* the IVR module's IVRs (ids 3 and 7) */
+function ivr_get_details($id = '')
+{
+	return [['id' => 3, 'name' => 'Main'], ['id' => 7, 'name' => 'Night']];
+}
+
+/* the Announcements module's announcements (id 2) */
+function announcement_list()
+{
+	return [['announcement_id' => 2, 'description' => 'Closed']];
+}
+
 /* what uses the destinations dest (a list, as FreePBX's Destinations
    takes them; true: all): module => uses, as the test says */
 function framework_check_destination_usage($dest = true, $module_hash = false)

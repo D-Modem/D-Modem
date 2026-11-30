@@ -434,8 +434,9 @@ class Config
 
 	/* the fax detection of an inbound route (its DID and caller ID
 	   number): on or off, what it listens for (both, cng or t38), how
-	   long (seconds), ring tone to the caller while it listens, and
-	   where a fax goes (a destination) */
+	   long (seconds), ring tone to the caller while it listens, where a
+	   fax goes (a destination), and listening during the rest of the
+	   call (in IVRs and announcements; app_dmodem only) */
 	public static function defaultDidFax()
 	{
 		return [
@@ -444,6 +445,7 @@ class Config
 			'wait' => 4,
 			'ring' => true,
 			'dest' => '',
+			'during' => false,
 		];
 	}
 

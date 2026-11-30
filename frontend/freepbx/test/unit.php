@@ -978,7 +978,7 @@ $route = ['action' => 'addIncoming', 'extension' => '5551001', 'cidnum' => '',
 $GLOBALS['needreload'] = 0;
 dmodem_did_post($m, $route);
 same($m->getDidFax('5551001/'), ['detect' => true, 'listen' => 'both', 'wait' => 6, 'ring' => true,
-				'dest' => 'app-dmodem,fax-sales,1'], 'a route\'s fax detection kept');
+				'dest' => 'app-dmodem,fax-sales,1', 'during' => false], 'a route\'s fax detection kept');
 ok($GLOBALS['needreload'] > 0, 'a route\'s fax detection asks for Apply Config');
 dmodem_did_post($m, array_merge($route, ['dmodem_fax_wait' => '99']));
 same($m->getDidFax('5551001/')['wait'], 6, 'a bad time: the fax detection stays as it was');
@@ -1014,6 +1014,37 @@ $dp = dmodem_did_dialplan($m, [['ext-did-0002', '5551002']]);
 ok(strpos($dp, "exten => 5551002,n,Stasis(dm,faxdetect,6,xc)\n") !== false,
    'ari: Stasis(<app>,faxdetect,<time>,<options>)');
 $m->saveSettings(array_merge($m->getSettings(), ['engine' => 'app', 'ari_app' => 'dmodem']));
+
+/* listening during the call: the background detection after the
+   route's own, and a fax extension in each IVR and announcement */
+same(FreePBX\modules\Dmodem::listenContexts(), ['ivr-3', 'ivr-7', 'app-announcement-2'],
+     'the IVR and announcement contexts, from their modules');
+dmodem_did_post($m, array_merge($route, ['extension' => '5551002', 'dmodem_fax_listen' => 'cng',
+	'dmodem_fax_ring' => '', 'dmodem_fax_during' => 'yes']));
+same($m->getDidFax('5551002/')['during'], true, 'a route\'s listening during the call kept');
+$dp = dmodem_did_dialplan($m, [['ext-did-0002', '5551002'], ['ext-did-0001', 's/5550100']]);
+ok(strpos($dp, "exten => 5551002,n,GotoIf(\$[\"\${DMODEMFAXDETECTED}\" = \"CNG\" | \"\${DMODEMFAXDETECTED}\" = \"T38\"]?app-dmodem,fax-sales,1)\n" .
+	   "exten => 5551002,n,Set(DMODEMFAXDEST=app-dmodem^fax-sales^1)\n" .
+	   "exten => 5551002,n,DModemFaxDetect(0,bc)\n" .
+	   "exten => 5551002,n(did-cid-hook),") !== false,
+   'during the call: the destination kept, and the background detection (CNG only)');
+ok(strpos($dp, "exten => s/5550100,n,DModemFaxDetect(0,b") === false,
+   'a route without it: no background detection');
+$fx = "exten => fax,1,Goto(\${CUT(DMODEMFAXDEST,^,1)},\${CUT(DMODEMFAXDEST,^,2)},\${CUT(DMODEMFAXDEST,^,3)})\n";
+ok(strpos($dp, "[ivr-3]\ninclude => ivr-3-custom\n" . $fx) !== false &&
+   strpos($dp, "[ivr-7]\ninclude => ivr-7-custom\n" . $fx) !== false &&
+   strpos($dp, "[app-announcement-2]\ninclude => app-announcement-2-custom\n" . $fx) !== false,
+   'a fax extension in each IVR and announcement, to the route\'s fax destination');
+$m->saveSettings(array_merge($m->getSettings(), ['engine' => 'ari', 'ari_app' => 'dm']));
+$dp = dmodem_did_dialplan($m, [['ext-did-0002', '5551002']]);
+ok(strpos($dp, 'DMODEMFAXDEST') === false && strpos($dp, '[ivr-3]') === false,
+   'ari: no listening during the call (ARI cannot move a call in an IVR)');
+$m->saveSettings(array_merge($m->getSettings(), ['engine' => 'app', 'ari_app' => 'dmodem']));
+dmodem_did_post($m, array_merge($route, ['extension' => '5551002', 'dmodem_fax_listen' => 'cng',
+	'dmodem_fax_ring' => '']));
+same($m->getDidFax('5551002/')['during'], false, 'listening during the call off again');
+$dp = dmodem_did_dialplan($m, [['ext-did-0002', '5551002']]);
+ok(strpos($dp, '[ivr-3]') === false, 'no route listens during the call: no fax extensions');
 
 /* the tab on the route's page */
 $_REQUEST = ['display' => 'did', 'view' => 'form', 'extdisplay' => '5551002/'];
@@ -1723,20 +1754,24 @@ $m->saveDidFax('5551002/', Config::normalizeDidFax(['detect' => true, 'listen' =
 	'ring' => false, 'dest' => 'app-dmodem,receivefax,1']));
 $x = $m->bulkhandlerExport('dids');
 same($x['5551002/'], ['dmodem_fax_detect' => 'yes', 'dmodem_fax_listen' => 't38', 'dmodem_fax_wait' => '6',
-	'dmodem_fax_ring' => 'no', 'dmodem_fax_dest' => 'app-dmodem,receivefax,1'], 'Bulk: a route\'s fax detection out');
+	'dmodem_fax_ring' => 'no', 'dmodem_fax_dest' => 'app-dmodem,receivefax,1', 'dmodem_fax_during' => 'no'],
+     'Bulk: a route\'s fax detection out');
 same($x['5551003/123']['dmodem_fax_detect'], '', 'Bulk: a route without it: empty');
 $m->bulkhandlerImport('dids', [
 	['extension' => '5551003', 'cidnum' => '123', 'dmodem_fax_detect' => 'yes',
 	 'dmodem_fax_dest' => 'app-dmodem,receivefax,1'],
+	['extension' => '5551006', 'cidnum' => '', 'dmodem_fax_detect' => 'yes',
+	 'dmodem_fax_dest' => 'app-dmodem,receivefax,1', 'dmodem_fax_during' => 'yes'],
 	['extension' => '5551002', 'cidnum' => '', 'dmodem_fax_detect' => 'no'],
 	['extension' => '5551004', 'cidnum' => '', 'dmodem_fax_detect' => 'yes', 'dmodem_fax_dest' => ''],
 	['extension' => '5551005', 'cidnum' => ''],
 ]);
 same($m->getDidFax('5551003/123'), ['detect' => true, 'listen' => 'both', 'wait' => 4, 'ring' => true,
-	'dest' => 'app-dmodem,receivefax,1'], 'Bulk: a route\'s fax detection in, the defaults for the rest');
+	'dest' => 'app-dmodem,receivefax,1', 'during' => false], 'Bulk: a route\'s fax detection in, the defaults for the rest');
 same($m->getDidFax('5551002/')['detect'], false, 'Bulk: detect no turns it off');
 same($m->getDidFax('5551004/')['detect'], false, 'Bulk: a row without a destination left alone');
-same(array_keys($m->getDidFaxes()), ['5551003/123'], 'Bulk: a row without our columns left alone');
+same($m->getDidFax('5551006/')['during'], true, 'Bulk: listening during the call in');
+same(array_keys($m->getDidFaxes()), ['5551003/123', '5551006/'], 'Bulk: a row without our columns left alone');
 same($m->bulkhandlerExport('usermanusers')[7], ['dmodem_fax_recipient' => 'yes', 'dmodem_fax_attach' => 'tiff'],
      'Bulk: a user\'s settings out');
 same($m->bulkhandlerExport('usermanusers')[9]['dmodem_fax_recipient'], 'no', 'Bulk: a user\'s own no out');
@@ -1771,6 +1806,52 @@ ok(strpos($dp, "[app-dmodem-fc]") !== false && strpos($dp, 'exten => *329,1,') !
    strpos($dp, "include => app-dmodem-fc") !== false, 'feature code: in the dialplan, from from-internal');
 featurecode::$codes['dmodem/receivefax']['custom'] = '*55';
 ok(strpos(dmodem_dialplan($m), 'exten => *55,1,') !== false, 'feature code: the code the admin set');
+
+/* --- the REST API (the API module) --- */
+
+require_once __DIR__ . '/api_env.php';
+require_once __DIR__ . '/../dmodem/Api/Rest/Dmodem.php';
+$app = new FakeSlim();
+(new \FreePBX\modules\Dmodem\Api\Rest\Dmodem())->setupRoutes($app);
+same(array_keys(\FreePBX\modules\Dmodem\Api\Rest\Dmodem::getScopes()),
+     ['read:settings', 'write:settings', 'read:recipients', 'write:recipients'], 'REST: the scopes');
+same(array_map(function ($r) { return $r->scope; }, $app->routes), [
+	'GET /' => 'read:settings', 'POST /' => 'write:settings',
+	'GET /recipients' => 'read:recipients', 'GET /recipients/{id}' => 'read:recipients',
+	'POST /recipients/{id}' => 'write:recipients', 'DELETE /recipients/{id}' => 'write:recipients'],
+     'REST: each route needs its scope');
+$m->saveSettings(array_merge($m->getSettings(), ['ari_password' => 'secret', 'mail2fax_pin' => '1234']));
+$before = $m->getSettings();
+list($code, $got) = api_call($app, 'GET /');
+ok($code === 200 && $got['fax_max_rate'] === $before['fax_max_rate'] && !isset($got['ari_password']) &&
+   !isset($got['mail2fax_pin']) && !isset($got['fax_api_token']), 'REST: the settings, without the secrets');
+list($code, $got) = api_call($app, 'POST /', [], ['fax_max_rate' => 9600, 'ari_password' => '', 'nope' => 1]);
+ok($code === 200 && $got['ok'] && $got['settings']['fax_max_rate'] === 9600, 'REST: a setting changed');
+same([$m->getSettings()['ari_password'], $m->getSettings()['mail2fax_pin'], $m->getSettings()['fax_ecm']],
+     ['secret', '1234', $before['fax_ecm']], 'REST: the others kept, an empty password kept');
+list($code, $got) = api_call($app, 'POST /', [], ['fax_max_rate' => 1234]);
+ok($code === 400 && !$got['ok'] && isset($got['errors']['fax_max_rate']) &&
+   $m->getSettings()['fax_max_rate'] === 9600, 'REST: a bad setting refused, nothing kept');
+api_call($app, 'POST /', [], ['fax_max_rate' => $before['fax_max_rate']]);
+list($code, $got) = api_call($app, 'POST /recipients/{id}', ['id' => 'billing'],
+			     ['name' => 'Billing', 'email' => 'billing@example.com', 'userman' => true]);
+ok($code === 200 && $got['recipient']['email'] === 'billing@example.com' && !$got['recipient']['userman'],
+   'REST: a recipient added (not as a User Manager one)');
+list($code, $got) = api_call($app, 'POST /recipients/{id}', ['id' => 'billing'], ['attach' => 'tiff']);
+same([$code, $got['recipient']['attach'], $got['recipient']['name']], [200, 'tiff', 'Billing'],
+     'REST: a recipient changed, its other fields kept');
+list($code, $got) = api_call($app, 'POST /recipients/{id}', ['id' => 'Bad Id'], ['name' => 'x', 'email' => 'x@example.com']);
+ok($code === 400 && isset($got['errors']['id']), 'REST: a bad id refused');
+list($code, $got) = api_call($app, 'GET /recipients/{id}', ['id' => 'billing']);
+same([$code, $got['name']], [200, 'Billing'], 'REST: one recipient');
+same(api_call($app, 'GET /recipients/{id}', ['id' => 'nope'])[0], 404, 'REST: no such recipient');
+ok(in_array('billing', array_column(api_call($app, 'GET /recipients')[1], 'id'), true), 'REST: the recipients');
+$GLOBALS['dest_usage']['app-dmodem,fax-billing,1'] = ['core' => ['x']];
+same(api_call($app, 'DELETE /recipients/{id}', ['id' => 'billing'])[0], 409, 'REST: a recipient in use not deleted');
+$GLOBALS['dest_usage'] = [];
+same(api_call($app, 'DELETE /recipients/{id}', ['id' => 'billing'])[0], 200, 'REST: a recipient deleted');
+same($m->getRecipient('billing'), null, 'REST: gone');
+$m->saveSettings(array_merge($m->getSettings(), ['ari_password' => '', 'mail2fax_pin' => '']));
 
 /* the job each minute */
 $fj = new FakeJob();

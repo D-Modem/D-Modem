@@ -208,21 +208,43 @@ class Dialplan
 		return ($did === '' ? 's' : $did) . ($cid === '' ? '' : '/' . $cid);
 	}
 
+	/* the variable that holds the fax destination of the call while
+	   the engine listens during the call (its commas as ^) */
+	const DEST_VAR = 'DMODEMFAXDEST';
+
 	/* the steps of the fax detection f of an inbound route (s the
 	   settings): the engine listens (option x: it does not go to a fax
 	   extension), then a fax goes to f's destination; no fax: the route
-	   goes on */
+	   goes on.  With f's "during" (app_dmodem only), the engine then
+	   listens in the background for the rest of the call, and a fax
+	   heard in an IVR or an announcement goes to the destination
+	   (duringFax()) */
 	public static function didFax(array $s, array $f)
 	{
-		$o = 'x' . ($f['ring'] ? 'r' : '') .
-			($f['listen'] === 'cng' ? 'c' : ($f['listen'] === 't38' ? 't' : ''));
-		return [
+		$only = $f['listen'] === 'cng' ? 'c' : ($f['listen'] === 't38' ? 't' : '');
+		$o = 'x' . ($f['ring'] ? 'r' : '') . $only;
+		$st = [
 			$s['engine'] === 'ari' ?
 				['Stasis', $s['ari_app'] . ',faxdetect,' . $f['wait'] . ',' . $o] :
 				['DModemFaxDetect', $f['wait'] . ',' . $o],
 			['GotoIf', '$["${DMODEMFAXDETECTED}" = "CNG" | ' .
 			 '"${DMODEMFAXDETECTED}" = "T38"]?' . $f['dest']],
 		];
+		if (!empty($f['during']) && $s['engine'] !== 'ari') {
+			$st[] = ['Set', self::DEST_VAR . '=' . str_replace(',', '^', $f['dest'])];
+			$st[] = ['DModemFaxDetect', '0,b' . $only];
+		}
+		return $st;
+	}
+
+	/* the steps of the fax extension of an IVR or announcement context:
+	   the call (that the background detection sent there) to the fax
+	   destination of its inbound route */
+	public static function duringFax()
+	{
+		$v = self::DEST_VAR;
+		return [['Goto', '${CUT(' . $v . ',^,1)},${CUT(' . $v . ',^,2)},' .
+			 '${CUT(' . $v . ',^,3)}']];
 	}
 
 	/* the context as extensions.conf text (name: the context's) */
