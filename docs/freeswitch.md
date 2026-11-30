@@ -89,6 +89,22 @@ call, up to 56000 bit/s to the caller.
 fax machine calls, and it receives the fax. Faxes go over the audio or, on
 SIP calls, over T.38 (fax over the internet).
 
+The module has the same fax features as the
+[Asterisk module](asterisk.md#fax):
+
+- `dmodem_fax_detect` listens for a fax machine at the start of a call,
+  or in the background during an IVR. When it hears one, it sends the
+  call to the extension `fax`.
+- `dmodem_fax_gateway` connects a T.38 call to a fax machine on the
+  audio, for example an analog fax on an ATA.
+- `dmodem fax show stats` and the other `dmodem fax show` commands show
+  the faxes. Events tell the result of each fax.
+- The module also sets the result variables of mod_spandsp, thus
+  dialplans for `txfax` and `rxfax` continue to work.
+
+Some items are different on FreeSWITCH. Refer to
+[the differences](freeswitch-details.md#differences-from-asterisk).
+
 ## Building
 
 You must have an installed FreeSWITCH that `pkg-config` can find:

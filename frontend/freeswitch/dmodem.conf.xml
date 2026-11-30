@@ -6,7 +6,8 @@
 
     <action application="dmodem" data="bbs"/>
 
-  and dmodem_send_fax / dmodem_receive_fax take <settings>.
+  dmodem_send_fax, dmodem_receive_fax, dmodem_fax_detect and
+  dmodem_fax_gateway take <settings>.
 -->
 <configuration name="dmodem.conf" description="DModem software modem">
   <settings>
@@ -36,6 +37,16 @@
     <!-- over T.38 when the channel goes over to it (false: on the audio;
          a call's fax_enable_t38=false, the same for that call) -->
     <!-- <param name="fax-t38" value="true"/> -->
+    <!-- ms to wait for the answer to our T.38 request -->
+    <!-- <param name="fax-t38-timeout" value="6000"/> -->
+    <!-- also set mod_spandsp's result variables (fax_success,
+         fax_result_code and the others) after a fax -->
+    <!-- <param name="fax-res-vars" value="true"/> -->
+    <!-- a call's own fax settings: the channel variables
+         dmodem_faxopt_<item> (ecm, maxrate, minrate, t38timeout,
+         localstationid, headerinfo, modems), and mod_spandsp's fax_ident,
+         fax_header, fax_use_ecm and fax_disable_v17; the fax options in
+         dmodem_fax_options (d, F, z, T, s) -->
   </settings>
 
   <profiles>

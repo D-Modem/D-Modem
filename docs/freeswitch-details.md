@@ -9,13 +9,16 @@ connects the modem to a server or program (`frontend/pbx/dmodem_bridge.c`).
 
 ## Overview
 
-The module adds three applications:
+The module adds five applications and one API command:
 
 | application | what it does |
 |---|---|
 | `dmodem [profile][,o]` | Answers the call with a software modem. When the modems connect, it gives the data to a server or program. |
 | `dmodem_receive_fax <file> [ident]` | Answers as a fax machine and receives into a TIFF file. |
-| `dmodem_send_fax <file> [ident]` | Sends a TIFF file as a fax on a call made to a fax machine. |
+| `dmodem_send_fax <file>[&file2...] [ident]` | Sends TIFF files as a fax on a call made to a fax machine. |
+| `dmodem_fax_detect [seconds] [options]` | Finds a fax machine that calls, and transfers the call to the extension `fax`. |
+| `dmodem_fax_gateway <dialstring> [timeout] [options]` | Calls a number, and is a T.38 gateway between the two legs. |
+| `dmodem fax show ...` (API) | Shows the faxes that run now, the totals, the settings and the capabilities. |
 
 `dmodem` gives the data to one of three destinations, as the profile in
 `dmodem.conf` tells:
@@ -140,7 +143,13 @@ The module is also a group 3 fax machine:
   asks again for each frame that a line hit damaged. Thus, the page arrives exactly
   as it was sent.
 
-It is an alternative to the `txfax` and `rxfax` of mod_spandsp:
+It is an alternative to mod_spandsp (`txfax`, `rxfax`,
+`spandsp_start_fax_detect` and `t38_gateway`). It has the same fax
+features as the [Asterisk module](asterisk-details.md#fax). The table in
+[Differences from Asterisk](#differences-from-asterisk) gives the
+differences.
+
+You can use it in these ways:
 
 - **`dmodem` receives faxes automatically.** If the CNG tone of the calling
   machine, or its V.8 CM of a fax call, comes before a modem connection,
@@ -151,9 +160,12 @@ It is an alternative to the `txfax` and `rxfax` of mod_spandsp:
   the `fax` param of the profile to `false`. This applies only when the
   module answers, not with the `o` option.
 - **`dmodem_receive_fax <file> [ident]`** answers as a fax machine and
-  receives into the file.
-- **`dmodem_send_fax <file> [ident]`** sends a TIFF file on a call made
-  to a fax machine, for example:
+  receives into the file. If no page comes, it writes no file.
+- **`dmodem_send_fax <file>[&file2...] [ident]`** sends TIFF files on a
+  call made to a fax machine. To send more than one file in one fax, put
+  `&` between the names. The module sends the pages of each file in
+  turn. If one of the files is not there, the module sends no fax. For
+  example:
 
   ```
   originate sofia/gateway/trunk/5551234 &dmodem_send_fax(/var/spool/fax/doc.tif)
@@ -168,40 +180,321 @@ It is an alternative to the `txfax` and `rxfax` of mod_spandsp:
   gs -sDEVICE=tiffg4 -r204x196 -o doc.tif doc.pdf
   ```
 
+- **`dmodem_fax_detect [seconds] [options]`** finds a fax machine on an
+  incoming call before the call goes to a person or to an IVR (refer to
+  [Fax detection](#fax-detection)).
+- **`dmodem_fax_gateway <dialstring> [timeout] [options]`** calls a
+  number and is a T.38 gateway between the two legs (refer to
+  [T.38 gateway](#t38-gateway)).
+
 `ident` is our fax number (the CSI when the module receives, the TSI when it
 sends). All the text after the file name is the ident, with the spaces.
-Without it, the module uses `fax-ident`.
+Without it, the module uses `dmodem_faxopt_localstationid`, then
+`fax_ident`, then the `fax-ident` param.
+
+### Fax detection
+
+`dmodem_fax_detect [seconds] [options]` is the D-Modem equivalent of
+`spandsp_start_fax_detect` of mod_spandsp, and of
+`DModemFaxDetect()` of the Asterisk module. It answers the call, and
+listens for up to `seconds` (default 4, decimals are permitted). It
+listens for these signals:
+
+- the calling tone (CNG, 1100 Hz) of a fax machine;
+- a request for T.38 from the other end (a re-INVITE).
+
+When it hears one, it does these steps:
+
+1. It sets `dmodem_fax_detected` to `CNG` or `T38`.
+2. It sets `dmodem_fax_exten` to the destination number of the call.
+3. It sends the event `dmodem::faxdetect` (refer to
+   [Fax API and events](#fax-api-and-events)).
+4. It transfers the call to the extension `fax` in the same dialplan and
+   context (as `transfer fax XML <context>` does). With the option `x`,
+   the dialplan continues at the next action.
+
+When it hears no fax machine, it sets `dmodem_fax_detected` to `NONE`,
+and the dialplan continues at the next action.
+
+The application does not answer the T.38 request. The fax application
+in the extension `fax` answers it. While the application listens, sofia
+accepts a T.38 offer (the module sets `fax_enable_t38=true` if it is not
+set). Thus, the call must have `fax-t38` enabled and must not have
+`fax_enable_t38=false`.
+
+| option | meaning |
+|---|---|
+| `c` | Listen for the CNG only. |
+| `t` | Listen for the T.38 request only. |
+| `n` | Do not answer the call. Listen on the early media (pre-answer). |
+| `r` | Send a ring tone (440 Hz and 480 Hz, 2 s on and 4 s off) to the caller while the application listens. |
+| `x` | Do not transfer the call. The dialplan reads `dmodem_fax_detected` and goes to the fax destination itself. |
+| `b` | Listen in the background. Refer to [Fax detection in the background](#fax-detection-in-the-background). |
+
+The arguments can have spaces or commas between them, for example
+`dmodem_fax_detect 4 r` or `dmodem_fax_detect 4,r`.
+
+Example:
+
+```xml
+<extension name="main">
+  <condition field="destination_number" expression="^5551000$">
+    <action application="dmodem_fax_detect" data="4 r"/>
+    <action application="bridge" data="user/1000"/>
+  </condition>
+</extension>
+<extension name="fax">
+  <condition field="destination_number" expression="^fax$">
+    <action application="dmodem_receive_fax" data="/var/spool/fax/${uuid}.tif"/>
+  </condition>
+</extension>
+```
+
+#### Fax detection in the background
+
+With the option `b`, the application listens while other applications
+run (for example `playback`, `sleep` or an IVR menu):
+
+1. The application answers the call (not with the option `n`), sets
+   `dmodem_fax_detected` to `NONE`, and stops immediately. The dialplan
+   continues.
+2. A media bug on the channel listens to the caller for `seconds`. With
+   the option `b`, `seconds` 0 is the full call.
+3. When it hears the CNG or a T.38 request, it sets
+   `dmodem_fax_detected` and `dmodem_fax_exten`, and sends the event
+   `dmodem::faxdetect`. Then it transfers the call to the extension
+   `fax` in the dialplan and context that the call has at that time. The
+   transfer occurs when the session reads its events, for example during
+   a `playback` or a `sleep`, or between two applications.
+
+The options `c` and `t` apply. The options `r` and `x` are not used. A
+second `dmodem_fax_detect ... b` on the same channel replaces the first.
+Do not use background detection on a call that can go to a person (for
+example with `bridge`), because a false detection disconnects that
+person.
+
+Example (an IVR):
+
+```xml
+<extension name="ivr">
+  <condition field="destination_number" expression="^5551000$">
+    <action application="dmodem_fax_detect" data="0 b"/>
+    <action application="ivr" data="main_menu"/>
+  </condition>
+</extension>
+```
+
+### T.38 gateway
+
+`dmodem_fax_gateway <dialstring> [timeout] [options]` is the D-Modem
+equivalent of `t38_gateway` of mod_spandsp, and of `DModemFaxGateway()`
+of the Asterisk module. It calls `dialstring` (as `bridge` does) and
+waits up to `timeout` seconds (default 60) for the answer. Then it
+answers the caller and connects the two legs.
+
+The audio goes through until one leg is on T.38. Then the gateway is
+between the two legs (T.38 clause 6):
+
+- It demodulates the fax of the audio leg (CNG, CED, the V.21 frames,
+  the TCF, the pages on V.27ter, V.29 and V.17, with or without ECM) and
+  sends it as T.38 packets on the T.38 leg.
+- It modulates the T.38 packets of the T.38 leg and sends them on the
+  audio leg.
+
+The gateway is not a fax machine. The two fax machines do T.30 between
+them. The gateway changes only the DIS and the DTC: it removes the V.8
+bit (no V.34 through T.38). With `dmodem_faxopt_ecm=no` it also removes
+ECM, and with `dmodem_faxopt_maxrate` the faster modems.
+
+A leg goes on T.38 when its end asks for it, or when the gateway asks
+for it. When the gateway hears a fax on a leg (its CNG or its V.21
+frames), it asks the other leg for T.38. If the other leg refuses or
+cannot have T.38, the gateway asks the leg that it heard. When one leg is
+on T.38, the gateway refuses the T.38 requests of the other leg.
+
+Each leg has a thread that reads it: the caller in the thread of the
+application, the called leg in a new thread. FreeSWITCH transcodes the
+audio of each leg to linear samples at 8000 Hz. DTMF goes through until
+a leg is on T.38.
+
+| option | meaning |
+|---|---|
+| `n` | Do not ask for T.38. Only accept the requests of the legs. |
+| `d` | Write the pages and the rate to the log. |
+
+The application sets these variables on the caller's channel, and sends
+the event `dmodem::faxgwresult` with the same values:
+
+| variable | value |
+|---|---|
+| `dmodem_faxgw_status` | `SUCCESS` (pages went through T.38), `FAILED` (a leg was on T.38, but no page went through), `AUDIO` (no T.38, the audio went through), or the dial status: `BUSY`, `NOANSWER`, `CONGESTION`, `CHANUNAVAIL`. |
+| `dmodem_faxgw_pages` | The pages that the receiver confirmed. |
+| `dmodem_faxgw_rate` | The rate of the last DCS, in bit/s. |
+| `dmodem_faxgw_ecm` | `true` or `false`. |
+| `dmodem_faxgw_t38` | The leg on T.38: `caller`, `called` or `no`. |
+| `dmodem_faxgw_audio_id` | The TSI or CSI of the fax machine on the audio leg. |
+| `dmodem_faxgw_t38_id` | The TSI or CSI of the T.38 end. |
+
+Example: a SIP trunk with T.38, and an analog fax machine on an ATA
+that has no T.38:
+
+```xml
+<extension name="fax-ata">
+  <condition field="destination_number" expression="^5552000$">
+    <action application="dmodem_fax_gateway" data="user/ata-fax 30"/>
+    <action application="hangup"/>
+  </condition>
+</extension>
+```
+
+The module sets `fax_enable_t38=true` on the called leg, because
+sofia refuses a T.38 offer without it.
+
+### Fax options
+
+Put the options of a fax in the channel variable `dmodem_fax_options`
+before `dmodem_send_fax`, `dmodem_receive_fax` or `dmodem`. They are the
+same letters as the options of the Asterisk fax applications:
+
+| option | meaning |
+|---|---|
+| `d` | Write each phase of the fax to the log (level INFO). |
+| `f` | If T.38 fails, use the audio. This is the default. The module accepts the letter for compatibility. |
+| `F` | Use the audio only. Do not ask for T.38, and do not accept a T.38 request. |
+| `z` | `dmodem_send_fax` only: ask for T.38 before the fax starts, as `dmodem_receive_fax` always does. |
+| `T` | Use T.38 only. If the channel cannot use T.38, or the other end refuses it or does not answer, the module sends or receives no fax and sets `dmodem_fax_error` to `T38`. |
+| `s` | Send a `dmodem::faxstatus` event at each phase and each page. |
+
+You cannot use `F` and `T` together. The module also reads two
+variables of mod_spandsp: `fax_verbose=true` is the same as `d`, and
+`fax_enable_t38_request=true` is the same as `z`. Example:
+
+```xml
+<action application="set" data="dmodem_fax_options=dz"/>
+<action application="dmodem_send_fax" data="/var/spool/fax/cover.tif&amp;/var/spool/fax/doc.tif"/>
+```
+
+### The fax settings of a call
+
+Channel variables change the fax params for one call. They replace the
+params of `<settings>` (and of the profile, for `dmodem`). The names
+`dmodem_faxopt_<item>` have the same items as `DMODEMFAXOPT()` of the
+Asterisk module (refer to [asterisk-details.md](asterisk-details.md#dmodemfaxopt)):
+
+| variable | value |
+|---|---|
+| `dmodem_faxopt_ecm` | `yes` or `no`: offer error correction mode. |
+| `dmodem_faxopt_maxrate` | The highest rate: 2400, 4800, 7200, 9600, 12000 or 14400. |
+| `dmodem_faxopt_minrate` | The lowest rate (same values). |
+| `dmodem_faxopt_t38timeout` | The time in ms to wait for the answer to our T.38 request. |
+| `dmodem_faxopt_localstationid` | Our fax number (CSI or TSI), up to 20 characters. |
+| `dmodem_faxopt_modems` | The modems that can send the pages: a list of `v17`, `v27` and `v29`, with commas between them. |
+| `dmodem_faxopt_headerinfo` | The text of the header line on each page that we send, up to 63 characters. |
+
+The module also reads these variables of mod_spandsp. The
+`dmodem_faxopt_*` variables replace them:
+
+| variable | the same as |
+|---|---|
+| `fax_ident` | `dmodem_faxopt_localstationid` |
+| `fax_header` | `dmodem_faxopt_headerinfo` |
+| `fax_use_ecm` | `dmodem_faxopt_ecm` |
+| `fax_disable_v17=true` | no V.17 in `dmodem_faxopt_modems` |
+
+The module writes a value that is not valid to the log, and does not use
+it.
 
 ### Fax variables
 
-The fax applications set these channel variables:
+After a fax, `dmodem`, `dmodem_send_fax` and `dmodem_receive_fax` set
+these channel variables:
 
 | variable | value |
 |---|---|
 | `dmodem_fax_status` | `SUCCESS` or `FAILED` |
-| `dmodem_fax_result` | why (for example `no document` when the file could not be read or written) |
+| `dmodem_fax_result` | the reason as text (for example `no document` when the file could not be read or written) |
+| `dmodem_fax_error` | the reason as a code (refer to the table below) |
 | `dmodem_fax_pages` | the number of pages |
 | `dmodem_fax_rate` | the rate, in bit/s |
+| `dmodem_fax_resolution` | `8040x3850` (standard) or `8040x7700` (fine), in pels for each metre |
 | `dmodem_fax_remote` | the other machine's number |
 | `dmodem_fax_ecm` | `true` when the call used error correction mode, if not `false` |
 | `dmodem_fax_t38` | `true` when the fax went over T.38, if not `false` |
-| `dmodem_fax_file` | the file |
+| `dmodem_fax_session` | the number of the fax session (it increases by one for each fax) |
+| `dmodem_fax_file` | the file (or the files, with `&` between them) |
+
+The codes of `dmodem_fax_error` are the same as the codes of the
+Asterisk module (refer to
+[asterisk-details.md](asterisk-details.md#fax-variables)): `NO_ERROR`,
+`NO_FAX`, `INCOMPATIBLE`, `TRAINING`, `NO_RESPONSE`, `PAGE`, `HANGUP`,
+`DOCUMENT`, `FILE` and `T38`.
+
+The module also sets the result variables of mod_spandsp, for dialplans
+and scripts that were written for `txfax` and `rxfax`. Set the param
+`fax-res-vars` to `false` to stop this.
+
+| variable | value |
+|---|---|
+| `fax_success` | `1` or `0` |
+| `fax_result_code` | the nearest code of spandsp (`T30_ERR_...`): 0 for `NO_ERROR`, 2 for `NO_FAX`, 6 for `TRAINING`, 8 for `INCOMPATIBLE`, 21 for `NO_RESPONSE`, 41 for `DOCUMENT` and `FILE`, 48 for `PAGE`, 49 for `HANGUP`, 13 for the other codes |
+| `fax_result_text` | the same as `dmodem_fax_result` |
+| `fax_document_transferred_pages` | the number of pages |
+| `fax_transfer_rate` | the rate, in bit/s |
+| `fax_ecm_used` | `on` or `off` |
+| `fax_t38_status` | `negotiated` or `off` |
+| `fax_image_resolution` | `204x196` (fine) or `204x98` (standard) |
+| `fax_local_station_id` | our fax number |
+| `fax_remote_station_id` | the other machine's number |
+| `fax_filename` | the file |
 
 ### Fax params
 
-These params go in `<settings>` or in a profile. The fax applications read only
-`<settings>`.
+These params go in `<settings>` or in a profile. `dmodem_send_fax`,
+`dmodem_receive_fax`, `dmodem_fax_detect` and `dmodem_fax_gateway` read
+only `<settings>`.
 
 | param | default | meaning |
 |---|---|---|
 | `fax-dir` | FreeSWITCH's storage directory + `/fax` | Where `dmodem` puts the faxes it receives. |
 | `fax-ident` | empty | Our fax number (CSI and TSI). |
-| `fax-modems` | `v17,v27,v29` | The modems that can send the pages (refer to [asterisk-details.md](asterisk-details.md#dmodemfaxopt)). |
+| `fax-modems` | `v17,v27,v29` | The modems that can send the pages. |
 | `fax-header` | empty | The text of the header line on each page that we send. Empty: no header line (refer to [asterisk-details.md](asterisk-details.md#page-header-line)). |
 | `fax-max-rate` | `14400` | The fastest rate. |
 | `fax-min-rate` | `0` (none) | The lowest rate. The fax stops if the two machines cannot use this rate or a higher rate. |
 | `fax-ecm` | `true` | Offer error correction mode (`false`: do not offer it). |
 | `fax-t38` | `true` | Use T.38 when the channel does (`false`: keep the faxes on the audio). |
+| `fax-t38-timeout` | `6000` | The time in ms to wait for the answer to our T.38 request. |
+| `fax-res-vars` | `true` | Also set the result variables of mod_spandsp (`fax_success` and the other variables). |
+
+### Fax API and events
+
+The API command `dmodem` is the D-Modem equivalent of the `fax show`
+commands of the Asterisk module. Use it in `fs_cli` or through the event
+socket:
+
+| command | what it shows |
+|---|---|
+| `dmodem fax show sessions` | One line for each fax that runs now: the session number, the channel, the direction, T.38, the pages, the rate, the time and the phase. |
+| `dmodem fax show session <id>` | All the details of one fax that runs now. |
+| `dmodem fax show stats` | The totals since the module loaded: the sessions now, the attempts to send and to receive, the completed faxes, the failed faxes and the number of failures for each `dmodem_fax_error` code. |
+| `dmodem fax show settings` | The fax params of `<settings>`. |
+| `dmodem fax show capabilities` | What the fax machine can do. |
+
+The module sends these `CUSTOM` events. Each event has the data of the
+channel (for example `Unique-ID` and `Caller-Caller-ID-Number`):
+
+| subclass | when | headers |
+|---|---|---|
+| `dmodem::txfaxresult` | At the end of each fax that the module sends. | `Fax-Session`, `Fax-Status`, `Fax-Error`, `Fax-Result-Text`, `Fax-Pages`, `Fax-Rate`, `Fax-Resolution`, `Fax-ECM`, `Fax-Transport`, `Fax-Local-Station-ID`, `Fax-Remote-Station-ID`, `Fax-File` |
+| `dmodem::rxfaxresult` | At the end of each fax that the module receives. | The same headers. |
+| `dmodem::faxstatus` | With the option `s`: at each phase and each page. | `Fax-Session`, `Fax-Operation`, `Fax-Phase`, `Fax-Pages`, `Fax-File` |
+| `dmodem::faxdetect` | When `dmodem_fax_detect` stops, or when the background detection hears a fax. | `Fax-Detected` |
+| `dmodem::faxgwresult` | At the end of `dmodem_fax_gateway`. | `Fax-Gateway-Status`, `Fax-Pages`, `Fax-Rate`, `Fax-ECM`, `Fax-T38-Leg`, `Fax-Audio-Station-ID`, `Fax-T38-Station-ID` |
+
+The module sends `dmodem::txfaxresult` or `dmodem::rxfaxresult` also
+when a fax cannot start (for example, the file is not there). Then
+`Fax-Status` is `FAILED`. To get the events in `fs_cli`, use
+`/event plain CUSTOM dmodem::txfaxresult dmodem::rxfaxresult`.
 
 ### T.38
 
@@ -212,8 +505,11 @@ the `txfax` and `rxfax` of mod_spandsp do:
 - `dmodem_receive_fax` asks for T.38 one second after it starts, that is,
   immediately after the answer. (A re-INVITE sent sooner can cross the
   ACK of the call. Then FreeSWITCH gets a 491 and hangs up.) It waits up
-  to 6 s for the answer, with silence on the line. If T.38 is refused or there is
-  no answer, the fax goes on the audio.
+  to `fax-t38-timeout` ms (6 s) for the answer, with silence on the line.
+  If T.38 is refused or there is no answer, the fax goes on the audio
+  (the option `T` stops the fax).
+- `dmodem_send_fax` with the option `z` (or `T`) asks for T.38 in the
+  same method.
 - `dmodem_send_fax` accepts T.38 when the other end asks for it, until
   the first page has gone. After that, the fax stays on the audio. (The
   same rule applies to a receiver.)
@@ -239,6 +535,26 @@ UDPTL of sofia:
   as in mod_spandsp) paces the packets, in 20 ms steps.
 
 At the end of a fax that went over T.38, the log shows `over T.38`.
+
+### Differences from Asterisk
+
+The two modules have the same fax machine, gateway and detector (from
+libdmodem). The PBX interfaces are different:
+
+| feature | Asterisk (`app_dmodem`) | FreeSWITCH (`mod_dmodem`) |
+|---|---|---|
+| Send and receive | `DModemSendFax()`, `DModemReceiveFax()` | `dmodem_send_fax`, `dmodem_receive_fax` |
+| Fax options | the third argument of the application | the channel variable `dmodem_fax_options` (the ident can have spaces, thus the options cannot follow it) |
+| Fax settings of a call | `DMODEMFAXOPT(item)` (a dialplan function that reads and writes) | the channel variables `dmodem_faxopt_<item>`; read the results from the `dmodem_fax_*` variables |
+| Compatible variables | the variables of `res_fax` (`FAXSTATUS`, `FAXPAGES` and the other variables) | the variables of mod_spandsp (`fax_success`, `fax_result_code` and the other variables); the module also reads `fax_ident`, `fax_header`, `fax_use_ecm`, `fax_disable_v17`, `fax_verbose` and `fax_enable_t38_request` |
+| Fax detection | `DModemFaxDetect()`: goes to the `fax` extension only if the context has one. In the background, it continues to listen until the call is in a context with a `fax` extension. | `dmodem_fax_detect`: always transfers to the extension `fax` (FreeSWITCH cannot examine a dialplan before it routes a call). Use the option `x` and your own conditions if the context has no `fax` extension. |
+| Background detection | a frame hook | a media bug; the transfer occurs when the session reads its events |
+| Ring tone (option `r`) | the `ring` tone of the tone zone of the channel | a 440 Hz and 480 Hz tone that the module makes |
+| T.38 gateway | `DModemFaxGateway()`, IFP packets from the UDPTL of Asterisk | `dmodem_fax_gateway`, UDPTL packets with the redundancy of libdmodem |
+| After a T.38 fax | the module asks the channel to go back to audio | the call stays on T.38 (as with mod_spandsp) |
+| Totals and sessions | the CLI `dmodem fax show ...` and the AMI actions `DModemFaxSessions`, `DModemFaxSession`, `DModemFaxStats` | the API command `dmodem fax show ...` (in `fs_cli` and through the event socket) |
+| Events | AMI `DModemSendFax`, `DModemReceiveFax`, `DModemFaxStatus` | `CUSTOM` `dmodem::txfaxresult`, `dmodem::rxfaxresult`, `dmodem::faxstatus`, `dmodem::faxdetect`, `dmodem::faxgwresult` |
+| Web interface | the [FreePBX module](freepbx.md) (fax to email, email to fax, User Manager, UCP) | none. FusionPBX and other FreeSWITCH interfaces have their own fax pages, which use mod_spandsp. |
 
 ## The channel
 
@@ -461,7 +777,7 @@ In `run.sh`, FreeSWITCH calls itself:
 
 ### fax.sh
 
-`fax.sh` sends a two-page fax in six ways, or seven with `T38=yes`. The
+`fax.sh` sends a two-page fax in eight ways, or twelve with `T38=yes`. The
 document is the test document that the `fax_doc` program writes. CMake
 builds this program from `dsp/test/fax_doc.cpp` into
 `build/dsp/test/fax_doc`. The ways are:
@@ -476,8 +792,23 @@ builds this program from `dsp/test/fax_doc.cpp` into
    T.38 request before the modems connect as a calling fax machine. The
    two ends are receivers. Thus, there is no document, and the test
    checks only that.
+8. `txfax` to `dmodem_fax_detect`, which must hear the CNG and transfer
+   the call to the extension `fax` (`dmodem_receive_fax`);
+9. `txfax` to an IVR (a `sleep`) with `dmodem_fax_detect` in the
+   background, which must hear the CNG and transfer the call to `fax`;
+10. with `T38=yes` only: `dmodem_send_fax` with the option `z` to
+    `dmodem_fax_detect` with the option `t`. The detector must hear the
+    T.38 request, and `dmodem_receive_fax` receives over T.38;
+11. with `T38=yes` only: `txfax` on the audio through
+    `dmodem_fax_gateway` to `rxfax` over T.38. The gateway must hear the
+    CNG and ask the called leg for T.38;
+12. with `T38=yes` only: `dmodem_send_fax` through `dmodem_fax_gateway`
+    to `rxfax` on the audio. The gateway must hear the DIS and ask the
+    caller for T.38.
 
-Each time, it compares the received fax with the sent fax.
+Each time, it compares the received fax with the sent fax. In 11 and
+12, the log must also show that the gateway passed the fax. At the end,
+`dmodem fax show stats` must show completed faxes.
 
 - The `rxfax` leg also gets a jitter buffer, for the same reason as
   the module (refer to [The channel](#the-channel)).
@@ -487,6 +818,8 @@ Each time, it compares the received fax with the sent fax.
   for the two machines (the `fax-t38` of the module, and the
   `enable-t38` and `enable-t38-request` of mod_spandsp). Then it makes
   sure that each fax of the module went over T.38, but not the sixth fax.
+  (In 11, the fax machines are both mod_spandsp, and the test examines
+  only the gateway.)
   The other end refuses the request of the module, thus that fax stays
   on the audio.
 - `CASES="2 5"` runs only those cases. `FAX_MAX_RATE=9600` keeps the

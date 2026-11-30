@@ -25,7 +25,7 @@ The module uses `libdmodem` (`frontend/dmodemd/dmodem.h`, and `frontend/dmodemd/
 
 ## FreeSWITCH module
 
-`frontend/freeswitch/` contains `mod_dmodem`. It does the same functions for FreeSWITCH. It has the `dmodem` application and the fax applications `dmodem_send_fax` and `dmodem_receive_fax`. The `dmodem` application connects to a server through TCP or a unix socket, or to a program on a pty. Each profile in `dmodem.conf.xml` sets this. The fax applications operate on the audio or through T.38 (sofia).  Refer to [docs/freeswitch.md](freeswitch.md).
+`frontend/freeswitch/` contains `mod_dmodem`. It does the same functions for FreeSWITCH. It has the `dmodem` application, the fax applications `dmodem_send_fax` and `dmodem_receive_fax`, the fax detector `dmodem_fax_detect`, the T.38 gateway `dmodem_fax_gateway` and the API command `dmodem fax show`. The `dmodem` application connects to a server through TCP or a unix socket, or to a program on a pty. Each profile in `dmodem.conf.xml` sets this. The fax applications operate on the audio or through T.38 (sofia).  Refer to [docs/freeswitch.md](freeswitch.md).
 
 The two modules share `frontend/pbx/dmodem_bridge.c`, which uses the C API of libdmodem. This file contains these items:
 
