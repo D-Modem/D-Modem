@@ -15,6 +15,21 @@
 #      T.38 before the modems connect: dmodem takes the call as a fax
 #      machine's, over T.38 (two receivers: no document, only that is
 #      checked)
+#   8. txfax calls dmodem_fax_detect, which hears the CNG and transfers
+#      the call to the extension fax: dmodem_receive_fax
+#   9. txfax calls an IVR with dmodem_fax_detect in the background: the
+#      CNG heard during the playback, the call to fax
+#  10. (T38=yes only) dmodem_send_fax asks for T.38 at once (option z)
+#      from a call to dmodem_fax_detect (option t): it hears the request,
+#      the call goes to fax, and dmodem_receive_fax receives over T.38
+#  11. (T38=yes only) txfax on the audio calls through
+#      dmodem_fax_gateway to rxfax over T.38: the gateway hears the CNG
+#      and asks the called leg for T.38
+#  12. (T38=yes only) dmodem_send_fax calls through dmodem_fax_gateway
+#      to rxfax on the audio: the gateway hears the DIS and asks the
+#      caller for T.38, dmodem's fax goes over
+# At the end, "dmodem fax show stats" must count the faxes of dmodem's
+# fax applications.
 # The document is the two page test file of dsp/test/fax_doc; each one
 # received must be the one sent.  On the audio, or with T38=yes over
 # T.38 (dmodem's fax-t38 and mod_spandsp's enable-t38 and
@@ -65,7 +80,14 @@ fax() {
 }
 last=0
 r=0
-for c in ${CASES:-1 2 3 4 5 6 7}; do case $c in
+# the gateway's result of the last call: SUCCESS expected
+gateway_ok() {
+	if ! tail -n +$((l + 1)) "$log" | grep -q "dmodem_fax_gateway: SUCCESS"; then
+		echo "FAIL: the gateway did not pass the fax"
+		r=1
+	fi
+}
+for c in ${CASES:-1 2 3 4 5 6 7 8 9 10 11 12}; do case $c in
 1)	echo "== 1: dmodem_send_fax -> dmodem"
 	fax fax-auto "dmodem_send_fax($run/doc.tif +1 555 0100)" auto 2 ;;
 2)	echo "== 2: dmodem_send_fax -> dmodem_receive_fax"
@@ -87,6 +109,39 @@ for c in ${CASES:-1 2 3 4 5 6 7}; do case $c in
 		echo "FAIL: dmodem took no fax over T.38"
 		r=1
 	fi ;;
+8)	echo "== 8: txfax -> dmodem_fax_detect -> fax"
+	l=$(wc -l < "$log")
+	fax detect "txfax($run/doc.tif)" "$run/received.tif" 1
+	tail -n +$((l + 1)) "$log" | grep -q "DETECTED CNG on detect" ||
+		{ echo "FAIL: no CNG detected"; r=1; } ;;
+9)	echo "== 9: txfax -> IVR, dmodem_fax_detect in the background -> fax"
+	l=$(wc -l < "$log")
+	fax detect-bg "txfax($run/doc.tif)" "$run/received.tif" 1
+	tail -n +$((l + 1)) "$log" | grep -q "DETECTED CNG on detect-bg" ||
+		{ echo "FAIL: no CNG detected"; r=1; } ;;
+10)	[ "$T38" = yes ] || continue
+	echo "== 10: dmodem_send_fax (z) -> dmodem_fax_detect (t) -> fax"
+	l=$(wc -l < "$log")
+	fax detect-t38 "dmodem_send_fax($run/doc.tif +1 555 0100)" \
+		"$run/received.tif" 2 "fax_enable_t38=true,dmodem_fax_options=z"
+	tail -n +$((l + 1)) "$log" | grep -q "DETECTED T38 on detect-t38" ||
+		{ echo "FAIL: no T.38 request detected"; r=1; } ;;
+11)	[ "$T38" = yes ] || continue
+	echo "== 11: txfax (audio) -> dmodem_fax_gateway -> rxfax (T.38)"
+	l=$(wc -l < "$log")
+	fax gw-sp-recv "txfax($run/doc.tif)" "$run/spandsp.tif" 0 \
+		fax_enable_t38=false
+	gateway_ok ;;
+12)	[ "$T38" = yes ] || continue
+	echo "== 12: dmodem_send_fax (T.38) -> dmodem_fax_gateway -> rxfax (audio)"
+	l=$(wc -l < "$log")
+	fax gw-sp-recv-audio "dmodem_send_fax($run/doc.tif +1 555 0100)" \
+		"$run/spandsp.tif" 1
+	gateway_ok ;;
 esac; done
+echo "== dmodem fax show stats"
+fs_cli "dmodem fax show stats" | tee "$run/stats.txt"
+grep -q "^Completed faxes: *[1-9]" "$run/stats.txt" ||
+	{ echo "FAIL: no completed faxes in the totals"; r=1; }
 fs_stop
 exit $r

@@ -198,6 +198,58 @@
           <action application="dmodem_receive_fax" data="$${run}/received.tif +1 555 0199"/>
         </condition>
       </extension>
+      <!-- fax.sh 8 to 10: dmodem_fax_detect hears the fax machine (in the
+           application, or in the background while an IVR plays) and
+           transfers the call to the extension fax -->
+      <extension name="detect">
+        <condition field="destination_number" expression="^detect$">
+          <action application="dmodem_fax_detect" data="10"/>
+          <action application="log" data="INFO DETECT no fax: ${dmodem_fax_detected}"/>
+          <action application="hangup"/>
+        </condition>
+      </extension>
+      <extension name="detect-t38">
+        <condition field="destination_number" expression="^detect-t38$">
+          <action application="dmodem_fax_detect" data="10 t"/>
+          <action application="log" data="INFO DETECT no fax: ${dmodem_fax_detected}"/>
+          <action application="hangup"/>
+        </condition>
+      </extension>
+      <extension name="detect-bg">
+        <condition field="destination_number" expression="^detect-bg$">
+          <action application="dmodem_fax_detect" data="0 b"/>
+          <action application="log" data="INFO IVR playing"/>
+          <action application="sleep" data="60000"/>
+          <action application="log" data="INFO DETECT no fax: ${dmodem_fax_detected}"/>
+          <action application="hangup"/>
+        </condition>
+      </extension>
+      <extension name="fax">
+        <condition field="destination_number" expression="^fax$">
+          <action application="log" data="INFO DETECTED ${dmodem_fax_detected} on ${dmodem_fax_exten}"/>
+          <action application="dmodem_receive_fax" data="$${run}/received.tif"/>
+          <action application="log" data="INFO FAXRESULT ${dmodem_fax_status} ${dmodem_fax_error} pages=${dmodem_fax_pages} fax_success=${fax_success} session=${dmodem_fax_session}"/>
+        </condition>
+      </extension>
+      <!-- fax.sh 11 and 12: dmodem_fax_gateway between the caller and
+           rxfax (spandsp), with T.38 (sp-recv) or on the audio
+           (sp-recv-audio) -->
+      <extension name="gateway">
+        <condition field="destination_number" expression="^gw-(.+)$">
+          <action application="dmodem_fax_gateway" data="sofia/modem/$1@127.0.0.1:5080 30 d"/>
+          <action application="log" data="INFO GATEWAY ${dmodem_faxgw_status} pages=${dmodem_faxgw_pages} t38=${dmodem_faxgw_t38}"/>
+          <action application="hangup"/>
+        </condition>
+      </extension>
+      <extension name="sp-recv-audio">
+        <condition field="destination_number" expression="^sp-recv-audio$">
+          <action application="set" data="jitterbuffer_msec=60"/>
+          <action application="set" data="rtp_jitter_buffer_plc=false"/>
+          <action application="set" data="fax_enable_t38=false"/>
+          <action application="answer"/>
+          <action application="rxfax" data="$${run}/spandsp.tif"/>
+        </condition>
+      </extension>
       <!-- fax_spandsp.sh: FreeSWITCH's own fax (mod_spandsp) -->
       <extension name="sp-recv">
         <condition field="destination_number" expression="^sp-recv$">
