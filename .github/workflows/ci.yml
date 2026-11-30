@@ -401,7 +401,9 @@ jobs:
       - name: Imports (98 SE, NT 4.0)
         if: matrix.target == 'win98'
         run: |
-          check=$CLANG_DOS/share/clang-dos/check-imports.py
+          # (share/clang-dos in older packages; found where it is now)
+          check=$(find "$CLANG_DOS/share" -name check-imports.py | head -1)
+          [ -n "$check" ] || { echo "no check-imports.py in $CLANG_DOS"; exit 1; }
           python3 $check build-win/dmodemd/dmodemd.exe
           out=$(python3 $check --nt 4.0 build-win/dmodemd/dmodemd.exe || true)
           echo "$out"
@@ -414,7 +416,9 @@ jobs:
       - name: Imports (95, NT 4.0)
         if: matrix.target == 'win32-picolibc'
         run: |
-          check=$CLANG_DOS/share/clang-dos/check-imports.py
+          # (share/clang-dos in older packages; found where it is now)
+          check=$(find "$CLANG_DOS/share" -name check-imports.py | head -1)
+          [ -n "$check" ] || { echo "no check-imports.py in $CLANG_DOS"; exit 1; }
           python3 $check build-win/dmodemd/dmodemd.exe
           python3 $check --nt 4.0 build-win/dmodemd/dmodemd.exe
           if $CLANG_DOS/bin/llvm-objdump -p build-win/dmodemd/dmodemd.exe |
