@@ -247,6 +247,11 @@ dmodem_gtest(fax_test LABELS quick)
 dmodem_test_exe(t38_test t38_test.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp
 	${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp ${_fax})
 dmodem_gtest(t38_test LABELS quick)
+# the T.38 gateway: our T.30 machine on audio through it to our T.30
+# machine on T.38, each way
+dmodem_test_exe(t38_gateway_test t38_gateway_test.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp
+	${S}/t38_gateway.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp ${S}/t4.cpp ${S}/tiff.cpp ${_fax})
+dmodem_gtest(t38_gateway_test LABELS quick)
 # T.30 Annex F: two T.30 machines on V.34 half-duplex, and with one
 # without it
 dmodem_test_exe(t30_v34_test t30_v34_test.cpp fax_docs.cpp test_util.cpp
@@ -324,7 +329,7 @@ if(SPANDSP_FOUND)
 	# against its (fax_state_t), both ways, with and without error
 	# correction mode, ECM also with line hits
 	dmodem_test_exe(spandsp_test spandsp_test.cpp spandsp_tx.cpp
-		t30_spandsp.cpp t38_spandsp.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp
+		t30_spandsp.cpp t38_spandsp.cpp t38gw_spandsp.cpp ${S}/t38_gateway.cpp fax_docs.cpp fax_stubs.cpp test_util.cpp ${S}/t30.cpp ${S}/jbig.cpp ${S}/jpeg.cpp ${S}/t43.cpp ${S}/t44.cpp ${S}/t434.cpp ${S}/t38.cpp
 		${S}/t4.cpp ${S}/tiff.cpp ${_fax})
 	target_include_directories(spandsp_test PRIVATE ${SPANDSP_INCLUDE_DIRS})
 	target_link_libraries(spandsp_test PRIVATE ${SPANDSP_LDFLAGS})
