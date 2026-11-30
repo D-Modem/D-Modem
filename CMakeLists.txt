@@ -116,8 +116,15 @@ if(WIN32 AND DMODEM_WINNT)
 		set(DMODEM_USB_WIN9X ON)
 	endif()
 endif()
+# (Mac OS X before 10.4: libusb needs the IOKit USB interfaces of 10.4 and
+# later, and the SDK of Mac OS X 10.0 has no IOKit headers)
+set(_dmodem_usb_default ON)
+if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET
+		AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 10.4)
+	set(_dmodem_usb_default OFF)
+endif()
 option(DMODEM_USB "dmodemd's --usb on Windows and macOS (libusb, fetched)"
-	ON)
+	${_dmodem_usb_default})
 option(DMODEM_WERROR "Treat compiler warnings as errors (CI)" OFF)
 
 # the compilers' flags: GCC's and Clang's, or MSVC's (cl.exe, clang-cl).

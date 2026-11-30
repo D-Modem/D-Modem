@@ -1,0 +1,52 @@
+# libre v4.12.0 on Mac OS X 10.0 (cmake/libre.cmake applies it when the
+# deployment target is before 10.1): 10.0 has no SystemConfiguration
+# framework. Thus, libre takes its DNS servers from /etc/resolv.conf only
+# (RE_NO_SYSCONF), not from src/dns/darwin/srv.c.
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index dd254e5..9b4a85c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -590,7 +590,11 @@ if(HAVE_RESOLV)
+   )
+ endif()
+ 
+-if(${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
++if(${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND RE_NO_SYSCONF)
++  list(APPEND SRCS
++    src/net/bsd/brt.c
++  )
++elseif(${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+   list(APPEND SRCS
+     src/dns/darwin/srv.c
+     src/net/bsd/brt.c
+diff --git a/cmake/re-config.cmake b/cmake/re-config.cmake
+index 309c76f..10776b4 100644
+--- a/cmake/re-config.cmake
++++ b/cmake/re-config.cmake
+@@ -267,7 +267,12 @@ if(USE_OPENSSL)
+   list(APPEND RE_LIBS OpenSSL::SSL OpenSSL::Crypto)
+ endif()
+ 
+-if(${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
++# (Mac OS X 10.0: no SystemConfiguration framework)
++if(CMAKE_OSX_DEPLOYMENT_TARGET AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 10.1)
++  set(RE_NO_SYSCONF ON)
++  list(APPEND RE_DEFINITIONS RE_NO_SYSCONF)
++endif()
++if(${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT RE_NO_SYSCONF)
+   list(APPEND RE_LIBS
+     "-framework SystemConfiguration" "-framework CoreFoundation"
+   )
+diff --git a/src/dns/ns.c b/src/dns/ns.c
+index 7edd31e..62c5f77 100644
+--- a/src/dns/ns.c
++++ b/src/dns/ns.c
+@@ -87,7 +87,7 @@ int dns_srv_get(char *domain, size_t dsize, struct sa *srvv, uint32_t *n)
+ 		return 0;
+ #endif
+ 
+-#ifdef DARWIN
++#if defined(DARWIN) && !defined(RE_NO_SYSCONF)
+ 	err = get_darwin_dns(srvv, n);
+ 	if (!err)
+ 		return 0;
