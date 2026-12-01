@@ -298,6 +298,11 @@ if(DMODEM_TESTS)
 			${PROJECT_SOURCE_DIR})
 		set_tests_properties(v44_preset_check PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# the hardware test harness (tools/hwtest), on two fake modems
+		dmodem_add_test(hwtest_harness ${Python3_EXECUTABLE}
+			${PROJECT_SOURCE_DIR}/tools/hwtest/test_hwtest.py)
+		set_tests_properties(hwtest_harness PROPERTIES LABELS quick
+			TIMEOUT 180)
 		# Windows: the programs and drivers load on Windows 7
 		# (DMODEM_WINNT): no imports of Windows 8's or later
 		if(WIN32)

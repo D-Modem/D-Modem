@@ -195,6 +195,7 @@ nav:
   - Development:
     - Building and testing: testing.md
     - Interop against other soft modems: interop.md
+    - Tests against a physical modem: hwtest.md
     - Source layout: layout.md
     - Code review (October 2026): review.md
     - Acknowledgements: acknowledgements.md
