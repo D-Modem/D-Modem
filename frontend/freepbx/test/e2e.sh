@@ -119,7 +119,10 @@ fi
 
 r=0
 echo "--- the call"
+# (the test Asterisk challenges with its default realm, "asterisk",
+# not with the host of the account: SIP_REALM lets dmodemd answer it)
 export SIP_LOGIN=modem:modem@127.0.0.1:5070 SIP_LOG=$run/dmodemd.log
+export SIP_REALM=asterisk
 "$ast_test/sip_call.py" "$build/dmodemd/dmodemd" 5551000 || r=1
 sleep 2
 grep -E "D-Modem profile bbs|DModem\(|Stasis\(|D-Modem bbs:" "$run/console.log" || true

@@ -78,7 +78,10 @@ if [ -n "$ARI" ]; then
 	trap 'kill $pid 2>/dev/null; ari_stop' EXIT
 	ari_start "$run" "$run/etc/dmodem.conf" || exit 1
 fi
+# (the test Asterisk challenges with its default realm, "asterisk",
+# not with the host of the account: SIP_REALM lets dmodemd answer it)
 export SIP_LOGIN=modem:modem@127.0.0.1:5070 SIP_LOG=$run/dmodemd.log
+export SIP_REALM=asterisk
 # INCOMING=1: Asterisk calls D-Modem (dmodemd -L), DModem(term,o) calls
 if [ -n "$INCOMING" ]; then
 	export SIP_IN="$ast -rx 'channel originate PJSIP/modem extension s@modem-call'"
