@@ -26,6 +26,7 @@ namespace {
 struct Addr {
 	struct sockaddr_storage ss = {};
 
+	/* the address s (numeric) at port */
 	Addr(const char *s, u16 port)
 	{
 		struct libre::sa a;
