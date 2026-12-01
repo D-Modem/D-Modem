@@ -49,8 +49,17 @@ restart of the jitter buffer of dmodemd, with no retrain.
 
 ## Limits
 
-- We tested the client only against the server of D-Modem, on a simulated
-  network. We did not try it against the server of a real provider yet.
+- We tested the client against these servers, on a clean simulated G.711
+  line:
+  - The server of D-Modem.
+  - The server of libv90modem (V.92 with PCM upstream, 56000 / 44000
+    bit/s).
+  - The server of BinModem, over SIP (V.92 with PCM upstream, 56000 /
+    24000 bit/s). BinModem selects 24000 bit/s upstream on a G.711 line.
+    When we set it to 44000 or 48000 bit/s, the call connects, but
+    BinModem does not receive the upstream data. Two BinModems have the
+    same result, thus the cause is not in our client.
+- We did not try the client against the server of a real provider yet.
 - The path must be G.711 from end to end, with no transcoding.
 - A slip of one sample in the network, before the SIP line, stops the
   56k data. The client cannot see this slip.

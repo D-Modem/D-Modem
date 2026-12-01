@@ -39,6 +39,8 @@ namespace dsp {
 #define V92A_RING       64      /* symbols kept (a power of 2, past 2
 				   V92A_SPAN + 2) */
 #define V92A_BITS       2800    /* Ja's DIL descriptor, or CPt */
+#define V92A_SU_CUT     3200    /* Hz: the cut of Su's and Su-bar's
+				   pulse */
 
 enum v92a_seg {
 	V92A_SIL,
@@ -76,8 +78,17 @@ struct V92ATx {
 	float lu;               /* LU (8.5.7/V.92) on the line */
 	double T;               /* line samples a symbol */
 	float pulse[2 * V92A_SPAN * V92A_P + 2];
-	/* the symbols out, by symbol, at their times (line samples) */
+	/* Su's and Su-bar's pulse: cut at V92A_SU_CUT, thus without the
+	   4000 Hz part of Su.  Half a symbol from the codec's instants
+	   (after the first Su-bar), that part goes over a reversal as a
+	   long wave of large samples (the sinc's tails, all in one
+	   direction), and a digital modem that looks for the reversal
+	   in 6 samples does not find it */
+	float pulse_su[2 * V92A_SPAN * V92A_P + 2];
+	/* the symbols out, by symbol, at their times (line samples), and
+	   if they have Su's pulse */
 	float a[V92A_RING];
+	unsigned char su_p[V92A_RING];
 	double at[V92A_RING];
 	s32 nsym;               /* symbols made */
 	double tnext;           /* the next one's time */
@@ -157,7 +168,7 @@ private:
 	float symbol();
 	float dbit(s16 bit);
 	float trn();
-	float sym4(s16 sign, s16 mag);
+	float sym4(s16 first, s16 second);
 	float data_symbol();
 	void data_frame();
 	void data_reset();

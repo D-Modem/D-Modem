@@ -859,7 +859,8 @@ When an INFO1d offers PCM upstream (its bit 70, Table 17/V.92: the
 3429 baud low carrier bit), our INFO1a is the INFO1a of Table 18
 (`make_info1a_v92()`). It has a precoder and prefilter of p1 and z2
 with the fewest coefficients (192 in total, 128 each), no MD, UINFO,
-and 6 for the two symbol rates. Then phase 3 follows 9.5.2/V.92.
+and 6 for the two symbol rates. Thus the receiver accepts a CPd with
+up to 128 taps in a section (`V92_PMAX`). Then phase 3 follows 9.5.2/V.92.
 
 ### The PAM transmitter
 
@@ -878,6 +879,8 @@ the network.
   the line).
 - The symbols are made 16 in front of the line, thus the pump waits
   for the last pulse of E1u to go out (`e1u_sent()`).
+- Su and Su-bar use a different pulse: a sinc cut at 3200 Hz
+  (`V92A_SU_CUT`). Refer to [Fixes this needed](#fixes-this-needed).
 
 ### The sequence
 
@@ -921,6 +924,33 @@ automatically:
   of the data frame can be all zeros together with the last bit of the
   CRC (when that is 0). Thus the detector accepts as E1u only a frame
   that starts after the end of the last CPt.
+- **The pulse of Su and Su-bar (issue 265):** Su has a part at
+  4000 Hz. After the first Su-bar, our symbols are half a symbol from
+  the instants of the codec (9.5.2.1.7/V.92). At these points, the
+  4000 Hz part of a sinc pulse that is cut at 4000 Hz goes to zero in
+  a steady Su. But at a reversal, the tails of the pulses do not cancel.
+  The codec then gives a long wave of large samples (up to 6652 for an
+  Su of 3679). The digital modem of libv90modem looks for the reversal
+  in a window of 6 samples, and it did not find our second Su-bar. It
+  found the start of TRN1u as the reversal, 24 symbols late. Thus its
+  training of TRN1u started late, it did not receive CPt, and it did
+  not send Ri. We retrained with V.90 after 5 s ("no Ri"). Now Su and
+  Su-bar use a pulse that is cut at 3200 Hz. This pulse has no 4000 Hz
+  part, and the reversal is clear in 6 samples at all phases. The
+  pulse of the other signals does not change. `v92a_su_test` makes
+  sure that a detector of this type finds the two reversals in time.
+- **The order of the two bits of TRN2u (issue 265):** Table 28 gives
+  the bits as MSB:LSB, but it does not say which bit is first in time.
+  We sent the sign bit (the MSB) first. The HSF, ESS, Intel and
+  Broadcom modems and libv90modem send the magnitude bit (the LSB)
+  first. (Our digital modem finds the order on TRN2u, thus it accepts
+  the two orders.) Thus libv90modem did not receive our SUVu and CPu.
+  Now we send the magnitude bit first.
+- **CPd with 128 taps (issue 265):** our INFO1a gives an Lmax of 128,
+  the smallest value that Table 18 permits. But the receiver kept only
+  64 taps in a section. It refused the CPd of libv90modem (a prefilter
+  of 128 taps), and the log showed "CPd with a bad CRC". Now
+  `V92_PMAX` is 128.
 - **The Sd-bar detector of the PCM receiver:** after a hold, an echo of
   ours over Sd makes its lag-6 correlation decrease slightly before the
   reversal (to 0.49, where a reversal goes to −1.4). Thus the detector
@@ -934,9 +964,10 @@ This follows 9.6.2/V.92, after E1u.
 
 ### What we send
 
-- **TRN2u** on 4 points (Table 28: the sign bit scrambled and
-  differentially encoded, then the magnitude bit, 1/√5 or 3/√5 of LU),
-  from a cleared scrambler. It runs until SUVd is in (or for 12000 T),
+- **TRN2u** on 4 points (Table 28: first the magnitude bit, 1/√5 or
+  3/√5 of LU, then the sign bit, differentially encoded; the two bits
+  scrambled), from a cleared scrambler. SUVu, CPu and E2u use the same
+  order. It runs until SUVd is in (or for 12000 T),
   when TRN2d has shown the noise that the design of CP needs. It ends
   at a 12-symbol boundary.
 - **SUVu** (Table 27, `v92_suvu_build()`), again and again, each the
