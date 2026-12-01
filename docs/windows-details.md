@@ -307,7 +307,7 @@ These versions of Windows do not have WinUSB or UsbDk. Thus, libusb cannot opera
 
 #### How dmodemd.exe runs a USB line
 
-- **libusb:** the configure step downloads the pinned release (1.0.27, LGPL-2.1-or-later) and builds it (`cmake/libusb.cmake`), for MinGW-w64, MSVC and clang-cl. It links into dmodemd.exe, which stays a single file.
+- **libusb:** the configure step downloads the pinned release (1.0.27, LGPL-2.1-or-later) and builds it (`cmake/libusb.cmake`). If the download fails, the configure step tries it again up to four times (`cmake/download.cmake`), for MinGW-w64, MSVC and clang-cl. It links into dmodemd.exe, which stays a single file.
   - `-DDMODEM_USB=OFF` builds without it.
   - `-DDMODEM_LIBUSB_DIR=` uses a libusb source tree that is already there.
 - **Polling:** the libusb of Windows has no file descriptors to wait on (the main loop of Linux waits on its descriptors). Thus, the main loop does the events of libusb a minimum of each 2 ms (`UsbLine::POLL_MS`), together with the socket of the DTE.

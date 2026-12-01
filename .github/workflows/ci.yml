@@ -340,6 +340,7 @@ jobs:
             tests: false
             cmake_args: -DDMODEM_TESTS=OFF
     env:
+      DMODEM_DOWNLOAD_CACHE: ${{ github.workspace }}/dl-cache
       WINEDEBUG: -all
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
@@ -364,6 +365,14 @@ jobs:
         env:
           SOURCES: ${{ steps.clang-dos.outputs.sources }}
         run: echo "hash=$(printf '%s' "$SOURCES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # libusb's tarball (cmake/libusb.cmake, cmake/download.cmake): kept
+      # here, so that a build does not download it from GitHub each time
+      - name: Download cache
+        uses: actions/cache@v5
+        with:
+          path: dl-cache
+          key: downloads-${{ github.job }}-${{ runner.os }}-${{ hashFiles('cmake/libusb.cmake') }}
 
       # libre and Mbed TLS are fetched and built while configuring: keep
       # them
@@ -463,6 +472,8 @@ jobs:
 
   windows-msvc:
     runs-on: windows-2022
+    env:
+      DMODEM_DOWNLOAD_CACHE: ${{ github.workspace }}/dl-cache
     steps:
       # (LF as in the repository: .gitattributes says so, this makes sure)
       - name: Line endings
@@ -485,6 +496,14 @@ jobs:
                   Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
               }
             }
+
+      # libusb's tarball (cmake/libusb.cmake, cmake/download.cmake): kept
+      # here, so that a build does not download it from GitHub each time
+      - name: Download cache
+        uses: actions/cache@v5
+        with:
+          path: dl-cache
+          key: downloads-${{ github.job }}-${{ runner.os }}-${{ hashFiles('cmake/libusb.cmake') }}
 
       - name: libre cache
         uses: actions/cache@v5
@@ -539,6 +558,7 @@ jobs:
     # behind it, for six hours)
     timeout-minutes: 60
     env:
+      DMODEM_DOWNLOAD_CACHE: ${{ github.workspace }}/dl-cache
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
@@ -548,6 +568,14 @@ jobs:
         uses: ./.github/actions/brew
         with:
           packages: ninja ccache
+
+      # libusb's tarball (cmake/libusb.cmake, cmake/download.cmake): kept
+      # here, so that a build does not download it from GitHub each time
+      - name: Download cache
+        uses: actions/cache@v5
+        with:
+          path: dl-cache
+          key: downloads-${{ github.job }}-${{ runner.os }}-${{ hashFiles('cmake/libusb.cmake') }}
 
       - name: libre cache
         uses: actions/cache@v5
