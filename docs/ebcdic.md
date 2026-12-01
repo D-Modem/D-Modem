@@ -144,7 +144,7 @@ The modem identifies ASCII and sends `OK` in ASCII.
 - `core/ebcdic.h`: the code pages and the identification of the
   character set.
 - `core/ebcdic_tables.h`: the tables. `tools/gen-ebcdic-tables.py`
-  writes this file from the code pages of go3270. These code pages come
+  writes this file from the code pages of go-ibmterm. These code pages come
   from the ICU data of the Unicode Consortium.
 - `core/at.cpp`: `Modem::at_process()` identifies the character set of
   each command line. `+DEBC` is in the `kept_params` table.

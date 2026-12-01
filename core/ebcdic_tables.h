@@ -5,7 +5,7 @@
  *    ebcdic_tables.h - IBM's EBCDIC code pages as ISO 8859-1, one octet
  *                      for each octet (ebcdic.h)
  *
- *    Written by tools/gen-ebcdic-tables.py from go3270's code pages,
+ *    Written by tools/gen-ebcdic-tables.py from go-ibmterm's code pages,
  *    which come from the ICU data of the Unicode Consortium (each
  *    table names its .ucm file).  Do not edit.
  *
