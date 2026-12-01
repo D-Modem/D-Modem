@@ -893,6 +893,9 @@ s16 Modem::stop_call()
 		dp_ = nullptr;
 		dp->op->destroy(dp);
 	}
+	/* (the fax engine first: its V.34 pump clears the runtime's PCM
+	   flag when it is freed) */
+	fax_engine_delete();
 	if (dp_runtime_) {
 		dp_runtime_delete(dp_runtime_);
 		dp_runtime_ = nullptr;
@@ -911,7 +914,6 @@ s16 Modem::stop_call()
 		voice_ = nullptr;
 	}
 	voice_unroute();
-	fax_engine_delete();
 	t38_ = false;
 	set_state(IDLE);
 	voice_held_ = hold;
