@@ -32,6 +32,41 @@ class FaxSend
 	   makes into PDF files */
 	const OFFICE = ['doc', 'docx', 'odt', 'rtf', 'txt', 'xls', 'xlsx', 'ods',
 			'ppt', 'pptx', 'odp'];
+	/* the first bytes that an Office file of each kind must have:
+	   OLE2 (the old Word, Excel and PowerPoint files; a .doc can also
+	   be RTF), ZIP (OOXML and OpenDocument), RTF.  Other content (for
+	   example HTML or flat XML with an Office name) is refused, so
+	   that LibreOffice uses only these import filters */
+	const OLE2 = "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
+	const ZIP = "PK\x03\x04";
+	const RTF = '{\\rtf';
+	/* the most seconds that LibreOffice may take for one document, and
+	   Ghostscript for the fax pages of a job */
+	const OFFICE_TIMEOUT = 120;
+	const GS_TIMEOUT = 300;
+	/* the most bytes of a program's output that are kept */
+	const MAX_OUTPUT = 65536;
+	/* the seconds in which fax_rate_limit counts the faxes of a sender */
+	const RATE_WINDOW = 3600;
+	/* LibreOffice's settings for each conversion (the user profile's
+	   registrymodifications.xcu): no macros, no active content (OLE
+	   objects, DDE), no update of linked content (sections, images,
+	   fields and charts in Writer, links in Calc) and no links of
+	   documents from places that are not trusted */
+	const OFFICE_PROFILE = <<<'XCU'
+<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableActiveContent" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
+<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Field" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Chart" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>1</value></prop></item>
+</oor:items>
+
+XCU;
 
 	/* a new job id: letters and digits only (the dialplan filters it
 	   so), not a call's uniqueid */
@@ -93,11 +128,13 @@ class FaxSend
 
 	/* what is wrong with job j, field => message; ndocs: the number of
 	   documents */
-	public static function validateJob(array $j, $ndocs)
+	public static function validateJob(array $j, $ndocs, ?array $s = null)
 	{
 		$e = [];
 		if (!preg_match('/^[0-9*#+]{1,40}$/', $j['number']))
 			$e['number'] = _('The fax number: digits, *, # and +');
+		elseif ($s !== null && ($why = self::dialError($j['number'], $s)) !== '')
+			$e['number'] = $why;
 		if ($ndocs < 1 && !$j['cover'])
 			$e['docs'] = _('A document, or a cover page');
 		if ($ndocs > self::MAX_DOCS)
@@ -114,6 +151,58 @@ class FaxSend
 		elseif ($j['notify'] !== 'never' && !FaxMail::addressOk($j['email']))
 			$e['email'] = _('An email address for the result');
 		return $e;
+	}
+
+	/* pattern p (fax_dial_allow, without delimiters: it has no ~) as
+	   a PCRE pattern */
+	private static function dialRegex($p)
+	{
+		return '~' . (string)$p . '~';
+	}
+
+	/* preg_match() of pattern p (fax_dial_allow) on s: 1, 0, or false
+	   when p is not a good pattern (with no PHP warning: an error
+	   handler of FreePBX can make a warning into an exception) */
+	private static function dialMatch($p, $s)
+	{
+		set_error_handler(function () {
+			return true;
+		});
+		try {
+			return preg_match(self::dialRegex($p), (string)$s);
+		} finally {
+			restore_error_handler();
+		}
+	}
+
+	/* true if p is a good fax_dial_allow: empty, or a regular
+	   expression of 200 characters at most, without ~ and control
+	   characters, that PHP can use */
+	public static function dialPatternOk($p)
+	{
+		$p = (string)$p;
+		if ($p === '')
+			return true;
+		if (strlen($p) > 200 || preg_match('/[\x00-\x1f~]/', $p))
+			return false;
+		return self::dialMatch($p, '') !== false;
+	}
+
+	/* why number n may not be dialled for a fax with settings s (the
+	   allow pattern fax_dial_allow and the block list fax_dial_block),
+	   '' if it may */
+	public static function dialError($n, array $s)
+	{
+		$n = (string)$n;
+		$allow = isset($s['fax_dial_allow']) ? (string)$s['fax_dial_allow'] : '';
+		if ($allow !== '' && self::dialMatch($allow, $n) !== 1)
+			return _('Faxes may not go to this number (Settings: Numbers allowed)');
+		$block = isset($s['fax_dial_block']) ? (string)$s['fax_dial_block'] : '';
+		/* (a number with * or # never matches a list entry of digits:
+		   the digits of n are compared only for a number of digits) */
+		if (preg_match('/^\+?[0-9]+$/', $n) && FaxJunk::listed($n, $block))
+			return _('Faxes may not go to this number (Settings: Numbers blocked)');
+		return '';
 	}
 
 	/* the kind of document bytes b: pdf, tiff, or null for neither */
@@ -142,40 +231,108 @@ class FaxSend
 		return strtolower((string)pathinfo((string)$name, PATHINFO_EXTENSION));
 	}
 
+	/* true if bytes b have the first bytes of an Office file with name
+	   extension ext (OLE2, ZIP or RTF; a text file: no NUL byte and
+	   not markup) */
+	public static function officeContentOk($ext, $b)
+	{
+		$b = (string)$b;
+		switch ($ext) {
+		case 'doc':
+			return strncmp($b, self::OLE2, 8) === 0 || strncmp($b, self::RTF, 5) === 0;
+		case 'xls':
+		case 'ppt':
+			return strncmp($b, self::OLE2, 8) === 0;
+		case 'docx':
+		case 'xlsx':
+		case 'pptx':
+		case 'odt':
+		case 'ods':
+		case 'odp':
+			return strncmp($b, self::ZIP, 4) === 0;
+		case 'rtf':
+			return strncmp($b, self::RTF, 5) === 0;
+		case 'txt':
+			return strpos($b, "\0") === false &&
+				!preg_match('/^(\xef\xbb\xbf)?\s*</', $b);
+		}
+		return false;
+	}
+
 	/* the command (a list: no shell) of LibreOffice soffice that makes
 	   the document file (an absolute path) into a PDF file in outdir,
-	   with its own profile in outdir (no profile of a user) */
+	   with its own new profile in outdir (no profile of a user: the
+	   profile has OFFICE_PROFILE); a text file is read as plain
+	   UTF-8 text */
 	public static function officeCommand($soffice, $file, $outdir)
 	{
-		return [$soffice, '-env:UserInstallation=file://' . $outdir . '/profile',
-			'--headless', '--norestore', '--convert-to', 'pdf',
-			'--outdir', $outdir, $file];
+		$cmd = [$soffice, '-env:UserInstallation=file://' . $outdir . '/profile',
+			'--headless', '--invisible', '--nologo', '--nodefault',
+			'--nolockcheck', '--norestore'];
+		if (self::extension($file) === 'txt')
+			$cmd[] = '--infilter=Text (encoded):UTF8';
+		return array_merge($cmd, ['--convert-to', 'pdf', '--outdir', $outdir, $file]);
+	}
+
+	/* the environment of a converter that runs in folder d: only a
+	   search path, and d as its home and its temporary folder */
+	public static function env($d)
+	{
+		return ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'HOME' => $d,
+			'TMPDIR' => $d, 'LANG' => 'C.UTF-8'];
 	}
 
 	/* the command (a list: no shell) of Ghostscript gs that makes the
 	   PDF files pdfs (absolute paths: none starts with -) into the fax
-	   pages of out on paper */
+	   pages of out on paper: -dSAFER (no file access but these files),
+	   -dNOPAUSE -dBATCH (no prompt), -dNOPROMPT */
 	public static function gsCommand($gs, array $pdfs, $out, $paper)
 	{
-		return array_merge([$gs, '-q', '-dNOPAUSE', '-dBATCH', '-dSAFER',
+		return array_merge([$gs, '-q', '-dNOPAUSE', '-dBATCH', '-dNOPROMPT', '-dSAFER',
 			'-sDEVICE=tiffg4', '-r' . self::RES,
 			'-g' . (isset(self::PAGE[$paper]) ? self::PAGE[$paper] : self::PAGE['letter']),
 			'-dPDFFitPage', '-dFIXEDMEDIA', '-sOutputFile=' . $out], $pdfs);
 	}
 
-	/* command cmd (a list) run without a shell: [exit code, output] */
-	public static function exec(array $cmd)
+	/* command cmd (a list) run without a shell: [exit code, output].
+	   o: 'cwd' (its folder), 'env' (its environment, see env()),
+	   'timeout' (the most seconds: then it is stopped, with its child
+	   processes when the timeout program is there) */
+	public static function exec(array $cmd, array $o = [])
 	{
 		/* a program that is not there: no warning from proc_open() */
 		if (strpos($cmd[0], '/') !== false && !is_executable($cmd[0]))
 			return [127, 'cannot run ' . $cmd[0]];
+		$secs = isset($o['timeout']) ? (int)$o['timeout'] : 0;
+		/* timeout(1) stops the program's process group too
+		   (LibreOffice starts a second process) */
+		if ($secs > 0 && is_executable('/usr/bin/timeout'))
+			$cmd = array_merge(['/usr/bin/timeout', '-k', '10', (string)$secs], $cmd);
 		$p = @proc_open($cmd, [0 => ['file', '/dev/null', 'r'],
-				       1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+				       1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes,
+				isset($o['cwd']) ? $o['cwd'] : null,
+				isset($o['env']) ? $o['env'] : null);
 		if (!is_resource($p))
 			return [127, 'cannot run ' . $cmd[0]];
-		$out = stream_get_contents($pipes[1]);
+		$out = '';
+		$end = $secs > 0 ? time() + $secs + 20 : 0;
+		stream_set_blocking($pipes[1], false);
+		while (!feof($pipes[1])) {
+			$r = [$pipes[1]];
+			$w = $x = null;
+			if (@stream_select($r, $w, $x, 1) === false)
+				break;
+			$b = (string)fread($pipes[1], 8192);
+			if (strlen($out) < self::MAX_OUTPUT)
+				$out .= substr($b, 0, self::MAX_OUTPUT - strlen($out));
+			if ($end && time() > $end) {
+				proc_terminate($p, 9);
+				$out .= "\n(stopped after $secs seconds)";
+				break;
+			}
+		}
 		fclose($pipes[1]);
-		return [proc_close($p), (string)$out];
+		return [proc_close($p), $out];
 	}
 
 	/* the fax file out of job j: the cover page (c: its company lines
@@ -188,7 +345,7 @@ class FaxSend
 		if ($run === null)
 			$run = [self::class, 'exec'];
 		$tmp = $out . '.d';
-		if (!is_dir($tmp) && !@mkdir($tmp, 0770, true))
+		if (!is_dir($tmp) && !@mkdir($tmp, 0700, true))
 			return [false, sprintf(_('Cannot make %s'), $tmp), 0];
 		$pdfs = [];
 		$r = null;
@@ -249,13 +406,26 @@ class FaxSend
 	{
 		if ($s['fax_office'] === '')
 			return sprintf(_('%s: Office documents need LibreOffice (Settings)'), $name);
-		$src = sprintf('%s/src-%d.%s', $tmp, $i, self::extension($name));
-		$pdf = sprintf('%s/src-%d.pdf', $tmp, $i);
+		$ext = self::extension($name);
+		if (!self::officeContentOk($ext, $b))
+			return sprintf(_('%s: the content is not that of a .%s file'), $name, $ext);
+		/* a new private folder for each document: its own profile
+		   (OFFICE_PROFILE), home and temporary files, deleted after */
+		$d = sprintf('%s/office-%d', $tmp, $i);
+		if (!@mkdir("$d/profile/user", 0700, true) ||
+		    file_put_contents("$d/profile/user/registrymodifications.xcu",
+				      self::OFFICE_PROFILE) === false) {
+			self::removeTree($d);
+			return sprintf(_('Cannot make %s'), $d);
+		}
+		$src = "$d/src.$ext";
+		$pdf = "$d/src.pdf";
 		file_put_contents($src, $b);
-		list($code, $text) = $run(self::officeCommand($s['fax_office'], $src, $tmp));
-		$out = is_file($pdf) ? (string)file_get_contents($pdf) : '';
-		self::remove($src);
-		self::remove($pdf);
+		list($code, $text) = $run(self::officeCommand($s['fax_office'], $src, $d),
+					  ['cwd' => $d, 'env' => self::env($d),
+					   'timeout' => self::OFFICE_TIMEOUT]);
+		$out = is_file($pdf) && !is_link($pdf) ? (string)file_get_contents($pdf) : '';
+		self::removeTree($d);
 		if ($code !== 0 || self::kind($out) !== 'pdf')
 			return sprintf(_('LibreOffice (%s) did not make a PDF file of %s: %s'),
 				       $s['fax_office'], $name, trim(substr((string)$text, 0, 300)));
@@ -289,8 +459,11 @@ class FaxSend
 	private static function convert(array $s, array $pdfs, $out, callable $run, &$pages)
 	{
 		$pages = 0;
+		$tmp = dirname($pdfs[0]);
 		list($code, $text) = $run(self::gsCommand($s['fax_ghostscript'], $pdfs, $out,
-							 $s['fax_paper']));
+							 $s['fax_paper']),
+					  ['cwd' => $tmp, 'env' => self::env($tmp),
+					   'timeout' => self::GS_TIMEOUT]);
 		$b = is_file($out) ? (string)@file_get_contents($out) : '';
 		if ($code !== 0 || self::kind($b) !== 'tiff')
 			return [false, sprintf(_('Ghostscript (%s) did not make the fax pages: %s'),

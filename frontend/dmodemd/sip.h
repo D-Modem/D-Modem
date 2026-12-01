@@ -103,6 +103,29 @@ struct Config {
 					   SRV (_sip._tcp, _sip._udp),
 					   else A/AAAA at 5060; with a
 					   port, A/AAAA alone */
+	const char *accept_from = nullptr;
+					/* the hosts that can send us
+					   requests (an INVITE, OPTIONS),
+					   in addition to the registrar:
+					   addresses, networks (with
+					   /prefix) and host names,
+					   separated by commas or spaces;
+					   "any" for all the hosts.  NULL:
+					   $SIP_ACCEPT_FROM.  If it is
+					   empty, a user agent that
+					   registers takes requests only
+					   from the addresses of the
+					   registrar's responses; an
+					   anonymous one from all the
+					   hosts.  A T.38 TCP connection
+					   goes only to the host of the
+					   call's SIP peer, the registrar
+					   or a host of this list */
+	const char *listen_addr = nullptr;
+					/* our addresses for SIP, as
+					   accept_from has them (no host
+					   names); NULL: $SIP_LISTEN_ADDR.
+					   Empty: all our addresses */
 	s16 log_level = -1;             /* 1 errors .. 4 the SIP messages,
 					   0 none; -1: $SIP_LOG_LEVEL, or
 					   4.  The lines go to the modem's
@@ -234,6 +257,10 @@ struct T38 {
 };
 /* the current call's T.38 into t, while it is on; false if it is not */
 bool t38(T38 *t);
+/* Return true if the host of a can make the T.38 TCP connection of the
+   current call: the host of the call's SIP peer, of the T.38 line of
+   its SDP, of the registrar, or a host of accept_from (Config). */
+bool t38_host_ok(const struct sockaddr *a);
 
 } // namespace sip
 

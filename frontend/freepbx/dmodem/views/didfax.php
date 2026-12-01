@@ -41,6 +41,7 @@ $dest = function_exists('drawselects') ?
 ?>
 <div id="dmodem-didfax">
 	<input type="hidden" name="dmodem_fax_form" value="1">
+	<?php echo D::csrfField(); ?>
 	<p class="text-muted">
 		<?php echo _('D-Modem answers the call and listens for a fax machine for the time below. A fax goes to the fax destination. Other calls go on to the route\'s destination. Use this or the Fax tab of the Fax module on a route, not both.'); ?>
 		<?php echo $settings['engine'] === 'ari' ? _('dmodem-ari hears a T.38 request only with its SIP side on (the settings).') : ''; ?>

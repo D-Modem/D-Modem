@@ -35,7 +35,7 @@ function dmodem_test_module($dir, $engine, $port)
 			 /* email to fax: the spool of e2e.sh */
 			 'mail2fax' => 'yes', 'mail2fax_spool' => $dir . '/mail2fax',
 			 'mail2fax_domain' => 'fax.example.com', 'mail2fax_senders' => '@example.com',
-			 'mail2fax_cover' => 'yes']);
+			 'mail2fax_cover' => 'yes', 'mail2fax_pin' => '4711']);
 	$p = ['action' => 'save_profile', 'original' => '', 'mode' => 'tcp',
 	      'host' => '127.0.0.1', 'law' => 'auto', 'timeout' => '60', 'fax' => 'yes'];
 	dmodem_post($m, $p + ['name' => 'bbs', 'description' => 'the test BBS', 'port' => '2323']);
@@ -78,7 +78,9 @@ function dmodem_test_store($dir, $load)
 /* the inbound route form r posted (Core's page): the module's part */
 function dmodem_did_post_gen($m, array $r)
 {
-	$_REQUEST = $_POST = $r + ['display' => 'did'];
+	$_REQUEST = $_POST = $r + ['display' => 'did',
+				   \FreePBX\modules\Dmodem::CSRF_FIELD => \FreePBX\modules\Dmodem::csrfToken()];
+	$_SERVER['REQUEST_METHOD'] = 'POST';
 	$m->doConfigPageInit('did');
 }
 

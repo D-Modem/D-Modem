@@ -47,12 +47,11 @@ $select = function ($id, $value, array $options) {
 			D::h($label) . '</option>';
 	return $h . '</select>';
 };
-$delete = $editing ? 'config.php?display=dmodem&action=delete_recipient&recipient=' . urlencode($r['id']) : '';
 ?>
 <form class="fpbx-submit" name="dmodem_recipient" method="post"
-      action="config.php?display=dmodem&amp;view=recipient<?php echo $editing ? '&amp;recipient=' . urlencode($r['id']) : ''; ?>"
-      <?php echo $delete !== '' ? 'data-fpbx-delete="' . D::h($delete) . '"' : ''; ?>>
+      action="config.php?display=dmodem&amp;view=recipient<?php echo $editing ? '&amp;recipient=' . urlencode($r['id']) : ''; ?>">
 	<input type="hidden" name="action" value="save_recipient">
+	<?php echo D::csrfField(); ?>
 	<input type="hidden" name="original" value="<?php echo $editing ? D::h($r['id']) : ''; ?>">
 	<h2><?php echo $editing ? sprintf(_('Fax recipient %s'), D::h($r['id'])) : _('New fax recipient'); ?></h2>
 
@@ -85,3 +84,12 @@ $delete = $editing ? 'config.php?display=dmodem&action=delete_recipient&recipien
 	     _('What goes with the message.'));
 	?>
 </form>
+<?php if ($editing): ?>
+<form method="post" action="config.php?display=dmodem&amp;view=recipient" style="margin-top: 1em"
+      onsubmit="return confirm(<?php echo D::h(json_encode(_('Delete this fax recipient?'))); ?>);">
+	<input type="hidden" name="action" value="delete_recipient">
+	<?php echo D::csrfField(); ?>
+	<input type="hidden" name="recipient" value="<?php echo D::h($r['id']); ?>">
+	<button type="submit" class="btn btn-danger"><i class="fa fa-trash"></i> <?php echo _('Delete'); ?></button>
+</form>
+<?php endif; ?>

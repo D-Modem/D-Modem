@@ -255,12 +255,21 @@ static const QeRow qe_table[47] = {
 /* a context's state: the index I(CX) in bits 0-6, MPS(CX) in bit 7 */
 typedef unsigned char MqCx;
 
+/* the most octets that the decoder can read at a marker or past the
+   end of its data.  A valid coded segment needs only a few of them
+   (the decoder reads at most some octets more than the encoder wrote
+   before its FLUSH).  Data that needs many more is not valid, and its
+   decoding stops: data of a few octets can otherwise make the decoder
+   decode the largest region from octets that are not there. */
+#define MQ_PAST_MAX 64
+
 /* the decoder (E.3, software conventions) */
 struct MqDec {
 	const unsigned char *d = nullptr;
 	size_t len = 0, pos = 0;
 	u32 c = 0, a = 0;
 	s32 ct = 0;
+	u32 past = 0;                   /* octets read at a marker */
 
 	/* octet i of the data; 0xFF past its end (as a marker) */
 	unsigned char byte(size_t i) const
@@ -274,6 +283,7 @@ struct MqDec {
 		d = d_;
 		len = len_;
 		pos = 0;
+		past = 0;
 		c = (u32)(byte(0) ^ 0xff) << 16;
 		bytein();
 		c <<= 7;
@@ -287,6 +297,8 @@ struct MqDec {
 	{
 		if (byte(pos) == 0xff) {
 			if (byte(pos + 1) > 0x8f) {
+				if (past < 0xffffffffu)
+					past++;
 				c += 0xff00;
 				ct = 8;
 			} else {
@@ -299,6 +311,13 @@ struct MqDec {
 			c += 0xff00 - ((u32)byte(pos) << 8);
 			ct = 8;
 		}
+	}
+
+	/* 1 if the decoder read more than MQ_PAST_MAX octets at a marker
+	   or past the end of its data: the data is not valid */
+	s16 overrun() const
+	{
+		return past > MQ_PAST_MAX;
 	}
 
 	/* RENORMD (E.3.3) */
@@ -1160,6 +1179,8 @@ static s16 generic_decode(MqDec *m, std::vector<MqCx> *cx, const GenParams &p,
 	gen_template(p.tmpl, p.ext, p.atx, p.aty, &t);
 	for (y = 0; y < p.h; y++) {
 		unsigned char *row = out->px.data() + (size_t)y * p.w;
+		if (m->overrun())
+			return -1;
 		if (p.tpgd) {
 			ltp ^= m->decode(&(*cx)[sltp_cx[p.tmpl]]);
 			if (ltp) {
@@ -1503,6 +1524,8 @@ static s16 refine_decode(MqDec *m, std::vector<MqCx> *cx, const RefParams &p,
 	if (tape_on() && tape_first(cx))
 		cx0 = *cx;
 	for (y = 0; y < p.h; y++) {
+		if (m->overrun())
+			return -1;
 		if (p.tpgr)
 			ltp ^= m->decode(&(*cx)[sltp_gr[p.tmpl]]);
 		for (x = 0; x < p.w; x++) {
@@ -3104,9 +3127,11 @@ static s16 seg_halftone(Jbig2State *st, std::vector<Jbig2Page> &pages,
 }
 
 /* decode a generic region segment (7.4.6); rows is the row count of a
-   segment of unknown length (-1 if not) */
+   segment of unknown length (-1 if not).  Its pels count against
+   *budget. */
 static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
-		       Segment &s, const unsigned char *d, size_t len, s32 rows)
+		       Segment &s, const unsigned char *d, size_t len, s32 rows,
+		       s64 *budget)
 {
 	RegionInfo ri;
 	RegionColour rc;
@@ -3139,6 +3164,10 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	p.ext = p.tmpl == 0 && ((d[17] >> 4) & 1);
 	p.w = ri.w;
 	p.h = ri.h;
+	/* (the pels of the region count against the work limit) */
+	*budget -= (s64)p.w * p.h + 1;
+	if (*budget < 0)
+		return -1;
 	if (p.mmr) {
 		tape_range(pos, len);
 		if (generic_mmr(d + pos, len - pos, p.w, p.h, &bm, nullptr) < 0)
@@ -3171,9 +3200,11 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 			   ri.colext ? &rc : nullptr);
 }
 
-/* decode a generic refinement region segment (7.4.7) */
+/* decode a generic refinement region segment (7.4.7).  Its pels count
+   against *budget. */
 static s16 seg_refine(Jbig2State *st, std::vector<Jbig2Page> &pages,
-		      Segment &s, const unsigned char *d, size_t len)
+		      Segment &s, const unsigned char *d, size_t len,
+		      s64 *budget)
 {
 	RegionInfo ri;
 	RefParams p;
@@ -3199,6 +3230,9 @@ static s16 seg_refine(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	}
 	p.w = ri.w;
 	p.h = ri.h;
+	*budget -= (s64)p.w * p.h + 1;
+	if (*budget < 0)
+		return -1;
 	for (u32 r : s.refs) {
 		auto it = st->segs.find(r);
 		if (it != st->segs.end() && it->second.aux) {
@@ -3280,11 +3314,11 @@ static s16 seg_decode(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	case SEG_GENERIC_INTERMEDIATE:
 	case SEG_GENERIC:
 	case SEG_GENERIC_LOSSLESS:
-		return seg_generic(st, pages, s, d, len, rows);
+		return seg_generic(st, pages, s, d, len, rows, budget);
 	case SEG_REFINE_INTERMEDIATE:
 	case SEG_REFINE:
 	case SEG_REFINE_LOSSLESS:
-		return seg_refine(st, pages, s, d, len);
+		return seg_refine(st, pages, s, d, len, budget);
 	case SEG_PAGE_INFO:
 		return seg_page(st, pages, s, d, len);
 	case SEG_END_OF_PAGE:

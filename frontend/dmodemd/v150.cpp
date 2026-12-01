@@ -343,17 +343,18 @@ bool Session::sse_out(Sse *e)
 }
 
 /* see v150.h */
-void Session::packet_in(const u8 *p, size_t n, u64 now)
+bool Session::packet_in(const u8 *p, size_t n, u64 now)
 {
 	now_ = now;
 	if (phase_ == OVER)
-		return;
+		return false;
 	if (!sprt_.receive(p, n, now))
-		return;
+		return false;
 	/* (SPRT before the far end's SSE came: it is relaying) */
 	if (phase_ == IDLE || phase_ == CALLING)
 		relay_on(now);
 	pull(now);
+	return true;
 }
 
 /* the far end's payloads in order, while the octets held from it are
