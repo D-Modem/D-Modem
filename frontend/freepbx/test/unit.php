@@ -1217,8 +1217,13 @@ ok(in_array('-sDEVICE=tiffg4', $cmd, true) && in_array('-g1728x2292', $cmd, true
 same(FaxSend::env('/t/x'), ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'HOME' => '/t/x',
 			    'TMPDIR' => '/t/x', 'LANG' => 'C.UTF-8'],
      'FaxSend: a converter\'s environment: its own folder as home and temporary folder');
-$x = FaxSend::exec(['/bin/sh', '-c', 'echo $HOME $TMPDIR; pwd'], ['cwd' => '/tmp', 'env' => FaxSend::env('/tmp/e')]);
-same([$x[0], trim($x[1])], [0, "/tmp/e /tmp/e\n/tmp"], 'FaxSend::exec: the folder and the environment');
+/* (the converters run on POSIX, as FreePBX does: no /bin/sh and /tmp
+   on Windows) */
+if (is_executable('/bin/sh') && is_dir('/tmp')) {
+	$x = FaxSend::exec(['/bin/sh', '-c', 'echo $HOME $TMPDIR; pwd'],
+			   ['cwd' => '/tmp', 'env' => FaxSend::env('/tmp/e')]);
+	same([$x[0], trim($x[1])], [0, "/tmp/e /tmp/e\n/tmp"], 'FaxSend::exec: the folder and the environment');
+}
 if (is_executable('/bin/sleep')) {
 	$t0 = microtime(true);
 	$x = FaxSend::exec(['/bin/sleep', '30'], ['timeout' => 1]);
@@ -1305,7 +1310,8 @@ $officeJob = $r['id'];
 ok(strpos($officeProfile, '"DisableMacrosExecution" oor:op="fuse"><value>true') !== false &&
    strpos($officeProfile, 'Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0') !== false &&
    strpos($officeProfile, 'Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>1') !== false &&
-   substr($officeProfile, -3) === '700',
+   /* (Windows' files have no owner/group/other modes: FreePBX runs on POSIX) */
+   (PHP_OS_FAMILY === 'Windows' || substr($officeProfile, -3) === '700'),
    'queueFax: LibreOffice in a private folder (0700), with a new profile: no macros, no link updates');
 $dir = $officeRuns[0][count($officeRuns[0]) - 2];
 ok($officeOpts[0]['cwd'] === $dir && $officeOpts[0]['env'] === FaxSend::env($dir) &&
@@ -1522,7 +1528,12 @@ ok(FaxSend::dialError('*329', ['fax_dial_allow' => '', 'fax_dial_block' => '']) 
 ok(isset(Config::validateSettings(array_merge($st, ['fax_dial_allow' => '([0-9']))['fax_dial_allow']) &&
    isset(Config::validateSettings(array_merge($st, ['fax_dial_allow' => '~x']))['fax_dial_allow']) &&
    isset(Config::validateSettings(array_merge($st, ['fax_dial_block' => 'abc']))['fax_dial_block']) &&
-   !Config::validateSettings(array_merge($st, ['fax_dial_allow' => '', 'fax_dial_block' => ''])),
+   /* (only these two fields: $st's fax_dir is a temporary folder, not a
+      good fax_dir on Windows) */
+   !array_intersect_key(Config::validateSettings(array_merge($st, ['fax_dial_allow' => '', 'fax_dial_block' => ''])),
+			['fax_dial_allow' => 1, 'fax_dial_block' => 1]) &&
+   !array_intersect_key(Config::validateSettings(array_merge($st, ['fax_dial_allow' => '^[0-9]{3,15}$',
+		'fax_dial_block' => "00*\n1900*"])), ['fax_dial_allow' => 1, 'fax_dial_block' => 1]),
    'settings: a bad dial pattern or block list refused');
 $r = $m->queueFax(['number' => '0044123456789'], [['a.pdf', "%PDF-1.4\n"]], 1800000000, $fakeGs, 7);
 ok(!$r['ok'] && strpos($r['errors']['number'], 'Numbers blocked') !== false, 'queueFax: a blocked number refused');
