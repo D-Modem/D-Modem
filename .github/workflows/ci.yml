@@ -359,8 +359,9 @@ jobs:
             cmake ninja-build pkg-config wine wine64 ccache
 
       # clang-retro's toolchain package (the nightly), unpacked to
-      # $CLANG_RETRO
-      - uses: clang-retro/dos-sdk/.github/actions/setup-toolchain@main
+      # $CLANG_RETRO.  The action is pinned to a commit of dos-sdk's
+      # main: to update it, put the new commit's full SHA here.
+      - uses: clang-retro/dos-sdk/.github/actions/setup-toolchain@73caa2d7bb4cf255188f0b4f952cdc3fdf4afa90 # main
         id: clang-retro
 
       # its sources (the commit of each of its repositories) as one short

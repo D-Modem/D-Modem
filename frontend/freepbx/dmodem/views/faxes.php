@@ -82,6 +82,7 @@ $link = function ($cmd, $u) {
 							<form method="post" action="?display=dmodem&amp;view=faxes" style="display: inline"
 							      onsubmit="return confirm(<?php echo D::h(json_encode(sprintf(_('Block the faxes from %s?'), FaxJunk::digits($e['cid'])))); ?>);">
 								<input type="hidden" name="action" value="block_caller">
+								<?php echo D::csrfField(); ?>
 								<input type="hidden" name="uniqueid" value="<?php echo D::h($u); ?>">
 								<button type="submit" class="btn btn-warning btn-xs"><?php echo _('Block'); ?></button>
 							</form>
@@ -89,6 +90,7 @@ $link = function ($cmd, $u) {
 						<form method="post" action="?display=dmodem&amp;view=faxes" style="display: inline"
 						      onsubmit="return confirm(<?php echo D::h(json_encode(_('Delete this fax and its file?'))); ?>);">
 							<input type="hidden" name="action" value="delete_fax">
+							<?php echo D::csrfField(); ?>
 							<input type="hidden" name="uniqueid" value="<?php echo D::h($u); ?>">
 							<button type="submit" class="btn btn-danger btn-xs"><?php echo _('Delete'); ?></button>
 						</form>

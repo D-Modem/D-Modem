@@ -4,7 +4,7 @@
 //
 // ucp/views/widget.php - the Fax widget of UCP: the folders Inbox, Sent
 // and Failed (each fax: view as PDF, download the TIFF file, forward,
-// delete), Outgoing (the faxes that wait: cancel), and Send.  Given
+// delete; a received fax only with the send right), Outgoing (the faxes that wait: cancel), and Send.  Given
 // $folders (inbox, sent, failed: uniqueid => entry), $jobs, $send (the
 // user can send) and $job (the send form's defaults).  ucp/assets/js/
 // global.js does the buttons.
@@ -63,7 +63,9 @@ if ($send)
 											<button type="button" class="btn btn-sm btn-link" data-dmodem-action="faxforward" title="<?php echo _('Forward'); ?>"><i class="fa fa-share"></i></button>
 										<?php endif; ?>
 									<?php endif; ?>
-									<button type="button" class="btn btn-sm btn-link text-danger" data-dmodem-action="faxdelete" title="<?php echo _('Delete'); ?>"><i class="fa fa-trash"></i></button>
+									<?php if ($send || $k !== 'inbox'): ?>
+										<button type="button" class="btn btn-sm btn-link text-danger" data-dmodem-action="faxdelete" title="<?php echo _('Delete'); ?>"><i class="fa fa-trash"></i></button>
+									<?php endif; ?>
 								</td>
 							</tr>
 						<?php endforeach; ?>

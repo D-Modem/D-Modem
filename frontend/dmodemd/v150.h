@@ -202,8 +202,9 @@ public:
 	/* the answerer sends ANSam (RFC 2833's event 34) now */
 	bool answer_tone() const { return !caller_ && phase_ == IDLE &&
 					  started_; }
-	/* SPRT's packets: the far end's, ours due at now */
-	void packet_in(const u8 *p, size_t n, u64 now);
+	/* SPRT's packets: the far end's (true if p is a valid SPRT
+	   packet), ours due at now */
+	bool packet_in(const u8 *p, size_t n, u64 now);
 	void poll(u64 now, std::vector<std::vector<u8>> *out);
 	/* modem relay is on: the RTP audio stops, SPRT goes */
 	bool relaying() const { return phase_ == RELAY || phase_ == UP; }

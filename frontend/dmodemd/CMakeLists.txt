@@ -46,7 +46,7 @@ if(DMODEM_DMODEMD)
 	# for dmodemd, and for a program that has the modem in a thread of
 	# its own (an Android app)
 	add_library(dmodem_sip STATIC sip_modem.cpp sip.cpp sip_dial.cpp
-		rtp_events.cpp rtp_red.cpp v150.cpp
+		rtp_events.cpp rtp_red.cpp v150.cpp peer_filter.cpp
 		$<TARGET_OBJECTS:dmodem_front> $<TARGET_OBJECTS:dmodem_core>
 		$<TARGET_OBJECTS:dmodem_dsp> $<TARGET_OBJECTS:dmodem_t30>
 		$<TARGET_OBJECTS:dmodem_link>)
@@ -391,6 +391,16 @@ if(DMODEM_DMODEMD)
 			${CMAKE_CURRENT_SOURCE_DIR})
 		dmodem_flags(sip_dial_test EXTRA NOOPT)
 		dmodem_gtest(sip_dial_test LABELS quick)
+		# test/peer_filter_test.cpp: the hosts that can send to
+		# dmodemd (SIP_ACCEPT_FROM) and the latch of a media socket
+		add_executable(peer_filter_test test/peer_filter_test.cpp
+			peer_filter.cpp)
+		target_include_directories(peer_filter_test PRIVATE
+			${CMAKE_CURRENT_SOURCE_DIR})
+		dmodem_flags(peer_filter_test EXTRA NOOPT)
+		target_link_libraries(peer_filter_test PRIVATE libre
+			Threads::Threads)
+		dmodem_gtest(peer_filter_test LABELS quick)
 		# test/dte_guard_test.cpp: the TCP DTE's check of an HTTP
 		# request (dte_guard.h), with the modem core behind it
 		add_executable(dte_guard_test test/dte_guard_test.cpp
@@ -527,6 +537,14 @@ if(DMODEM_DMODEMD)
 			$<TARGET_FILE:dmodemd>)
 		set_tests_properties(dmodemd_clearmode PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# the hosts that can send requests (SIP_ACCEPT_FROM): the
+		# script's own registrar and an other host; 77: the machine
+		# has no other address
+		dmodem_add_test(dmodemd_accept ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/test/accept_test.py
+			$<TARGET_FILE:dmodemd>)
+		set_tests_properties(dmodemd_accept PROPERTIES LABELS quick
+			SKIP_RETURN_CODE 77 TIMEOUT 60)
 		# SIP URIs dialled as they are, and the anonymous user
 		# agent (SIP_LOGIN=anonymous), against the script's own peer
 		dmodem_add_test(dmodemd_anonymous ${Python3_EXECUTABLE}

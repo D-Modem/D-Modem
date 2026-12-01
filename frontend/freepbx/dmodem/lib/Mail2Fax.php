@@ -92,6 +92,90 @@ class Mail2Fax
 			preg_match('/(^|[^0-9A-Za-z])' . preg_quote($p, '/') . '([^0-9A-Za-z]|$)/', (string)$s) === 1;
 	}
 
+	/* the domain of address a in lower case ('' for none) */
+	private static function domain($a)
+	{
+		$a = strtolower(trim((string)$a));
+		$at = strrpos($a, '@');
+		return $at === false ? '' : rtrim(substr($a, $at + 1), '.');
+	}
+
+	/* true if domains a and b are aligned (as DMARC's relaxed mode, in
+	   short): the same, or one is a subdomain of the other */
+	public static function aligned($a, $b)
+	{
+		$a = strtolower(rtrim((string)$a, '.'));
+		$b = strtolower(rtrim((string)$b, '.'));
+		if ($a === '' || $b === '')
+			return false;
+		return $a === $b || substr($a, -strlen($b) - 1) === '.' . $b ||
+			substr($b, -strlen($a) - 1) === '.' . $a;
+	}
+
+	/* the results of Authentication-Results header value v (RFC 8601)
+	   if its authserv-id is id, else null: a list of [method, result,
+	   [ptype.property => value]] */
+	public static function authResults($v, $id)
+	{
+		/* comments (in parentheses) out */
+		$v = preg_replace('/\([^()]*\)/', ' ', (string)$v);
+		$parts = array_map('trim', explode(';', $v));
+		$serv = preg_split('/\s+/', array_shift($parts));
+		if (strcasecmp($serv[0], $id) !== 0)
+			return null;
+		$out = [];
+		foreach ($parts as $p) {
+			if (!preg_match('/^([A-Za-z0-9_.-]+)\s*=\s*([A-Za-z0-9_.-]+)(.*)$/s', $p, $m))
+				continue;
+			$props = [];
+			if (preg_match_all('/([A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+)\s*=\s*("[^"]*"|[^\s;]+)/',
+					   $m[3], $pm, PREG_SET_ORDER))
+				foreach ($pm as $x)
+					$props[strtolower($x[1])] = trim($x[2], '"');
+			$out[] = [strtolower($m[1]), strtolower($m[2]), $props];
+		}
+		return $out;
+	}
+
+	/* true if the mail server with authserv-id id confirms sender
+	   address from in headers h (MailParse::headers()): the topmost
+	   Authentication-Results header of the server (the mail server
+	   adds it at the top, and removes the ones with its id from the
+	   message) says dmarc=pass, or dkim=pass or spf=pass for a domain
+	   aligned with the domain of from */
+	public static function authOk(array $h, $id, $from)
+	{
+		$dom = self::domain($from);
+		if ($dom === '')
+			return false;
+		foreach (isset($h['authentication-results']) ? $h['authentication-results'] : [] as $v) {
+			$res = self::authResults($v, $id);
+			if ($res === null)
+				continue;
+			foreach ($res as $r) {
+				list($method, $result, $p) = $r;
+				if ($result !== 'pass')
+					continue;
+				if ($method === 'dmarc' &&
+				    (!isset($p['header.from']) || self::aligned($p['header.from'], $dom)))
+					return true;
+				if ($method === 'dkim' && isset($p['header.d']) &&
+				    self::aligned($p['header.d'], $dom))
+					return true;
+				if ($method === 'dkim' && !isset($p['header.d']) && isset($p['header.i']) &&
+				    self::aligned(self::domain($p['header.i']), $dom))
+					return true;
+				if ($method === 'spf' && isset($p['smtp.mailfrom']) &&
+				    self::aligned(strpos($p['smtp.mailfrom'], '@') !== false ?
+						  self::domain($p['smtp.mailfrom']) : $p['smtp.mailfrom'], $dom))
+					return true;
+			}
+			/* only the topmost header of the server counts */
+			return false;
+		}
+		return false;
+	}
+
 	/* the request of message raw with settings s: ['ok', 'why',
 	   'reply' (true: the sender may get the refusal), 'from' ([name,
 	   address]), 'numbers', 'docs' ([[name, bytes]]: PDF, TIFF and
@@ -125,6 +209,17 @@ class Mail2Fax
 			$r['why'] = sprintf(_('The sender %s is not on the senders list'), $r['from'][1]);
 			return $r;
 		}
+		$auth = isset($s['mail2fax_auth']) ? (string)$s['mail2fax_auth'] : '';
+		if ($auth !== '' && !self::authOk($h, $auth, $r['from'][1])) {
+			$r['why'] = sprintf(_('The mail server %s did not confirm the sender %s'), $auth,
+					    $r['from'][1]);
+			return $r;
+		}
+		if ((string)$s['mail2fax_pin'] === '' && $auth === '' &&
+		    empty($s['mail2fax_trust_from'])) {
+			$r['why'] = _('Email to fax needs a PIN, or a check of the mail server (Settings)');
+			return $r;
+		}
 		if (!self::pinOk($r['subject'], $s['mail2fax_pin'])) {
 			$r['why'] = _('The subject does not have the PIN');
 			return $r;
@@ -153,8 +248,10 @@ class Mail2Fax
 		}
 		$parts = MailParse::parts($raw);
 		$r['text'] = MailParse::text($parts);
+		$office = !empty($s['mail2fax_office']);
 		foreach (MailParse::files($parts) as $f) {
-			if (FaxSend::docKind($f[0], $f[1]) !== null)
+			$k = FaxSend::docKind($f[0], $f[1]);
+			if ($k !== null && ($k !== 'office' || $office))
 				$r['docs'][] = $f;
 			else
 				$r['skipped'][] = $f[0];

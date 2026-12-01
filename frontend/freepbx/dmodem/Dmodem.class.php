@@ -47,6 +47,25 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 	const DIDFAX = 'didfax';
 	const FAXLOG = 'faxlog';
 	const FAXJOBS = 'faxjobs';
+	/* the times of the faxes that each sender queued in the last
+	   FaxSend::RATE_WINDOW seconds (fax_rate_limit) */
+	const FAXRATE = 'faxrate';
+	/* the page's actions that change something: only with POST and
+	   the form token of the session (csrfToken()) */
+	const POST_ACTIONS = ['delete', 'delete_recipient', 'send_fax', 'cancel_fax',
+			      'block_caller', 'delete_fax', 'save_recipient', 'save_profile',
+			      'dialout', 'save_settings'];
+	/* the session key of the form token, and the name of its field */
+	const CSRF_KEY = 'dmodem_csrf';
+	const CSRF_FIELD = 'dmodem_token';
+	/* the settings that the REST API cannot change: the programs that
+	   run, the folders, the ARI connection, the send API and the
+	   rules for the numbers and senders (the Settings page only) */
+	const API_LOCKED = ['ari_url', 'ari_user', 'fax_api', 'fax_api_token',
+			    'fax_ghostscript', 'fax_office', 'fax_dir', 'mail2fax_spool',
+			    'mail2fax_trust_from', 'mail2fax_auth', 'mail2fax_office',
+			    'fax_dial_allow', 'fax_dial_block', 'fax_rate_limit',
+			    'dialout_context'];
 	/* the Ajax commands: the files of the fax log, and the send API */
 	const AJAX = ['faxpdf', 'faxtiff', 'sendfax', 'faxstatus'];
 	/* the commands of the send API, which a token also opens */
@@ -88,6 +107,17 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		foreach (Config::defaultSettings() as $k => $v)
 			if (!is_array($have) || !array_key_exists($k, $have))
 				$this->setConfig($k, self::stored($v), self::SETTINGS);
+		/* email to fax of an older version with no PIN: it keeps
+		   the older rule (a sender on the list is enough), thus
+		   the upgrade does not stop it. Settings shows the rule. */
+		if (self::keepsOldMailRule($have))
+			$this->setConfig('mail2fax_trust_from', 'yes', self::SETTINGS);
+		/* a send API token of an older version: from now on, the
+		   store keeps only its hash */
+		if (is_array($have) && isset($have['fax_api_token']) &&
+		    (string)$have['fax_api_token'] !== '')
+			$this->setConfig('fax_api_token', Config::tokenHash($have['fax_api_token']),
+					 self::SETTINGS);
 		/* the feature code: an extension dials it, the call goes to
 		   the fax destination (to test the fax path) */
 		$fc = self::faxFeatureCode();
@@ -102,6 +132,16 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		if ($job !== null)
 			$job->addCommand('dmodem', 'faxqueue',
 					 $this->fwconsole() . ' dmodem faxqueue', '* * * * *', 600);
+	}
+
+	/* true if old (the settings of an older version, from the store
+	   or a backup) has email to fax on, no PIN and no
+	   mail2fax_trust_from: email to fax of that version needed no PIN */
+	private static function keepsOldMailRule($old)
+	{
+		return is_array($old) && !array_key_exists('mail2fax_trust_from', $old) &&
+		       Config::flagValue(isset($old['mail2fax']) ? $old['mail2fax'] : false) &&
+		       trim((string)(isset($old['mail2fax_pin']) ? $old['mail2fax_pin'] : '')) === '';
 	}
 
 	/* FreePBX's jobs (fwconsole job), null if this FreePBX has none */
@@ -132,6 +172,7 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		$this->delById(self::DIDFAX);
 		$this->delById(self::FAXLOG);
 		$this->delById(self::FAXJOBS);
+		$this->delById(self::FAXRATE);
 		$job = $this->jobs();
 		if ($job !== null)
 			$job->remove('dmodem', 'faxqueue');
@@ -276,7 +317,7 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			return;
 		}
 		if (($action !== 'addIncoming' && $action !== 'edtIncoming') ||
-		    empty($req['dmodem_fax_form']))
+		    empty($req['dmodem_fax_form']) || !self::csrfOk())
 			return;
 		$key = Config::didKey(isset($req['extension']) ? $req['extension'] : '',
 				      isset($req['cidnum']) ? $req['cidnum'] : '');
@@ -570,8 +611,7 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 	public function apiTokenOk($t)
 	{
 		$s = $this->getSettings();
-		return $s['fax_api'] && $s['fax_api_token'] !== '' && (string)$t !== '' &&
-			hash_equals($s['fax_api_token'], (string)$t);
+		return $s['fax_api'] && Config::tokenMatches($s['fax_api_token'], $t);
 	}
 
 	/* BMO Ajax: the JSON answers of the send API (sendfax, faxstatus);
@@ -586,7 +626,10 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			$docs = self::uploads(isset($_FILES['docs']) ? $_FILES['docs'] : null, $why);
 			if ($why !== '')
 				return ['status' => false, 'message' => $why];
-			$q = $this->queueFax($_POST, $docs, null, $this->faxRun);
+			/* a program with the token: the rate limit of the send
+			   API; a signed-in administrator: none */
+			$q = $this->queueFax($_POST, $docs, null, $this->faxRun, 0,
+					     $this->apiTokenOk(self::apiToken()) ? 'api' : '');
 			if ($q['ok'])
 				$this->runFaxQueue();
 			return ['status' => $q['ok'], 'message' => $q['message'], 'job' => $q['id'],
@@ -678,6 +721,44 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		return $out;
 	}
 
+	/* the store key of sender (for the rate limit) */
+	private static function rateKey($sender)
+	{
+		return 's' . sha1((string)$sender);
+	}
+
+	/* the times of the faxes of sender in the window before now */
+	private function rateTimes($sender, $now)
+	{
+		$t = $this->getConfig(self::rateKey($sender), self::FAXRATE);
+		$out = [];
+		foreach (is_array($t) ? $t : [] as $x)
+			if ((int)$x > $now - FaxSend::RATE_WINDOW && (int)$x <= $now)
+				$out[] = (int)$x;
+		return $out;
+	}
+
+	/* true if sender may queue one more fax at the time now
+	   (fax_rate_limit; sender '' and a limit of 0: always) */
+	public function rateOk($sender, $now)
+	{
+		$max = (int)$this->getSettings()['fax_rate_limit'];
+		if ((string)$sender === '' || $max <= 0)
+			return true;
+		return count($this->rateTimes($sender, $now)) < $max;
+	}
+
+	/* one more fax of sender at the time now counted (sender '': not
+	   counted) */
+	private function rateCount($sender, $now)
+	{
+		if ((string)$sender === '')
+			return;
+		$t = $this->rateTimes($sender, $now);
+		$t[] = (int)$now;
+		$this->setConfig(self::rateKey($sender), $t, self::FAXRATE);
+	}
+
 	/* the faxes to send (the queue): id => job, the oldest first */
 	public function getFaxJobs()
 	{
@@ -711,18 +792,26 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 	   the documents docs (a list of [name, bytes]) made into its fax
 	   file and put in the queue, at the time now (null: time()); run
 	   the runner of Ghostscript (FaxSend::make()); user: the User
-	   Manager user id that sends it (UCP; 0 for none).  ['ok',
+	   Manager user id that sends it (UCP; 0 for none); sender: who
+	   sends it for the rate limit (fax_rate_limit; null: the UCP
+	   user, '' for none: the administrator).  The number must be one
+	   that the settings allow (FaxSend::dialError()).  ['ok',
 	   'message', 'errors' (field => message), 'id'] */
 	public function queueFax(array $in, array $docs, $now = null, ?callable $run = null,
-				 $user = 0)
+				 $user = 0, $sender = null)
 	{
 		$now = $now === null ? time() : (int)$now;
 		$s = $this->getSettings();
+		if ($sender === null)
+			$sender = (int)$user > 0 ? 'ucp:' . (int)$user : '';
 		$j = FaxSend::normalizeJob($in, $s);
-		$e = FaxSend::validateJob($j, count($docs));
+		$e = FaxSend::validateJob($j, count($docs), $s);
 		foreach ($docs as $d)
 			if (strlen($d[1]) > FaxSend::MAX_BYTES)
 				$e['docs'] = sprintf(_('%s is too big'), $d[0]);
+		if (!$e && !$this->rateOk($sender, $now))
+			$e['number'] = sprintf(_('%d faxes in one hour at most (Settings: Faxes in one hour)'),
+					       (int)$s['fax_rate_limit']);
 		if ($e)
 			return ['ok' => false, 'message' => implode('; ', $e), 'errors' => $e,
 				'id' => ''];
@@ -742,6 +831,7 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			'attempts' => 0, 'next' => $now, 'started' => 0,
 			'pages' => $pages, 'last' => '', 'user' => (int)$user,
 		]);
+		$this->rateCount($sender, $now);
 		return ['ok' => true, 'errors' => [], 'id' => $id,
 			'message' => sprintf(_('Fax to %s queued (%d pages)'), $j['number'], $pages)];
 	}
@@ -900,7 +990,8 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		$ids = [];
 		$why = [];
 		foreach ($r['numbers'] as $n) {
-			$q = $this->queueFax(Mail2Fax::job($r, $n, $s), $r['docs'], $now, $run);
+			$q = $this->queueFax(Mail2Fax::job($r, $n, $s), $r['docs'], $now, $run, 0,
+					     'mail:' . strtolower($r['from'][1]));
 			if ($q['ok'])
 				$ids[] = $q['id'];
 			else
@@ -927,7 +1018,7 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		$text = implode("\n", array_merge(
 			[sprintf(_('Your fax "%s" was not sent:'), $r['subject'])],
 			array_map(function ($w) { return '- ' . $w; }, $why),
-			$r['skipped'] ? [sprintf(_('These files are not PDF, TIFF or Office files: %s'),
+			$r['skipped'] ? [sprintf(_('These files are not sent (the files that are sent: PDF and TIFF, and Office files if the administrator allows them): %s'),
 						 implode(', ', $r['skipped']))] : []));
 		list($headers, $body, $subj) = FaxMail::build($s['fax_email_from'],
 			sprintf(_('Fax not sent: %s'), $r['subject']), $text, []);
@@ -955,14 +1046,40 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		sort($files);
 		$lines = [];
 		foreach (array_slice($files, 0, 20) as $f) {
-			if (is_link($f) || !is_file($f))
+			$raw = self::spoolRead($f);
+			if ($raw === null) {
+				/* not a plain file of its own: left there */
+				$lines[] = basename($f) . ': ' . _('not a regular file with one link, not read');
 				continue;
-			$raw = (string)file_get_contents($f, false, null, 0, Mail2Fax::MAX_BYTES + 1);
+			}
 			unlink($f);
 			$r = $this->mail2fax($raw, $now, $run, $send);
 			$lines[] = basename($f) . ': ' . $r[1];
 		}
 		return $lines;
+	}
+
+	/* the bytes (Mail2Fax::MAX_BYTES + 1 at most) of spool file f, null
+	   if it is not a regular file with one link (not a symbolic link,
+	   not a hard link), or if the file that is open is not the file of
+	   that name (it changed between the two checks) */
+	public static function spoolRead($f)
+	{
+		$l = @lstat($f);
+		if ($l === false || ($l['mode'] & 0170000) !== 0100000 || $l['nlink'] !== 1)
+			return null;
+		$h = @fopen($f, 'rb');
+		if ($h === false)
+			return null;
+		$st = fstat($h);
+		if ($st === false || $st['dev'] !== $l['dev'] || $st['ino'] !== $l['ino'] ||
+		    $st['nlink'] !== 1) {
+			fclose($h);
+			return null;
+		}
+		$raw = (string)stream_get_contents($h, Mail2Fax::MAX_BYTES + 1);
+		fclose($h);
+		return $raw;
 	}
 
 	/* job id taken out of the queue before its try (CANCELLED in the
@@ -1029,6 +1146,18 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			    ($e['direction'] === 'out' && $e['user'] === (int)$uid))
 				$out[$u] = $e;
 		return $out;
+	}
+
+	/* true if user uid may delete fax e (an entry of ucpFaxes()) in
+	   UCP: a fax that the user sent, or a received fax when the user
+	   has the send right too.  A received fax can be a fax of a
+	   recipient that other users share, and a delete removes it for
+	   all of them: a user that may only view faxes cannot do it */
+	public function ucpMayDelete($uid, array $e)
+	{
+		if ($e['direction'] === 'out')
+			return $e['user'] === (int)$uid;
+		return $this->ucpFaxAccess($uid)['send'];
 	}
 
 	/* the faxes of the queue that user uid sent (id => job) */
@@ -1432,7 +1561,8 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		return class_exists('featurecode') ? new \featurecode('dmodem', 'receivefax') : null;
 	}
 
-	/* the settings that the REST API does not show (it can set them) */
+	/* the settings that the REST API does not show (it can set the
+	   ones that are not in API_LOCKED) */
 	const API_SECRETS = ['ari_password', 'fax_api_token', 'mail2fax_pin'];
 
 	/* the settings for the REST API: all but the secrets */
@@ -1452,8 +1582,16 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		foreach (['ari_password', 'fax_api_token'] as $k)
 			if (isset($in[$k]) && (string)$in[$k] === '')
 				unset($in[$k]);
+		/* (the same value: no change, so a GET's settings can go
+		   back as they are) */
+		$e = [];
+		foreach (self::API_LOCKED as $k)
+			if (array_key_exists($k, $in) &&
+			    Config::normalizeSettings([$k => $in[$k]] + $have)[$k] !== $have[$k])
+				$e[$k] = _('Change this on the Settings page of the module, not through the REST API');
 		$s = Config::normalizeSettings(array_merge($have, $in));
-		$e = Config::validateSettings($s);
+		if (!$e)
+			$e = Config::validateSettings($s);
 		if (!$e) {
 			$this->saveSettings($s);
 			$this->reload();
@@ -1537,9 +1675,22 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			return $r;
 		}
 		if (isset($data['settings']) && is_array($data['settings'])) {
+			$in = $data['settings'];
+			/* email to fax of an older version without a PIN:
+			   it keeps the older rule, as an upgrade does */
+			if (self::keepsOldMailRule($in))
+				$in['mail2fax_trust_from'] = true;
 			$s = Config::normalizeSettings(array_merge(
-				$this->getSettings(), $data['settings']));
+				$this->getSettings(), $in));
+			/* email to fax with no PIN, no check and not the older
+			   rule: it stays off until a PIN or a check of the mail
+			   server is set (Settings) */
+			if ($s['mail2fax'] && !$s['mail2fax_trust_from'] &&
+			    $s['mail2fax_pin'] === '' && $s['mail2fax_auth'] === '')
+				$s['mail2fax'] = false;
 			$r['settings'] = Config::validateSettings($s);
+			/* the store keeps only the hash of the send API token */
+			$s['fax_api_token'] = Config::tokenHash($s['fax_api_token']);
 			if (!$r['settings'])
 				$this->saveSettings($s);
 		}
@@ -1698,8 +1849,40 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		return is_array($u) ? $u : [];
 	}
 
+	/* the form token of this session (made the first time): each form
+	   of the page sends it in the field CSRF_FIELD.  '' if there is no
+	   session */
+	public static function csrfToken()
+	{
+		if (!isset($_SESSION) || !is_array($_SESSION))
+			return '';
+		if (!isset($_SESSION[self::CSRF_KEY]) ||
+		    !preg_match('/^[0-9a-f]{64}$/', (string)$_SESSION[self::CSRF_KEY]))
+			$_SESSION[self::CSRF_KEY] = bin2hex(random_bytes(32));
+		return $_SESSION[self::CSRF_KEY];
+	}
+
+	/* true if the request is a POST with the form token of this
+	   session (csrfToken()) in its body */
+	public static function csrfOk()
+	{
+		$t = self::csrfToken();
+		return $t !== '' && isset($_SERVER['REQUEST_METHOD']) &&
+			$_SERVER['REQUEST_METHOD'] === 'POST' &&
+			isset($_POST[self::CSRF_FIELD]) &&
+			hash_equals($t, (string)$_POST[self::CSRF_FIELD]);
+	}
+
+	/* the hidden form field with the form token, as HTML */
+	public static function csrfField()
+	{
+		return '<input type="hidden" name="' . self::CSRF_FIELD . '" value="' .
+			self::h(self::csrfToken()) . '">';
+	}
+
 	/* the form posted for page display=dmodem: a profile saved or
-	   deleted, the settings saved */
+	   deleted, the settings saved.  An action that changes something
+	   is done only for a POST with the form token (csrfOk()) */
 	public function doConfigPageInit($page)
 	{
 		$req = $_REQUEST;
@@ -1708,6 +1891,10 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			return;
 		}
 		$action = isset($req['action']) ? $req['action'] : '';
+		if (in_array($action, self::POST_ACTIONS, true) && !self::csrfOk()) {
+			$this->message = ['danger', _('Nothing changed: the form is not from this page, or it is too old. Open the page again and send the form again.')];
+			return;
+		}
 		if ($action === 'delete' && isset($req['profile'])) {
 			$name = (string)$req['profile'];
 			if ($this->getProfile($name) === null)
@@ -1829,21 +2016,35 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		}
 		if ($action === 'save_settings') {
 			$s = Config::normalizeSettings($req);
-			/* a password left empty keeps the one there is */
-			if ($s['ari_password'] === '')
-				$s['ari_password'] = $this->getSettings()['ari_password'];
-			/* the same for the token of the send API */
-			if ($s['fax_api_token'] === '')
-				$s['fax_api_token'] = $this->getSettings()['fax_api_token'];
+			$have = $this->getSettings();
+			/* a password left empty keeps the one there is; a new
+			   ARI URL needs the password again (it goes to that
+			   address) */
+			if ($s['ari_password'] === '' && $s['ari_url'] === $have['ari_url'])
+				$s['ari_password'] = $have['ari_password'];
+			/* the token of the send API: a new one made here, the
+			   one typed, or (empty) the one there is */
+			$made = '';
+			if (!empty($req['fax_api_token_new']))
+				$s['fax_api_token'] = $made = bin2hex(random_bytes(32));
+			elseif ($s['fax_api_token'] === '')
+				$s['fax_api_token'] = $have['fax_api_token'];
 			$this->errors = Config::validateSettings($s);
 			if ($this->errors) {
 				$this->posted = $s;
+				$this->posted['fax_api_token'] = '';
 				$_REQUEST['view'] = 'settings';
 				return;
 			}
+			/* the store keeps only the token's hash */
+			$s['fax_api_token'] = Config::tokenHash($s['fax_api_token']);
 			$this->saveSettings($s);
 			$this->reload();
-			$this->message = ['success', _('Settings saved')];
+			$this->message = ['success', $made !== '' ?
+				sprintf(_('Settings saved. The new send API token is %s. Copy it now: the page does not show it again.'), $made) :
+				_('Settings saved')];
+			if ($s['engine'] === 'ari' && $s['ari_password'] === '' && $have['ari_password'] !== '')
+				$this->message = ['warning', _('Settings saved. The ARI URL changed: type the ARI password again.')];
 			return;
 		}
 	}
@@ -1869,12 +2070,8 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			'submit' => ['name' => 'submit', 'id' => 'submit',
 				     'value' => _('Submit')],
 		];
-		if ($view === 'form' && !empty($request['profile']))
-			$b['delete'] = ['name' => 'delete', 'id' => 'delete',
-					'value' => _('Delete')];
-		if ($view === 'recipient' && !empty($request['recipient']))
-			$b['delete'] = ['name' => 'delete', 'id' => 'delete',
-					'value' => _('Delete')];
+		/* (no Delete button here: the bar's Delete goes by GET; the
+		   form has a Delete button that posts with the form token) */
 		return $b;
 	}
 
