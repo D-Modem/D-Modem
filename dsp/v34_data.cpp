@@ -181,8 +181,8 @@ double V34Params::frame_power(s16 k, double theta, double e0) const
 /* (see v34.h) */
 double V34Params::shell_power(const double *ringp, s16 k) const
 {
-	s16 M_ = M, m, i;
-	s32 a;
+	s16 M_ = M;
+	s32 a, m, i;
 	double left = ldexp(1, k), e = 0;
 	double g7[8 * V34_MAX_RINGS];
 
