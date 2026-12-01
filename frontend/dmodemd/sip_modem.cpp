@@ -25,6 +25,7 @@
 #include "dm_types.h"
 #include "portable.h"
 #include "sip_modem.h"
+#include "peer_filter.h"
 #ifdef DMODEMD_HAVE_PTY
 #include "pty.h"
 #endif
@@ -169,6 +170,9 @@ private:
 	int t38_ = -1;
 	struct sockaddr_storage peer_ = {};
 	socklen_t peer_len_ = 0;
+	/* UDPTL and RTP: the far end's address; the packets from other
+	   addresses are dropped (peer_filter.h) */
+	dmd::Latch latch_;
 	s32 version_ = 0;
 	s32 datagram_ = T38_DATAGRAM;
 	dsp::UdptlTx tx_ = {};
@@ -343,6 +347,9 @@ void SipLine::t38_begin(dcore::Modem &m)
 	rtp_rx_.init(t.rtp_rx_pt);
 	peer_ = t.peer;
 	peer_len_ = t.peer_len;
+	latch_.expect(peer_len_ ?
+		      reinterpret_cast<const struct sockaddr *>(&peer_) :
+		      nullptr);
 	version_ = t.version;
 	datagram_ = t.max_datagram > 0 ? t.max_datagram : T38_DATAGRAM;
 	if (datagram_ < T38_DATAGRAM_MIN)
@@ -501,8 +508,26 @@ void SipLine::t38_receive(dcore::Modem &m)
 	if (transport_ == sip::T38::TCP) {
 		if (listening_) {
 			int s = dmd::accept_nonblocking(t38_);
+			struct sockaddr_storage from = {};
+			socklen_t from_len = sizeof(from);
 			if (s < 0)
 				return;
+			/* (only the hosts of the call: sip::t38_host_ok()) */
+#ifdef _WIN32
+			int got = getpeername((SOCKET)s,
+#else
+			int got = getpeername(s,
+#endif
+				reinterpret_cast<struct sockaddr *>(&from),
+				&from_len);
+			if (got < 0 || !sip::t38_host_ok(
+				    reinterpret_cast<const struct sockaddr *>(
+					    &from))) {
+				ERR("T.38: a TCP connection from a host that is "
+				    "not the call's: closed\n");
+				dmd::fd_close(s);
+				return;
+			}
 			dmd::fd_close(t38_);
 			t38_ = s;
 			listening_ = false;
@@ -527,14 +552,28 @@ void SipLine::t38_receive(dcore::Modem &m)
 		return;
 	}
 	while (t38_ >= 0) {
-		ssize_t n = recv(t38_, reinterpret_cast<char *>(buf),
-				 sizeof(buf), MSG_DONTWAIT);
+		struct sockaddr_storage from = {};
+		socklen_t from_len = sizeof(from);
+		ssize_t n = recvfrom(t38_, reinterpret_cast<char *>(buf),
+				     sizeof(buf), MSG_DONTWAIT,
+				     reinterpret_cast<struct sockaddr *>(&from),
+				     &from_len);
+		const struct sockaddr *src =
+			reinterpret_cast<const struct sockaddr *>(&from);
+		s16 r;
 		if (n < 0)
 			break;
+		/* (only the far end's: a valid packet from a new address
+		   sets it, if no packet came from the SDP's address) */
+		if (!latch_.allow(src))
+			continue;
 		if (transport_ == sip::T38::RTP)
-			rtp_rx_.packet(buf, static_cast<s32>(n), ifp_in, this);
+			r = rtp_rx_.packet(buf, static_cast<s32>(n), ifp_in,
+					   this);
 		else
-			rx_.packet(buf, static_cast<int>(n), ifp_in, this);
+			r = rx_.packet(buf, static_cast<int>(n), ifp_in, this);
+		if (r >= 0)
+			latch_.take(src);
 	}
 }
 
