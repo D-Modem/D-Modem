@@ -265,7 +265,7 @@ else
 	rm -f "$run/rx.tif"
 	{
 		printf 'From: "Ann" <ann@example.com>\r\nX-Original-To: 5559999@fax.example.com\r\n'
-		printf 'To: fax@fax.example.com\r\nSubject: e2e\r\nMIME-Version: 1.0\r\n'
+		printf 'To: fax@fax.example.com\r\nSubject: e2e 4711\r\nMIME-Version: 1.0\r\n'
 		printf 'Content-Type: multipart/mixed; boundary="e2e"\r\n\r\n--e2e\r\n'
 		printf 'Content-Type: text/plain\r\n\r\nBy email.\r\n--e2e\r\n'
 		printf 'Content-Type: image/tiff; name="doc.tif"\r\nContent-Transfer-Encoding: base64\r\n\r\n'

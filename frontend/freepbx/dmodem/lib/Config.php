@@ -81,8 +81,22 @@ class Config
 			'fax_notify' => 'failure',
 			'fax_notify_email' => '',
 			'fax_ghostscript' => '/usr/bin/gs',
-			/* LibreOffice: Office documents to PDF ('': none) */
-			'fax_office' => '/usr/bin/soffice',
+			/* LibreOffice: Office documents to PDF ('': none,
+			   the default: an administrator turns it on) */
+			'fax_office' => '',
+			/* the numbers that a fax may go to: a regular
+			   expression that the number must match ('': all
+			   numbers that the form takes), and a block list
+			   (the form of fax_block) of prefixes that it must
+			   not start with.  The defaults: digits only (no *
+			   feature codes, no # and no +), and not the usual
+			   international and premium-rate prefixes */
+			'fax_dial_allow' => '^[0-9]{3,15}$',
+			'fax_dial_block' => "00*\n011*\n1900*\n1976*\n900*\n0900*",
+			/* the most faxes that one sender (a UCP user, the
+			   send API, an email sender) may queue in one hour
+			   (0: no limit; the administrator's page has none) */
+			'fax_rate_limit' => 20,
 			/* the send API (the Ajax commands sendfax and
 			   faxstatus with a token): on, and its token */
 			'fax_api' => false,
@@ -97,6 +111,18 @@ class Config
 			'mail2fax_domain' => '',
 			'mail2fax_senders' => '',
 			'mail2fax_pin' => '',
+			/* the authserv-id of the mail server's own
+			   Authentication-Results header: when set, a
+			   message must pass DMARC, or DKIM or SPF for the
+			   domain of its From address ('': no check) */
+			'mail2fax_auth' => '',
+			/* the old rule: the From address on the senders
+			   list is enough, with no PIN and no check of the
+			   mail server (not recommended) */
+			'mail2fax_trust_from' => false,
+			/* Office files of a message go to LibreOffice too
+			   (off: only its PDF and TIFF files are sent) */
+			'mail2fax_office' => false,
 			'mail2fax_cover' => true,
 			'fax_cover_name' => '',
 			'fax_cover_address' => '',
@@ -321,8 +347,9 @@ class Config
 			$e['fax_ghostscript'] = _('An absolute path of letters, digits, /, ., _ and -');
 		if ($s['fax_office'] !== '' && !preg_match('#^/[A-Za-z0-9/._-]{1,200}$#', $s['fax_office']))
 			$e['fax_office'] = _('Empty, or an absolute path of letters, digits, /, ., _ and -');
-		if ($s['fax_api_token'] !== '' && !preg_match('/^[A-Za-z0-9_-]{32,128}$/', $s['fax_api_token']))
-			$e['fax_api_token'] = _('32 to 128 letters, digits, _ and -');
+		if ($s['fax_api_token'] !== '' && !self::tokenHashOk($s['fax_api_token']) &&
+		    !self::tokenOk($s['fax_api_token']))
+			$e['fax_api_token'] = _('32 to 128 letters, digits, _ and -, with 8 different characters at least');
 		elseif ($s['fax_api'] && $s['fax_api_token'] === '')
 			$e['fax_api_token'] = _('The send API needs a token');
 		if (!preg_match('#^/[A-Za-z0-9/._-]{1,200}$#', $s['mail2fax_spool']))
@@ -337,6 +364,19 @@ class Config
 			$e['mail2fax_senders'] = _('Email to fax needs a sender on the list');
 		if ($s['mail2fax_pin'] !== '' && !preg_match('/^[A-Za-z0-9]{4,32}$/', $s['mail2fax_pin']))
 			$e['mail2fax_pin'] = _('4 to 32 letters and digits, or empty');
+		elseif ($s['mail2fax'] && !$s['mail2fax_trust_from'] &&
+			$s['mail2fax_pin'] === '' && $s['mail2fax_auth'] === '')
+			$e['mail2fax_pin'] = _('Email to fax needs a PIN, or a check of the mail server');
+		if ($s['mail2fax_auth'] !== '' &&
+		    !preg_match('/^[A-Za-z0-9.-]{1,253}$/', $s['mail2fax_auth']))
+			$e['mail2fax_auth'] = _('The mail server\'s host name, as its Authentication-Results header has it, or empty');
+		if (!FaxSend::dialPatternOk($s['fax_dial_allow']))
+			$e['fax_dial_allow'] = _('A regular expression of 200 characters at most, or empty');
+		$why = FaxJunk::listError($s['fax_dial_block']);
+		if ($why !== '')
+			$e['fax_dial_block'] = $why;
+		if (!self::intIn($s['fax_rate_limit'], 0, 10000))
+			$e['fax_rate_limit'] = _('From 0 (no limit) to 10000 faxes');
 		foreach (['fax_cover_name', 'fax_cover_phone', 'fax_cover_web',
 			  'fax_cover_footer'] as $k)
 			if (self::breaksLine($s[$k]) || strlen($s[$k]) > 100)
@@ -371,6 +411,51 @@ class Config
 			}
 		}
 		return $e;
+	}
+
+	/* the prefix of a send API token that is kept as its SHA-256 hash */
+	const TOKEN_HASH = 'sha256:';
+
+	/* true if t is a good send API token as an administrator types
+	   it: 32 to 128 letters, digits, _ and -, with 8 different
+	   characters at least (not "aaaa...") */
+	public static function tokenOk($t)
+	{
+		$t = (string)$t;
+		return preg_match('/^[A-Za-z0-9_-]{32,128}$/', $t) === 1 &&
+			count(array_unique(str_split($t))) >= 8;
+	}
+
+	/* true if t is a token as the store keeps it: TOKEN_HASH and the
+	   64 hex digits of the SHA-256 hash of the token */
+	public static function tokenHashOk($t)
+	{
+		return preg_match('/^' . preg_quote(self::TOKEN_HASH, '/') . '[0-9a-f]{64}$/',
+				  (string)$t) === 1;
+	}
+
+	/* token t as the store keeps it: its hash (a hash, or '', stays as
+	   it is) */
+	public static function tokenHash($t)
+	{
+		$t = (string)$t;
+		if ($t === '' || self::tokenHashOk($t))
+			return $t;
+		return self::TOKEN_HASH . hash('sha256', $t);
+	}
+
+	/* true if token t (as a program gives it) is the token that the
+	   store keeps as stored (a hash, or the token itself from an older
+	   version); the comparison takes the same time for each value */
+	public static function tokenMatches($stored, $t)
+	{
+		$stored = (string)$stored;
+		$t = (string)$t;
+		if ($stored === '' || $t === '')
+			return false;
+		if (self::tokenHashOk($stored))
+			return hash_equals($stored, self::TOKEN_HASH . hash('sha256', $t));
+		return hash_equals($stored, $t);
 	}
 
 	/* true if f is a sender: an address, or Name <address> */

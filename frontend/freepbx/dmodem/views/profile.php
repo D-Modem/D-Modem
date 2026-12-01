@@ -51,12 +51,11 @@ $check = function ($id, $on) {
 	return '<input type="checkbox" id="' . D::h($id) . '" name="' . D::h($id) .
 		'" value="yes"' . ($on ? ' checked' : '') . '>';
 };
-$delete = $editing ? 'config.php?display=dmodem&action=delete&profile=' . urlencode($p['name']) : '';
 ?>
 <form class="fpbx-submit" name="dmodem_profile" method="post"
-      action="config.php?display=dmodem&amp;view=form<?php echo $editing ? '&amp;profile=' . urlencode($p['name']) : ''; ?>"
-      <?php echo $delete !== '' ? 'data-fpbx-delete="' . D::h($delete) . '"' : ''; ?>>
+      action="config.php?display=dmodem&amp;view=form<?php echo $editing ? '&amp;profile=' . urlencode($p['name']) : ''; ?>">
 	<input type="hidden" name="action" value="save_profile">
+	<?php echo D::csrfField(); ?>
 	<input type="hidden" name="original" value="<?php echo $editing ? D::h($p['name']) : ''; ?>">
 	<h2><?php echo $editing ? sprintf(_('Profile %s'), D::h($p['name'])) : _('New profile'); ?></h2>
 
@@ -118,3 +117,12 @@ $delete = $editing ? 'config.php?display=dmodem&action=delete&profile=' . urlenc
 	     _('A modem with simultaneous voice and data (V.70 DSVD, V.61 ASVD) calling: its voice channel goes to the voice extension while the data goes on; the channel closes when the extension hangs up.'));
 	?>
 </form>
+<?php if ($editing): ?>
+<form method="post" action="config.php?display=dmodem&amp;view=form" style="margin-top: 1em"
+      onsubmit="return confirm(<?php echo D::h(json_encode(_('Delete this profile?'))); ?>);">
+	<input type="hidden" name="action" value="delete">
+	<?php echo D::csrfField(); ?>
+	<input type="hidden" name="profile" value="<?php echo D::h($p['name']); ?>">
+	<button type="submit" class="btn btn-danger"><i class="fa fa-trash"></i> <?php echo _('Delete'); ?></button>
+</form>
+<?php endif; ?>
