@@ -66,6 +66,12 @@ dmodem_gtest(pump_test LABELS quick)
 dmodem_test_exe(pcm_cp_test pcm_cp_test.cpp)
 target_link_libraries(pcm_cp_test PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_gtest(pcm_cp_test LABELS quick)
+
+# the PCM upstream transmitter of the V.92 analogue modem: the reversals
+# of Su in phase 3 (issue 265)
+dmodem_test_exe(v92a_su_test v92a_su_test.cpp)
+target_link_libraries(v92a_su_test PRIVATE dmodem_loopback dmodem_dsp)
+dmodem_gtest(v92a_su_test LABELS quick)
 # V.34 half-duplex back to back: V.8 to the control channel, its data
 # both ways, the primary channel's pages (its own core stubs)
 dmodem_test_exe(v34_hdx_test v34_hdx_test.cpp test_util.cpp)

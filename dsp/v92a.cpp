@@ -18,8 +18,17 @@
 
 namespace dsp {
 
-/* see v92a.h: the pulse a Blackman windowed sinc over V92A_SPAN symbols
-   either side, tabulated by symbol from -V92A_SPAN */
+/* a sinc cut at c of the symbol rate's half (1: 4000 Hz) with unit gain
+   at 0 Hz, at u symbols from its centre */
+static double sinc_cut(double u, double c)
+{
+	double x = M_PI * c * u;
+	return fabs(x) < 1e-12 ? c : c * sin(x) / x;
+}
+
+/* see v92a.h: the pulses Blackman windowed sincs over V92A_SPAN symbols
+   either side, tabulated by symbol from -V92A_SPAN; Su's cut at
+   V92A_SU_CUT */
 void V92ATx::init(s32 rate_, float lu_)
 {
 	s16 i;
@@ -29,11 +38,13 @@ void V92ATx::init(s32 rate_, float lu_)
 	for (i = 0; i <= 2 * V92A_SPAN * V92A_P; i++) {
 		double u = static_cast<double>(i) / V92A_P - V92A_SPAN;
 		double x = M_PI * u / V92A_SPAN;
-		double h = fabs(u) < 1e-12 ? 1 : sin(M_PI * u) / (M_PI * u);
-		pulse[i] = static_cast<float>(h * (0.42 + 0.5 * cos(x) +
-					0.08 * cos(2 * x)));
+		double w = 0.42 + 0.5 * cos(x) + 0.08 * cos(2 * x);
+		pulse[i] = static_cast<float>(sinc_cut(u, 1) * w);
+		pulse_su[i] = static_cast<float>(
+			sinc_cut(u, V92A_SU_CUT / 4000.0) * w);
 	}
 	pulse[2 * V92A_SPAN * V92A_P + 1] = 0;
+	pulse_su[2 * V92A_SPAN * V92A_P + 1] = 0;
 	set_ppm(0);
 	seg = V92A_SIL;
 }
@@ -484,6 +495,7 @@ float V92ATx::sample()
 	while (tnext <= m + reach) {
 		s16 r = static_cast<s16>(nsym & (V92A_RING - 1));
 		s16 was = next;
+		su_p[r] = seg == V92A_SU || seg == V92A_SUBAR;
 		a[r] = symbol();
 		at[r] = tnext;
 		if (next && !was)
@@ -495,6 +507,7 @@ float V92ATx::sample()
 	for (j = nsym - 1; j >= 0 && j >= nsym - V92A_RING; j--) {
 		s16 r = static_cast<s16>(j & (V92A_RING - 1));
 		double u = (m - at[r]) / T;
+		const float *p = su_p[r] ? pulse_su : pulse;
 		double f;
 		s16 i;
 		if (u >= V92A_SPAN)
@@ -503,8 +516,8 @@ float V92ATx::sample()
 			continue;
 		f = (u + V92A_SPAN) * V92A_P;
 		i = static_cast<s16>(f);
-		y += a[r] * (pulse[i] + static_cast<float>(f - i) *
-			     (pulse[i + 1] - pulse[i]));
+		y += a[r] * (p[i] + static_cast<float>(f - i) *
+			     (p[i + 1] - p[i]));
 	}
 	m++;
 	return y;

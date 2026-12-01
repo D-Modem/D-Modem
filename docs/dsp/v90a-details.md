@@ -878,6 +878,8 @@ the network.
   the line).
 - The symbols are made 16 in front of the line, thus the pump waits
   for the last pulse of E1u to go out (`e1u_sent()`).
+- Su and Su-bar use a different pulse: a sinc cut at 3200 Hz
+  (`V92A_SU_CUT`). Refer to [Fixes this needed](#fixes-this-needed).
 
 ### The sequence
 
@@ -921,6 +923,21 @@ automatically:
   of the data frame can be all zeros together with the last bit of the
   CRC (when that is 0). Thus the detector accepts as E1u only a frame
   that starts after the end of the last CPt.
+- **The pulse of Su and Su-bar (issue 265):** Su has a part at
+  4000 Hz. After the first Su-bar, our symbols are half a symbol from
+  the instants of the codec (9.5.2.1.7/V.92). At these points, the
+  4000 Hz part of a sinc pulse that is cut at 4000 Hz goes to zero in
+  a steady Su. But at a reversal, the tails of the pulses do not cancel.
+  The codec then gives a long wave of large samples (up to 6652 for an
+  Su of 3679). The digital modem of libv90modem looks for the reversal
+  in a window of 6 samples, and it did not find our second Su-bar. It
+  found the start of TRN1u as the reversal, 24 symbols late. Thus its
+  training of TRN1u started late, it did not receive CPt, and it did
+  not send Ri. We retrained with V.90 after 5 s ("no Ri"). Now Su and
+  Su-bar use a pulse that is cut at 3200 Hz. This pulse has no 4000 Hz
+  part, and the reversal is clear in 6 samples at all phases. The
+  pulse of the other signals does not change. `v92a_su_test` makes
+  sure that a detector of this type finds the two reversals in time.
 - **The Sd-bar detector of the PCM receiver:** after a hold, an echo of
   ours over Sd makes its lag-6 correlation decrease slightly before the
   reversal (to 0.49, where a reversal goes to −1.4). Thus the detector

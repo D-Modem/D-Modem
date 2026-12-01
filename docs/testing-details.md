@@ -125,7 +125,7 @@ noted):
 | Program | What it tests |
 |---|---|
 | `pump_test` | The data pumps back to back (`loopback.cpp`): each modulation on clean and noisy lines, at 8000 Hz, with clock offsets, gains and echoes; the answering automode. A side passes when it is connected and has carried a minimum of 90% of the bits that its rate permits from the CONNECT, at a maximum bit error rate of 1e-3 |
-| `bits_test`, `g711_test`, `pcm_cp_test` | The fields and CRCs of `bits.h`; the two laws of `g711.h` (each octet back to itself, sign and magnitude); the PCM encoders on CPs that cannot carry their rate |
+| `bits_test`, `g711_test`, `pcm_cp_test`, `v92a_su_test` | The fields and CRCs of `bits.h`; the two laws of `g711.h` (each octet back to itself, sign and magnitude); the PCM encoders on CPs that cannot carry their rate; the reversals of Su from the V.92 PCM upstream transmitter, found in 6 samples at each phase |
 | `voice_codec_test` | The sample formats of `+VSM` (`voice_codec.h`) |
 | `dtmf_test` | The DTMF detector of `dsp.h` on the digits of the generator, through G.711, with twist, and by length |
 | `call_tone_test`, `ring_detect_test` | The call progress tones that a voice dial hears (ringing, busy, answer tones) and the ring signal that a modem codec hears on hook (the `CallToneDetect` and `RingDetect` of `dsp.h`) |
