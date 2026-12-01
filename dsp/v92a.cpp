@@ -232,14 +232,15 @@ float V92ATx::symbol()
 	return y;
 }
 
-/* a symbol of the 4 points of TRN2u (Table 28/V.92), from two bits:
-   the sign's scrambled and differentially encoded, then the
-   magnitude's scrambled (3 / sqrt 5 for 1) */
-float V92ATx::sym4(s16 sign, s16 mag)
+/* a symbol of the 4 points of TRN2u (Table 28/V.92), from two bits in
+   the order of time: the first is the LSB (the magnitude, 3 / sqrt 5
+   for 1), the second the MSB (the sign, differentially encoded); both
+   scrambled.  The HSF, ESS, Intel and Broadcom modems and libv90modem
+   send them in this order */
+float V92ATx::sym4(s16 first, s16 second)
 {
-	s16 m;
-	last_d ^= scramble(&scr, SCR_GPA, sign);
-	m = scramble(&scr, SCR_GPA, mag);
+	s16 m = scramble(&scr, SCR_GPA, first);
+	last_d ^= scramble(&scr, SCR_GPA, second);
 	float l = (m ? 1.3416408f : 0.4472136f) * lu;
 	return last_d ? -l : l;
 }

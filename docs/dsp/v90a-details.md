@@ -859,7 +859,8 @@ When an INFO1d offers PCM upstream (its bit 70, Table 17/V.92: the
 3429 baud low carrier bit), our INFO1a is the INFO1a of Table 18
 (`make_info1a_v92()`). It has a precoder and prefilter of p1 and z2
 with the fewest coefficients (192 in total, 128 each), no MD, UINFO,
-and 6 for the two symbol rates. Then phase 3 follows 9.5.2/V.92.
+and 6 for the two symbol rates. Thus the receiver accepts a CPd with
+up to 128 taps in a section (`V92_PMAX`). Then phase 3 follows 9.5.2/V.92.
 
 ### The PAM transmitter
 
@@ -938,6 +939,18 @@ automatically:
   part, and the reversal is clear in 6 samples at all phases. The
   pulse of the other signals does not change. `v92a_su_test` makes
   sure that a detector of this type finds the two reversals in time.
+- **The order of the two bits of TRN2u (issue 265):** Table 28 gives
+  the bits as MSB:LSB, but it does not say which bit is first in time.
+  We sent the sign bit (the MSB) first. The HSF, ESS, Intel and
+  Broadcom modems and libv90modem send the magnitude bit (the LSB)
+  first. (Our digital modem finds the order on TRN2u, thus it accepts
+  the two orders.) Thus libv90modem did not receive our SUVu and CPu.
+  Now we send the magnitude bit first.
+- **CPd with 128 taps (issue 265):** our INFO1a gives an Lmax of 128,
+  the smallest value that Table 18 permits. But the receiver kept only
+  64 taps in a section. It refused the CPd of libv90modem (a prefilter
+  of 128 taps), and the log showed "CPd with a bad CRC". Now
+  `V92_PMAX` is 128.
 - **The Sd-bar detector of the PCM receiver:** after a hold, an echo of
   ours over Sd makes its lag-6 correlation decrease slightly before the
   reversal (to 0.49, where a reversal goes to −1.4). Thus the detector
@@ -951,9 +964,10 @@ This follows 9.6.2/V.92, after E1u.
 
 ### What we send
 
-- **TRN2u** on 4 points (Table 28: the sign bit scrambled and
-  differentially encoded, then the magnitude bit, 1/√5 or 3/√5 of LU),
-  from a cleared scrambler. It runs until SUVd is in (or for 12000 T),
+- **TRN2u** on 4 points (Table 28: first the magnitude bit, 1/√5 or
+  3/√5 of LU, then the sign bit, differentially encoded; the two bits
+  scrambled), from a cleared scrambler. SUVu, CPu and E2u use the same
+  order. It runs until SUVd is in (or for 12000 T),
   when TRN2d has shown the noise that the design of CP needs. It ends
   at a 12-symbol boundary.
 - **SUVu** (Table 27, `v92_suvu_build()`), again and again, each the

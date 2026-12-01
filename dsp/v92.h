@@ -39,7 +39,11 @@ struct V92Info1a {
    and the HSF modem fails there as well, though both offer every rate in
    Ja (DSP_V92_UP_DRN still asks for any) */
 #define V92_DRN_MAX     14
-#define V92_PMAX        64      /* taps of a precoder or prefilter section */
+/* taps of a precoder or prefilter section: 128, the smallest Lmax that
+   an INFO1a can give (bits 16:17, Table 18/V.92), and ours gives it.  A
+   digital modem can send a CPd with 128 taps (libv90modem's prefilter
+   has 128) */
+#define V92_PMAX        128
 struct V92Cpd {
 	s16 drn;                /* (drn + 17) * 8000 / 6 bit/s */
 	s16 ack;

@@ -2,12 +2,17 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (C) 2026 D-Modem Authors
  *
- *    v92a_su_test.cpp - the PCM upstream transmitter of the analogue
- *    modem (V92ATx) in phase 3: a digital modem must find each reversal
- *    of Su in a short window, also the second one, which comes half a
- *    symbol from the instants of the codec (9.5.2.1.7/V.92).  A digital
- *    modem that did not find it in time started its training 24 symbols
- *    late and did not receive CPt (issue 265)
+ *    v92a_su_test.cpp - the V.92 analogue modem's PCM upstream against
+ *    a digital modem other than ours (issue 265, libv90modem):
+ *
+ *    - the transmitter (V92ATx) in phase 3: a digital modem must find
+ *      each reversal of Su in a short window, also the second one, which
+ *      comes half a symbol from the instants of the codec
+ *      (9.5.2.1.7/V.92).  A digital modem that did not find it in time
+ *      started its training 24 symbols late and did not receive CPt;
+ *    - TRN2u's two bits in a symbol: the magnitude (LSB) first, as the
+ *      modems of other companies send them;
+ *    - a CPd with sections of 128 taps, the Lmax that our INFO1a gives.
  */
 
 #include <math.h>
@@ -16,6 +21,8 @@
 
 #include <gtest/gtest.h>
 
+#include "bits.h"
+#include "v92.h"
 #include "v92a.h"
 
 using namespace dsp;
@@ -127,4 +134,63 @@ TEST(V92ASu, ReversalsAreFoundInTime)
 		EXPECT_GE(revs[1], subar2) << "frac " << frac;
 		EXPECT_LE(revs[1] + 8, trn1) << "frac " << frac;
 	}
+}
+
+/* TRN2u on an 8000 Hz line at the codec's instants (each sample is one
+   symbol): read with the magnitude bit first and the sign bit second,
+   it descrambles to ones */
+TEST(V92ASu, Trn2uHasTheMagnitudeBitFirst)
+{
+	static V92ATx tx;
+	const float lu = 3000;
+	u32 reg = 0;
+	s16 last = 0, ones = 0, k;
+
+	tx.init(8000, lu);
+	tx.segment(V92A_TRN2);
+	for (k = 0; k < 400; k++) {
+		float y = tx.sample();
+		s16 s = y < 0, m = fabsf(y) > 0.894f * lu;
+		s16 b0 = descramble(&reg, SCR_GPA, m);
+		s16 b1 = descramble(&reg, SCR_GPA, s ^ last);
+		last = s;
+		/* (after the descrambler's 23 bits) */
+		if (k >= 12)
+			ones += b0 && b1;
+	}
+	EXPECT_EQ(ones, 400 - 12);
+}
+
+/* a CPd with a prefilter of 128 taps (as libv90modem sends it) and a
+   precoder of 64: its length is found, and it parses with every tap */
+TEST(V92ASu, CpdWith128TapsParses)
+{
+	static V92Cpd c, d;
+	static unsigned char b[8192];
+	s16 i, j, n;
+
+	c.drn = 16;
+	c.g = 0.5;
+	for (i = 0; i < 12; i++)
+		c.M[i] = 54;
+	c.len[1] = 64;
+	c.len[2] = 128;
+	for (i = 1; i < 3; i++)
+		for (j = 0; j < c.len[i]; j++)
+			c.coef[i][j] = static_cast<s16>(j * 37 - 1000 * i);
+	c.ncon = 1;
+	c.lc[0] = 56;
+	for (j = 0; j < c.lc[0]; j++)
+		c.pts[0][j] = 15 + 500 * j;
+	n = c.build(b, 12);
+	ASSERT_GT(n, 0);
+	s32 len = v92_cpd_length(b, n);
+	ASSERT_GT(len, 0);
+	ASSERT_LE(len, n);
+	ASSERT_EQ(d.parse(b, static_cast<s16>(len)), 0);
+	EXPECT_EQ(d.len[1], 64);
+	EXPECT_EQ(d.len[2], 128);
+	for (j = 0; j < 128; j++)
+		EXPECT_EQ(d.coef[2][j], c.coef[2][j]) << "tap " << j;
+	EXPECT_EQ(d.lc[0], 56);
 }

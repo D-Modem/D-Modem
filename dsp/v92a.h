@@ -168,7 +168,7 @@ private:
 	float symbol();
 	float dbit(s16 bit);
 	float trn();
-	float sym4(s16 sign, s16 mag);
+	float sym4(s16 first, s16 second);
 	float data_symbol();
 	void data_frame();
 	void data_reset();
