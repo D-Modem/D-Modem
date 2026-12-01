@@ -10,7 +10,7 @@ If you have no account, `SIP_LOGIN=anonymous` runs an anonymous user agent. In t
 
 - The user agent does not register.
 - Calls go out from `"Anonymous" <sip:anonymous@anonymous.invalid>` (RFC 3323) to a SIP URI, which the user agent dials as it is (refer to [Dialing](#dialing)).
-- With `-L`, the user agent answers the calls that come directly to the address of the machine and `SIP_PORT`.
+- With `-L`, the user agent answers the calls that come directly to the address of the machine and `SIP_PORT`. It answers calls from all hosts. To answer calls only from some hosts, set `SIP_ACCEPT_FROM` (refer to [Hosts that can call](#hosts-that-can-call)).
 
 If a far end asks for credentials (401, 407), it gets none, and the call stops.
 
@@ -191,6 +191,16 @@ commands instead:
 
 The 2-, 3- and 4-bit ADPCM of Rockwell and the GSM of US Robotics are not
 available. Give vgetty `rec_compression 8`.
+
+## Hosts that can call
+
+With an account and `-L`, the user agent registers. Then it accepts requests (INVITE, OPTIONS) only from the addresses of the registrar. These are the addresses that the responses to the REGISTER requests come from. A request from a different host gets `403 Forbidden`, and the log shows the host. Some providers send calls from hosts that are not the registrar. For such a provider, set `SIP_ACCEPT_FROM` to a list of the hosts. Separate the items with commas or spaces. An item can be an address (`192.0.2.10`, `2001:db8::5`), a network (`198.51.100.0/24`, `2001:db8::/32`) or a host name. The user agent finds the addresses of a host name when it starts. The user agent then accepts requests from the registrar and from the hosts in the list. `SIP_ACCEPT_FROM=any` accepts requests from all hosts (the behavior of earlier versions).
+
+Without an account (`SIP_LOGIN=anonymous`), the user agent accepts requests from all hosts. If you set `SIP_ACCEPT_FROM`, it accepts requests only from the hosts in the list.
+
+The user agent listens for SIP on all the addresses of the machine. To use only some of them, set `SIP_LISTEN_ADDR` to a list of addresses or networks, as for `SIP_ACCEPT_FROM` (for example, `SIP_LISTEN_ADDR=192.168.1.20`). Use the address of the interface toward your provider. If no address of the machine is in the list, dmodemd does not start.
+
+The media of a call (RTP, UDPTL, SPRT) come only from one address. Packets from the address in the SDP of the far end are always accepted. If the far end sends from a different address (for example, through NAT), the first valid packet sets the address. Then the user agent ignores packets from all other addresses. For T.38 over TCP, the user agent connects only to the host of the SIP peer of the call, to the registrar or to a host of `SIP_ACCEPT_FROM`. It accepts a T.38 TCP connection only from these hosts or from the host in the SDP of the far end. If the media server of your provider is a different host, add it to `SIP_ACCEPT_FROM`.
 
 ## Receiving calls
 With `-L` (listen), dmodemd registers with the SIP server. Then calls to the account go to the modem. The modem reports `RING`. It answers on `ATA`, or automatically after `ATS0=n` rings. With `AT+VCID=1` (or `AT#CID=1`), the number and name of the caller follow the first `RING`, as caller ID does on a phone line (`DATE`, `TIME`, `NMBR`, `NAME`). The modem takes them from the P-Asserted-Identity or From header of the INVITE. A withheld caller (the Privacy header, an anonymous URI) shows as `P`. In this mode, dialing operates as before.

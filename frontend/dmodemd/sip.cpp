@@ -114,6 +114,7 @@ namespace libre {
 
 #include "g711.h"
 #include "line_recorder.h"
+#include "peer_filter.h"
 #include "portable.h"
 #include "rtp_events.h"
 #include "rtp_red.h"
@@ -1436,6 +1437,8 @@ public:
 		: s_(caller, static_cast<u8>(pt), mg), fd_(fd), peer_(peer),
 		  len_(len), serial_(serial)
 	{
+		latch_.expect(reinterpret_cast<const struct sockaddr *>(
+			&peer_));
 	}
 
 	/* the far end's SPRT packets in, ours out (at now, ms); a change
@@ -1447,13 +1450,23 @@ public:
 		std::lock_guard<std::mutex> lk(mu_);
 
 		for (;;) {
-			ssize_t n = recv(fd_, reinterpret_cast<char *>(b),
-					 sizeof(b), MSG_DONTWAIT);
+			struct sockaddr_storage from = {};
+			socklen_t from_len = sizeof(from);
+			ssize_t n = recvfrom(fd_, reinterpret_cast<char *>(b),
+					     sizeof(b), MSG_DONTWAIT,
+					     reinterpret_cast<struct sockaddr *>(
+						     &from), &from_len);
+			const struct sockaddr *src =
+				reinterpret_cast<const struct sockaddr *>(&from);
 			if (n < 0 && errno == EINTR)
 				continue;
 			if (n < 0)
 				break;
-			s_.packet_in(b, static_cast<size_t>(n), now);
+			/* (only the far end's: peer_filter.h) */
+			if (!latch_.allow(src))
+				continue;
+			if (s_.packet_in(b, static_cast<size_t>(n), now))
+				latch_.take(src);
 		}
 		s_.poll(now, &out);
 		for (const auto &p : out)
@@ -1557,6 +1570,8 @@ private:
 	struct sockaddr_storage peer_;
 	socklen_t len_;
 	u32 serial_;
+	dmd::Latch latch_;              /* (under mu_) the far end's
+					   address */
 };
 
 class Media {
@@ -1616,6 +1631,11 @@ public:
 				say(3, "call %" PRIu32 ": %" PRIu32 " SRTP "
 				    "packets failed their check", serial_,
 				    bad_);
+			if (latch_.dropped())
+				say(3, "call %" PRIu32 ": %" PRIu32 " RTP "
+				    "packets from an address that is not the "
+				    "far end's dropped", serial_,
+				    latch_.dropped());
 			if (ticks_late_ || ticks_reset_)
 				say(3, "call %" PRIu32 ": audio clock: %"
 				    PRIu32 " ticks late by 20 ms or more (by "
@@ -1644,6 +1664,7 @@ public:
 		parts_ = parts;
 		peer_ = a;
 		peer_len_ = len;
+		peer_gen_++;
 		pt_ = pt;
 		law_ = law;
 		te_ = te;
@@ -1693,6 +1714,7 @@ private:
 	bool active_ = false, send_ = false;
 	struct sockaddr_storage peer_ = {};
 	socklen_t peer_len_ = 0;
+	u32 peer_gen_ = 0;              /* remote() calls */
 	s16 pt_ = 0, law_ = 1, te_ = -1, red_ = -1, red_level_ = 0;
 	s16 parts_ = 1;                 /* packets for each 20 ms of ours */
 	std::shared_ptr<Srtp> srtp_;
@@ -1701,6 +1723,10 @@ private:
 
 	/* the thread's own */
 	std::shared_ptr<Srtp> crypt_;   /* srtp_, this tick's */
+	/* the far end's address: the packets from other addresses are
+	   dropped (peer_filter.h); the remote() call it expects */
+	dmd::Latch latch_;
+	u32 latch_gen_ = 0;
 	Jitter jb_;
 	u32 bad_ = 0;                   /* SRTP packets that failed */
 	u16 seq_;
@@ -1823,8 +1849,14 @@ private:
 		u8 b[2048];
 
 		for (;;) {
-			ssize_t n = recv(rtp_, reinterpret_cast<char *>(b),
-					 sizeof(b), MSG_DONTWAIT);
+			struct sockaddr_storage from = {};
+			socklen_t from_len = sizeof(from);
+			ssize_t n = recvfrom(rtp_, reinterpret_cast<char *>(b),
+					     sizeof(b), MSG_DONTWAIT,
+					     reinterpret_cast<struct sockaddr *>(
+						     &from), &from_len);
+			const struct sockaddr *src =
+				reinterpret_cast<const struct sockaddr *>(&from);
 			size_t h, end;
 			s16 p;
 			u32 ts, ssrc;
@@ -1833,7 +1865,8 @@ private:
 				continue;
 			if (n < 0)
 				return;
-			if (!on || n < 12 || (b[0] >> 6) != 2)
+			if (!on || n < 12 || (b[0] >> 6) != 2 ||
+			    !latch_.allow(src))
 				continue;
 			if (crypt_) {
 				n = static_cast<ssize_t>(crypt_->open(
@@ -1856,6 +1889,9 @@ private:
 				end -= b[n - 1];
 			if (h >= end)
 				continue;
+			/* (a valid packet: its address is the far end's
+			   if none is yet) */
+			latch_.take(src);
 			p = b[1] & 0x7f;
 			ts = static_cast<u32>(b[4]) << 24 | u32{b[5]} << 16 |
 			     u32{b[6]} << 8 | b[7];
@@ -2173,6 +2209,13 @@ private:
 				crypt_ = srtp_;
 				rl_ = relay_;
 				sse = sse_;
+				if (latch_gen_ != peer_gen_) {
+					latch_gen_ = peer_gen_;
+					latch_.expect(len ?
+						reinterpret_cast<const struct
+							sockaddr *>(&peer) :
+						nullptr);
+				}
 			}
 			drain(on, pt, law, te, sse, red);
 			if (rl_)
@@ -2504,6 +2547,47 @@ Peer t38_peer_;
 /* (under mu) the current call's modem relay, NULL if it has none */
 std::shared_ptr<Relay> call_relay_;
 
+/* the hosts that can send us requests: those of $SIP_ACCEPT_FROM (set
+   by start(), not changed after it).  (Under mu) the addresses that the
+   registrar's responses came from, and the hosts of the current call's
+   SIP messages. */
+dmd::AddrList accept_;
+bool accept_given_;             /* $SIP_ACCEPT_FROM has an entry */
+dmd::AddrList registrar_;
+dmd::AddrList call_peers_;
+/* $SIP_LISTEN_ADDR: our addresses for SIP; empty: all of them */
+dmd::AddrList listen_addrs_;
+
+/* Return true if a request from a can come in: a host of
+   $SIP_ACCEPT_FROM ("any": all the hosts), or, if we register, an
+   address of the registrar.  With no account and an empty
+   $SIP_ACCEPT_FROM, all the hosts can (as before). */
+bool from_ok(const struct sa *a)
+{
+	if (accept_.match(&a->u.sa))
+		return true;
+	if (anonymous_())
+		return !accept_given_;
+	std::lock_guard<std::mutex> lk(mu);
+	return registrar_.match(&a->u.sa);
+}
+
+/* Keep the host of the SIP message msg as a host of the current call's
+   SIP peer (t38_host_ok()). */
+void note_peer(const struct sip_msg *msg)
+{
+	std::lock_guard<std::mutex> lk(mu);
+	call_peers_.add(&msg->src.u.sa);
+}
+
+/* (under mu) Return true if the host of a is the host of the current
+   call's SIP peer, the registrar, or a host of $SIP_ACCEPT_FROM. */
+bool peer_host_ok(const struct sockaddr *a)
+{
+	return accept_.match(a) || registrar_.match(a) ||
+	       call_peers_.match(a);
+}
+
 /* a modem's request: dial number, or answer; the call's audio on fd */
 struct Request {
 	std::string number;
@@ -2705,6 +2789,7 @@ void end_call()
 		std::lock_guard<std::mutex> lk(mu);
 		t38_on_ = false;
 		t38_fd_ = -1;
+		call_peers_.clear();
 	}
 	c->media.reset();
 	if (c->rtp >= 0)
@@ -2889,6 +2974,7 @@ int on_offer(struct mbuf **descp, const struct sip_msg *msg, void *arg)
 
 	if (c != cur)
 		return EPROTO;
+	note_peer(msg);
 	if (!mbuf_get_left(msg->mb)) {
 		c->offered = c->lines.empty() ?
 			std::vector<Line>{ Line() } : c->lines;
@@ -2956,6 +3042,7 @@ int on_answer(const struct sip_msg *msg, void *arg)
 
 	if (c != cur)
 		return 0;
+	note_peer(msg);
 	if (!sdp_of(msg, &s)) {
 		say(1, "call %" PRIu32 ": an answer we can't read", c->serial);
 		return c->confirmed ? 0 : EBADMSG;
@@ -3210,6 +3297,13 @@ void on_invite(const struct sip_msg *msg, void *)
 	int err;
 	Call *c;
 
+	if (!from_ok(&msg->src)) {
+		say(3, "call from %s at %s: the host is not the registrar "
+		    "or in SIP_ACCEPT_FROM, 403", from.c_str(),
+		    ip_of(&msg->src).c_str());
+		sip_treply(nullptr, sip_, msg, 403, "Forbidden");
+		return;
+	}
 	if (sdp && sdp_of(msg, &s))
 		i = line_of(s, false);
 	if (!cfg_.listen || quitting) {
@@ -3235,6 +3329,7 @@ void on_invite(const struct sip_msg *msg, void *)
 	clear_ = sdp && law == 3;
 	c->ip = ip_of(&msg->dst);
 	cur = c;
+	note_peer(msg);
 	err = sipsess_accept(&c->sess, sock_, msg, 180, "Ringing",
 			     REL100_DISABLED,
 			     anonymous_() ? "dmodem" : user_.c_str(),
@@ -3445,6 +3540,12 @@ bool on_request(const struct sip_msg *msg, void *)
 {
 	if (pl_strcmp(&msg->met, "OPTIONS"))
 		return false;
+	if (!from_ok(&msg->src)) {
+		say(4, "OPTIONS from %s: the host is not the registrar or in "
+		    "SIP_ACCEPT_FROM, 403", ip_of(&msg->src).c_str());
+		sip_treply(nullptr, sip_, msg, 403, "Forbidden");
+		return true;
+	}
 	sip_treplyf(nullptr, nullptr, sip_, msg, false, 200, "OK",
 		    "Allow: INVITE, ACK, BYE, CANCEL, OPTIONS, UPDATE\r\n"
 		    "Accept: application/sdp\r\n"
@@ -3456,6 +3557,18 @@ bool on_request(const struct sip_msg *msg, void *)
 /* the registration's responses */
 void on_reg(int err, const struct sip_msg *msg, void *)
 {
+	/* (the registrar's address: requests from it come in) */
+	if (!err && msg) {
+		bool known;
+		{
+			std::lock_guard<std::mutex> lk(mu);
+			known = registrar_.match(&msg->src.u.sa);
+			registrar_.add(&msg->src.u.sa);
+		}
+		if (!known && !accept_.any())
+			say(3, "registrar at %s: calls from it come in",
+			    ip_of(&msg->src).c_str());
+	}
 	if (err)
 		say(1, "registration with %s: %s", domain_.c_str(),
 		    strerror(err));
@@ -3487,6 +3600,8 @@ bool add_transport(const char *ifname, const struct sa *a, void *arg)
 	int err;
 
 	if (sa_is_linklocal(a))
+		return false;
+	if (!listen_addrs_.empty() && !listen_addrs_.match(&a->u.sa))
 		return false;
 	sa_cpy(&l, a);
 	sa_set_port(&l, static_cast<u16>(cfg_.port));
@@ -3592,7 +3707,9 @@ bool init()
 		sip_set_trace_handler(sip_, on_trace);
 	net_if_apply(add_transport, &added);
 	if (added.empty()) {
-		say(1, "no address for SIP on port %" PRId32, cfg_.port);
+		say(1, "no address for SIP on port %" PRId32 "%s", cfg_.port,
+		    listen_addrs_.empty() ? "" :
+		    " (no address of ours is in SIP_LISTEN_ADDR)");
 		return false;
 	}
 	err = sipsess_listen(&sock_, sip_, 32, on_invite, nullptr);
@@ -3604,6 +3721,18 @@ bool init()
 		say(1, "SIP: %s", strerror(err));
 		return false;
 	}
+	if (cfg_.listen && accept_.any())
+		say(3, "calls taken from all the hosts (SIP_ACCEPT_FROM=any)");
+	else if (cfg_.listen && anonymous_() && !accept_given_)
+		say(3, "anonymous: calls taken from all the hosts; "
+		    "SIP_ACCEPT_FROM can limit them");
+	else if (cfg_.listen && anonymous_())
+		say(3, "anonymous: calls taken only from the hosts of "
+		    "SIP_ACCEPT_FROM");
+	else if (cfg_.listen)
+		say(3, "calls taken only from the registrar%s",
+		    accept_.empty() ? " (SIP_ACCEPT_FROM can add hosts)" :
+		    " and the hosts of SIP_ACCEPT_FROM");
 	if (cfg_.listen && anonymous_()) {
 		say(3, "anonymous: no registration; calls taken at our "
 		    "address, port %" PRId32, cfg_.port);
@@ -3813,6 +3942,34 @@ int start(const Config &cfg)
 			level && *level ?
 				static_cast<s32>(dcore::leading_long(level)) :
 				4;
+	/* the hosts that can send us requests, our addresses for SIP
+	   (an entry that is not valid or does not resolve is left out:
+	   the list is then smaller, not larger) */
+	accept_.clear();
+	listen_addrs_.clear();
+	{
+		std::lock_guard<std::mutex> lk(mu);
+		registrar_.clear();
+		call_peers_.clear();
+	}
+	const char *accept = cfg.accept_from ? cfg.accept_from :
+		getenv("SIP_ACCEPT_FROM");
+	const char *listen_addr = cfg.listen_addr ? cfg.listen_addr :
+		getenv("SIP_LISTEN_ADDR");
+	std::string bad;
+	accept_given_ = accept &&
+		std::string(accept).find_first_not_of(", \t") !=
+		std::string::npos;
+	if (accept && !accept_.parse(accept, &bad))
+		say(1, "SIP_ACCEPT_FROM: `%s' is not an address, a network or "
+		    "a host name that resolves: left out", bad.c_str());
+	if (listen_addr && !listen_addrs_.parse(listen_addr, &bad)) {
+		say(1, "SIP_LISTEN_ADDR: `%s' is not an address or a network",
+		    bad.c_str());
+		return -1;
+	}
+	if (listen_addrs_.any())
+		listen_addrs_.clear();
 	if (cfg.record)
 		rec.open(cfg.record, ".rx", ".tx");
 	/* libre built without AES (its stub: Mbed TLS off Apple) has no
@@ -3990,6 +4147,14 @@ bool t38(T38 *t)
 				return false;
 			}
 		}
+		/* (only to a host that the call's SIP peer can use) */
+		if (!peer_host_ok(reinterpret_cast<const struct sockaddr *>(
+			    &t->peer))) {
+			say(1, "T.38: %s is not the host of the call's SIP "
+			    "peer, the registrar or SIP_ACCEPT_FROM: no TCP "
+			    "connection to it", p.addr.c_str());
+			return false;
+		}
 		t->fd = dmd::socket_cloexec(af, SOCK_STREAM, 0);
 		if (t->fd < 0)
 			return false;
@@ -4020,6 +4185,24 @@ bool t38(T38 *t)
 	t->redundancy = t38_peer_.redundancy;
 	t->fec = t38_peer_.fec;
 	return true;
+}
+
+/* see sip.h */
+bool t38_host_ok(const struct sockaddr *a)
+{
+	std::lock_guard<std::mutex> lk(mu);
+	struct sockaddr_storage sdp;
+	socklen_t len;
+
+	if (peer_host_ok(a))
+		return true;
+	/* (the host of the T.38 line of the SDP) */
+	for (int af : { AF_INET6, AF_INET })
+		if (sockaddr_of(t38_peer_.addr, 0, af, &sdp, &len) &&
+		    dmd::same_host(reinterpret_cast<const struct sockaddr *>(
+					   &sdp), a, false))
+			return true;
+	return false;
 }
 
 } // namespace sip

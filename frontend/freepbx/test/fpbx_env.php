@@ -511,10 +511,15 @@ function dmodem_new()
 	return $m;
 }
 
-/* the page's form posted: request r through doConfigPageInit() */
+/* the session of the signed-in administrator (the form token) */
+$_SESSION = [];
+
+/* the page's form posted: request r through doConfigPageInit(), with
+   the form token of the session */
 function dmodem_post($m, array $r)
 {
-	$_REQUEST = $_POST = $r + ['display' => 'dmodem'];
+	$_REQUEST = $_POST = $r + ['display' => 'dmodem',
+				   \FreePBX\modules\Dmodem::CSRF_FIELD => \FreePBX\modules\Dmodem::csrfToken()];
 	$_SERVER['REQUEST_METHOD'] = 'POST';
 	$m->errors = [];
 	$m->posted = null;

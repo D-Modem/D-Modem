@@ -37,6 +37,7 @@ $notify = [
 <form name="dmodem_sendfax" method="post" enctype="multipart/form-data"
       action="config.php?display=dmodem&amp;view=send">
 	<input type="hidden" name="action" value="send_fax">
+	<?php echo D::csrfField(); ?>
 	<?php echo $row('number', _('Fax number')); ?>
 		<input type="text" class="form-control" id="number" name="number" value="<?php echo D::h($job['number']); ?>">
 		<?php echo $err('number'); ?>
@@ -124,6 +125,7 @@ $notify = [
 						<?php if ($j['state'] !== 'sending'): ?>
 							<form method="post" action="?display=dmodem&amp;view=send" style="display: inline">
 								<input type="hidden" name="action" value="cancel_fax">
+								<?php echo D::csrfField(); ?>
 								<input type="hidden" name="job" value="<?php echo D::h($id); ?>">
 								<button type="submit" class="btn btn-default btn-xs"><?php echo _('Cancel'); ?></button>
 							</form>

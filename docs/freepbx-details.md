@@ -51,12 +51,22 @@ command. The module is only PHP. Nothing in it is compiled.
 4. **LibreOffice** (optional), to send Office documents:
    `dnf install libreoffice-headless` or `apt install
    libreoffice-core-nogui libreoffice-writer-nogui` (and the Calc and
-   Impress parts for spreadsheets and presentations).
+   Impress parts for spreadsheets and presentations). Then set
+   **LibreOffice** in the settings. It is empty by default (refer to
+   [Send fax](#send-fax)).
 5. **Email to fax** (optional): refer to [Email to fax](#email-to-fax).
 
 ## Use
 
 The page of the module has eight parts.
+
+Each form of the page sends a form token of your session. The module
+changes nothing for a request without this token, or for a `GET`
+request. Thus, a link or a form on a different web site cannot change
+the settings, a profile or a recipient, or send a fax. **Delete** of a
+profile or a recipient is a button below its form, not in the action
+bar. If the page says that the form is too old, open the page again
+and send the form again.
 
 ### Profiles
 
@@ -132,10 +142,24 @@ a profile if a route or a different object still refers to it.
     defaults of the send page;
   - **Ghostscript** (`/usr/bin/gs`): the program that makes the fax
     pages from PDF files;
-  - **LibreOffice** (`/usr/bin/soffice`): the program that makes PDF
-    files from Office documents. Empty: only PDF and TIFF files;
-  - **Send API** (off) and **Send API token**: the
-    [send API](#send-api). An empty token field keeps the token;
+  - **LibreOffice** (empty): the program that makes PDF files from
+    Office documents, for example `/usr/bin/soffice`. Empty: only PDF
+    and TIFF files. An update keeps the value that you had;
+  - **Numbers allowed** (`^[0-9]{3,15}$`): a regular expression. Each
+    fax number must match it. The default allows 3 to 15 digits only:
+    no `*` (feature codes), no `#` and no `+`. Empty: all numbers;
+  - **Numbers blocked** (`00*`, `011*`, `1900*`, `1976*`, `900*`,
+    `0900*`): prefixes, in the form of the block list of
+    [junk fax control](#junk-fax-control). A fax number that starts
+    with one of them is refused. The defaults are international and
+    premium-rate prefixes. Change the list for the dial plan of your
+    country;
+  - **Faxes in one hour** (20): the most faxes that one sender can put
+    into the queue in one hour. Each UCP user, the send API and each
+    email sender count separately. The Send fax tab and `fwconsole`
+    have no limit. 0: no limit;
+  - **Send API** (off), **Send API token** and **Make a new token**:
+    the [send API](#send-api). An empty token field keeps the token;
 - **Email to fax**: refer to [Email to fax](#email-to-fax);
   - **Cover page**: the company name, the address (5 lines at most),
     the telephone, the web site and the footer.
@@ -301,7 +325,7 @@ outbound routes):
 
 | field | notes |
 |---|---|
-| Fax number | Digits, `*`, `#` and `+`. |
+| Fax number | Digits, `*`, `#` and `+`. The number must also match **Numbers allowed** and not start with a prefix of **Numbers blocked** (the settings). This applies to all faxes: this tab, UCP, the send API and email to fax. |
 | Documents | PDF, TIFF or Office files, 10 at most, 20 MB at most each. They go in this order. |
 | Cover page | A first page with the company lines of the settings, the date, To, the fax number, From, the number of pages and the message. |
 | To, From, Message | One line of 100 characters (To, From). The message has 3000 characters at most, and 36 lines show on the page. |
@@ -313,10 +337,14 @@ When you click **Send**, the module makes the fax file
 
 1. A TIFF document goes into a PDF file (`lib/FaxPdf.php`). LibreOffice
    makes a PDF file of an Office document (`soffice --headless
-   --convert-to pdf`, with its own profile in the temporary folder).
-   The module finds an Office document by the extension of its name:
-   `.doc`, `.docx`, `.odt`, `.rtf`, `.txt`, `.xls`, `.xlsx`, `.ods`,
-   `.ppt`, `.pptx` and `.odp`.
+   --convert-to pdf`). The module finds an Office document by the
+   extension of its name: `.doc`, `.docx`, `.odt`, `.rtf`, `.txt`,
+   `.xls`, `.xlsx`, `.ods`, `.ppt`, `.pptx` and `.odp`. The first bytes
+   of the file must agree with the extension (OLE2 for `.doc`, `.xls`
+   and `.ppt`, ZIP for the OOXML and OpenDocument files, RTF for `.rtf`
+   and `.doc`). A `.txt` file must not start with markup, and
+   LibreOffice reads it as plain text. The module refuses a different
+   file.
 2. Ghostscript makes the fax pages of the documents (`tiffg4`, 204 x
    196 dpi, 1728 dots a line, the PDF paper size of the settings). The
    module counts these pages for the cover page.
@@ -324,8 +352,25 @@ When you click **Send**, the module makes the fax file
    our own PDF code) and the documents.
 
 Then the job goes into the queue, and the first try starts
-immediately. The module runs Ghostscript (with `-dSAFER`) and
-LibreOffice without a shell.
+immediately. The module runs Ghostscript and LibreOffice without a
+shell:
+
+- Each LibreOffice run has a new private folder (mode 0700). The folder
+  has the user profile, the home folder and the temporary files of that
+  run. The module deletes the folder after the run. The profile turns
+  off macros, active content (OLE objects and DDE) and the update of
+  linked content (sections, images, fields, charts and links of
+  spreadsheets), and blocks links from documents that are not trusted.
+  A run can take 2 minutes at most.
+- Ghostscript runs with `-dSAFER -dNOPAUSE -dBATCH -dNOPROMPT`, in the
+  private temporary folder of the job, for 5 minutes at most.
+- With `/usr/bin/timeout`, the module stops the program and its child
+  processes at the time limit.
+
+Both programs run as the Asterisk user. A document that you do not
+trust can still use an error in LibreOffice or Ghostscript. Thus,
+keep LibreOffice off if you do not need it, and update the two
+programs.
 
 A try is a call: the manager's `Originate` action dials
 `Local/<number>@<dial-out context>`. When the far end answers, the call
@@ -359,17 +404,26 @@ messages).
 | Spool folder | `mail2fax_spool` | `/var/spool/asterisk/fax/mail2fax`. The mail system writes the messages here. |
 | Fax domain | `mail2fax_domain` | Only the addresses in this domain give numbers. Empty: all domains. |
 | Senders | `mail2fax_senders` | One address or `@domain` on each line, 500 at most. Email to fax needs one. |
-| PIN | `mail2fax_pin` | 4 to 32 letters and digits. If set, the subject must have the PIN as a word. Empty: no PIN. |
+| PIN | `mail2fax_pin` | 4 to 32 letters and digits. The subject must have the PIN as a word. Email to fax needs a PIN, or a mail server check, or both. |
+| Mail server check | `mail2fax_auth` | The authserv-id (host name) of your mail server in its `Authentication-Results` header. When set, a message must pass DMARC, or DKIM or SPF for the domain of its From address. Empty: no check. |
+| Trust the sender address alone | `mail2fax_trust_from` | Off. On: the rule of version 16.0.11 and older. A sender on **Senders** is enough, with no PIN and no check. Not recommended. An update from 16.0.11 or older with email to fax on and no PIN sets it on, so that email to fax continues to operate. |
+| Office files by email | `mail2fax_office` | Off: only the PDF and TIFF files of a message are sent. On: Office files go to LibreOffice too (**LibreOffice** must be set). |
 | Cover page | `mail2fax_cover` | On by default: a cover page with the sender (From) and the text of the message. |
 
 To set up the mail system (Postfix on FreePBX):
 
-1. Make the spool folder. The mail system writes to it, and Asterisk
-   reads and deletes the messages:
+1. Make the spool folder. Only the user of the mail system can write
+   to it, and Asterisk reads and deletes the messages. Postfix runs the
+   pipe of `/etc/aliases` as the user of `default_privs` (`nobody` by
+   default). Use the group of that user (`nogroup` on Debian):
 
    ```sh
-   install -d -m 1733 -o asterisk -g asterisk /var/spool/asterisk/fax/mail2fax
+   install -d -m 0730 -o asterisk -g nobody /var/spool/asterisk/fax/mail2fax
    ```
+
+   The group can add files, but it cannot list or read them. Other
+   users cannot write to the folder. That user must also be able to go
+   into the parent folders (`x`).
 
 2. Add an alias with a pipe to `/etc/aliases`, then run `newaliases`:
 
@@ -397,17 +451,23 @@ again. It does nothing when it is not run on the command line.
 
 Each minute, `fwconsole dmodem faxqueue` reads 20 messages of the spool
 at most (the oldest first), deletes each file, and then starts the
-tries. For each message:
+tries. The queue reads only a regular file with one link. It does not
+read a symbolic link or a hard link, and it does not delete them. For
+each message:
 
-1. A message without a sender on **Senders**, without the PIN, or from
-   an automatic sender (`Auto-Submitted`, `Precedence: bulk`, `junk` or
-   `list`, `List-Id`) is dropped without an answer.
+1. A message without a sender on **Senders**, without the PIN, without
+   the pass of the mail server check (when it is set), or from an
+   automatic sender (`Auto-Submitted`, `Precedence: bulk`, `junk` or
+   `list`, `List-Id`) is dropped without an answer. If there is no PIN,
+   no mail server check and **Trust the sender address alone** is off,
+   each message is dropped.
 2. The fax numbers come from `X-Original-To` and `Delivered-To`, or, if
    these have no number, from `To` and `Cc`: 10 numbers at most. The
    number is the part before `@` (or after its last `+`, as in
    `fax+5550100@...`), without `-`, `.`, `(` and `)`.
-3. The documents are the attached PDF, TIFF and Office files. The
-   module skips other files (for example, an image of a signature).
+3. The documents are the attached PDF and TIFF files, and the Office
+   files when **Office files by email** is on. The module skips other
+   files (for example, an image of a signature).
 4. One job goes into the queue for each number, with the cover page.
    If there is no PIN, the subject is the first line of the message on
    the cover page. The result goes to the sender, as **Email the result**
@@ -417,8 +477,17 @@ When a known sender's fax cannot be sent (no number, no document, a
 document that the module cannot read), the sender gets an answer with
 `Auto-Submitted: auto-replied`.
 
-A sender address is easy to forge. Set a PIN, or let the mail system
-take mail for the fax domain only from your own network.
+A sender address is easy to forge. Thus, email to fax needs a PIN or a
+mail server check. For the mail server check:
+
+- Your mail server (for example OpenDKIM and OpenDMARC, or rspamd, with
+  Postfix) must add an `Authentication-Results` header to each message.
+- It must remove the `Authentication-Results` headers with its own
+  authserv-id from the messages that come in.
+- The module uses only the topmost header with that authserv-id.
+
+You can also let the mail system take mail for the fax domain only from
+your own network.
 
 `fwconsole dmodem mail2fax <file>` (or `-` for standard input) puts one
 message into the queue immediately, for example from procmail or
@@ -440,16 +509,21 @@ Programs send faxes through the Ajax handler of FreePBX
 An administrator who is signed in can use the commands. A program must
 send the token:
 
-1. In the settings, set **Send API** on, and set a **Send API token**
-   (32 to 128 letters, digits, `_` and `-`, for example `openssl rand
-   -hex 32`).
+1. In the settings, set **Send API** on, and set **Make a new token**.
+   When you save, the page shows the new token one time. Copy it. You
+   can also type a token: 32 to 128 letters, digits, `_` and `-`, with
+   8 different characters at least (for example `openssl rand -hex
+   32`).
 2. Send the token in the `X-Dmodem-Token` header, or as
    `Authorization: Bearer <token>`.
 
 With a good token, the module tells FreePBX not to examine the session
 and the referrer (`authenticate` and `allowremote`). The token opens
-only `sendfax` and `faxstatus`. The module compares the token with
-`hash_equals()`. Use HTTPS, because the token is a password.
+only `sendfax` and `faxstatus`. The module keeps only the SHA-256 hash
+of the token (`sha256:<hex>`). It cannot show the token again. An
+update makes a token of an older version into its hash. The module
+compares the hashes with `hash_equals()`. Use HTTPS, because the token
+is a password. The send API has the limit of **Faxes in one hour**.
 
 For example:
 
@@ -475,7 +549,7 @@ access token (OAuth 2) with the scopes that you give it:
 | scope | gives |
 |---|---|
 | `rest:dmodem:read:settings` | Read the settings. |
-| `rest:dmodem:write:settings` | Change the settings. |
+| `rest:dmodem:write:settings` | Change the settings, but not the settings in the list below. |
 | `rest:dmodem:read:recipients` | Read the fax recipients. |
 | `rest:dmodem:write:recipients` | Add, change and delete fax recipients. |
 
@@ -494,6 +568,17 @@ asks for **Apply Config**. A secret that is not in the body, or an empty
 ARI password or send API token, keeps its value. The REST API cannot set
 or clear the **User Manager** flag of a recipient (refer to
 [Recipients from User Manager](#recipients-from-user-manager)).
+
+The REST API cannot change these settings: `ari_url`, `ari_user`,
+`fax_api`, `fax_api_token`, `fax_ghostscript`, `fax_office`, `fax_dir`,
+`mail2fax_spool`, `mail2fax_trust_from`, `mail2fax_auth`,
+`mail2fax_office`, `fax_dial_allow`, `fax_dial_block`,
+`fax_rate_limit` and `dialout_context`. A `POST` with a different value
+for one of them gets 400, and the module changes nothing. The same
+value is not a change. Change them on the **Settings** tab.
+
+On the **Settings** tab, a new **ARI URL** clears the ARI password. Type
+the password again, because dmodem-ari sends it to that address.
 
 For example:
 
@@ -706,7 +791,10 @@ The widget has five tabs:
 
 Each fax in a tab has these buttons: **View** (the PDF file),
 **Download** (the TIFF file), **Delete**, and, with the send right,
-**Forward** (send the fax file to a different number).
+**Forward** (send the fax file to a different number). **Delete** of a
+received fax needs the send right too, because other users can share
+the fax recipient, and a delete removes the fax for all of them. A user
+can always delete a fax that it sent.
 
 The module keeps the User Manager user ID in each fax that the widget
 sends (`user` in the job and in the fax log). A user sees only the
@@ -722,7 +810,7 @@ notifications).
 |---|---|---|
 | `faxlist` | fax | Gives the widget HTML again. |
 | `faxpdf`, `faxtiff` | fax | Gives the file of a fax of the user. |
-| `faxdelete` | fax | Deletes a fax of the user. |
+| `faxdelete` | fax | Deletes a fax that the user sent. A received fax: only with the send right. |
 | `faxsend` | send | Puts a fax into the queue (`Dmodem::queueFax()`). |
 | `faxforward` | send | Puts a fax of the user into the queue to a new number. |
 | `faxcancel` | send | Cancels a fax of the user in the queue. |
@@ -908,6 +996,10 @@ data as the forms do:
   no fax recipients (a backup of version 16.0.2), the restore keeps the
   recipients that there are. The same applies to the fax detection of
   the inbound routes (`did-<DID>/<caller ID>` in the log).
+
+A backup of an older version with email to fax on and no PIN restores
+email to fax with **Trust the sender address alone** on, as an update
+does. The restore keeps only the hash of the send API token.
 
 The reload after the restore makes `dmodem.conf` and the dialplan again.
 Received faxes are files in the fax directory, outside the

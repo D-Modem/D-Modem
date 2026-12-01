@@ -24,6 +24,7 @@ $err = function ($id) use ($errors) {
 <?php else: ?>
 	<form name="dmodem_dialout" method="post" action="config.php?display=dmodem&amp;view=dialout">
 		<input type="hidden" name="action" value="dialout">
+		<?php echo D::csrfField(); ?>
 		<div class="row form-group<?php echo isset($errors['profile']) ? ' has-error' : ''; ?>">
 			<div class="col-md-3"><label class="control-label" for="profile"><?php echo _('Profile'); ?></label></div>
 			<div class="col-md-9">

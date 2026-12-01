@@ -2,7 +2,7 @@
 	<rawname>dmodem</rawname>
 	<repo>unsupported</repo>
 	<name>D-Modem</name>
-	<version>16.0.11</version>
+	<version>16.0.12</version>
 	<publisher>D-Modem Authors</publisher>
 	<license>AGPLv3</license>
 	<licenselink>https://www.gnu.org/licenses/agpl-3.0.txt</licenselink>
@@ -14,6 +14,7 @@
 	</description>
 	<more-info>https://github.com/D-Modem/D-Modem</more-info>
 	<changelog>
+		*16.0.12* Safer defaults: LibreOffice off by default (a new profile for each document, no macros, no link updates, a time limit), the numbers that a fax may go to, a limit of faxes per sender in one hour, email to fax with a PIN or a mail server check (an update with no PIN keeps the older rule), form tokens on the page, the send API token kept as a hash, REST cannot change the programs or the ARI URL
 		*16.0.11* Fax detection during the call (a fax heard in an IVR or an announcement goes to the fax destination), the REST API of the API module (settings and fax recipients)
 		*16.0.10* A fax tab in User Manager (users and groups are fax recipients), recipients dropped with their user, Bulk Handler columns, a feature code to the fax destination
 		*16.0.9* Email to fax: a spool for the mail system, senders, a PIN, a cover page with the text, fwconsole dmodem mail2fax
