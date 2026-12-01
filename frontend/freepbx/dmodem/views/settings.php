@@ -57,6 +57,7 @@ foreach (Config::FAX_RATES as $r)
 <form class="fpbx-submit" name="dmodem_settings" method="post"
       action="config.php?display=dmodem&amp;view=settings">
 	<input type="hidden" name="action" value="save_settings">
+	<?php echo D::csrfField(); ?>
 
 	<h2><?php echo _('Engine'); ?></h2>
 	<?php
@@ -82,7 +83,7 @@ foreach (Config::FAX_RATES as $r)
 		$row('ari_user', _('ARI user'), $text('ari_user', $s['ari_user']),
 		     _('A user of Settings > Asterisk REST Interface Users (ari.conf), not read only.'));
 		$row('ari_password', _('ARI password'), $text('ari_password', '', 'password'),
-		     _('Left empty, the one there is stays.'));
+		     _('Left empty, the one there is stays. A new ARI URL needs the password again.'));
 		$row('ari_app', _('Stasis app'), $text('ari_app', $s['ari_app']),
 		     _('The name dmodem-ari registers; the dialplan calls Stasis(<name>,<profile>).'));
 		$row('ari_t38', _('T.38 through its own SIP side'), $check('ari_t38', $s['ari_t38']),
@@ -154,12 +155,20 @@ foreach (Config::FAX_RATES as $r)
 	$row('fax_ghostscript', _('Ghostscript'), $text('fax_ghostscript', $s['fax_ghostscript']),
 	     _('The gs program, which makes the fax pages from PDF files (on FreePBX: yum or apt install ghostscript).'));
 	$row('fax_office', _('LibreOffice'), $text('fax_office', $s['fax_office']),
-	     _('The soffice program, which makes PDF files from Office documents (Word, Excel, PowerPoint, OpenDocument, RTF, text). Empty: only PDF and TIFF files.'));
+	     _('The soffice program, which makes PDF files from Office documents (Word, Excel, PowerPoint, OpenDocument, RTF, text), for example /usr/bin/soffice. Empty (the default): only PDF and TIFF files. LibreOffice runs as the Asterisk user, with a new profile for each document: no macros, no update of linked content, a time limit of 2 minutes. Use it only for documents from people that you trust.'));
+	$row('fax_dial_allow', _('Numbers allowed'), $text('fax_dial_allow', $s['fax_dial_allow']),
+	     _('A regular expression that each fax number must match (for all faxes: this page, UCP, the send API and email to fax). The default ^[0-9]{3,15}$ allows 3 to 15 digits, and no *, # or +: no feature codes. Empty: all numbers.'));
+	$row('fax_dial_block', _('Numbers blocked'), $list('fax_dial_block', $s['fax_dial_block']),
+	     _('Fax numbers that start with one of these prefixes are refused: one prefix with * at the end on each line, for example 00* and 011* (international calls) and 1900* (premium rate). Change the list for the dial plan of your country.'));
+	$row('fax_rate_limit', _('Faxes in one hour'), $text('fax_rate_limit', $s['fax_rate_limit']),
+	     _('The most faxes that one sender can queue in one hour: each UCP user, the send API, each email sender. This page has no limit. 0: no limit.'));
 	$row('fax_api', _('Send API'), $check('fax_api', $s['fax_api']),
 	     _('Programs send faxes and get their state through ajax.php?module=dmodem&command=sendfax and faxstatus, with the token in the X-Dmodem-Token header.'));
 	$row('fax_api_token', _('Send API token'), $text('fax_api_token', '', 'password'),
 	     ($s['fax_api_token'] !== '' ? _('A token is set. Empty: keep it.') . ' ' : '') .
-	     _('32 to 128 letters, digits, _ and -. For example, make one with: openssl rand -hex 32'));
+	     _('32 to 128 letters, digits, _ and -, with 8 different characters at least. The module keeps only a hash of the token: it cannot show it again.'));
+	$row('fax_api_token_new', _('Make a new token'), $check('fax_api_token_new', false),
+	     _('The module makes a new random token when you save, and shows it one time. The old token stops.'));
 	$row('fax_cover_name', _('Cover page: company'), $text('fax_cover_name', $s['fax_cover_name']),
 	     _('Your company name, on the top of the cover page.'));
 	$row('fax_cover_address', _('Cover page: address'),
@@ -177,13 +186,19 @@ foreach (Config::FAX_RATES as $r)
 	<?php
 	$row('mail2fax', _('Email to fax'), $check('mail2fax', $s['mail2fax']), '');
 	$row('mail2fax_spool', _('Spool folder'), $text('mail2fax_spool', $s['mail2fax_spool']),
-	     _('The mail system writes here, and Asterisk reads and deletes the messages (for example mode 1733, owner asterisk).'));
+	     _('The mail system writes here, and Asterisk reads and deletes the messages. Only the user of the mail system may write here: for example owner asterisk, the group of the mail system, mode 0730 (docs/freepbx-details.md).'));
 	$row('mail2fax_domain', _('Fax domain'), $text('mail2fax_domain', $s['mail2fax_domain']),
 	     _('Only the addresses in this domain give fax numbers, for example fax.example.com. Empty: all domains.'));
 	$row('mail2fax_senders', _('Senders'), $list('mail2fax_senders', $s['mail2fax_senders']),
 	     _('The senders that may send faxes: one address or @domain on each line. Other messages are dropped, without an answer.'));
 	$row('mail2fax_pin', _('PIN'), $text('mail2fax_pin', $s['mail2fax_pin']),
-	     _('If set, the subject must have it as a word: a sender address alone is easy to forge. 4 to 32 letters and digits.'));
+	     _('The subject must have it as a word: a sender address alone is easy to forge. 4 to 32 letters and digits. Email to fax needs a PIN, or a check of the mail server (below), or both.'));
+	$row('mail2fax_auth', _('Mail server check'), $text('mail2fax_auth', $s['mail2fax_auth']),
+	     _('The host name (authserv-id) that your mail server writes in its Authentication-Results header, for example mail.example.com. When set, a message must pass DMARC, or DKIM or SPF for the domain of its sender. Your mail server must add this header to each message, and remove the ones with its name from the messages that come in. Empty: no check.'));
+	$row('mail2fax_trust_from', _('Trust the sender address alone'), $check('mail2fax_trust_from', $s['mail2fax_trust_from']),
+	     _('Not recommended. A message from an address on the senders list is sent with no PIN and no check of the mail server (the rule of older versions).'));
+	$row('mail2fax_office', _('Office files by email'), $check('mail2fax_office', $s['mail2fax_office']),
+	     _('Office files of a message go to LibreOffice too. Off (the default): only the PDF and TIFF files of a message are sent.'));
 	$row('mail2fax_cover', _('Cover page'), $check('mail2fax_cover', $s['mail2fax_cover']),
 	     _('The text of the message (and the subject, without a PIN) on a cover page, with the sender.'));
 	?>

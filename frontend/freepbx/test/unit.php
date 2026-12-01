@@ -274,6 +274,13 @@ $c2 = read_conf($m2->genConfig()['dmodem.conf']);
 same($c2['general']['ari_password'], 'se;cret', 'the ARI password kept');
 same($c2['general']['t38'] . ' ' . $c2['general']['sip_bind'], 'yes 127.0.0.1:5090', 'dmodem-ari T.38');
 ok(strpos(dmodem_dialplan($m2), 'receivefax') === false, 'no fax destination when it is off');
+/* a new ARI URL: the password must be typed again */
+dmodem_post($m2, ['action' => 'save_settings', 'engine' => 'ari', 'debug' => '0',
+		  'fax_dir' => '/tmp/fax', 'fax_max_rate' => '14400',
+		  'ari_url' => 'http://192.0.2.1:8088', 'ari_user' => 'dmodem',
+		  'ari_password' => '', 'ari_app' => 'dm']);
+same([$m2->getSettings()['ari_password'], $m2->message[0]], ['', 'warning'],
+     'a new ARI URL clears the ARI password');
 FreePBX_Helpers::$kv = $saved;
 FreePBX::$modules['Dmodem'] = $m;
 
@@ -351,8 +358,11 @@ ok(strpos($h, 'The &lt;b&gt;BBS&lt;/b&gt;') !== false && strpos($h, 'The <b>BBS<
 ok(strpos($h, 'app-dmodem,bbs,1') !== false, 'profiles page: the destination shown');
 $h = dmodem_get($m, ['view' => 'form', 'profile' => 'bbs']);
 ok(strpos($h, 'value="AT+MS=132;A"') !== false, 'profile form: its values');
-ok(strpos($h, 'data-fpbx-delete="config.php?display=dmodem&amp;action=delete&amp;profile=bbs"') !== false,
-   'profile form: the delete URL');
+ok(strpos($h, 'data-fpbx-delete') === false &&
+   strpos($h, '<input type="hidden" name="action" value="delete">') !== false &&
+   strpos($h, '<input type="hidden" name="profile" value="bbs">') !== false &&
+   substr_count($h, 'name="dmodem_token" value="' . Dmodem::csrfToken() . '"') === 2,
+   'profile form: a delete form (POST, with the form token), no delete URL');
 ok(strpos($h, 'readonly') !== false, 'profile form: the name read only when editing');
 $h = dmodem_get($m, ['view' => 'form']);
 ok(strpos($h, 'New profile') !== false, 'the new profile form');
@@ -371,7 +381,30 @@ ok(strpos($h, 'value="x"') !== false && strpos($h, 'A port from 1 to 65535') !==
    'a refused form again, with its values and the error');
 
 same(array_keys($m->getActionBar(['display' => 'dmodem', 'view' => 'form', 'profile' => 'bbs'])),
-     ['reset', 'submit', 'delete'], 'action bar: an existing profile');
+     ['reset', 'submit'], 'action bar: an existing profile (no GET Delete)');
+/* the form token: an action that changes something needs a POST with
+   the token of the session */
+$_REQUEST = $_GET = ['display' => 'dmodem', 'action' => 'delete', 'profile' => 'bbs'];
+$_POST = [];
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$m->message = null;
+$m->doConfigPageInit('dmodem');
+ok($m->getProfile('bbs') !== null && $m->message[0] === 'danger', 'form token: a GET deletes nothing');
+$_REQUEST = $_POST = ['display' => 'dmodem', 'action' => 'delete', 'profile' => 'bbs',
+		      'dmodem_token' => str_repeat('0', 64)];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$m->doConfigPageInit('dmodem');
+ok($m->getProfile('bbs') !== null && $m->message[0] === 'danger', 'form token: a POST with a wrong token deletes nothing');
+$_REQUEST = $_POST = ['display' => 'dmodem', 'action' => 'save_profile', 'name' => 'x1', 'mode' => 'exec',
+		      'command' => '/bin/true'];
+$m->doConfigPageInit('dmodem');
+ok($m->getProfile('x1') === null, 'form token: no exec profile saved without the token');
+$keep = $_SESSION;
+$_SESSION = null;
+same(Dmodem::csrfToken(), '', 'form token: none without a session');
+$_SESSION = $keep;
+ok(preg_match('/^[0-9a-f]{64}$/', Dmodem::csrfToken()) === 1 && Dmodem::csrfToken() === Dmodem::csrfToken(),
+   'form token: one random token for the session');
 same(array_keys($m->getActionBar(['display' => 'dmodem', 'view' => 'form'])),
      ['reset', 'submit'], 'action bar: a new profile');
 same($m->getActionBar(['display' => 'dmodem']), [], 'action bar: none on the list');
@@ -914,9 +947,11 @@ ok(strpos($h, 'Sales &lt;team&gt;') !== false && strpos($h, 'app-dmodem,fax-sale
    'recipients page: the name escaped, the destination');
 $h = dmodem_get($m, ['view' => 'recipient', 'recipient' => 'sales']);
 ok(strpos($h, 'value="sales@example.com"') !== false && strpos($h, 'readonly') !== false &&
-   strpos($h, 'action=delete_recipient&amp;recipient=sales') !== false, 'recipient form: its values, the delete URL');
+   strpos($h, 'value="delete_recipient"') !== false &&
+   strpos($h, '<input type="hidden" name="recipient" value="sales">') !== false,
+   'recipient form: its values, a delete form');
 same(array_keys($m->getActionBar(['display' => 'dmodem', 'view' => 'recipient', 'recipient' => 'sales'])),
-     ['reset', 'submit', 'delete'], 'action bar: an existing recipient');
+     ['reset', 'submit'], 'action bar: an existing recipient (no GET Delete)');
 same(array_keys($m->getActionBar(['display' => 'dmodem', 'view' => 'recipient'])),
      ['reset', 'submit'], 'action bar: a new recipient');
 $h = dmodem_get($m, ['view' => 'dialplan']);
@@ -943,7 +978,9 @@ ok(strpos($dpa, " same => n,Stasis(dmodem,receivefax,/var/spool/asterisk/fax/") 
 /* the inbound route form posted to the module after Core saved it */
 function dmodem_did_post($m, array $r)
 {
-	$_REQUEST = $_POST = $r + ['display' => 'did'];
+	$_REQUEST = $_POST = $r + ['display' => 'did',
+				   \FreePBX\modules\Dmodem::CSRF_FIELD => \FreePBX\modules\Dmodem::csrfToken()];
+	$_SERVER['REQUEST_METHOD'] = 'POST';
 	$m->doConfigPageInit('did');
 }
 
@@ -988,6 +1025,9 @@ $noform = $route;
 unset($noform['dmodem_fax_form']);
 dmodem_did_post($m, array_merge($noform, ['dmodem_fax_detect' => '']));
 ok($m->getDidFax('5551001/')['detect'], 'a post without the tab (another caller) changes nothing');
+$_REQUEST = $_POST = array_merge($route, ['dmodem_fax_detect' => '', 'display' => 'did']);
+$m->doConfigPageInit('did');
+ok($m->getDidFax('5551001/')['detect'], 'a route post without the form token changes nothing');
 /* a route renamed: its fax detection goes with it */
 dmodem_did_post($m, array_merge($route, ['action' => 'edtIncoming', 'old_extension' => '5551001',
 	'old_cidnum' => '', 'extension' => '5551002', 'dmodem_fax_listen' => 'cng',
@@ -1171,8 +1211,19 @@ same(FaxSend::kind('<html>'), null, 'FaxSend: not a document');
 same(FaxSend::exec(['/nonexistent/gs', '-v'])[0], 127, 'send: a Ghostscript that is not there');
 $cmd = FaxSend::gsCommand('/usr/bin/gs', ['/a.pdf', '/b.pdf'], '/o.tif', 'a4');
 ok(in_array('-sDEVICE=tiffg4', $cmd, true) && in_array('-g1728x2292', $cmd, true) &&
-   in_array('-dSAFER', $cmd, true) && array_slice($cmd, -2) === ['/a.pdf', '/b.pdf'],
-   'FaxSend: the Ghostscript command (no shell)');
+   in_array('-dSAFER', $cmd, true) && in_array('-dNOPAUSE', $cmd, true) &&
+   in_array('-dBATCH', $cmd, true) && array_slice($cmd, -2) === ['/a.pdf', '/b.pdf'],
+   'FaxSend: the Ghostscript command (no shell, -dSAFER -dNOPAUSE -dBATCH)');
+same(FaxSend::env('/t/x'), ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'HOME' => '/t/x',
+			    'TMPDIR' => '/t/x', 'LANG' => 'C.UTF-8'],
+     'FaxSend: a converter\'s environment: its own folder as home and temporary folder');
+$x = FaxSend::exec(['/bin/sh', '-c', 'echo $HOME $TMPDIR; pwd'], ['cwd' => '/tmp', 'env' => FaxSend::env('/tmp/e')]);
+same([$x[0], trim($x[1])], [0, "/tmp/e /tmp/e\n/tmp"], 'FaxSend::exec: the folder and the environment');
+if (is_executable('/bin/sleep')) {
+	$t0 = microtime(true);
+	$x = FaxSend::exec(['/bin/sleep', '30'], ['timeout' => 1]);
+	ok($x[0] !== 0 && microtime(true) - $t0 < 25, 'FaxSend::exec: a program stopped after its time');
+}
 same(Config::validateSettings(array_merge($st, ['fax_retries' => 5]))['fax_retries'], 'From 0 to 3',
      'settings: fax_retries');
 ok(isset(Config::validateSettings(array_merge($st, ['fax_ghostscript' => 'gs; rm']))['fax_ghostscript']),
@@ -1228,25 +1279,52 @@ ok(isset(Config::validateSettings(array_merge($st, ['fax_office' => 'soffice; rm
    with the stand-in Ghostscript */
 $officeRuns = [];
 $officeCode = 0;
-$fakeRun = function (array $c) use (&$officeRuns, &$officeCode, $fakeGs) {
+$officeOpts = [];
+$officeProfile = '';
+$fakeRun = function (array $c, array $o = []) use (&$officeRuns, &$officeCode, &$officeOpts,
+						   &$officeProfile, $fakeGs) {
 	if (!in_array('--convert-to', $c, true))
 		return $fakeGs($c);
 	$officeRuns[] = $c;
+	$officeOpts[] = $o;
 	$dir = $c[count($c) - 2];
-	mkdir("$dir/profile/user", 0700, true);
+	$officeProfile = (string)@file_get_contents("$dir/profile/user/registrymodifications.xcu") .
+		sprintf('%o', fileperms($dir) & 0777);
 	file_put_contents("$dir/profile/user/.lock", 'x');
 	if ($officeCode === 0)
 		file_put_contents($dir . '/' . pathinfo(end($c), PATHINFO_FILENAME) . '.pdf', "%PDF-1.4\n");
 	return [$officeCode, $officeCode === 0 ? '' : 'Error: source file could not be loaded'];
 };
 $gsRuns = [];
+same(Config::defaultSettings()['fax_office'], '', 'settings: no LibreOffice by default');
+$m->saveSettings(['fax_office' => '/usr/bin/soffice']);
 $r = $m->queueFax(['number' => '5550107', 'notify' => 'never'],
 		  [['a.docx', "PK\3\4word"], ['b.tif', $tif]], 1800000000, $fakeRun);
 ok($r['ok'] && count($officeRuns) === 1 && count($gsRuns) === 2, 'queueFax: an Office document');
-ok(!is_dir("$sdir/out-$r[id].tif.d"), 'queueFax: the LibreOffice files deleted');
-$m->cancelFax($r['id']);
+$officeJob = $r['id'];
+ok(strpos($officeProfile, '"DisableMacrosExecution" oor:op="fuse"><value>true') !== false &&
+   strpos($officeProfile, 'Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0') !== false &&
+   strpos($officeProfile, 'Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>1') !== false &&
+   substr($officeProfile, -3) === '700',
+   'queueFax: LibreOffice in a private folder (0700), with a new profile: no macros, no link updates');
+$dir = $officeRuns[0][count($officeRuns[0]) - 2];
+ok($officeOpts[0]['cwd'] === $dir && $officeOpts[0]['env'] === FaxSend::env($dir) &&
+   $officeOpts[0]['timeout'] === FaxSend::OFFICE_TIMEOUT,
+   'queueFax: LibreOffice runs in its folder, with a time limit');
+$r = $m->queueFax(['number' => '5550107'], [['a.doc', '<html><body>x']], 1800000000, $fakeRun);
+ok(!$r['ok'] && strpos($r['message'], 'not that of a .doc file') !== false && count($officeRuns) === 1,
+   'queueFax: an Office name with other content is not given to LibreOffice');
+ok(FaxSend::officeContentOk('doc', FaxSend::OLE2 . 'x') && FaxSend::officeContentOk('doc', '{\\rtf1') &&
+   FaxSend::officeContentOk('xlsx', "PK\3\4") && FaxSend::officeContentOk('txt', "Hello\n") &&
+   !FaxSend::officeContentOk('txt', " <svg>") && !FaxSend::officeContentOk('xls', "PK\3\4") &&
+   !FaxSend::officeContentOk('odt', '<?xml'),
+   'FaxSend: the content of each Office kind');
+same(array_slice(FaxSend::officeCommand('/s', '/t/src.txt', '/t'), -7, 2),
+     ['--norestore', '--infilter=Text (encoded):UTF8'], 'FaxSend: a text file is read as text');
+ok(!is_dir("$sdir/out-$officeJob.tif.d"), 'queueFax: the LibreOffice files deleted');
+$m->cancelFax($officeJob);
 $officeCode = 1;
-$r = $m->queueFax(['number' => '5550107'], [['a.odt', 'x']], 1800000000, $fakeRun);
+$r = $m->queueFax(['number' => '5550107'], [['a.odt', "PK\3\4x"]], 1800000000, $fakeRun);
 ok(!$r['ok'] && strpos($r['message'], 'did not make a PDF file of a.odt') !== false &&
    strpos($r['message'], 'could not be loaded') !== false && !is_dir("$sdir/out-.tif.d"),
    'queueFax: LibreOffice fails');
@@ -1350,7 +1428,10 @@ same(Config::validateSettings(array_merge($st, ['fax_api' => true]))['fax_api_to
      'The send API needs a token', 'settings: the send API needs a token');
 ok(isset(Config::validateSettings(array_merge($st, ['fax_api_token' => 'short']))['fax_api_token']),
    'settings: a short token refused');
-$token = str_repeat('a1', 20);
+ok(isset(Config::validateSettings(array_merge($st, ['fax_api_token' => str_repeat('a1', 20)]))['fax_api_token']),
+   'settings: a token of few different characters refused');
+/* (a token as an older version kept it: the token itself) */
+$token = 'Abcdefghij0123456789_-klmnopqrstuvwxyzQR';
 $m->saveSettings(['fax_api' => true, 'fax_api_token' => $token]);
 $setting = [];
 ok($m->ajaxRequest('sendfax', $setting) && $setting['authenticate'] === true && $setting['allowremote'] === false,
@@ -1407,10 +1488,65 @@ $m->faxRun = null;
 $m->saveSettings(['fax_api' => false]);
 dmodem_post($m, array_merge($m->getSettings(), ['action' => 'save_settings', 'fax_api' => 'yes',
 	'fax_api_token' => '', 'ari_password' => '', 'fax_dir' => '/var/spool/asterisk/fax']));
-ok($m->getSettings()['fax_api'] && $m->getSettings()['fax_api_token'] === $token,
+ok($m->getSettings()['fax_api'] && Config::tokenMatches($m->getSettings()['fax_api_token'], $token),
    'settings form: an empty token keeps the token');
+same($m->getSettings()['fax_api_token'], 'sha256:' . hash('sha256', $token),
+     'settings form: the store keeps only the hash of the token');
+$_SERVER['HTTP_X_DMODEM_TOKEN'] = $token;
+ok($m->apiTokenOk($token) && !$m->apiTokenOk($m->getSettings()['fax_api_token']) && !$m->apiTokenOk(''),
+   'send API: the token against its hash (not the hash itself)');
+unset($_SERVER['HTTP_X_DMODEM_TOKEN']);
+dmodem_post($m, array_merge($m->getSettings(), ['action' => 'save_settings', 'fax_api' => 'yes',
+	'fax_api_token' => '', 'fax_api_token_new' => 'yes', 'ari_password' => '',
+	'fax_dir' => '/var/spool/asterisk/fax']));
+ok(preg_match('/token is ([0-9a-f]{64})\./', $m->message[1], $mm) &&
+   $m->apiTokenOk($mm[1]) && !$m->apiTokenOk($token),
+   'settings form: a new token made, shown one time; the old one stops');
+$m->saveSettings(['fax_api_token' => $token]);
+$m->install();
+same($m->getSettings()['fax_api_token'], Config::tokenHash($token),
+     'install (an upgrade): a token of an older version kept as its hash');
 $m->saveSettings(['fax_api' => false, 'fax_api_token' => '', 'fax_dir' => $sdir]);
 $_REQUEST = $_POST = [];
+/* the numbers that a fax may go to */
+$ds = Config::defaultSettings();
+ok(FaxSend::dialError('5550100', $ds) === '' && FaxSend::dialError('15125550100', $ds) === '',
+   'dial rules: national numbers by default');
+ok(FaxSend::dialError('*329', $ds) !== '' && FaxSend::dialError('#1', $ds) !== '' &&
+   FaxSend::dialError('+4930123456', $ds) !== '' && FaxSend::dialError('011441234567', $ds) !== '' &&
+   FaxSend::dialError('00441234567', $ds) !== '' && FaxSend::dialError('19005550100', $ds) !== '' &&
+   FaxSend::dialError('12', $ds) !== '',
+   'dial rules: no feature codes, no international and premium-rate prefixes by default');
+ok(FaxSend::dialError('*329', ['fax_dial_allow' => '', 'fax_dial_block' => '']) === '',
+   'dial rules: empty, all numbers (the old rule)');
+ok(isset(Config::validateSettings(array_merge($st, ['fax_dial_allow' => '([0-9']))['fax_dial_allow']) &&
+   isset(Config::validateSettings(array_merge($st, ['fax_dial_allow' => '~x']))['fax_dial_allow']) &&
+   isset(Config::validateSettings(array_merge($st, ['fax_dial_block' => 'abc']))['fax_dial_block']) &&
+   !Config::validateSettings(array_merge($st, ['fax_dial_allow' => '', 'fax_dial_block' => ''])),
+   'settings: a bad dial pattern or block list refused');
+$r = $m->queueFax(['number' => '0044123456789'], [['a.pdf', "%PDF-1.4\n"]], 1800000000, $fakeGs, 7);
+ok(!$r['ok'] && strpos($r['errors']['number'], 'Numbers blocked') !== false, 'queueFax: a blocked number refused');
+/* the rate limit of each sender */
+$m->saveSettings(['fax_rate_limit' => 2]);
+$ids = [];
+foreach ([1800000000, 1800000001, 1800000002] as $i => $now) {
+	$r = $m->queueFax(['number' => '5550120'], [['a.pdf', "%PDF-1.4\n"]], $now, $fakeGs, 97);
+	$ids[] = $r['id'];
+}
+ok($ids[0] !== '' && $ids[1] !== '' && $ids[2] === '' && strpos($r['message'], '2 faxes in one hour') !== false,
+   'rate limit: a UCP user, 2 faxes in one hour');
+$r = $m->queueFax(['number' => '5550120'], [['a.pdf', "%PDF-1.4\n"]], 1800000003, $fakeGs, 98);
+$ids[] = $r['id'];
+ok($r['ok'], 'rate limit: each sender counts for itself');
+$r = $m->queueFax(['number' => '5550120'], [['a.pdf', "%PDF-1.4\n"]], 1800000004, $fakeGs);
+$ids[] = $r['id'];
+ok($r['ok'], 'rate limit: none for the administrator');
+$r = $m->queueFax(['number' => '5550120'], [['a.pdf', "%PDF-1.4\n"]], 1800003601, $fakeGs, 97);
+$ids[] = $r['id'];
+ok($r['ok'], 'rate limit: an hour later, again');
+foreach (array_filter($ids) as $id)
+	$m->cancelFax($id);
+$m->saveSettings(['fax_rate_limit' => 20]);
 /* email to fax: the message reader */
 same(MailParse::headers("Subject: a\r\n b\r\nX-A: 1\r\nX-A: 2\r\nbad line\r\n"),
      ['subject' => ['a b'], 'x-a' => ['1', '2']], 'MailParse: headers, folded lines joined');
@@ -1464,7 +1600,11 @@ ok(Mail2Fax::senderOk('Bob@Example.org', '@example.org') && Mail2Fax::senderOk('
 ok(Mail2Fax::pinOk('Invoice [1234]', '1234') && !Mail2Fax::pinOk('Invoice 12345', '1234') && Mail2Fax::pinOk('x', ''),
    'Mail2Fax: the PIN, as a word');
 $ms = array_merge($m->getSettings(), ['mail2fax' => true, 'mail2fax_senders' => '@example.com',
-	'mail2fax_domain' => 'fax.example.com', 'mail2fax_pin' => '', 'mail2fax_cover' => true, 'fax_notify' => 'always']);
+	'mail2fax_domain' => 'fax.example.com', 'mail2fax_pin' => '', 'mail2fax_cover' => true, 'fax_notify' => 'always',
+	'mail2fax_trust_from' => true]);
+$r = Mail2Fax::read($raw, ['mail2fax_trust_from' => false] + $ms);
+ok(!$r['ok'] && !$r['reply'] && strpos($r['why'], 'needs a PIN') !== false,
+   'Mail2Fax: no PIN and no check of the mail server: refused, no answer');
 $r = Mail2Fax::read($raw, $ms);
 ok($r['ok'] && $r['numbers'] === ['5550110'] && $r['docs'] === [['inv.pdf', $pdf1]] && $r['skipped'] === ['logo.png'],
    'Mail2Fax: a message read: the number, the PDF file, the logo left out');
@@ -1487,6 +1627,42 @@ $r = Mail2Fax::read($eml(['From: ann@example.com', 'To: 5550110@fax.example.com'
 ok(!$r['ok'] && strpos($r['why'], 'No PDF') !== false, 'Mail2Fax: without a cover page, a file is needed');
 ok(isset(Config::validateSettings(array_merge($st, ['mail2fax' => true]))['mail2fax_senders']),
    'settings: email to fax needs a sender');
+$on = array_merge($st, ['mail2fax' => true, 'mail2fax_senders' => '@example.com']);
+ok(isset(Config::validateSettings($on)['mail2fax_pin']) &&
+   !isset(Config::validateSettings(['mail2fax_pin' => '4711'] + $on)['mail2fax_pin']) &&
+   !isset(Config::validateSettings(['mail2fax_auth' => 'mx.example.com'] + $on)['mail2fax_pin']) &&
+   !isset(Config::validateSettings(['mail2fax_trust_from' => true] + $on)['mail2fax_pin']) &&
+   isset(Config::validateSettings(['mail2fax_auth' => 'mx example'] + $on)['mail2fax_auth']),
+   'settings: email to fax needs a PIN, a mail server check, or the old rule');
+same(Config::defaultSettings()['mail2fax_trust_from'], false, 'settings: the sender address alone is not trusted by default');
+/* the mail server's check (Authentication-Results) */
+$authSet = ['mail2fax_auth' => 'mx.example.com', 'mail2fax_trust_from' => false] + $ms;
+$authMail = function ($ar) use ($eml) {
+	return $eml(array_merge(array_map(function ($v) { return "Authentication-Results: $v"; }, $ar),
+				['From: ann@example.com', 'To: 5550110@fax.example.com', 'Subject: x']), 'x');
+};
+ok(Mail2Fax::read($authMail(['mx.example.com; dmarc=pass header.from=example.com']), $authSet)['ok'] &&
+   Mail2Fax::read($authMail(['mx.example.com 1; dkim=pass (good) header.d=mail.example.com; spf=fail']), $authSet)['ok'] &&
+   Mail2Fax::read($authMail(['mx.example.com; spf=pass smtp.mailfrom=bounce@example.com']), $authSet)['ok'],
+   'Mail2Fax: the mail server confirms the sender (DMARC, aligned DKIM, aligned SPF)');
+$r = Mail2Fax::read($authMail(['mx.example.com; dkim=pass header.d=other.example; spf=pass smtp.mailfrom=x@other.example']), $authSet);
+ok(!$r['ok'] && !$r['reply'] && strpos($r['why'], 'did not confirm') !== false,
+   'Mail2Fax: a pass for another domain is not enough, no answer');
+ok(!Mail2Fax::read($authMail(['mx.example.com; dmarc=fail', 'mx.example.com; dmarc=pass']), $authSet)['ok'] &&
+   !Mail2Fax::read($authMail(['other.example; dmarc=pass']), $authSet)['ok'] &&
+   !Mail2Fax::read($eml(['From: ann@example.com', 'To: 5550110@fax.example.com'], 'x'), $authSet)['ok'],
+   'Mail2Fax: only the topmost header of the mail server counts; none, no fax');
+ok(!Mail2Fax::read($authMail(['mx.example.com; dmarc=pass']), ['mail2fax_pin' => '4711'] + $authSet)['ok'],
+   'Mail2Fax: with a PIN too, both are needed');
+ok(Mail2Fax::aligned('mail.example.com', 'example.com') && !Mail2Fax::aligned('badexample.com', 'example.com'),
+   'Mail2Fax: aligned domains');
+/* Office files by email: only when the setting is on */
+$officeMail = $eml(['From: ann@example.com', 'To: 5550110@fax.example.com'], 'x',
+		   [['a.docx', 'application/octet-stream', "PK\3\4x"]]);
+$r = Mail2Fax::read($officeMail, $ms);
+ok($r['docs'] === [] && $r['skipped'] === ['a.docx'], 'Mail2Fax: an Office file is not sent by default');
+$r = Mail2Fax::read($officeMail, ['mail2fax_office' => true] + $ms);
+ok(count($r['docs']) === 1 && $r['skipped'] === [], 'Mail2Fax: an Office file with mail2fax_office on');
 ok(isset(Config::validateSettings(array_merge($st, ['mail2fax_pin' => '12']))['mail2fax_pin']) &&
    isset(Config::validateSettings(array_merge($st, ['mail2fax_domain' => 'x y']))['mail2fax_domain']) &&
    isset(Config::validateSettings(array_merge($st, ['mail2fax_spool' => 'spool']))['mail2fax_spool']),
@@ -1495,7 +1671,7 @@ ok(isset(Config::validateSettings(array_merge($st, ['mail2fax_pin' => '12']))['m
 $mails = [];
 same($m->mail2fax($raw, 1800004000, $fakeGs, $sender)[0], false, 'mail2fax: off');
 $m->saveSettings(['mail2fax' => true, 'mail2fax_senders' => '@example.com', 'mail2fax_domain' => 'fax.example.com',
-	'mail2fax_spool' => "$sdir/spool", 'mail2fax_cover' => true]);
+	'mail2fax_spool' => "$sdir/spool", 'mail2fax_cover' => true, 'mail2fax_trust_from' => true]);
 $two = $eml(['From: "Ann" <ann@example.com>', 'To: 5550110@fax.example.com, 5550111@fax.example.com',
 	     'Subject: Two'], "For both.", [['a.tif', 'image/tiff', $tif]]);
 $r = $m->mail2fax($two, 1800004000, $fakeGs, $sender);
@@ -1525,6 +1701,15 @@ same(proc_close($p), 0, 'mail2fax-spool.php: the message taken');
 $spooled = glob("$sdir/spool/*.eml");
 ok(count($spooled) === 1 && file_get_contents($spooled[0]) === $two, 'mail2fax-spool.php: one whole .eml file');
 file_put_contents("$sdir/spool/0-bad.eml", $eml(['From: ann@example.com', 'To: bob@fax.example.com'], 'x'));
+symlink("$sdir/spool/0-bad.eml", "$sdir/spool/1-link.eml");
+file_put_contents("$sdir/hard.txt", 'x');
+link("$sdir/hard.txt", "$sdir/spool/1-hard.eml");
+ok(Dmodem::spoolRead("$sdir/spool/1-link.eml") === null && Dmodem::spoolRead("$sdir/spool/1-hard.eml") === null &&
+   Dmodem::spoolRead("$sdir/spool/0-bad.eml") !== null,
+   'spoolRead: not a symbolic link, not a hard link');
+unlink("$sdir/spool/1-link.eml");
+unlink("$sdir/spool/1-hard.eml");
+unlink("$sdir/hard.txt");
 $lines = $m->mailSpool(1800004001, $fakeGs, $sender);
 ok(count($lines) === 2 && strpos($lines[0], '0-bad.eml: A message from ann@example.com refused') === 0 &&
    strpos($lines[1], '2 of 2 faxes queued') !== false && glob("$sdir/spool/*") === [],
@@ -1666,6 +1851,10 @@ $_REQUEST = ['command' => 'faxdelete'];
 $_POST = ['uniqueid' => '1800001000.1'];
 ok($w->ajaxHandler()['status'] && $m->getFax('1800001000.1') === null, 'UCP widget: the user\'s fax deleted');
 $ucp->byId[7]['Dmodem']['fax_send'] = false;
+ok(!$m->ucpMayDelete(7, ['direction' => 'in', 'user' => 0]) &&
+   $m->ucpMayDelete(7, ['direction' => 'out', 'user' => 7]) &&
+   !$m->ucpMayDelete(7, ['direction' => 'out', 'user' => 8]),
+   'UCP: a user that may only view faxes deletes no received fax, only its own sent faxes');
 ok(!$w->ajaxRequest('faxsend', []) && !$w->ajaxRequest('faxforward', []) && $w->ajaxRequest('faxlist', []),
    'UCP widget: no send right, no send');
 ok(strpos($w->widgetHtml(), 'data-dmodem-pane="send"') === false, 'UCP widget: no send form without the right');
@@ -1837,6 +2026,17 @@ list($code, $got) = api_call($app, 'POST /', [], ['fax_max_rate' => 1234]);
 ok($code === 400 && !$got['ok'] && isset($got['errors']['fax_max_rate']) &&
    $m->getSettings()['fax_max_rate'] === 9600, 'REST: a bad setting refused, nothing kept');
 api_call($app, 'POST /', [], ['fax_max_rate' => $before['fax_max_rate']]);
+foreach (['ari_url' => 'http://192.0.2.1:8088', 'fax_office' => '/bin/sh', 'fax_api' => true,
+	  'fax_dial_allow' => '', 'mail2fax_trust_from' => null, 'fax_api_token' => str_repeat('Ab1', 12)] as $k => $v) {
+	if ($v === null)
+		$v = !$before[$k];
+	list($code, $got) = api_call($app, 'POST /', [], [$k => $v]);
+	ok($code === 400 && isset($got['errors'][$k]) && $m->getSettings()[$k] === $before[$k],
+	   "REST: $k cannot be changed");
+}
+list($code, $got) = api_call($app, 'POST /', [], ['ari_url' => $before['ari_url'], 'fax_ecm' => !$before['fax_ecm']]);
+ok($code === 200 && $m->getSettings()['fax_ecm'] === !$before['fax_ecm'], 'REST: the same ARI URL is not a change');
+api_call($app, 'POST /', [], ['fax_ecm' => $before['fax_ecm']]);
 list($code, $got) = api_call($app, 'POST /recipients/{id}', ['id' => 'billing'],
 			     ['name' => 'Billing', 'email' => 'billing@example.com', 'userman' => true]);
 ok($code === 200 && $got['recipient']['email'] === 'billing@example.com' && !$got['recipient']['userman'],

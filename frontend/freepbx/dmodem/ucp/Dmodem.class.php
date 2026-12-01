@@ -155,8 +155,13 @@ class Dmodem extends Modules
 			break;
 		case 'faxdelete':
 			$u = isset($_POST['uniqueid']) ? (string)$_POST['uniqueid'] : '';
-			$r = $this->fax($u) === null ? [false, _('No such fax')] :
-				$this->bmo()->deleteFax($u);
+			$e = $this->fax($u);
+			if ($e === null)
+				$r = [false, _('No such fax')];
+			elseif (!$this->bmo()->ucpMayDelete($this->uid, $e))
+				$r = [false, _('Only a user that may send faxes can delete a received fax')];
+			else
+				$r = $this->bmo()->deleteFax($u);
 			break;
 		case 'faxsend':
 			$docs = \FreePBX\modules\Dmodem::uploads(isset($_FILES['docs']) ? $_FILES['docs'] : null, $why);
