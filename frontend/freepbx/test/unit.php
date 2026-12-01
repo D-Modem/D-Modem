@@ -1149,6 +1149,22 @@ ok(!$m3->importData(['profiles' => []])['ok'], 'import: not an export');
 $r = $m3->importData(array_merge($exp, ['settings' => array_merge($exp['settings'], ['fax_dir' => 'x'])]));
 ok(isset($r['settings']['fax_dir']) && $m3->getSettings()['fax_dir'] === '/var/spool/asterisk/fax',
    'import: bad settings not kept');
+/* a backup of an older version: email to fax on, no PIN, and no
+   mail2fax_trust_from (16.0.11 had none); the store comes back after */
+$before = unserialize(serialize(FreePBX_Helpers::$kv));
+$old = $exp;
+unset($old['settings']['mail2fax_trust_from'], $old['settings']['mail2fax_auth']);
+$old['settings'] = array_merge($old['settings'], ['mail2fax' => true, 'mail2fax_pin' => '',
+	'mail2fax_senders' => '@example.com']);
+$r = $m3->importData($old);
+same([$r['settings'], $m3->getSettings()['mail2fax'], $m3->getSettings()['mail2fax_trust_from']],
+     [[], true, true], 'import of an older version: email to fax with no PIN keeps the older rule');
+$new = $old;
+$new['settings']['mail2fax_trust_from'] = false;
+$m3->importData($new);
+same($m3->getSettings()['mail2fax'], false,
+     'import: email to fax with no PIN, no check and the new rule stays off');
+FreePBX_Helpers::$kv = $before;
 
 /* FreePBX's Backup & Restore: the module's own classes */
 require_once __DIR__ . '/../dmodem/Backup.php';
@@ -1512,6 +1528,24 @@ $m->saveSettings(['fax_api_token' => $token]);
 $m->install();
 same($m->getSettings()['fax_api_token'], Config::tokenHash($token),
      'install (an upgrade): a token of an older version kept as its hash');
+/* email to fax of an older version with no PIN: the upgrade keeps
+   the older rule (no mail2fax_trust_from in the store yet) */
+$keep = $m->getSettings();
+$m->saveSettings(['mail2fax' => true, 'mail2fax_pin' => '', 'mail2fax_auth' => '']);
+$m->setConfig('mail2fax_trust_from', false, 'settings');
+$m->install();
+same([$m->getSettings()['mail2fax'], $m->getSettings()['mail2fax_trust_from']], [true, true],
+     'install (an upgrade): email to fax with no PIN keeps the older rule');
+$m->saveSettings(['mail2fax_pin' => 'Pin1234', 'mail2fax_trust_from' => false]);
+$m->setConfig('mail2fax_trust_from', false, 'settings');
+$m->install();
+same($m->getSettings()['mail2fax_trust_from'], false,
+     'install (an upgrade): email to fax with a PIN keeps the new rule');
+$m->saveSettings(['mail2fax_pin' => '', 'mail2fax_trust_from' => false]);
+$m->install();
+same($m->getSettings()['mail2fax_trust_from'], false,
+     'install (again): a trust_from of no that is in the store is kept');
+$m->saveSettings($keep);
 $m->saveSettings(['fax_api' => false, 'fax_api_token' => '', 'fax_dir' => $sdir]);
 $_REQUEST = $_POST = [];
 /* the numbers that a fax may go to */

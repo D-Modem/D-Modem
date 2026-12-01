@@ -107,6 +107,11 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		foreach (Config::defaultSettings() as $k => $v)
 			if (!is_array($have) || !array_key_exists($k, $have))
 				$this->setConfig($k, self::stored($v), self::SETTINGS);
+		/* email to fax of an older version with no PIN: it keeps
+		   the older rule (a sender on the list is enough), thus
+		   the upgrade does not stop it. Settings shows the rule. */
+		if (self::keepsOldMailRule($have))
+			$this->setConfig('mail2fax_trust_from', 'yes', self::SETTINGS);
 		/* a send API token of an older version: from now on, the
 		   store keeps only its hash */
 		if (is_array($have) && isset($have['fax_api_token']) &&
@@ -127,6 +132,16 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		if ($job !== null)
 			$job->addCommand('dmodem', 'faxqueue',
 					 $this->fwconsole() . ' dmodem faxqueue', '* * * * *', 600);
+	}
+
+	/* true if old (the settings of an older version, from the store
+	   or a backup) has email to fax on, no PIN and no
+	   mail2fax_trust_from: email to fax of that version needed no PIN */
+	private static function keepsOldMailRule($old)
+	{
+		return is_array($old) && !array_key_exists('mail2fax_trust_from', $old) &&
+		       Config::flagValue(isset($old['mail2fax']) ? $old['mail2fax'] : false) &&
+		       trim((string)(isset($old['mail2fax_pin']) ? $old['mail2fax_pin'] : '')) === '';
 	}
 
 	/* FreePBX's jobs (fwconsole job), null if this FreePBX has none */
@@ -1660,10 +1675,15 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 			return $r;
 		}
 		if (isset($data['settings']) && is_array($data['settings'])) {
-			$s = Config::normalizeSettings(array_merge(
-				$this->getSettings(), $data['settings']));
+			$in = $data['settings'];
 			/* email to fax of an older version without a PIN:
-			   it stays off until a PIN or a check of the mail
+			   it keeps the older rule, as an upgrade does */
+			if (self::keepsOldMailRule($in))
+				$in['mail2fax_trust_from'] = true;
+			$s = Config::normalizeSettings(array_merge(
+				$this->getSettings(), $in));
+			/* email to fax with no PIN, no check and not the older
+			   rule: it stays off until a PIN or a check of the mail
 			   server is set (Settings) */
 			if ($s['mail2fax'] && !$s['mail2fax_trust_from'] &&
 			    $s['mail2fax_pin'] === '' && $s['mail2fax_auth'] === '')

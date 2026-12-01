@@ -406,7 +406,7 @@ messages).
 | Senders | `mail2fax_senders` | One address or `@domain` on each line, 500 at most. Email to fax needs one. |
 | PIN | `mail2fax_pin` | 4 to 32 letters and digits. The subject must have the PIN as a word. Email to fax needs a PIN, or a mail server check, or both. |
 | Mail server check | `mail2fax_auth` | The authserv-id (host name) of your mail server in its `Authentication-Results` header. When set, a message must pass DMARC, or DKIM or SPF for the domain of its From address. Empty: no check. |
-| Trust the sender address alone | `mail2fax_trust_from` | Off. On: the rule of version 16.0.11 and older. A sender on **Senders** is enough, with no PIN and no check. Not recommended. |
+| Trust the sender address alone | `mail2fax_trust_from` | Off. On: the rule of version 16.0.11 and older. A sender on **Senders** is enough, with no PIN and no check. Not recommended. An update from 16.0.11 or older with email to fax on and no PIN sets it on, so that email to fax continues to operate. |
 | Office files by email | `mail2fax_office` | Off: only the PDF and TIFF files of a message are sent. On: Office files go to LibreOffice too (**LibreOffice** must be set). |
 | Cover page | `mail2fax_cover` | On by default: a cover page with the sender (From) and the text of the message. |
 
@@ -998,8 +998,8 @@ data as the forms do:
   the inbound routes (`did-<DID>/<caller ID>` in the log).
 
 A backup of an older version with email to fax on and no PIN restores
-email to fax as off. Set a PIN or a mail server check, then set it on
-again. The restore keeps only the hash of the send API token.
+email to fax with **Trust the sender address alone** on, as an update
+does. The restore keeps only the hash of the send API token.
 
 The reload after the restore makes `dmodem.conf` and the dialplan again.
 Received faxes are files in the fax directory, outside the
