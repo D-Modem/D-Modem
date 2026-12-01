@@ -8,7 +8,8 @@
  *             terminal (PuTTY's raw mode, telnet) or a program connects
  *             and talks AT to the modem; its going hangs the modem up,
  *             as a pty's DTE closing it with HUPCL does, and the next
- *             connection is taken.
+ *             connection is taken.  A connection that starts as an HTTP
+ *             request is closed (dte_guard.h).
  *    PipeDte  a named pipe, made (--pipe) or connected to (--pipe-connect):
  *             a program or a VM's COM port on the host as the DTE, one
  *             at a time; its going hangs the modem up.
@@ -42,6 +43,7 @@
 #include <thread>
 
 #include "dm_types.h"
+#include "dte_guard.h"
 #include "sip_modem.h"
 
 namespace dmd {
@@ -73,6 +75,7 @@ private:
 
 	int listen_ = -1, client_ = -1;
 	std::string where_, out_;
+	DteGuard guard_;
 };
 
 /* a DTE a thread of its own reads (a COM port, a named pipe): what it

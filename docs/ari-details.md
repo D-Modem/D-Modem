@@ -111,13 +111,24 @@ debug = 0               ; the modem's own log (1: the core, 3: the pumps)
 
 ```
 dmodem-ari [-c /etc/asterisk/dmodem.conf] [-u http://host:port]
-           [-U user:password] [-a app] [-v]...
+           [-U user[:password]] [-a app] [-v]...
 ```
 
 - `-c` gives the configuration file. The default is
   `/etc/asterisk/dmodem.conf`.
 - `-u`, `-U` and `-a` override `ari_url`, `ari_user`/`ari_password` and
   `ari_app` in `[general]`.
+- The environment variable `DMODEM_ARI_PASSWORD` gives the password of
+  ARI. It overrides `ari_password`. A password in `-U` overrides
+  `DMODEM_ARI_PASSWORD`. With `-U user` (no colon), the password comes
+  from `DMODEM_ARI_PASSWORD` or `ari_password`.
+- Do not put the password in `-U` on a computer that has other users. The
+  process list (`ps`) shows the command line to all local users.
+  `dmodem-ari` writes a warning and removes the password from its command
+  line after it starts, but for a short time the password is visible. Use
+  `ari_password` in a file that only `dmodem-ari` can read, or
+  `DMODEM_ARI_PASSWORD`. `dmodem-ari` removes `DMODEM_ARI_PASSWORD` from
+  its environment, thus the programs that it starts do not get it.
 - Each `-v` logs more on stderr. One `-v` logs the steps of each call
   (answer, connection, end). A second `-v` adds the details of the bridge.
 

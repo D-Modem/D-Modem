@@ -581,6 +581,9 @@ line that we add later.
 Applications connect to it over TCP with the remote CAPI module of libcapi20
 (`rcapi`, the protocol of the `rcapid` of isdn4k-utils). They run without changes,
 on the same machine or on a different machine.
+By default, `dmodem-capid` listens on `127.0.0.1` only. For applications
+on a different machine, give the address with `-l` (refer to the options
+below).
 
 ```
 dmodemd ...                              # its pty: /dev/ttyDM0 (or --tcp)
@@ -598,8 +601,15 @@ dmodem-capid [-l [addr:]port] [-i commands] <modem>
 
 - `<modem>` is the DTE of the modem: the pty of dmodemd, a serial port, or
   `tcp:host:port`.
-- `-l` is the address where the applications connect. The default is port 6000 on
-  all addresses.
+- `-l` is the address and the port where the applications connect. The
+  default is `127.0.0.1:6000`. Thus, only applications on the same machine
+  can connect. A port alone (`-l 6000`) keeps the address `127.0.0.1`.
+  Write an IPv6 address in brackets (`-l [::1]:6000`). To use all addresses,
+  write `*` as the address (`-l '*:6000'`).
+- The rcapi protocol has no authentication. Each application that can
+  connect can make calls and answer calls on the modem. If the applications
+  are on a different machine, listen on an address of the local network
+  only, and use a firewall to block other hosts.
 - `-i` adds AT commands after the set-up of the controller itself, which is
   `ATE0V1Q0X3+CRC=1;+VCID=1S0=0`.
 

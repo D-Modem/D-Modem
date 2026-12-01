@@ -11,7 +11,8 @@
  *
  *      <modem>   the modem's DTE: dmodemd's pty (/dev/ttyDM0), a serial
  *                port, or tcp:host:port
- *      -l        where the applications connect (6000, every address)
+ *      -l        where the applications connect (127.0.0.1:6000; "*"
+ *                as addr: every address). rcapi has no authentication.
  *      -i        AT commands after the controller's own setup
  *
  *    /etc/capi20.conf on the applications' machine:
@@ -44,7 +45,7 @@ void usage()
 /* the server until the modem goes away */
 int main(int argc, char **argv)
 {
-	std::string addr, init;
+	std::string addr = "127.0.0.1", init;
 	int port = 6000, c;
 	while ((c = getopt(argc, argv, "l:i:h")) != -1) {
 		switch (c) {
@@ -52,7 +53,12 @@ int main(int argc, char **argv)
 			std::string l = optarg;
 			size_t colon = l.rfind(':');
 			if (colon != std::string::npos) {
-				addr = l.substr(0, colon);
+				std::string a = l.substr(0, colon);
+				if (a.size() >= 2 && a.front() == '[' &&
+				    a.back() == ']')
+					a = a.substr(1, a.size() - 2);
+				if (!a.empty())
+					addr = a;
 				l = l.substr(colon + 1);
 			}
 			port = atoi(l.c_str());
@@ -77,13 +83,14 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	capi::Server server(fd, init);
-	int p = server.listen(addr.empty() ? nullptr : addr.c_str(), port);
+	int p = server.listen(addr == "*" ? nullptr : addr.c_str(), port);
 	if (p < 0) {
-		fprintf(stderr, "dmodem-capid: cannot listen on port %d\n",
-			port);
+		fprintf(stderr, "dmodem-capid: cannot listen on %s port %d\n",
+			addr.c_str(), port);
 		return 1;
 	}
-	fprintf(stderr, "dmodem-capid: %s, port %d\n", argv[optind], p);
+	fprintf(stderr, "dmodem-capid: %s, %s port %d\n", argv[optind],
+		addr.c_str(), p);
 	while (server.step(-1))
 		;
 	fprintf(stderr, "dmodem-capid: the modem is gone\n");

@@ -122,6 +122,41 @@ s16 log_printf(u16 level, const char *fmt, ...)
 	return len;
 }
 
+/* Open the binary log file name for writing, and make it empty. The
+   file gets the mode 0600 when it is made. Where the system has
+   O_NOFOLLOW, the function does not follow a symbolic link, and it does
+   not make empty a file that is not a regular file or that has more
+   than one link. Returns the descriptor, or -1 (errno set) */
+static int open_log_file(const char *name)
+{
+#if defined(O_NOFOLLOW) && !defined(_WIN32)
+	/* (O_NONBLOCK: a FIFO does not stop the open) */
+	int fd = open(name, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK |
+		      LOG_O_BINARY, S_IRUSR | S_IWUSR);
+	struct stat st;
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1) {
+		close(fd);
+		errno = EPERM;
+		return -1;
+	}
+	int fl = fcntl(fd, F_GETFL);
+	if (ftruncate(fd, 0) ||
+	    (fl >= 0 && fcntl(fd, F_SETFL, fl & ~O_NONBLOCK))) {
+		int e = errno;
+		close(fd);
+		errno = e;
+		return -1;
+	}
+	return fd;
+#else
+	/* (binary: Windows' creat() would make it text) */
+	return open(name, O_WRONLY | O_CREAT | O_TRUNC | LOG_O_BINARY,
+		    S_IRUSR | S_IWUSR);
+#endif
+}
+
 /* the pumps' level follows the modem's; with log_data_level, the
    binary log dmodem.log[.suffix] in the current directory (and the
    pumps at level 3 at least); -1 if it cannot be created */
@@ -135,9 +170,7 @@ s16 log_open(const char *suffix)
 		snprintf(name, sizeof(name), "dmodem.log.%s", suffix);
 	else
 		snprintf(name, sizeof(name), "dmodem.log");
-	/* (binary: Windows' creat() would make it text) */
-	log_fd = open(name, O_WRONLY | O_CREAT | O_TRUNC | LOG_O_BINARY,
-		      S_IRUSR | S_IWUSR);
+	log_fd = open_log_file(name);
 	if (log_fd < 0) {
 		fprintf(stderr, "cannot create `%s': %s\n", name,
 			strerror(errno));

@@ -69,6 +69,11 @@ Then, on the computer where the applications run, put this line in `/etc/capi20.
 
     REMOTE rcapi localhost 6000
 
+By default, `dmodem-capid` accepts connections only from the same machine
+(`127.0.0.1`). The rcapi protocol has no password. To accept applications
+from a different machine, refer to the `-l` option in
+[isdn-details.md](isdn-details.md#capi-20-dmodem-capid).
+
 ## Items that are not done
 
 - V.42bis compression over X.75, and the selection of the number (MSN) to answer.

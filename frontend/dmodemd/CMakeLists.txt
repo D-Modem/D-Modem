@@ -15,7 +15,7 @@ if(WIN32)
 	# connection (windows_dte.cpp), for the pty and the pipe modems of
 	# POSIX; with --driver's frames
 	# (platforms/windows/winmodem/wire.cpp)
-	list(APPEND _front windows_dte.cpp)
+	list(APPEND _front windows_dte.cpp dte_guard.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "MacOS9")
 	# (the classic Mac OS: no ptys. The built-in modem gives its DTE
 	# on a socket, FdDte.)
@@ -391,6 +391,16 @@ if(DMODEM_DMODEMD)
 			${CMAKE_CURRENT_SOURCE_DIR})
 		dmodem_flags(sip_dial_test EXTRA NOOPT)
 		dmodem_gtest(sip_dial_test LABELS quick)
+		# test/dte_guard_test.cpp: the TCP DTE's check of an HTTP
+		# request (dte_guard.h), with the modem core behind it
+		add_executable(dte_guard_test test/dte_guard_test.cpp
+			dte_guard.cpp ${PROJECT_SOURCE_DIR}/core/test/script_core.cpp)
+		target_include_directories(dte_guard_test PRIVATE
+			${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core/test)
+		dmodem_flags(dte_guard_test EXTRA NOOPT)
+		target_link_libraries(dte_guard_test PRIVATE dmodem_core
+			dmodem_dsp dmodem_t30 dmodem_link ${DMODEM_LIBM})
+		dmodem_gtest(dte_guard_test LABELS quick)
 		# test/q931_test.cpp: ISDN's call control, the user side
 		# (q931.h), for --misdn
 		add_executable(q931_test test/q931_test.cpp q931.cpp)

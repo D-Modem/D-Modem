@@ -39,8 +39,10 @@
  *    One thread reads ARI's events (the WebSocket); each call has a
  *    thread of its own.
  *
- *    dmodem-ari [-c dmodem.conf] [-u http://host:port] [-U user:password]
+ *    dmodem-ari [-c dmodem.conf] [-u http://host:port] [-U user[:password]]
  *               [-a app] [-v]...
+ *
+ *    The password also comes from DMODEM_ARI_PASSWORD in the environment.
  *
  */
 #include <algorithm>
@@ -2337,9 +2339,25 @@ void usage(const char *prog)
 {
 	fprintf(stderr,
 		"usage: %s [-c dmodem.conf] [-u http://host:port] "
-		"[-U user:password] [-a app] [-v]...\n"
+		"[-U user[:password]] [-a app] [-v]...\n"
 		"  ARI's address, user and app also as ari_url, ari_user, "
-		"ari_password and\n  ari_app in [general]\n", prog);
+		"ari_password and\n  ari_app in [general]; the password also "
+		"as DMODEM_ARI_PASSWORD\n  in the environment\n", prog);
+}
+
+/* Write a warning if the -U argument arg ("user:password") has a
+   password, because other local users can see it in the process list.
+   Then overwrite the password in arg with '*', so that the process list
+   does not show it after this point */
+void hide_password(char *arg)
+{
+	char *colon = strchr(arg, ':');
+	if (!colon || !colon[1])
+		return;
+	fprintf(stderr, "dmodem-ari: warning: the password of -U shows in "
+		"the process list; use DMODEM_ARI_PASSWORD or ari_password\n");
+	for (char *p = colon + 1; *p; p++)
+		*p = '*';
 }
 
 } // namespace
@@ -2356,7 +2374,10 @@ int main(int argc, char *argv[])
 		switch (opt) {
 		case 'c': conf_path = optarg; break;
 		case 'u': url = optarg; break;
-		case 'U': login = optarg; break;
+		case 'U':
+			login = optarg;
+			hide_password(optarg);
+			break;
 		case 'a': app = optarg; break;
 		case 'v': verbose++; break;
 		default: usage(argv[0]); return 2;
@@ -2373,10 +2394,18 @@ int main(int argc, char *argv[])
 			url.c_str());
 		return 1;
 	}
+	/* the user: -U, else ari_user. The password: -U, else
+	   DMODEM_ARI_PASSWORD, else ari_password */
+	const char *env_password = getenv("DMODEM_ARI_PASSWORD");
+	std::string password = env_password ? env_password :
+		general("ari_password");
+	/* (the programs that the profiles start do not get it) */
+	if (env_password)
+		unsetenv("DMODEM_ARI_PASSWORD");
 	if (login.empty())
-		login = general("ari_user") + ":" + general("ari_password");
+		login = general("ari_user");
 	server.user = login.substr(0, login.find(':'));
-	server.password = login.find(':') == std::string::npos ? "" :
+	server.password = login.find(':') == std::string::npos ? password :
 		login.substr(login.find(':') + 1);
 	if (app == "dmodem")
 		app = general("ari_app", app);
