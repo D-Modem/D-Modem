@@ -15,6 +15,11 @@
 # straight to us, from the account; our 401 gets no credentials (they
 # are the account's host's, not ours).
 #
+# The account's own host: a 401 with a realm that is not the account's
+# (its domain's host, the registrar's realm, or one of $SIP_REALM) gets
+# no credentials; a 401 with the account's realm, or with a realm of
+# $SIP_REALM, gets them.
+#
 # DMODEMD_DEBUG=<level>: dmodemd's -d (its log in $TMPDIR/anonymous.log)
 import os, random, re, shutil, socket, subprocess, sys, tempfile
 import threading, time, tty
@@ -84,8 +89,10 @@ def as_nobody():
         os.setgroups([])
         os.setgid(65534)
         os.setuid(65534)
-def start_dmodemd(login, listen):
+def start_dmodemd(login, listen, extra_env=None):
     env = dict(os.environ, SIP_LOGIN=login, SIP_PORT=str(DM_PORT))
+    env.pop("SIP_REALM", None)
+    env.update(extra_env or {})
     pre = ["stdbuf", "-oL", "-eL"] if shutil.which("stdbuf") else []
     p = subprocess.Popen(pre + [dmodemd,
                           "-d" + os.environ.get("DMODEMD_DEBUG", "1")] +
@@ -208,5 +215,66 @@ def account_elsewhere():
         p.wait()
         os.close(fd)
 
+# a call of the account to number, our 401 with realm to its INVITE;
+# true if a second INVITE came with credentials
+def dial_realm(dte, number, realm):
+    dte.send(b"ATD" + number + b"\r")
+    while True:
+        req = sip_recv(5)
+        if not req:
+            fail("no INVITE for %r" % number)
+        if req[0].startswith("INVITE"):
+            break
+    reply(req, 401, "Unauthorized", req[3],
+          'WWW-Authenticate: Digest realm="%s", nonce="abc123", '
+          'algorithm=MD5\r\n' % realm)
+    given = False
+    end = time.time() + 2
+    while time.time() < end:
+        r = sip_recv(end - time.time())
+        if not r:
+            break
+        if r[0].startswith("INVITE") and "authorization" in r[1]:
+            given = True
+            reply(r, 486, "Busy Here", r[3])
+        elif r[0].startswith("CANCEL"):
+            reply(r, 200, "OK", r[3])
+    dte.send(b"ATH\r")
+    dte.expect(ENDED + rb"|OK", 5)
+    return given
+
+def account_realm():
+    login = "dm:secret@127.0.0.1:%d" % SIP_PORT
+    p, fd = start_dmodemd(login, False)
+    dte = Dte(fd)
+    try:
+        dte.send(b"ATE0\r")
+        if not dte.expect(rb"OK", 3):
+            fail("no OK: %r" % dte.buf)
+        if dial_realm(dte, b"5551000", "far"):
+            fail("credentials given to a realm that is not the account's")
+        time.sleep(0.5)
+        if not dial_realm(dte, b"5551001", "127.0.0.1"):
+            fail("no credentials for the account's own realm")
+    finally:
+        p.kill()
+        p.wait()
+        os.close(fd)
+    p, fd = start_dmodemd(login, False, {"SIP_REALM": "other, far"})
+    dte = Dte(fd)
+    try:
+        dte.send(b"ATE0\r")
+        if not dte.expect(rb"OK", 3):
+            fail("no OK: %r" % dte.buf)
+        if not dial_realm(dte, b"5551002", "far"):
+            fail("no credentials for a realm of SIP_REALM")
+        print("account: credentials only for the account's realms",
+              flush=True)
+    finally:
+        p.kill()
+        p.wait()
+        os.close(fd)
+
 anonymous()
 account_elsewhere()
+account_realm()

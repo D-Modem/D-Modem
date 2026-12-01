@@ -2510,13 +2510,59 @@ struct Request {
 	int fd;
 };
 
-/* SIP's credentials, ours whatever the realm */
-int on_auth(char **user, char **pass, const char *, void *arg)
+/* on_auth()'s arg for the registration: the realm of its challenge
+   is the account's realm from then on */
+char reg_tag;
+
+/* the realm that the registrar's challenge gave, "" if none yet */
+std::string reg_realm_;
+
+/* the realms that $SIP_REALM gives (a list, separated by commas) */
+std::vector<std::string> realms_;
+
+/* realm is a realm of the account: the account's domain, the realm of
+   the registrar's challenge, or one of $SIP_REALM */
+bool realm_ok(const char *realm)
+{
+	if (!realm || !*realm)
+		return false;
+	/* (the domain's host without its port: "host:5060", "[::1]:5060") */
+	std::string host = domain_;
+	size_t colon = host.rfind(':');
+	if (colon != std::string::npos &&
+	    host.find(':') == colon)
+		host.erase(colon);
+	else if (!host.empty() && host[0] == '[' &&
+		 host.find(']') != std::string::npos)
+		host = host.substr(1, host.find(']') - 1);
+	if (dcore::same_nocase(domain_, realm) ||
+	    dcore::same_nocase(host, realm) ||
+	    (!reg_realm_.empty() && reg_realm_ == realm))
+		return true;
+	for (const std::string &r : realms_)
+		if (dcore::same_nocase(r, realm))
+			return true;
+	return false;
+}
+
+/* SIP's credentials, only for a realm of the account (realm_ok()): a
+   far end that asks with another realm gets none, so that a caller can
+   not have a response made with our password */
+int on_auth(char **user, char **pass, const char *realm, void *arg)
 {
 	/* (arg: a URI dialled at another host than the account's, which
-	   our credentials are not for) */
-	if (anonymous_() || arg)
+	   our credentials are not for; &reg_tag: the registration) */
+	if (anonymous_() || (arg && arg != &reg_tag))
 		return EACCES;  /* no credentials: the 401 or 407 stands */
+	if (arg == &reg_tag) {
+		if (realm && *realm)
+			reg_realm_ = realm;
+	} else if (!realm_ok(realm)) {
+		say(1, "SIP: credentials asked for realm \"%s\", which is not "
+		    "the account's: none given (see SIP_REALM)",
+		    realm ? realm : "");
+		return EACCES;
+	}
 	int err = str_dup(user, user_.c_str());
 	return err ? err : str_dup(pass, password_.c_str());
 }
@@ -3571,7 +3617,7 @@ bool init()
 		err = sipreg_alloc(&reg_, sip_, uri.c_str(), aor.c_str(),
 				   nullptr, aor.c_str(), REG_EXPIRES,
 				   user_.c_str(), nullptr, 0, 0, on_auth,
-				   nullptr, false, on_reg, nullptr, nullptr,
+				   &reg_tag, false, on_reg, nullptr, nullptr,
 				   nullptr);
 		if (!err)
 			err = sipreg_send(reg_);
@@ -3744,6 +3790,22 @@ int start(const Config &cfg)
 	domain_ = cfg.domain ? cfg.domain : "";
 	dns_ = cfg.dns ? cfg.dns : "";
 	cfg_.dns = nullptr;
+	reg_realm_.clear();
+	realms_.clear();
+	if (const char *r = getenv("SIP_REALM")) {
+		std::string list = r;
+		for (size_t at = 0; at <= list.size();) {
+			size_t e = list.find(',', at);
+			if (e == std::string::npos)
+				e = list.size();
+			std::string one = list.substr(at, e - at);
+			one.erase(0, one.find_first_not_of(" \t"));
+			one.erase(one.find_last_not_of(" \t") + 1);
+			if (!one.empty())
+				realms_.push_back(one);
+			at = e + 1;
+		}
+	}
 	if (cfg.log_level >= 0)
 		log_level = cfg.log_level;
 	else
