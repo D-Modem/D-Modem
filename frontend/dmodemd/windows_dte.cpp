@@ -149,6 +149,7 @@ s16 TcpDte::serve(dcore::Modem &m)
 		if (s == INVALID_SOCKET)
 			return 0;
 		client_ = (int)s;
+		guard_.reset();
 		set_nonblocking(client_);
 		setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&on,
 			   sizeof(on));
@@ -159,6 +160,10 @@ s16 TcpDte::serve(dcore::Modem &m)
 		return 0;
 	if (room > (s32)sizeof(buf))
 		room = sizeof(buf);
+	/* (the characters that the guard holds go to the modem too) */
+	room -= (s32)guard_.held();
+	if (room <= 0)
+		return 0;
 	n = fd_read(client_, buf, room);
 	if (n < 0) {
 		if (errno == EAGAIN || errno == EINTR)
@@ -170,7 +175,22 @@ s16 TcpDte::serve(dcore::Modem &m)
 		drop(m, "the DTE closed the connection");
 		return 0;
 	}
-	m.dte_input(buf, n);
+	if (guard_.done()) {
+		m.dte_input(buf, n);
+		return 0;
+	}
+	std::string in;
+	/* (in a call, the data is not for the modem's command mode) */
+	if (m.link_state() == dcore::LinkState::Online)
+		guard_.stop(&in);
+	if (!guard_.feed(buf, n, &in)) {
+		ERR("%s: the connection is an HTTP request, not a DTE: "
+		    "closed\n", where_.c_str());
+		drop(m, "an HTTP request");
+		return 0;
+	}
+	if (!in.empty())
+		m.dte_input(in.data(), (s32)in.size());
 	return 0;
 }
 

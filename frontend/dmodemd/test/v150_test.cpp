@@ -113,6 +113,45 @@ TEST(V150, SprtHeader)
 	EXPECT_EQ(out[0][5], 1);
 }
 
+/* TC3 packets from a far end while the user reads nothing: the queue
+   stops at TC3_MAX octets, the rest is dropped, and the user then gets
+   the kept payloads in order */
+TEST(V150, SprtTc3Bounded)
+{
+	Sprt b(120);
+	const size_t len = 1000;
+	size_t sent = 0;
+	for (u16 seq = 0; seq < 200; seq++) {
+		std::vector<u8> p = { 0, 120,
+				      static_cast<u8>(0xC0 | seq >> 8),
+				      static_cast<u8>(seq), 0, 0 };
+		p.resize(6 + len, static_cast<u8>(seq));
+		ASSERT_TRUE(b.receive(p.data(), p.size(), 0));
+		sent += len;
+	}
+	ASSERT_GT(sent, Sprt::TC3_MAX);
+	int tc;
+	std::vector<u8> pl;
+	size_t got = 0;
+	u8 last = 0;
+	while (b.next(&tc, &pl)) {
+		EXPECT_EQ(tc, 3);
+		ASSERT_EQ(pl.size(), len);
+		if (got)
+			EXPECT_GT(pl[0], last);
+		last = pl[0];
+		got += pl.size();
+	}
+	EXPECT_LE(got, Sprt::TC3_MAX);
+	EXPECT_EQ(got, Sprt::TC3_MAX / len * len);
+	/* with the queue empty again, new packets are kept */
+	std::vector<u8> p = { 0, 120, 0xC0, 250, 0, 0, 'x' };
+	ASSERT_TRUE(b.receive(p.data(), p.size(), 0));
+	ASSERT_TRUE(b.next(&tc, &pl));
+	EXPECT_EQ(tc, 3);
+	EXPECT_EQ(pl, std::vector<u8>{ 'x' });
+}
+
 /* the network between two ends: each packet lost when the pattern says
    so, the rest in order a step later */
 struct Net {

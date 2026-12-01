@@ -204,6 +204,8 @@ dmodemd puts an icon in the notification area (`frontend/dmodemd/windows_tray.cp
 All programs that can open a raw TCP connection can be the terminal: PuTTY (connection type Raw), `telnet 127.0.0.1 2323`, or a BBS client. The program sends AT commands to the modem as on a serial line.
 - dmodemd accepts one connection at a time.
 - When the connection closes, the modem hangs up, as on Linux when the pty closes. Then dmodemd accepts the next connection.
+- dmodemd closes a connection that starts as an HTTP request. This is a connection where the first line that is not empty is an HTTP request line (for example `POST / HTTP/1.1`), or where a `Host:` line comes before the first AT command. Thus, a web page in a browser cannot send AT commands to the modem. To make the check, dmodemd holds the start of a line for a short time when the line can be one of these, for example `PO` or `Ho`. After the first AT command, dmodemd stops the check.
+- There is no password. All programs and all users on the computer can connect. Do not use an address that other machines can connect to (for example `0.0.0.0`) on a network that you do not trust.
 
 ### COM port (`--com`)
 

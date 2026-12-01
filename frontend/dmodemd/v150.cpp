@@ -116,9 +116,12 @@ bool Sprt::receive(const u8 *p, size_t n, u64 now)
 		if (tc3_any_ && (((seq - tc3_last_) & SEQ_MASK) == 0 ||
 				 ((seq - tc3_last_) & SEQ_MASK) >= 0x2000))
 			return true;        /* (older than the last) */
+		if (len > TC3_MAX - tc3_bytes_)
+			return true;        /* (the user is slow: dropped) */
 		tc3_any_ = true;
 		tc3_last_ = seq;
 		rx_[3].ready.emplace_back(pl, pl + len);
+		tc3_bytes_ += len;
 	}
 	return true;
 }
@@ -133,7 +136,9 @@ bool Sprt::next(int *tc, std::vector<u8> *payload)
 		*tc = c;
 		*payload = std::move(r.ready.front());
 		r.ready.pop_front();
-		if (c != 3)
+		if (c == 3)
+			tc3_bytes_ -= payload->size();
+		else
 			r.user_next = static_cast<u16>((r.user_next + 1) &
 						       SEQ_MASK);
 		return true;

@@ -95,6 +95,9 @@ public:
 	static constexpr u16 TC1_WINDOW = 32, TC2_WINDOW = 8;
 	static constexpr u64 TA01 = 90, TR03 = 500;
 	static constexpr u16 SEQ_MASK = 0x3FFF;
+	/* the most octets that wait on TC3 for the user; more are dropped
+	   (TC3 is unreliable) */
+	static constexpr size_t TC3_MAX = 64 * 1024;
 
 	/* its payload type pt (the SDP's sprtmap) */
 	explicit Sprt(u8 pt);
@@ -146,6 +149,7 @@ private:
 	Rx rx_[4];
 	bool tc3_any_ = false;          /* TC3's last sequence number set */
 	u16 tc3_last_ = 0;
+	size_t tc3_bytes_ = 0;          /* the octets in rx_[3].ready */
 	std::deque<Ack> acks_;
 	std::deque<std::vector<u8>> out_;
 	unsigned retransmits_ = 0;
