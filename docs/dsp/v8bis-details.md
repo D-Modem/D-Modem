@@ -78,12 +78,19 @@ nominal permitted level, not below the level of the modem. The nominal
 permitted level is -9 to -10 dBm0 (V.2). Thus, the correct range is
 -21 to -25 dBm0. A level 12 dB below the messages (-26.5 dBm0) would be
 below this range, and a line with loss can make it too weak for a caller.
-The K56flex server (`dsp/v34_k56.h`) sends its MRe at a different level:
+The K56flex server (`dsp/v34_k56.h`) sends CRe, not MRe, as the Rockwell
+server of a recorded K56flex call does (`DSP_K56_MRE=1` sends MRe). It
+sends the signal at a different level:
 the level of the SM56 tests (-20.6 dBm0 for segment 1, -17.5 dBm0 for
 segment 2). `DSP_K56_MRE_DB` changes it for a test (refer to the
 subsequent sections).
 
 ## Against other modems
+
+Before the K56flex server sent CRe, it sent MRe. The results in this
+table are for MRe. The client of BinModem answers MRe with ESr and an MS
+without K56flex, and it answers CRe with CRd
+([k56flex-details.md](k56flex-details.md#against-binmodem)).
 
 | Modem | Answer to our MRe |
 |---|---|

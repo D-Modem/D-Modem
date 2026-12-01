@@ -3,14 +3,15 @@
  * Copyright (C) 2026 D-Modem Authors
  *
  *    v34_k56.h - K56flex in the V.34 pump (dp_v34.cpp).  The digital
- *                modem (the answerer): phase 1 V.8bis (its MRe, CRd,
- *                CL, MS and ACK(1)) before V.8; phase 2 V.34's, our
+ *                modem (the answerer): phase 1 V.8bis (its CRe, as a
+ *                Rockwell server sends it, or MRe; CRd, CL, MS and
+ *                ACK(1)) before V.8; phase 2 V.34's, our
  *                INFO1a marked as K56flex's.  Phases 3 and 4: our PCM
  *                training (K56Train) down, the caller's V.34 signals up
  *                (S, S-bar, PP, TRN, J; J', TRN, MP, MP', E), then the
  *                data: K56Enc's frames down, V.34 up.  The analogue
  *                modem (the caller), the other way round: CRd and MS
- *                to the digital modem's MRe and CL, INFO1c marked, the
+ *                to the digital modem's CRe or MRe and CL, INFO1c marked, the
  *                PCM receiver (K56Rx) on its training and data.
  *                Included by dp_v34.cpp only, after its states and
  *                BitQ.  See docs/dsp/k56flex-details.md.
@@ -32,14 +33,25 @@ template <class P>
 struct V34K56 : HdlcTx<V34K56<P>, 64, HdlcK8>, HdlcRx<V34K56<P>, 64, HdlcK8> {
 	s16 k56;                /* offer K56flex (V.8bis before V.8) */
 	s16 k56_on;             /* K56flex agreed (our ACK(1) to its MS) */
+	/* the MS's K56flex block has 7 octets, as SM56's: our TRN2A then
+	   starts + - - + (SM56's sync); with any other block (a Rockwell
+	   client's 9 octets) it is the standard one, scrambled ones from
+	   its first symbol, which a client that trains on TRN2A's known
+	   signs needs */
+	s16 k56_ms7;
 	s16 k8_tried;           /* V.8bis done (or given up) this call */
-	/* the V.8bis tones we send (MRe), and the remote's (CRd) */
+	/* the V.8bis tones we send (CRe or MRe), and the remote's (CRd) */
 	Osc k8_o1, k8_o2;
 	float k8_a1, k8_a2;
-	/* the gain on our MRe (a test: DSP_K56_MRE_DB=<dB>, -12 to +12;
-	   issue #119) */
+	/* the gain on our CRe or MRe (a test: DSP_K56_MRE_DB=<dB>, -12
+	   to +12; issue #119) */
 	float k8_mre_gain;
-	Goertzel k8_g[3];       /* 1529, 2225, 1900 Hz */
+	/* our initiating signal's segment 2: 400 Hz (CRe, the default)
+	   or 650 Hz (MRe, DSP_K56_MRE=1) */
+	s16 k8_seg2;
+	/* the answerer: 1529, 2225, 1900 Hz (CRd); the caller: 1375,
+	   2002, 650, 400 Hz (MRe or CRe) */
+	Goertzel k8_g[4];
 	s16 k8_dual;            /* CRd's dual tone blocks in a row */
 	s16 k8_crd;             /* its dual tone heard */
 	s32 k8_crd_end;         /* when it ended (count) */
@@ -139,6 +151,13 @@ static_assert(k8_cl[sizeof(k8_cl) - 1] & 0x80,
 static const unsigned char k8_ms[] = {
 	0x11, 0xc9, 0x80, 0x80, 0x80,
 	0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0x21 };
+/* the MS of a Rockwell client (RCV56DPF) in a recorded K56flex call:
+   a 9-octet K56flex block that selects version 2.  A test: with
+   DSP_K56_MS9=1 our client sends it in place of k8_ms, as a client
+   that is not SM56 does */
+static const unsigned char k8_ms9[] = {
+	0x11, 0xc9, 0x80, 0x80, 0x81, 0xc2, 0x09, 0xb5, 0x02, 0x00, 0x94,
+	0x81, 0x81, 0x02, 0x47, 0x85 };
 /* the index of the version octet in k8_ms */
 static constexpr s16 K8_MS_VER = 12;
 
@@ -159,14 +178,17 @@ void V34K56<P>::k8_init()
 {
 	P &self = static_cast<P &>(*this);
 	k56_on = 0;
+	k56_ms7 = 0;
 	k8_mre_gain = 1;
+	k8_seg2 = 400;
 	k8_dual = k8_crd = 0;
 	k8_crd_end = 0;
 	if (self.caller) {
-		/* MRe's tones; the CL and ACK on V.21's channel 1 */
+		/* MRe's or CRe's tones; the CL and ACK on V.21's channel 1 */
 		k8_g[0].init(1375, 96, self.srate);
 		k8_g[1].init(2002, 96, self.srate);
 		k8_g[2].init(650, 96, self.srate);
+		k8_g[3].init(400, 96, self.srate);
 		k8_rx.init(980, 1180, 300, self.srate);
 	} else {
 		k8_g[0].init(1529, 96, self.srate);
@@ -180,10 +202,13 @@ void V34K56<P>::k8_init()
 	k8_ev = 0;
 }
 
-/* the start of our MRe (the digital modem): segment 1's tones, at the
-   level of the SM56 tests (about -20.6 dBm0, the two tones together).
-   DSP_K56_MRE_DB=<dB> changes the level of the two segments, for a
-   test with a caller that does not hear MRe (issue #119) */
+/* the start of our initiating signal (the digital modem): segment 1's
+   tones, at the level of the SM56 tests (about -20.6 dBm0, the two
+   tones together).  The signal is CRe (segment 2 at 400 Hz), as the
+   Rockwell server of a recorded K56flex call sends it; DSP_K56_MRE=1
+   sends MRe (650 Hz) in its place.  DSP_K56_MRE_DB=<dB> changes the
+   level of the two segments, for a test with a caller that does not
+   hear the signal (issue #119) */
 template <class P>
 void V34K56<P>::k8_mre_start()
 {
@@ -194,11 +219,12 @@ void V34K56<P>::k8_mre_start()
 	if (db > 12)
 		db = 12;
 	k8_mre_gain = static_cast<float>(std::pow(10.0, db / 20));
+	k8_seg2 = env_int("DSP_K56_MRE", 0) ? 650 : 400;
 	k8_o1.set_freq(1375, self.srate);
 	k8_o2.set_freq(2002, self.srate);
 	k8_a1 = k8_a2 = V34_TONE_AMP / 2 * k8_mre_gain;
-	if (db != 0)
-		DSP_DBG("v34: V.8bis MRe %+.1f dB\n", db);
+	DSP_DBG("v34: V.8bis %s %+.1f dB\n", k8_seg2 == 400 ? "CRe" :
+		"MRe", db);
 }
 
 /* an HDLC frame of n octets into q (7.1/V.8bis): ones, three flags,
@@ -242,7 +268,7 @@ void V34K56<P>::hdlc_rx_frame(HdlcK8, const unsigned char *d, s16 len,
 	k8_ev = 1;
 }
 
-/* MRe's tones (and silence) */
+/* CRe's or MRe's tones (and silence) */
 template <class P>
 float V34K56<P>::k8_tx_sample()
 {
@@ -258,14 +284,17 @@ void V34K56<P>::k8_rx_sample(float x)
 	if (bit >= 0 && k8_rx.carrier)
 		this->hdlc_rx_bit(bit);
 	k8_g[2].run(x);
+	if (self.caller)
+		k8_g[3].run(x);
 	k8_g[1].run(x);
 	if (!k8_g[0].run(x))
 		return;
 	float t = tone_power(300);
 	if (self.caller) {
-		/* MRe: its dual tone, then 650 Hz; ended when neither */
+		/* MRe or CRe: its dual tone, then 650 Hz or 400 Hz; ended
+		   when none */
 		bool on = (k8_g[0].power > t && k8_g[1].power > t) ||
-			k8_g[2].power > t;
+			k8_g[2].power > t || k8_g[3].power > t;
 		k8_dual = on ? static_cast<s16>(k8_dual + 1) : 0;
 		if (k8_dual >= 3 && !k8_crd)
 			k8_crd = 1;
@@ -303,17 +332,18 @@ bool V34K56<P>::k8_ms_k56() const
 	return k8_msg_k56(K8_MSG_MS);
 }
 
-/* phase 1 before V.8: MRe, the responder's CRd, our CL, its MS, our
-   ACK(1); then V.8's ANSam */
+/* phase 1 before V.8: CRe (or MRe), the responder's CRd, our CL, its
+   MS, our ACK(1); then V.8's ANSam */
 template <class P>
 s16 V34K56<P>::k8_step(s32 c)
 {
 	P &self = static_cast<P &>(*this);
 	switch (self.state) {
 	case K8_MRE:
-		/* MRe (8.2/V.8bis): 1375 + 2002 Hz 400 ms, 650 Hz 100 ms */
+		/* CRe or MRe (7.1/V.8bis): 1375 + 2002 Hz 400 ms, then 400
+		   Hz (CRe) or 650 Hz (MRe) 100 ms */
 		if (c == ms2samples(400, self.srate)) {
-			k8_o1.set_freq(650, self.srate);
+			k8_o1.set_freq(k8_seg2, self.srate);
 			k8_a1 = V34_TONE_AMP * k8_mre_gain;
 			k8_a2 = 0;
 		}
@@ -357,8 +387,16 @@ s16 V34K56<P>::k8_step(s32 c)
 			if ((k8_msg[0] & 0x0f) != K8_MSG_MS)
 				break;
 			k56_on = k8_ms_k56();
-			DSP_DBG("v34: V.8bis MS: %s\n", k56_on ?
-				"K56flex" : "no K56flex");
+			if (k56_on) {
+				long b = v8bis::k56flex_block(
+					k8_msg, static_cast<size_t>(k8_msg_n),
+					K8_MSG_MS);
+				k56_ms7 = b >= 0 && k8_msg[b] == 7;
+			}
+			DSP_DBG("v34: V.8bis MS: %s\n", !k56_on ?
+				"no K56flex" : k56_ms7 ?
+				"K56flex (a 7-octet block: TRN2A + - - +)" :
+				"K56flex");
 			self.txm = TXM_SILENCE;
 			self.set_state(K8_ACK_GAP);
 		} else if (c >= ms2samples(2500, self.srate)) {
@@ -441,9 +479,18 @@ s16 V34K56<P>::k8_step(s32 c)
 			}
 			unsigned char ms[sizeof(k8_ms)];
 			k8_ms_from(k8_msg[b + 7], ms);
-			DSP_DBG("v34: V.8bis CL: K56flex (version octet %02x); "
-				"MS %02x\n", k8_msg[b + 7], ms[K8_MS_VER]);
-			k8_frame(&self.v8tx, ms, static_cast<s16>(sizeof(ms)));
+			if (env_int("DSP_K56_MS9", 0)) {
+				DSP_DBG("v34: V.8bis CL: K56flex; the "
+					"Rockwell client's MS (a test)\n");
+				k8_frame(&self.v8tx, k8_ms9,
+					 static_cast<s16>(sizeof(k8_ms9)));
+			} else {
+				DSP_DBG("v34: V.8bis CL: K56flex (version "
+					"octet %02x); MS %02x\n",
+					k8_msg[b + 7], ms[K8_MS_VER]);
+				k8_frame(&self.v8tx, ms,
+					 static_cast<s16>(sizeof(ms)));
+			}
 			self.v8tx_repeat = 0;
 			self.fsk.init(1650, 1850, V34_TONE_AMP, 300,
 				      self.srate, 1);
@@ -517,6 +564,9 @@ s16 V34K56<P>::k56_start()
 	self.prx.j24 = 1;
 	self.txm = TXM_SILENCE;
 	k56t.init(self.alaw);
+	/* TRN2A's start: + - - + for SM56's form of MS, the standard one
+	   for others (k56_ms7) */
+	k56t.as_isdn = !k56_ms7;
 	k56t.js = static_cast<u16>(env_int("DSP_K56_JS", 0x89b0));
 	/* its phase 4 of 16 points when our Js asks (bit 5) */
 	self.prx.trn16 = (k56t.js >> 5) & 1;
