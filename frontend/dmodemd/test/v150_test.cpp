@@ -137,8 +137,9 @@ TEST(V150, SprtTc3Bounded)
 	while (b.next(&tc, &pl)) {
 		EXPECT_EQ(tc, 3);
 		ASSERT_EQ(pl.size(), len);
-		if (got)
+		if (got) {
 			EXPECT_GT(pl[0], last);
+		}
 		last = pl[0];
 		got += pl.size();
 	}
