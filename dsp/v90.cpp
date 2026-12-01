@@ -568,7 +568,7 @@ s16 V90Dil::parse(const unsigned char *b, s16 len)
 s16 V90Dil::build(unsigned char *b) const
 {
 	s32 m = 0;
-	s16 i, j;
+	s32 i, j;
 
 	put_bits(b, &m, 0x1FFFF, 17);
 	put_bits(b, &m, 0, 1);

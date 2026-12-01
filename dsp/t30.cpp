@@ -3007,7 +3007,7 @@ bool T30::ecm_block_decodes(bool last, unsigned char *map)
 	for (k = 0; k < ecm_rx_frames && !rx.done; k++) {
 		const unsigned char *d =
 			&ecm_rx[static_cast<size_t>(k) * ECM_SIZE];
-		for (s16 i = 0; i < ecm_rx_len[k] * 8 && !rx.done; i++) {
+		for (s32 i = 0; i < ecm_rx_len[k] * 8 && !rx.done; i++) {
 			rx.bit(d[i / 8] >> (i % 8) & 1);
 			if (bad < 0 && page.bad_rows > rx_page.bad_rows)
 				bad = k;
@@ -3332,7 +3332,8 @@ void T30::t38_flush()
 		} else {
 			/* T.4: the TCF's zeros, or the page's octets */
 			size_t left = t38_t4_len - t38_t4_pos;
-			s16 last = static_cast<size_t>(n) >= left, k;
+			s16 last = static_cast<size_t>(n) >= left;
+			s32 k;
 			if (last)
 				n = static_cast<s16>(left);
 			memset(buf, 0, n);

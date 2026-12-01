@@ -341,7 +341,7 @@ s16 ThreadDte::serve(dcore::Modem &m)
 		ERR("%s: the reader has stopped\n", name_.c_str());
 		return 1;
 	}
-	for (s16 i = 0; i < n; i++) {
+	for (s32 i = 0; i < n; i++) {
 		unsigned char c = raw[i];
 		if (!esc_) {
 			if (c == ESC)

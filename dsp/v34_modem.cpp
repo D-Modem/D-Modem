@@ -148,7 +148,7 @@ static cplx tx_point16(s16 idx, s16 q)
 {
 	const float s = 0.4472136f;     /* sqrt(2 / 10) */
 	cplx z = { v34_quarter[q & 3][0] * s, v34_quarter[q & 3][1] * s };
-	s16 k;
+	s32 k;
 	for (k = 0; k < ((idx + 2) & 3); k++) {
 		float x = z.re;         /* clockwise */
 		z.re = z.im;

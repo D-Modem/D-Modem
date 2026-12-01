@@ -47,7 +47,8 @@ unsigned char k56_code(unsigned char g, s16 alaw)
 /* the codec for line l; -1 for a rate or pad that K56flex does not have */
 s16 K56Codec::init(const K56Line &l)
 {
-	s16 i = static_cast<s16>((l.rate - 32000) / 2000), k, c, d;
+	s16 i = static_cast<s16>((l.rate - 32000) / 2000), k;
+	s32 c, d;
 	reinit(*this);
 	if (l.rate < 32000 || l.rate > 56000 || l.rate % 2000 || l.pad < 0 ||
 	    l.pad > 2)
@@ -213,7 +214,7 @@ s16 K56Dec::init(const K56Line &l)
 	errors = 0;
 	if (rv)
 		return rv;
-	for (s16 p = 0; p < M << q; p++)
+	for (s32 p = 0; p < M << q; p++)
 		inv[bios[p]] = static_cast<unsigned char>(p + 1);
 	for (s16 k = 0; k < M; k++)
 		inv_ring[ring[k]] = static_cast<unsigned char>(k);
