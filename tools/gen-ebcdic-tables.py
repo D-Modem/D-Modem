@@ -3,12 +3,12 @@
 # Copyright (C) 2026 D-Modem Authors
 #
 # gen-ebcdic-tables.py - write core/ebcdic_tables.h from the code pages
-# of go3270 (D-Modem/go3270, internal/codepage/cp*.go).  Those tables
+# of go-ibmterm (D-Modem/go-ibmterm, internal/codepage/cp*.go).  Those tables
 # come from the ICU data of the Unicode Consortium (icu-data, the
 # ibm-*.ucm files).  Only the code pages that map each of the 256 EBCDIC
 # octets to one ISO 8859-1 octet go into the header.
 #
-#   tools/gen-ebcdic-tables.py ../go3270 > core/ebcdic_tables.h
+#   tools/gen-ebcdic-tables.py ../go-ibmterm > core/ebcdic_tables.h
 
 import glob
 import os
@@ -30,7 +30,7 @@ def table(path):
 
 
 def main():
-    root = sys.argv[1] if len(sys.argv) > 1 else "../go3270"
+    root = sys.argv[1] if len(sys.argv) > 1 else "../go-ibmterm"
     cpdir = os.path.join(root, "internal", "codepage")
     print("""/*
  * SPDX-License-Identifier: AGPL-3.0-only AND Unicode-3.0
@@ -39,7 +39,7 @@ def main():
  *    ebcdic_tables.h - IBM's EBCDIC code pages as ISO 8859-1, one octet
  *                      for each octet (ebcdic.h)
  *
- *    Written by tools/gen-ebcdic-tables.py from go3270's code pages,
+ *    Written by tools/gen-ebcdic-tables.py from go-ibmterm's code pages,
  *    which come from the ICU data of the Unicode Consortium (each
  *    table names its .ucm file).  Do not edit.
  *

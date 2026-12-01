@@ -31,13 +31,13 @@ to build it for Windows. This toolchain operates on Linux and on Windows.
 Get the toolchain package one time:
 
     git clone https://github.com/clang-retro/dos-sdk
-    sh dos-sdk/packaging/get-toolchain.sh /opt/clang-dos
+    sh dos-sdk/packaging/get-toolchain.sh /opt/clang-retro
 
 Then build `dmodemd.exe` for Windows 7 and later (64 bit):
 
     sudo apt-get install cmake ninja-build pkg-config
     cmake -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=platforms/windows/clang-retro.cmake \
-        -DCLANG_DOS=/opt/clang-dos -DCLANG_RETRO_CONFIG=win7-x64
+        -DCLANG_RETRO=/opt/clang-retro -DCLANG_RETRO_CONFIG=win7-x64
     cmake --build build-win
 
 `CLANG_RETRO_CONFIG` sets the oldest Windows that the program operates on.

@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 D-Modem Authors
 # clang-retro.cmake: a toolchain file for Windows with clang-retro's
-# toolchain (the clang-dos package of github.com/clang-retro/dos-sdk),
+# toolchain (the clang-retro package of github.com/clang-retro/dos-sdk),
 # from Linux or Windows:
 #
-#   packaging/get-toolchain.sh /opt/clang-dos      (in a dos-sdk checkout)
+#   packaging/get-toolchain.sh /opt/clang-retro    (in a dos-sdk checkout)
 #   cmake -B build-win -G Ninja \
 #       -DCMAKE_TOOLCHAIN_FILE=platforms/windows/clang-retro.cmake \
 #       -DCLANG_RETRO_CONFIG=win98
 #
-# CLANG_DOS (a CMake or environment variable) is the unpacked package
-# (default /opt/clang-dos); CI gets it with dos-sdk's setup-toolchain
+# CLANG_RETRO (a CMake or environment variable) is the unpacked package
+# (default /opt/clang-retro); CI gets it with dos-sdk's setup-toolchain
 # action.  CLANG_RETRO_CONFIG is the target: the name of one of the
 # package's bin/<name>.cfg files, which give the triple, the sysroot
 # (mingw-w64's headers, msvcrt.dll, libc++) and lld:
@@ -25,28 +25,37 @@
 # windows.h declares nothing newer.
 set(CMAKE_SYSTEM_NAME Windows)
 
-if(NOT CLANG_DOS)
-	if(DEFINED ENV{CLANG_DOS})
-		set(CLANG_DOS $ENV{CLANG_DOS})
+# (CLANG_DOS, the old name of CLANG_RETRO, is also accepted)
+if(NOT CLANG_RETRO)
+	if(CLANG_DOS)
+		set(CLANG_RETRO ${CLANG_DOS})
+	elseif(DEFINED ENV{CLANG_RETRO})
+		set(CLANG_RETRO $ENV{CLANG_RETRO})
+	elseif(DEFINED ENV{CLANG_DOS})
+		set(CLANG_RETRO $ENV{CLANG_DOS})
 	else()
-		set(CLANG_DOS /opt/clang-dos)
+		set(CLANG_RETRO /opt/clang-retro)
 	endif()
 endif()
-set(CLANG_DOS ${CLANG_DOS} CACHE PATH "clang-retro's clang-dos package")
+set(CLANG_RETRO ${CLANG_RETRO} CACHE PATH "clang-retro's toolchain package")
+# (the old name, for the projects that still read it)
+set(CLANG_DOS ${CLANG_RETRO})
 if(NOT CLANG_RETRO_CONFIG)
 	set(CLANG_RETRO_CONFIG win98)
 endif()
 set(CLANG_RETRO_CONFIG ${CLANG_RETRO_CONFIG} CACHE STRING
 	"clang-retro's target: bin/<name>.cfg (win98, winxp, win10-x64, ...)")
-set(_cfg ${CLANG_DOS}/bin/${CLANG_RETRO_CONFIG}.cfg)
+set(_cfg ${CLANG_RETRO}/bin/${CLANG_RETRO_CONFIG}.cfg)
 if(NOT EXISTS ${_cfg})
-	message(FATAL_ERROR "clang-retro.cmake: no ${_cfg} (CLANG_DOS: "
-		"clang-retro's clang-dos package, packaging/get-toolchain.sh)")
+	message(FATAL_ERROR "clang-retro.cmake: no ${_cfg} (CLANG_RETRO: "
+		"clang-retro's toolchain package, packaging/get-toolchain.sh)")
 endif()
 # (for the projects built with this file: libre's, Mbed TLS's, libusb's;
 # and for CMake's own test builds)
-set(ENV{CLANG_DOS} ${CLANG_DOS})
-list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CLANG_DOS CLANG_RETRO_CONFIG)
+set(ENV{CLANG_RETRO} ${CLANG_RETRO})
+set(ENV{CLANG_DOS} ${CLANG_RETRO})
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CLANG_RETRO CLANG_DOS
+	CLANG_RETRO_CONFIG)
 
 # the triple and the sysroot from the .cfg
 file(STRINGS ${_cfg} _lines)
@@ -59,7 +68,7 @@ foreach(_l ${_lines})
 	elseif(_l MATCHES "^-D_WIN32_WINNT=(.*)$")
 		set(_cfg_winnt ${CMAKE_MATCH_1})
 	elseif(_l MATCHES "^--sysroot=<CFGDIR>/(.*)$")
-		get_filename_component(_sysroot ${CLANG_DOS}/bin/${CMAKE_MATCH_1}
+		get_filename_component(_sysroot ${CLANG_RETRO}/bin/${CMAKE_MATCH_1}
 			ABSOLUTE)
 	endif()
 endforeach()
@@ -101,11 +110,11 @@ set(_ext "")
 if(CMAKE_HOST_WIN32)
 	set(_ext .exe)
 endif()
-set(CMAKE_C_COMPILER ${CLANG_DOS}/bin/clang${_ext})
-set(CMAKE_CXX_COMPILER ${CLANG_DOS}/bin/clang++${_ext})
-set(CMAKE_RC_COMPILER ${CLANG_DOS}/bin/llvm-windres${_ext})
-set(CMAKE_AR ${CLANG_DOS}/bin/llvm-ar${_ext} CACHE FILEPATH "")
-set(CMAKE_RANLIB ${CLANG_DOS}/bin/llvm-ranlib${_ext} CACHE FILEPATH "")
+set(CMAKE_C_COMPILER ${CLANG_RETRO}/bin/clang${_ext})
+set(CMAKE_CXX_COMPILER ${CLANG_RETRO}/bin/clang++${_ext})
+set(CMAKE_RC_COMPILER ${CLANG_RETRO}/bin/llvm-windres${_ext})
+set(CMAKE_AR ${CLANG_RETRO}/bin/llvm-ar${_ext} CACHE FILEPATH "")
+set(CMAKE_RANLIB ${CLANG_RETRO}/bin/llvm-ranlib${_ext} CACHE FILEPATH "")
 # (dmodem_retro.h: clock_gettime(), which the sysroots lack)
 set(_inc "-include ${CMAKE_CURRENT_LIST_DIR}/clang-retro/dmodem_retro.h")
 set(CMAKE_C_FLAGS_INIT "--config=${_cfg}")

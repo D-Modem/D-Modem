@@ -50,16 +50,16 @@ These items have not run:
 
 ## Build
 
-The usual build uses the toolchain of [clang-retro](https://github.com/clang-retro/dos-sdk) (the `clang-dos` package: Clang, lld, and the mingw-w64 sysroots for each Windows version, with `msvcrt.dll` and libc++). On Linux:
+The usual build uses the toolchain of [clang-retro](https://github.com/clang-retro/dos-sdk) (the clang-retro toolchain package: Clang, lld, and the mingw-w64 sysroots for each Windows version, with `msvcrt.dll` and libc++). On Linux:
 
-    sh dos-sdk/packaging/get-toolchain.sh /opt/clang-dos
+    sh dos-sdk/packaging/get-toolchain.sh /opt/clang-retro
     cmake -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=platforms/windows/clang-retro.cmake \
-        -DCLANG_DOS=/opt/clang-dos -DCLANG_RETRO_CONFIG=win7-x64
+        -DCLANG_RETRO=/opt/clang-retro -DCLANG_RETRO_CONFIG=win7-x64
     cmake --build build-win
 
 ### clang-retro
 
-**The target.** `CLANG_RETRO_CONFIG` is the name of a `.cfg` file in `$CLANG_DOS/bin` (default `win98`). The file gives the target triple, the sysroot and the linker. The toolchain file reads the Windows version from the triple and sets `DMODEM_WINNT` (`_WIN32_WINNT`) to it. Windows 98 SE is `0x0400`, as NT 4.0. The CI builds three targets:
+**The target.** `CLANG_RETRO_CONFIG` is the name of a `.cfg` file in `$CLANG_RETRO/bin` (default `win98`). The file gives the target triple, the sysroot and the linker. The toolchain file reads the Windows version from the triple and sets `DMODEM_WINNT` (`_WIN32_WINNT`) to it. Windows 98 SE is `0x0400`, as NT 4.0. The CI builds three targets:
 - `win7-x64`: Windows 7 and later, 64 bit. The CI runs the tests under Wine on this build.
 - `win98`: Windows 98 SE, ME, 2000, XP and later, 32 bit (i486). The CI checks its imports with `check-imports.py` of clang-retro, against Windows 9x and against NT 4.0.
 - `win32-picolibc`: Windows 95, 98, ME, NT 4.0 and later, 32 bit. The C library is picolibc and the C++ library is libc++, both linked statically. Thus, the program does not use `msvcrt.dll`. The CI checks its imports against Windows 9x and against NT 4.0.
