@@ -5,8 +5,8 @@
 # libusb-1.0).
 #
 # The pinned release's tarball is downloaded once while configuring (its
-# SHA-256 checked) into the build tree, and its core and backend are
-# built here with this build's compiler:
+# SHA-256 checked, with retries: download.cmake) into the build tree, and
+# its core and backend are built here with this build's compiler:
 # - Windows (WinUSB, and UsbDk where it is installed): MinGW-w64, MSVC or
 #   clang-cl, with our config.h (libusb_config.h.in), not its autotools'
 #   or its Visual Studio one;
@@ -18,6 +18,8 @@
 # DMODEM_LIBUSB_DIR: an unpacked libusb source tree to use instead.
 #
 # libusb is LGPL-2.1-or-later (LICENSING.md).
+include(${CMAKE_CURRENT_LIST_DIR}/download.cmake)
+
 set(DMODEM_LIBUSB_VERSION "1.0.27" CACHE STRING "libusb release to fetch")
 set(DMODEM_LIBUSB_URL
 	"https://github.com/libusb/libusb/releases/download/v${DMODEM_LIBUSB_VERSION}/libusb-${DMODEM_LIBUSB_VERSION}.tar.bz2"
@@ -34,14 +36,8 @@ if(NOT _usb_src)
 	set(_usb_src ${_deps}/libusb-${DMODEM_LIBUSB_VERSION})
 	if(NOT EXISTS ${_usb_src}/libusb/libusb.h)
 		message(STATUS "libusb: fetching ${DMODEM_LIBUSB_VERSION}")
-		file(DOWNLOAD ${DMODEM_LIBUSB_URL} ${_usb_tar}
-			EXPECTED_HASH SHA256=${DMODEM_LIBUSB_SHA256}
-			STATUS _st TLS_VERIFY ON)
-		list(GET _st 0 _code)
-		if(NOT _code EQUAL 0)
-			message(FATAL_ERROR "libusb: can't fetch ${DMODEM_LIBUSB_URL}: ${_st} "
-				"(or give -DDMODEM_LIBUSB_DIR=<source tree>)")
-		endif()
+		dmodem_download(${DMODEM_LIBUSB_URL} ${_usb_tar} ${DMODEM_LIBUSB_SHA256}
+			"or give -DDMODEM_LIBUSB_DIR=<source tree>")
 		file(ARCHIVE_EXTRACT INPUT ${_usb_tar} DESTINATION ${_deps})
 	endif()
 endif()
