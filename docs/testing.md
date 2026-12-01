@@ -74,8 +74,9 @@ takes about one and a half minutes.
 
 ## Tests against a physical modem
 
-`tools/hwtest/` calls a real modem on a different machine through an
-ATA, in all modulations and in the two directions. Refer to
+[modem-test-runner](https://github.com/D-Modem/modem-test-runner) calls
+a real modem on a different machine through an ATA, in all modulations
+and in the two directions. Refer to
 [Tests against a physical modem](hwtest.md).
 
 ## When a test fails
