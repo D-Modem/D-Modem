@@ -989,6 +989,26 @@ TEST(Jbig2, ExtendedTemplate)
 	}
 }
 
+/* a generic region that is larger than its coded data: the decoder
+   stops when it reads far past the end of the data (MQ_PAST_MAX), and
+   does not decode the remaining rows from octets that are not there */
+TEST(Jbig2, GenericPastEnd)
+{
+	Jbig2Bitmap bm = stroke_page(60, 40, 3, 1);
+	Bytes s, none, page = {0, 0, 0, 200, 0, 0, 0xea, 0x60, 0, 0, 0, 0, 0,
+			       0, 0, 0, 0x01, 0, 0};
+	Bytes region = generic_t0(bm, 0);
+	/* (the region 200 by 60000 pels) */
+	region[3] = 200;
+	region[6] = 0xea;
+	region[7] = 0x60;
+	add_segment(&s, 0, 48, page);
+	add_segment(&s, 1, 38, region);
+	add_segment(&s, 2, 49, none);
+	Jbig2Decoder d;
+	EXPECT_EQ(d.decode(s.data(), s.size()), -1);
+}
+
 /* streams of encoders that do not follow T.88 (the sample software of
    Annex K): export flags that do not add up to the symbols, and a text
    region that does not refer to its symbol dictionary. The decoder
