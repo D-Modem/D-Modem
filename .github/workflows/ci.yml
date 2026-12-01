@@ -107,6 +107,11 @@ on:
       - 'docs/cellular/annexes.tex'
   workflow_dispatch:
 
+# The jobs only read the repository.  Artifacts and caches do not use
+# the token scopes, so read access is sufficient.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

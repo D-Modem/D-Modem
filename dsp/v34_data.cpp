@@ -158,7 +158,8 @@ u64 V34Params::g4p(s16 i) const
    for points of mean power e0 */
 double V34Params::frame_power(s16 k, double theta, double e0) const
 {
-	s16 M_ = M, m, i;
+	s16 M_ = M, m;
+	s32 i;
 	double ringp[V34_MAX_RINGS];
 
 	for (m = 0; m < M_; m++) {
@@ -180,7 +181,8 @@ double V34Params::frame_power(s16 k, double theta, double e0) const
 /* (see v34.h) */
 double V34Params::shell_power(const double *ringp, s16 k) const
 {
-	s16 M_ = M, a, m, i;
+	s16 M_ = M, m, i;
+	s32 a;
 	double left = ldexp(1, k), e = 0;
 	double g7[8 * V34_MAX_RINGS];
 
@@ -333,7 +335,8 @@ s16 V34Precoder::c_parity() const
 void V34Params::shell_map(u32 r0, s16 m[8]) const
 {
 	u64 r1, r2, r3, r4, r5, t;
-	s16 a, b_, c, d, e, f, g_, h_, M_ = M;
+	s16 b_, c, d, e, f, g_, h_, M_ = M;
+	s32 a;
 
 	for (a = 1; a < 8 * M_ - 6 && z8[a] <= r0; a++)
 		;

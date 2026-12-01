@@ -215,7 +215,7 @@ s16 V34Params::vfc_init(s16 baud, s16 n, s16 states_)
 		return -1;
 	for (m = 0; m < M; m++) {
 		double s = 0;
-		for (i = 0; i < 2 << q; i++) {
+		for (s32 i = 0; i < 2 << q; i++) {
 			const signed char *v = vfc_points[(m << (q + 1)) + i];
 			s += v[0] * v[0] + v[1] * v[1];
 		}

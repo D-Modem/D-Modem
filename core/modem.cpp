@@ -1987,7 +1987,7 @@ bool Modem::link_tx_pending() const
    taken */
 s32 Modem::dte_input(const char *buf, s32 n)
 {
-	s16 k = 0;
+	s32 k = 0;
 
 	if (n <= 0)
 		return 0;
@@ -2015,7 +2015,7 @@ s32 Modem::dte_input(const char *buf, s32 n)
 	if (state_ == ONLINE && !link_->sync())
 		check_escape(buf, n);
 	while (k < n && xmit_count_ < xmit_size_) {
-		s16 run = xmit_size_ - xmit_head_;
+		s32 run = xmit_size_ - xmit_head_;
 		if (run > xmit_size_ - xmit_count_)
 			run = xmit_size_ - xmit_count_;
 		if (run > n - k)
@@ -2314,9 +2314,9 @@ bool Modem::link_req(s32 what)
 /* up to n of the DTE's characters, oldest first: how many */
 s32 Modem::get_chars(char *buf, s32 n)
 {
-	s16 k = 0;
+	s32 k = 0;
 	while (k < n && xmit_count_ > 0) {
-		s16 run = xmit_size_ - xmit_tail_;
+		s32 run = xmit_size_ - xmit_tail_;
 		if (run > xmit_count_)
 			run = xmit_count_;
 		if (run > n - k)
@@ -2445,7 +2445,7 @@ s16 Modem::check_escape(const char *buf, s32 n)
 	if (ebcdic())
 		esc = ebcdic_page().out(esc);
 
-	for (s16 i = 0; escape && i < n; i++)
+	for (s32 i = 0; escape && i < n; i++)
 		escape = buf[i] == esc;
 	if (escape)
 		escape = escape_count_ ?
