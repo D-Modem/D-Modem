@@ -38,9 +38,9 @@ The `SIP_` and `DMODEM_` variables that D-Modem's programs read, and the variabl
 | `SIP_DNS` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_JITTER` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_LISTEN_ADDR` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
-| `SIP_LOGIN` | read | [Building](../building.md), [dmodemd as a library (libdmodem_embed)](../embed.md), [Softmodem hardware: dmodemd on ALSA and USB: technical details](../hardware-details.md), [Code review (October 2026): technical details](../review-details.md), [Using dmodemd](../usage.md), [D-Modem on Windows: technical details](../windows-details.md), [D-Modem on Windows](../windows.md) | `frontend/dmodemd/sip.cpp` |
+| `SIP_LOGIN` | read | [Building](../building.md), [dmodemd as a library (libdmodem_embed)](../embed.md), [Softmodem hardware: dmodemd on ALSA and USB: technical details](../hardware-details.md), [Tests against a physical modem](../hwtest.md), [Code review (October 2026): technical details](../review-details.md), [Using dmodemd](../usage.md), [D-Modem on Windows: technical details](../windows-details.md), [D-Modem on Windows](../windows.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_LOG_LEVEL` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
-| `SIP_PORT` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
+| `SIP_PORT` | read | [Tests against a physical modem](../hwtest.md), [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_REALM` | read | [Known issues and future work](../known-issues.md), [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_RED` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_SRTP` | read | [ISDN: the clear 64 kbit/s channel: technical details](../isdn-details.md), [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
