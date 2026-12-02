@@ -74,6 +74,7 @@ struct EmbedConfig {
 	std::string country, data_file, nvram_file;
 	int log_level = 0;
 	std::string sip_user, sip_password, sip_domain, sip_dns;
+	std::string sip_accept_from;
 	int sip_port = 5060;
 	bool sip_listen = false, sip_t38 = true, sip_v152 = true,
 		sip_v150 = false, sip_clearmode = true, sip_tcp = true;
@@ -240,6 +241,9 @@ void run(dmodem_embed *e, EmbedConfig cfg, int dte_fd)
 			sc.dns = cfg.sip_dns.empty() ? nullptr :
 				cfg.sip_dns.c_str();
 			sc.log_level = static_cast<s16>(cfg.sip_log_level);
+			/* (never nullptr: the library does not read
+			   $SIP_ACCEPT_FROM) */
+			sc.accept_from = cfg.sip_accept_from.c_str();
 			dmd::SipModem sm(dte, mo);
 			if (!sm.ok())
 				break;
@@ -489,6 +493,7 @@ int dmodem_embed_start(dmodem_embed *e, const dmodem_embed_config *c)
 		c->sip_jitter_ms > 1000 ? 1000 : c->sip_jitter_ms;
 	cfg.sip_log_level = c->sip_log_level;
 	cfg.sip_dns = str(c->sip_dns);
+	cfg.sip_accept_from = str(c->sip_accept_from);
 	cfg.usb = str(c->usb);
 	cfg.alsa = str(c->alsa);
 	cfg.alsa_ctl = str(c->alsa_ctl);
