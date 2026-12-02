@@ -714,8 +714,8 @@ set-up, accepts each plain `RING`, and offers all calls as audio calls.
   the controller then hangs up the modem with DTR, and discards the output
   of the modem until `ATH`. Thus, the lines that follow in the data are
   not results, and the modem does not stay online. On `tcp:`, the
-  controller cannot make sure that the modem hung up, and the escape stays
-  on. Use the pty or a serial port.
+  controller cannot make sure that the modem hung up. Use the pty or a
+  serial port.
 - No fax (B1 4 of CAPI).
 - No Windows `capi2032.dll`.
 
