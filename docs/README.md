@@ -115,6 +115,8 @@ measurements, and test lists.
 - [Building and testing](testing.md)
 - [Interop against other soft modems](interop.md): tests of D-Modem
   against the modems of other companies
+- [Tests against a physical modem](hwtest.md): D-Modem calls a real
+  modem on a different machine through an ATA
 
 ## Review
 

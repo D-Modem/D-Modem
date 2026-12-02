@@ -72,6 +72,13 @@ The tests cover these items:
 Where possible, the calls run faster than real time. Thus, the full suite
 takes about one and a half minutes.
 
+## Tests against a physical modem
+
+[modem-test-runner](https://github.com/D-Modem/modem-test-runner) calls
+a real modem on a different machine through an ATA, in all modulations
+and in the two directions. Refer to
+[Tests against a physical modem](hwtest.md).
+
 ## When a test fails
 
 If a test fails, ctest keeps the logs of the failed tests in
