@@ -12,6 +12,21 @@ OpenSSL is not necessary. The crypto of libre (the digests for the authenticatio
     cmake -B build
     cmake --build build
 
+You can also use `make`. The `Makefile` only calls CMake. These are the
+usual commands:
+
+    make                           # cmake -B build, then cmake --build build
+    make dmodemd dmodem-ari        # build only these targets
+    sudo make install              # cmake --install build
+    sudo make install freepbx      # install only this component (refer to the table below)
+    make test CTEST_ARGS="-L quick"  # build, then run the tests (ctest)
+    make components                # show the install components
+
+`make` also accepts `BUILD_DIR=`, `BUILD_TYPE=`, `GENERATOR=`, `PREFIX=`,
+`DESTDIR=`, `TOOLCHAIN=`, `JOBS=` and `CMAKE_ARGS="-D..."`. The comments at
+the top of the `Makefile` tell about them. When a setting changes, the next
+`make` configures the build directory again.
+
 If Clang (`clang`, `clang++`, or the newest `clang-<n>`) is installed and nothing else selected the compiler, the build uses Clang. It uses the C++ library of GCC (libstdc++) and binutils, as Clang uses them on Linux. To use GCC instead, use `CC=gcc CXX=g++`, `-DCMAKE_C_COMPILER=...` or `-DDMODEM_PREFER_CLANG=OFF`. An existing build directory keeps the compiler that you configured it with. We test the two compilers. CI builds with Clang.
 
 With libasound2-dev (ALSA), dmodemd can also operate the codec of a softmodem (`-a`). With libusb-1.0-0-dev, dmodemd can also operate these USB modems (`--usb`, [docs/hardware.md](hardware.md)):
