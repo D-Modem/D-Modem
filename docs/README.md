@@ -71,11 +71,11 @@ measurements, and test lists.
 - [The MNP protocol suite](mnp/README.md): MNP 1 to 10 and 10EC, one class at a time
 - [The modem core](core.md): AT commands, settings and how a call operates
 - [ISDN](isdn.md): 64000 bit/s ISDN data calls
-- [Voice and data together (V.70)](v70.md): DSVD, a telephone
+- [Voice and data together (V.70)](specs/v70.md): DSVD, a telephone
   conversation and a data connection on one call (now only its data channel).
   Or the ASVD of V.61 ([V.61](dsp/v61.md)), which sends the voice as
   sound on the carrier of the modem.
-- [Modem relay (V.150.1)](v150.md): data calls through a gateway that
+- [Modem relay (V.150.1)](specs/v150.md): data calls through a gateway that
   answers the far modem itself, and sends the data as bytes over the internet
 - [Leased lines and dry pairs](leased.md): private circuits with no
   telephone exchange, and their line tests

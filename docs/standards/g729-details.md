@@ -4,7 +4,7 @@ This page gives the technical details for [G.729](g729.md). The clause
 numbers are the clause numbers of G.729, Annex A and Annex B. This page
 is our own description, not a copy of the Recommendation. The details of
 the D-Modem implementation are on [DSVD: technical
-details](../v70-details.md#g729-annex-a).
+details](../specs/v70-details.md#g729-annex-a).
 
 ## The frame (2, 3)
 

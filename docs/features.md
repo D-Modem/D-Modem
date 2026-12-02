@@ -7,7 +7,7 @@ The signal processing of the modem is open source, in `dsp/`. It is C++ code beh
 The modem has these functions:
 
 - V.8 and V.34 (up to 33600 bps), and V.FC, the protocol of Rockwell before V.34 ([docs/dsp/vfc.md](dsp/vfc.md)).
-- V.8 bis before V.8 (`AT+A8E=1,1,,1`, [docs/dsp/v8bis.md](dsp/v8bis.md)). With V.8 bis, the modem also has V.70 voice and data together (`+DSVD=1`, [docs/v70.md](v70.md)). V.70 gives a data channel and a G.729 Annex A voice channel, with the silence compression of Annex B, through the multiplexer of V.76. The voice goes to the handset of a SmartUSB56 or to a `--dsvd-audio` command.
+- V.8 bis before V.8 (`AT+A8E=1,1,,1`, [docs/dsp/v8bis.md](dsp/v8bis.md)). With V.8 bis, the modem also has V.70 voice and data together (`+DSVD=1`, [docs/specs/v70.md](specs/v70.md)). V.70 gives a data channel and a G.729 Annex A voice channel, with the silence compression of Annex B, through the multiplexer of V.76. The voice goes to the handset of a SmartUSB56 or to a `--dsvd-audio` command.
 - V.32bis (14400 bps) and V.32, and V.32terbo (19200 bps, [docs/dsp/v32terbo.md](dsp/v32terbo.md)).
 - HST of USRobotics (16800 bps in one direction, [docs/dsp/hst.md](dsp/hst.md)) and PEP of Telebit (about 20000 bps, [docs/dsp/pep.md](dsp/pep.md)).
 - V.61, speech and data at the same time on one analogue carrier ([docs/dsp/v61.md](dsp/v61.md)).

@@ -169,8 +169,8 @@ nav:
     - EBCDIC terminals and hosts: ebcdic.md
     - ZMODEM with zstd: zmodem-zstd.md
     - ISDN: isdn.md
-    - Voice and data together (V.70): v70.md
-    - Modem relay (V.150.1): v150.md
+    - Voice and data together (V.70): specs/v70.md
+    - Modem relay (V.150.1): specs/v150.md
     - The V.cvm proposal: vcvm-spec.md
     - Leased lines and dry pairs: leased.md
     - The speaker of the modem: speaker.md

@@ -71,7 +71,7 @@ better than V.44.
 - **The multiplexer of V.76** for voice and data together (V.70, DSVD).
   When V.8bis selects DSVD, the data goes on one channel of V.76 and the
   voice (G.729 Annex A) goes on a different channel. The messages of V.75
-  open each channel. Plain V.42 is not used. Refer to [V.70](v70.md).
+  open each channel. Plain V.42 is not used. Refer to [V.70](specs/v70.md).
 - **ISDN protocols.** On a digital ISDN channel, the link layer also does
   X.75, V.120 and synchronous PPP. Refer to [ISDN](isdn.md).
 

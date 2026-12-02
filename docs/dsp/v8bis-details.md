@@ -62,7 +62,7 @@ ANSam of the answerer. Thus, if an ACK(1) is lost, the caller does not stop.
 
 With `+DSVD=1`, the CL also offers the SVD mode. The MS of the caller
 selects it when the two stations have what V.70 must have. The details
-are in [v70-details.md](../v70-details.md). With `+ASVD=1`, the SVD mode
+are in [v70-details.md](../specs/v70-details.md). With `+ASVD=1`, the SVD mode
 has V.61. An MS with V.61 starts the start-up of V.61 at the two ends,
 instead of V.8 ([v61-details.md](v61-details.md#v8-bis)).
 
@@ -251,7 +251,7 @@ makes a caller without V.8 bis wait about 3.5 s more. These values give `ERROR`:
 
 - The code encodes and reads the other modes (H.324, V.18, T.30,
   telephony), but it selects only data and SVD (V.70, with `+DSVD`: refer to
-  [v70-details.md](../v70-details.md); V.61, with `+ASVD`: refer to
+  [v70-details.md](../specs/v70-details.md); V.61, with `+ASVD`: refer to
   [v61-details.md](v61-details.md)).
 - Transactions where the caller receives MS (2, 3, 7 to 9, 11 to 13
   from the side of the answerer, 4 and 6 after ESi). For these, the
