@@ -119,3 +119,49 @@ TEST(V34B1, NoneLinkFirst)
 		zeros += !b[i];
 	EXPECT_EQ(zeros, 200u);
 }
+
+namespace {
+
+/* the link's bits taken so far, as the encoder's frames asked */
+struct Taken {
+	s32 n = 0;
+};
+
+/* n bits from the link: zeros, and n counted */
+void count_get(void *ctx, unsigned char *bits, s32 n)
+{
+	static_cast<Taken *>(ctx)->n += n;
+	for (s32 i = 0; i < n; i++)
+		bits[i] = 0;
+}
+
+} // namespace
+
+/* V34Tx::start_data() (every V.34 data mode: AT+MS=34, V.90's and
+   x2's upstream) sends B1 first: the link gives no bits for the first
+   P mapping frames, then gives bits (issue #274: V.42 started in the
+   last third of B1) */
+TEST(V34B1, StartDataSendsB1)
+{
+	static const s16 bauds[] = { V34_BAUD_3200, V34_BAUD_3429 };
+	for (s16 baud : bauds)
+		for (s16 n = 2; n <= 14; n++) {
+			V34Params p;
+			if (!v34_rates[baud][n - 1].b ||
+			    p.init(baud, n, 1))
+				continue;
+			Taken t;
+			V34Tx tx;
+			tx.init(baud, 0, 1);
+			tx.start_data(&p, CoreBits{ nullptr, count_get,
+						    nullptr, &t });
+			EXPECT_EQ(tx.dtx.b1_left, p.P) << "n " << n;
+			u32 st = 0;
+			for (s32 i = 0; i < 8 * p.P; i++)
+				tx.dtx.symbol(&st, SCR_GPC);
+			EXPECT_EQ(t.n, 0) << "baud " << baud << " n " << n;
+			for (s32 i = 0; i < 8; i++)
+				tx.dtx.symbol(&st, SCR_GPC);
+			EXPECT_GT(t.n, 0) << "baud " << baud << " n " << n;
+		}
+}

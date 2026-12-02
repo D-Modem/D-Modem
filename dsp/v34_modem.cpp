@@ -321,10 +321,13 @@ void V34Tx::segment(enum v34_txseg seg_)
 
 /* the data mode parameters, before the end of E: the symbols after E
    come from the data encoder, link gives the bits of each mapping
-   frame, aux the auxiliary channel's bits (with p->aux) */
+   frame, aux the auxiliary channel's bits (with p->aux).  The first
+   data frame (P mapping frames) is B1, scrambled ones
+   (10.1.3.10/V.34): the link's bits start after it (issue #274) */
 void V34Tx::start_data(const V34Params *p, CoreBits link, V34Aux aux)
 {
 	dtx.init(p);
+	dtx.b1_left = p->P;
 	dtx.link = link;
 	dtx.aux = aux;
 	data_on = 1;
