@@ -36,9 +36,11 @@ V.44, which compresses better.
 
 ## Related standards
 
-- V.42: the error correction (LAPM) under V.42 bis, and the XID exchange
-  that negotiates it.
-- V.44: the newer compression.
+- [V.42](v42.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.42)): the error
+  correction (LAPM) under V.42 bis, and the XID exchange that negotiates
+  it.
+- [V.44](v44.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.44)): the newer
+  compression.
 - MNP 5: the older compression of Microcom.
 
 ## V.42 bis in D-Modem

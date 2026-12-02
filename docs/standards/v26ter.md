@@ -48,10 +48,14 @@ same technique at higher rates.
 
 ## Related standards
 
-- [V.25](v25.md): the answer tone.
-- [V.22 bis](v22bis.md): 2400 bit/s duplex with two bands.
-- [V.26 bis](v26bis.md): 2400 bit/s in one direction.
-- V.54: the test loops.
+- [V.25](v25.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.25)): the answer
+  tone.
+- [V.22 bis](v22bis.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.22bis)):
+  2400 bit/s duplex with two bands.
+- [V.26 bis](v26bis.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.26bis)):
+  2400 bit/s in one direction.
+- [V.54](v54.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.54)): the test
+  loops.
 
 ## V.26 ter in D-Modem
 

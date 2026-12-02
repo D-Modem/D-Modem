@@ -38,11 +38,14 @@ tells users to test a connection before they use the service.
 
 ## Related standards
 
-- [V.25](v25.md): the answer tone.
-- V.26: the same modulation, on leased 4-wire lines. V.26 bis uses
-  alternative B of V.26.
-- [V.26 ter](v26ter.md): 2400 bit/s duplex with echo cancellation.
-- [V.23](v23.md): the same backward channel.
+- [V.25](v25.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.25)): the answer
+  tone.
+- V.26 ([ITU-T](https://www.itu.int/rec/T-REC-V.26)): the same modulation,
+  on leased 4-wire lines. V.26 bis uses alternative B of V.26.
+- [V.26 ter](v26ter.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.26ter)):
+  2400 bit/s duplex with echo cancellation.
+- [V.23](v23.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.23)): the same
+  backward channel.
 
 ## V.26 bis in D-Modem
 
