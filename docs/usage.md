@@ -192,6 +192,8 @@ commands instead:
 The 2-, 3- and 4-bit ADPCM of Rockwell and the GSM of US Robotics are not
 available. Give vgetty `rec_compression 8`.
 
+The pty has no DCD (carrier detect) line. When a call disconnects, the modem sends `NO CARRIER` and goes back to command mode. Then the modem reads the data from the pty as commands. If the remote end or the line ends the call while the program sends data, the modem discards the data from the pty until the program sends nothing for 100 ms. Thus, data that the program sent before it received `NO CARRIER` does not become commands. A program that was quiet can send a command immediately after `NO CARRIER`. If the program ends the call itself (DTR off, or `+++` and `ATH`), the modem does not discard data. A program that sends data through the pty must stop when it receives `NO CARRIER`.
+
 ## Hosts that can call
 
 With an account and `-L`, the user agent registers. Then it accepts requests (INVITE, OPTIONS) only from the addresses of the registrar. These are the addresses that the responses to the REGISTER requests come from. A request from a different host gets `403 Forbidden`, and the log shows the host. Some providers send calls from hosts that are not the registrar. For such a provider, set `SIP_ACCEPT_FROM` to a list of the hosts. Separate the items with commas or spaces. An item can be an address (`192.0.2.10`, `2001:db8::5`), a network (`198.51.100.0/24`, `2001:db8::/32`) or a host name. The user agent finds the addresses of a host name when it starts. The user agent then accepts requests from the registrar and from the hosts in the list. `SIP_ACCEPT_FROM=any` accepts requests from all hosts (the behavior of earlier versions).

@@ -120,7 +120,12 @@ void dmodem_process_g711(struct dmodem *d, const unsigned char *in,
    dmodem_answer() or dmodem_dial() */
 void dmodem_set_clear(struct dmodem *d, int clear);
 /* take what the DTE wrote (call it when dte_fd is readable, or with each
-   block of samples); returns -1 when the DTE side is closed */
+   block of samples); returns -1 when the DTE side is closed.  The
+   modem reads the DTE's data as commands in command state.  If the
+   remote end or the line ends a data call while the DTE sends data,
+   the modem discards the DTE's data until the DTE sends nothing for
+   100 ms.  To give the modem data only while the call is online, use
+   dmodem_status() first (as frontend/pbx/dmodem_bridge.c does) */
 int  dmodem_poll_dte(struct dmodem *d);
 /* the call's state now, into *s */
 void dmodem_status(struct dmodem *d, struct dmodem_status *s);

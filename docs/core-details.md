@@ -268,6 +268,19 @@ gets the characters for the DTE, and gives the time. It gives the modem
 the characters of the DTE (`dte_input()`) and the samples of the line
 while the modem is started (`process()`), and it calls `poll()`.
 
+**The end of a call in data mode.** The DTE can send data that it wrote
+before it received `NO CARRIER`. If the remote end or the line ends a
+data call (not `ATH`, DTR off, `ATZ` or `<EM><eot>` of V.80), and the
+DTE was busy, `stop_call()` calls `dte_hold()`. The DTE is busy if data
+waits in the buffer, or if data went to or from the DTE in the last
+100 ms (`DTE_QUIET_MS`). `dte_hold()` discards the buffer. Then
+`dte_input()` discards the characters of the DTE until the DTE sends
+nothing for 100 ms. A DTE that was quiet is not affected. The same
+applies when a fax data phase ends with no `OK`, or (class 2) with a
+hangup status; there, only data from the DTE makes it busy. This
+applies to each host: the pty of dmodemd, the socket of
+`frontend/embed`, and `dmodem_poll_dte()` of libdmodem.
+
 **The data pumps** (`../dsp`) see the core through their C interface
 (`interface.cpp`: `modem_dp.h`, `modem_param.h`, `dsplibs.h`): a
 `struct modem` that leads back to the `Modem`.

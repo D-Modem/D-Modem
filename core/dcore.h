@@ -604,6 +604,7 @@ private:
 	s16 start_call(bool keep_line = false);
 	s16 do_start();
 	s16 stop_call();
+	bool dte_hold(bool output);
 	s16 set_hook(s16 state);
 	void setup_config();
 	void change_dp();
@@ -839,6 +840,16 @@ private:
 	/* a fax or voice command ended: the DTE's characters after its
 	   data are its next commands (process() runs them) */
 	bool commands_due_ = false;
+	/* the DTE is in data mode on this call (online, not online command
+	   state); set_state() keeps it */
+	bool data_on_ = false;
+	/* a data call or a fax data phase ended that the DTE did not end:
+	   its characters are discarded until it is quiet for
+	   DTE_QUIET_MS (dte_hold()).  The time of the DTE's last
+	   character, and of the last data to it in data mode */
+	bool dte_discard_ = false;
+	u32 dte_dropped_ = 0;
+	u64 dte_in_ms_ = 0, dte_out_ms_ = 0;
 	Result result_ = Result::Ok;
 	bool have_result_ = false;
 	s16 hook_ = MODEM_HOOK_ON;
