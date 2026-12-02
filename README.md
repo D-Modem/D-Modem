@@ -2,6 +2,8 @@
 
 # D-Modem
 
+[![part of D-Modem suite](https://raw.githubusercontent.com/D-Modem/brand/main/badges/d-modem-suite.svg)](https://github.com/D-Modem)
+
 An open V.92 softmodem. It connects to dial-up modems through a SIP call,
 with no modem hardware.
 
