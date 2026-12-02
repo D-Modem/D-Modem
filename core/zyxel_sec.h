@@ -6,7 +6,7 @@
  *                  answerer asks the remote for a password before the
  *                  data passes, and can call back
  *
- *    From the U-1496S 5.06B firmware (docs/zyxel-security.md).  After CONNECT the answerer sends "PassWord:"
+ *    From the U-1496S 5.06B firmware (docs/proprietary/zyxel-security.md).  After CONNECT the answerer sends "PassWord:"
  *    to the remote and echoes '*' for each character.  The password is
  *    1 to 8 characters and S3 (CR) ends it.  It must be one of the 10
  *    user passwords (AT*H0= to AT*H9=), with case.  A wrong password

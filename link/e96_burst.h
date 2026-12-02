@@ -8,7 +8,7 @@
  *                  and the bits of a burst on the line
  *
  *    Express 96 is half-duplex: one modem at a time sends a burst
- *    (docs/hayes-details.md):
+ *    (docs/proprietary/hayes-details.md):
  *
  *        marks (16 or more 1s)  flags  up to 7 frames  marks (7 or more)
  *

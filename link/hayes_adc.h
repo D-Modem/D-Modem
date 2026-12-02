@@ -7,7 +7,7 @@
  *                  Smartmodem 9600 (firmware 1.4, ROM bank 10) has it
  *
  *    ADC is an adaptive order-0 rank code in 4-bit units (nibbles),
- *    with a run-length rule (docs/hayes-details.md):
+ *    with a run-length rule (docs/proprietary/hayes-details.md):
  *
  *    - The model keeps a rank for each of the 256 octet values and a
  *      count for each rank.  A coded character moves up past the first

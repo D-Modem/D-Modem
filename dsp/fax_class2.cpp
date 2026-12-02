@@ -40,7 +40,7 @@
  *    when receiving.  The line may be T.38 from any point
  *    (FAX2_t38_start()).
  *
- *    Class 6 is ZyXEL's own fax mode (+FCLASS=6, docs/zyxel-fax.md):
+ *    Class 6 is ZyXEL's own fax mode (+FCLASS=6, docs/proprietary/zyxel-fax.md):
  *    no +F commands.  Sending (ATD): the DCS goes at once, and once the
  *    CFR came, CONNECT FAX/S<rate>V<n>T0R0L2C7P<the CSI>; the DTE's
  *    data is MH as it is (no <DLE> codes), the first bit of an octet

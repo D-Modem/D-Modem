@@ -102,8 +102,8 @@ probable source.
 
 ## Related pages
 
-- [The data link layer](../link.md) and its
-  [technical details](../link-details.md#mnp): how the MNP code of D-Modem
+- [The data link layer](../../link.md) and its
+  [technical details](../../link-details.md#mnp): how the MNP code of D-Modem
   operates, and its tests.
 - [Firmware findings](firmware-findings.md): the addresses in the
   DeskPorte ROM for each statement on these pages.

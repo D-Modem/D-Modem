@@ -239,7 +239,7 @@ const struct Kept {
 	   (asynchronous); modem.cpp reads it */
 	{ "+B2", 1, { 0 }, "(0,5,7,9)" },
 	/* D-Modem's own: the USRobotics remote feature upgrade, the host's
-	   side (link/usr_feature.h, docs/x2-upgrade.md): once LAPM is up,
+	   side (link/usr_feature.h, docs/proprietary/x2-upgrade.md): once LAPM is up,
 	   1 reads a Courier's serial number and feature records, 2 also
 	   enables the features <enable> and disables <disable> (sums of
 	   Terbo 4, V.FC 8, x2 16; not one in both); the result goes to the
@@ -3064,7 +3064,7 @@ s16 Modem::at_CK(char *p, s16 *len)
 	return 0;
 }
 
-/* ZyXEL's fax commands (class 6, docs/zyxel-fax.md): #F (as &N32: a fax
+/* ZyXEL's fax commands (class 6, docs/proprietary/zyxel-fax.md): #F (as &N32: a fax
    call, which class 6's calls are), #B0 and #B1 (receiving: the pages
    at once, or for the DTE's DC2), #V0 and #V1 (the resolution), #T,
    #R, #L, #C (kept: the DTE's data is MH, 1728 pels, any length, no

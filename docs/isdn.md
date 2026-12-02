@@ -38,7 +38,7 @@ The error correction of the modem (V.42) can also operate on the clear
 channel.
 
 On X.75 and V.120, `ATS102` sets the encryption of the ZyXEL Elite 2864I
-(DES or triple DES). Refer to [zyxel-des.md](zyxel-des.md).
+(DES or triple DES). Refer to [zyxel-des.md](proprietary/zyxel-des.md).
 
 ## How an ISDN data call reaches D-Modem
 

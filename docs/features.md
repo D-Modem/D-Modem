@@ -28,9 +28,9 @@ The modem has these functions:
   - T.434 binary files.
 - The speaker of the modem (`ATM`, `ATL`): the audio of the call on a sound device of the computer, with `dmodemd --speaker` on Linux (ALSA), Windows (waveOut) and Haiku ([docs/speaker.md](speaker.md)).
 - Call progress, caller ID and voice. The voice formats include ZyXEL's ADPCM of 2, 3 and 4 bits at 9600 samples a second (`AT+VSM=134` to `136`, [docs/dsp/zyxel-adpcm.md](dsp/zyxel-adpcm.md)).
-- ZyXEL's type 2 security: a password from the caller before the data passes, and a call back (`AT*G3` to `AT*G5`, [docs/zyxel-security.md](zyxel-security.md)).
-- ZyXEL's encryption of the Elite 2864I on ISDN: DES or triple DES in 64-bit CFB on X.75 and V.120, with a 128-bit Diffie-Hellman key exchange or a key from `ATCK` (`ATS102`, [docs/zyxel-des.md](zyxel-des.md)).
-- ZyXEL's own fax mode for old ZyXEL fax programs (`AT+FCLASS=6`, `#B0` to `#B3` with polling and the ring cadence meter, `CONNECT FAX/...`, `DISCONNECTn`, [docs/zyxel-fax.md](zyxel-fax.md)).
+- ZyXEL's type 2 security: a password from the caller before the data passes, and a call back (`AT*G3` to `AT*G5`, [docs/proprietary/zyxel-security.md](proprietary/zyxel-security.md)).
+- ZyXEL's encryption of the Elite 2864I on ISDN: DES or triple DES in 64-bit CFB on X.75 and V.120, with a 128-bit Diffie-Hellman key exchange or a key from `ATCK` (`ATS102`, [docs/proprietary/zyxel-des.md](proprietary/zyxel-des.md)).
+- ZyXEL's own fax mode for old ZyXEL fax programs (`AT+FCLASS=6`, `#B0` to `#B3` with polling and the ring cadence meter, `CONNECT FAX/...`, `DISCONNECTn`, [docs/proprietary/zyxel-fax.md](proprietary/zyxel-fax.md)).
 
 ## PCM modes
 
@@ -44,7 +44,7 @@ It also has these PCM modes:
 
 - V.91 between two digital modems (up to 62667 bps in the two directions, [docs/dsp/v91.md](dsp/v91.md)).
 - K56flex, at the two ends ([docs/dsp/k56flex.md](dsp/k56flex.md)).
-- x2 of USRobotics, as the server and as the client ([docs/dsp/x2.md](dsp/x2.md)). The [x2 upgrade host](x2-upgrade.md) enables x2 in a Courier that calls in.
+- x2 of USRobotics, as the server and as the client ([docs/dsp/x2.md](dsp/x2.md)). The [x2 upgrade host](proprietary/x2-upgrade.md) enables x2 in a Courier that calls in.
 
 ## Copper pairs, leased lines and digital channels
 
@@ -66,7 +66,7 @@ For more data, refer to [docs/dsp/](dsp/README.md). For the tests, refer to [doc
 `link/` is the data link layer between the data pumps and the DTE ([docs/link.md](link.md)). It has these functions:
 
 - V.42 error correction (LAPM, with its detection phase).
-- MNP 2 to 4 (the alternative procedure of V.42) and MNP 10 for modems without LAPM ([docs/mnp/README.md](mnp/README.md)).
+- MNP 2 to 4 (the alternative procedure of V.42) and MNP 10 for modems without LAPM ([docs/proprietary/mnp/README.md](proprietary/mnp/README.md)).
 - V.44, V.42bis and MNP 5 compression (and zstd between two D-Modems).
 - The ETC cellular mode of the 3Com Megahertz PC Cards (`AT&F5`, `AT&F6`, S116 and the transmit filter of `AT+EF`; [docs/link-details.md](link-details.md)).
 - Plain asynchronous characters. Or, as an alternative, the synchronous access mode of V.80 for DTEs that make their own frames of data, for example H.324 terminals.

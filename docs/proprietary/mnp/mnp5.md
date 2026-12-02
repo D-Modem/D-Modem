@@ -127,7 +127,7 @@ As responders:
 - The ESS modem agrees on MNP 5. It retrains about 0.2 s after the start of
   the call, and then it waits for a new LR. Our caller sends its LR
   again, and the call completes. Refer to
-  [interop-details.md](../interop-details.md#mnp).
+  [interop-details.md](../../interop-details.md#mnp).
 - When the LR has the two forms, the SM56 and the HSF modems agree on
   V.42bis. The Agere, PCTel, Broadcom and Intel modems agree on MNP 5.
 

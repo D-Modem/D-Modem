@@ -459,7 +459,7 @@ Frame *Mnp::ctrl(s16 len)
    initiator to the responder, 0x02: back), P1 (N2, the high octet
    first) and P2 (N7); parameter 9's 0x04, 0x08 and 0x10 bits are its
    short form: both directions, N2 512, 1024 or 2048, N7 32 (the
-   DeskPorte's and the SM56's LR code: docs/mnp/mnp5.md) */
+   DeskPorte's and the SM56's LR code: docs/proprietary/mnp/mnp5.md) */
 enum {
 	PI_V42BIS = 0x0E,
 	P9_MNP5 = 0x01,

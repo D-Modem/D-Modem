@@ -156,7 +156,7 @@ void FAX_t38_rx(void *obj, const void *ifp);
    the engine */
 struct fax2_settings {
 	unsigned cls;           /* 2, or 20 for 2.0; 6: ZyXEL's own fax mode
-				   (+FCLASS=6, docs/zyxel-fax.md): no +F
+				   (+FCLASS=6, docs/proprietary/zyxel-fax.md): no +F
 				   commands, CONNECT FAX/... and the pages
 				   as they are, DISCONNECTn at the end */
 	char ident[21];         /* +FLI */

@@ -8,7 +8,7 @@
  *               and DES or two-key triple DES in 64-bit CFB
  *
  *    From the Elite 2864I 1.11 firmware (firmware-trace.md, section 8 of
- *    the ZyXEL notes, and docs/zyxel-des.md).  A key here is the
+ *    the ZyXEL notes, and docs/proprietary/zyxel-des.md).  A key here is the
  *    firmware's 8 bytes: 56 key bits packed in bytes 0 to 6 (byte 7 is
  *    not used), each 7 bits one byte of a standard DES key without its
  *    parity bit.

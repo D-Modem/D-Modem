@@ -251,8 +251,8 @@ These faults of the old code are removed:
 `link_test` (`ctest -R Link`, GoogleTest) runs the link layer without a
 modem. Most tests connect two `Link`s back to back, bit by bit. The
 tests of MNP 10 are in [MNP 10 and 10EC](#mnp-10-and-10ec), the tests of
-MNP with V.42bis are in [MNP 5](mnp/mnp5.md), and the `UsrFeature` tests
-are in [x2-upgrade-details.md](x2-upgrade-details.md).
+MNP with V.42bis are in [MNP 5](proprietary/mnp/mnp5.md), and the `UsrFeature` tests
+are in [x2-upgrade-details.md](proprietary/x2-upgrade-details.md).
 
 | Area | Tests | What they check |
 |---|---|---|

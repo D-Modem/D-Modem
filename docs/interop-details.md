@@ -1876,7 +1876,7 @@ Special behaviours:
   - The PCTel modem does not answer an LR with parameter 0x11.
 
   Thus, our LR is 38 octets or less, and it does not include parameter
-  0x11. Refer to [MNP 10](mnp/mnp10.md#d-modem).
+  0x11. Refer to [MNP 10](proprietary/mnp/mnp10.md#d-modem).
 - The ESS modem retrains approximately 0.2 s after the start of the V.34
   data. If the LR exchange is complete before this retrain, the ESS
   modem waits for a new LR after the retrain. It does not answer our LA.
@@ -1886,7 +1886,7 @@ Special behaviours:
 - The SM56 and HSF modems have V.42bis on an MNP link. When they call,
   our answerer uses V.42bis in place of MNP 5. With `S114=1`, our caller
   offers it to them too. Refer to
-  [V.42bis in MNP](mnp/mnp5.md#v42bis-in-mnp).
+  [V.42bis in MNP](proprietary/mnp/mnp5.md#v42bis-in-mnp).
 
 Refer to [link-details.md](link-details.md#mnp) for MNP, and for what
 MNP 10EC would need.
