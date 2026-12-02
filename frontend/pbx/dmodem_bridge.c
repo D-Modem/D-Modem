@@ -1026,7 +1026,10 @@ int dmbridge_call_start(struct dmbridge_call *c,
 	cfg.clear = p->clear == DMBRIDGE_CLEAR_YES ||
 		(p->clear == DMBRIDGE_CLEAR_AUTO && c->digital);
 	voice = *p->voice && !cfg.clear;
-	snprintf(init, sizeof(init), "ATE0Q1S0=0S2=255X3%s%s\r",
+	/* (S2=255 and ASCII commands again after the profile's init: its
+	   init cannot turn the escape on) */
+	snprintf(init, sizeof(init),
+		 "ATE0Q1S0=0S2=255X3%s%s\rATS2=255+DEBC=0\r",
 		 voice && p->voice_dsvd ? "+A8E=1,1,,1+DSVD=1+ASVD=1" : "",
 		 p->init);
 	cfg.name = name;
@@ -1178,13 +1181,38 @@ static void connection(struct dmbridge_call *c)
 		 c->modulation, c->protocol, c->compression);
 }
 
+/* the modem takes what the server or program wrote to the DTE only
+   while the data link is on.  Before the link is online, the DTE gets
+   nothing to send.  When the link is no longer online (the carrier
+   gone, the modem in command state again), the bytes that wait in the
+   DTE's socketpair or pty and in to_line are discarded: the modem
+   must not read them as commands */
+static void dte_step(struct dmbridge_call *c)
+{
+	struct dmodem_status st;
+
+	dmodem_status(c->d, &st);
+	if (c->online && st.link == DMODEM_ONLINE) {
+		dmodem_poll_dte(c->d);
+		return;
+	}
+	if (!c->online)
+		return;
+	if (c->to_line.len)
+		log_line(c->h, c->call, DMBRIDGE_DEBUG,
+			 "the link is down: %d bytes to the line discarded",
+			 c->to_line.len);
+	c->to_line.len = 0;
+	drain(c->dte[0]);
+}
+
 /* (see dmodem_bridge.h) */
 enum dmbridge_event dmbridge_call_step(struct dmbridge_call *c, int n)
 {
 	struct dmodem_status *st = &c->st;
 
 	c->samples += n;
-	dmodem_poll_dte(c->d);
+	dte_step(c);
 	dmodem_status(c->d, st);
 	if (c->listen_until) {
 		/* a person speaking: the voice leg; a calling modem's or
@@ -1229,6 +1257,9 @@ enum dmbridge_event dmbridge_call_step(struct dmbridge_call *c, int n)
 		}
 		if (st->link == DMODEM_ONLINE) {
 			c->online = 1;
+			/* no escape, whatever the profile's init or answer
+			   set S2 to */
+			dmodem_set_sreg(c->d, 2, 255);
 			snprintf(c->rate, sizeof(c->rate), "%u/%u",
 				 st->tx_rate, st->rx_rate);
 			connection(c);

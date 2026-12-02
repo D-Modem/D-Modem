@@ -183,6 +183,12 @@ void dmodem_voice_close(struct dmodem *d);
    when it cannot (no LAPM up, one going on, a value out of range) */
 int dmodem_x2up(struct dmodem *d, int mode, int enable, int disable);
 
+/* S-register num set to val (0 to 255) now, in all states of the call,
+   also online (ATSnum=val works only in command state).  For example,
+   S2 above 127 turns the escape off for the call.  0, or -1 for a
+   register the modem does not have or a value out of range */
+int dmodem_set_sreg(struct dmodem *d, int num, int val);
+
 /* the log: 0 errors only, higher for more */
 void dmodem_set_debug(int level);
 /* the log lines go to fn (NULL: stderr); for all the modems, set it
