@@ -15,8 +15,14 @@
  *    The modem is set up once (init): ATE0V1Q0X3 (BUSY, and no dial
  *    tone waited for), +CRC=1 for +CRING: SYNC (a clear channel's call,
  *    an ISDN data call) or VOICE, +VCID=1 for the caller's number, S0=0
- *    (the controller answers).  A call ends with +++ between guard
- *    times, then ATH.
+ *    (the controller answers).  On a link with DTR (a pty or a serial
+ *    port: Out::has_dtr()), also &D2S2=255: no +++ escape, and a call
+ *    ends with DTR off for DROP_MS, then ATH.  A NO CARRIER line in
+ *    the data online only starts that hangup: the remote's data can
+ *    have the same line.  The modem's output is discarded until DTR
+ *    is on again.  On a link without DTR (TCP), a call ends with +++
+ *    between guard times, then ATH, and NO CARRIER in the data ends
+ *    the call.
  *
  *    A call's B protocol (CAPI's B1, B2, B3) in AT commands:
  *
@@ -82,6 +88,12 @@ public:
 		virtual void to_app(const Msg &m) = 0;
 		/* octets to the modem: how many it took */
 		virtual size_t to_modem(const u8 *p, size_t n) = 0;
+		/* the link to the modem has DTR (a serial port, or a pty
+		   of dmodemd, where DTR off is the speed 0) */
+		virtual bool has_dtr() { return false; }
+		/* with has_dtr(): DTR off (the octets written and not yet
+		   read discarded, and the modem hangs up), or on again */
+		virtual void set_dtr(bool on) { (void)on; }
 	protected:
 		~Out() = default;
 	};
@@ -121,6 +133,7 @@ private:
 		Answering,      /* ATA sent */
 		Online,
 		Escape,         /* +++ after its guard, then OK */
+		Drop,           /* DTR off, the modem's output discarded */
 		Hangup,         /* ATH sent */
 	};
 	enum class Call {
@@ -162,6 +175,8 @@ private:
 	void online_input(const u8 *p, size_t n, u64 now);
 	void start_call(u64 now);
 	void hangup(u64 now);
+	void drop(u64 now);
+	void init_line();
 	void call_ended(u16 reason);
 	void finish(u16 reason, u64 now);
 	void connected();
@@ -171,10 +186,12 @@ private:
 	void deliver(const u8 *p, size_t n);
 	void push_rx();
 	void push_tx();
-	void drop_tx();
+	void drop_tx(bool all = false);
 
 	Out &out_;
-	std::string init_;
+	std::string init_, extra_;
+	/* the link has DTR (known at the first poll()); DTR is off */
+	bool dtr_ = false, dtr_off_ = false;
 	std::map<u16, App> apps_;
 	u16 num_ = 1;
 

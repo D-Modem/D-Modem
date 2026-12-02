@@ -611,7 +611,9 @@ dmodem-capid [-l [addr:]port] [-i commands] <modem>
   are on a different machine, listen on an address of the local network
   only, and use a firewall to block other hosts.
 - `-i` adds AT commands after the set-up of the controller itself, which is
-  `ATE0V1Q0X3+CRC=1;+VCID=1S0=0`.
+  `ATE0V1Q0X3+CRC=1;+VCID=1S0=0`. On a pty or a serial port, the set-up
+  also has `&D2S2=255`: the `+++` escape is off, and the controller uses
+  DTR to hang up.
 
 ### Messages
 
@@ -645,14 +647,18 @@ and its NCCI (network control connection identifier) is `0x00010101`.
   its DATA_B3_CONF comes when the modem has accepted it. The data of the modem
   arrives in DATA_B3_INDs of up to the maxBDataLen of the application, with
   as many outstanding as its maxBDataBlocks (7 at most).
-- **DISCONNECT_REQ:** the controller sends `+++` between guard times
-  (the guard time of D-Modem is 500 ms), then `ATH`. DISCONNECT_B3_IND and
-  DISCONNECT_IND (reason 0) follow.
+- **DISCONNECT_REQ:** on a pty or a serial port, the controller discards
+  the data that the modem did not read, and sets DTR off (on the pty of
+  dmodemd, the speed 0) for 500 ms. The modem hangs up. Then the
+  controller sets DTR on and sends `ATH`. On `tcp:`, which has no DTR,
+  the controller sends `+++` between guard times (the guard time of
+  D-Modem is 500 ms), then `ATH`. DISCONNECT_B3_IND and DISCONNECT_IND
+  (reason 0) follow.
 - **The modem's result codes:**
 
   | Modem | DISCONNECT_IND reason |
   |---|---|
-  | `NO CARRIER` | `0x3490` (normal clearing), once the data before it has reached the application |
+  | `NO CARRIER` | `0x3490` (normal clearing), once the data before it has reached the application. On a pty or a serial port, the controller first hangs up the modem with DTR, as for DISCONNECT_REQ |
   | `BUSY` | `0x3491` |
   | `NO ANSWER` | `0x3493` |
 
@@ -704,7 +710,12 @@ set-up, accepts each plain `RING`, and offers all calls as audio calls.
 
 - One call at a time.
 - While online, the controller examines the data for the `NO CARRIER` line of the modem.
-  Thus, that line in the data would stop the call.
+  Thus, that line in the data stops the call. On a pty or a serial port,
+  the controller then hangs up the modem with DTR, and discards the output
+  of the modem until `ATH`. Thus, the lines that follow in the data are
+  not results, and the modem does not stay online. On `tcp:`, the
+  controller cannot make sure that the modem hung up, and the escape stays
+  on. Use the pty or a serial port.
 - No fax (B1 4 of CAPI).
 - No Windows `capi2032.dll`.
 
@@ -724,7 +735,10 @@ covers:
   application that listens and does not get it;
 - hangups from the two ends, a call that nobody answers, a call whose
   rings stop, and a B protocol that the controller does not have;
-- the TCP server in the framing of rcapi, against a modem of the test.
+- the hangup by DTR with the escape off (`S2=255`), and a `NO CARRIER`
+  line in the data of the remote end;
+- the TCP server in the framing of rcapi, against a modem of the test,
+  and its DTR on a pty.
 
 ### Tried with libcapi20
 

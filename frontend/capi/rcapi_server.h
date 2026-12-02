@@ -15,7 +15,9 @@
  *    controller), then theirs; their CONFs a header, then theirs.
  *
  *    The modem: a file descriptor (its pty, or a TCP connection to
- *    dmodemd's DTE), non-blocking.
+ *    dmodemd's DTE), non-blocking.  A pty or a serial port has DTR:
+ *    the speed 0 turns it off (dmodemd's pty sees it when it reads
+ *    next, thus a CR follows).
  *
  */
 
@@ -25,6 +27,8 @@
 #include <map>
 #include <string>
 #include <vector>
+
+#include <termios.h>
 
 #include "capi_controller.h"
 
@@ -52,6 +56,8 @@ public:
 	/* Controller::Out's */
 	void to_app(const Msg &m) override;
 	size_t to_modem(const u8 *p, size_t n) override;
+	bool has_dtr() override;
+	void set_dtr(bool on) override;
 
 private:
 	struct Conn {
@@ -68,6 +74,9 @@ private:
 	void close_conn(int fd, u64 now);
 
 	int modem_fd_;
+	/* the modem's settings while DTR is off (to set again) */
+	struct termios dtr_saved_;
+	bool dtr_off_ = false;
 	int listen_fd_ = -1;
 	Controller ctrl_;
 	std::map<int, Conn> conns_;
