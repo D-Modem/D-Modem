@@ -34,6 +34,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <set>
 #include <string>
@@ -944,6 +945,175 @@ TEST_F(Bridge, ExecControlChannel)
 	dmodem_destroy(a);
 	close(sa[0]);
 	close(sa[1]);
+}
+
+/* a caller's modem and the bridge's modem on one line, the bridge's
+   server a program that writes nothing (exec, sleep): the test puts
+   the server's bytes in the bridge's DTE itself */
+struct LinePair {
+	struct dmbridge_profile p;
+	struct dmbridge_call c;
+	struct dmodem *a = nullptr;
+	int sa[2] = { -1, -1 };
+	short ab[FRAME] = { 0 }, ba[FRAME] = { 0 }, oa[FRAME], ob[FRAME];
+	std::string got;                /* what the caller's DTE received */
+	bool cut = false;               /* the caller's audio gone */
+	enum dmbridge_event ev = DMBRIDGE_RUN;
+
+	/* the profile (init and answer as given), the two modems, the
+	   call started */
+	void start(const char *init_cmd, const char *answer)
+	{
+		struct dmodem_config cfg = {};
+		static char init[64];
+
+		dmbridge_profile_init(&p);
+		ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test", "mode",
+						    "exec"));
+		ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+						    "command", "sleep 30"));
+		ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test", "init",
+						    init_cmd));
+		ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+						    "answer", answer));
+		p.timeout = 20;
+		ASSERT_EQ(dmbridge_profile_check(&host, &p, "test"), 0);
+		socketpair(AF_UNIX, SOCK_STREAM, 0, sa);
+		nonblock(sa[0]);
+		nonblock(sa[1]);
+		snprintf(init, sizeof(init), "ATE0Q1X3%s\r", line_ms);
+		cfg.init = init;
+		cfg.law = DMODEM_LAW_ULAW;
+		cfg.name = "caller";
+		cfg.dte_fd = sa[0];
+		a = dmodem_create(&cfg);
+		ASSERT_NE(a, nullptr);
+		dmbridge_call_init(&c);
+		ASSERT_EQ(dmbridge_call_start(&c, &host, (void *)"line", &p,
+					      "line", DMODEM_LAW_ULAW, 0), 0);
+		dmodem_dial(a, "");
+	}
+	/* one frame of the line; with cut, the bridge's modem hears
+	   silence (the carrier lost).  before_step: called just before
+	   dmbridge_call_step() */
+	void frame(const std::function<void()> &before_step = nullptr)
+	{
+		char buf[512];
+		int n;
+		const char *env[] = { "DMODEM_CALLERID", "1", nullptr };
+
+		dmodem_process(a, ba, oa, FRAME);
+		if (cut)
+			memset(ab, 0, sizeof(ab));
+		dmodem_process(c.d, ab, ob, FRAME);
+		memcpy(ab, oa, sizeof(ab));
+		memcpy(ba, ob, sizeof(ba));
+		dmodem_poll_dte(a);
+		if (before_step)
+			before_step();
+		ev = dmbridge_call_step(&c, FRAME);
+		if (ev == DMBRIDGE_CONNECTED)
+			ev = dmbridge_call_serve(&c, env);
+		while ((n = read(sa[1], buf, sizeof(buf))) > 0)
+			got.append(buf, n);
+	}
+	/* frames for ms of line time, while the call goes on */
+	void run(int ms)
+	{
+		for (int t = 0; t < ms && ev != DMBRIDGE_END; t += 20)
+			frame();
+	}
+	/* online, and the program started: true; false after 60 s of line
+	   time */
+	bool online()
+	{
+		for (int t = 0; t < 60000 && ev != DMBRIDGE_END; t += 20) {
+			frame();
+			if (c.online && c.pid > 0)
+				return true;
+		}
+		return false;
+	}
+	/* the call and the modems ended */
+	~LinePair()
+	{
+		if (ev != DMBRIDGE_END)
+			dmbridge_call_hangup(&c);
+		dmbridge_call_end(&c);
+		dmodem_destroy(a);
+		if (sa[0] >= 0)
+			close(sa[0]);
+		if (sa[1] >= 0)
+			close(sa[1]);
+	}
+};
+
+/* the carrier lost while the server's last bytes wait: what the server
+   wrote to the modem's DTE (and what the bridge holds for it) when the
+   link goes down is discarded, not read as commands; the modem stays
+   on hook (no ATD) */
+TEST_F(Bridge, LinkDownDiscardsServerBytes)
+{
+	LinePair l;
+	struct dmodem_status st;
+	bool put = false;
+
+	l.start(line_ms, "ATA");
+	ASSERT_TRUE(l.online());
+	l.run(500);
+	l.cut = true;
+	for (int t = 0; t < 60000 && l.ev != DMBRIDGE_END; t += 20) {
+		l.frame([&]() {
+			dmodem_status(l.c.d, &st);
+			if (put || st.link == DMODEM_ONLINE)
+				return;
+			/* the server's bytes, just as the link goes down */
+			static const char cmd[] = "ATD\r";
+			ASSERT_EQ(write(l.c.dte[1], cmd, 4), 4);
+			memcpy(l.c.to_line.data, cmd, 4);
+			l.c.to_line.len = 4;
+			put = true;
+		});
+	}
+	ASSERT_TRUE(put);
+	EXPECT_EQ(l.ev, DMBRIDGE_END);
+	EXPECT_STREQ(l.c.status, "REMOTE");
+	EXPECT_EQ(l.c.to_line.len, 0);
+	/* (a few more frames: the modem does not dial) */
+	for (int i = 0; i < 50; i++) {
+		dmodem_process(l.c.d, l.ab, l.ob, FRAME);
+		dmbridge_call_step(&l.c, FRAME);
+	}
+	dmodem_status(l.c.d, &st);
+	EXPECT_NE(st.link, DMODEM_CONNECTING);
+	EXPECT_NE(st.link, DMODEM_ONLINE);
+	EXPECT_FALSE(st.offhook);
+	char b;
+	EXPECT_EQ(read(l.c.dte[0], &b, 1), -1) << "bytes left in the DTE";
+}
+
+/* a profile whose init and answer set S2 to '+' (43): the bridge sets
+   S2 to 255 again once online, thus the server's "+++" with guard
+   times and the line after it go to the caller as data; the call
+   stays up */
+TEST_F(Bridge, ProfileCannotEnableEscape)
+{
+	LinePair l;
+	struct dmodem_status st;
+
+	l.start("+MS=22;S2=43", "ATS2=43A");
+	ASSERT_TRUE(l.online());
+	l.run(1200);
+	l.got.clear();
+	ASSERT_EQ(write(l.c.dte[1], "+++", 3), 3);
+	l.run(2000);
+	ASSERT_EQ(write(l.c.dte[1], "ATH\r", 4), 4);
+	for (int t = 0; t < 10000 && l.got.size() < 7; t += 20)
+		l.frame();
+	EXPECT_EQ(l.got, "+++ATH\r");
+	EXPECT_NE(l.ev, DMBRIDGE_END);
+	dmodem_status(l.c.d, &st);
+	EXPECT_EQ(st.link, DMODEM_ONLINE);
 }
 
 /* the modem lists of fax_modems and DMODEMFAXOPT(modems): res_fax's

@@ -1601,6 +1601,49 @@ TEST(Core, EbcdicCall)
 	EXPECT_EQ(p.a->link_state(), LinkState::Online);
 }
 
+/* the escape character S2 on a call (V.22): 43 ('+') gives the
+   escape (OK, the modem in online command state); above 127 (128,
+   255) the escape is off, as on Hayes modems: the three S2s and the
+   command line after them go to the remote as data, the modem stays
+   in data mode */
+TEST(Core, EscapeCharS2)
+{
+	for (int s2 : { 43, 128, 255 }) {
+		SCOPED_TRACE(s2);
+		Pair p("+MS=22");
+		std::string set = "ATS2=" + std::to_string(s2) + "\r";
+		p.a->dte_input(set.data(), set.size());
+		EXPECT_EQ(p.a->sreg(2), s2);
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial(""), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		p.got_a.clear();
+		p.got_b.clear();
+		/* guard time, three S2s, guard time */
+		const std::string esc(3, static_cast<char>(s2));
+		p.run_until([](Pair &) { return false; }, 1100);
+		p.a->dte_input(esc.data(), esc.size());
+		p.run_until([](Pair &) { return false; }, 2000);
+		if (s2 <= 127) {
+			EXPECT_NE(p.got_a.find("OK"), std::string::npos)
+				<< p.got_a;
+			continue;
+		}
+		EXPECT_EQ(p.got_a.find("OK"), std::string::npos) << p.got_a;
+		/* a command line after them: data too */
+		p.a->dte_input("ATH\r", 4);
+		EXPECT_TRUE(p.run_until([](Pair &q) {
+			return q.got_b.size() >= 7; }, 5000));
+		EXPECT_EQ(p.got_b, esc + "ATH\r");
+		EXPECT_EQ(p.a->link_state(), LinkState::Online);
+		EXPECT_TRUE(p.a->carrier());
+		EXPECT_EQ(p.got_a.find("OK"), std::string::npos) << p.got_a;
+	}
+}
+
 /* the escape while the DTE's data still waits for the line (V.22 at
    1200 bit/s, 800 octets): none of it lost, the +++ after it as data,
    all of it to the remote once ATO is back online; the command

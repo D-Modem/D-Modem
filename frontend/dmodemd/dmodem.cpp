@@ -243,6 +243,14 @@ int dmodem_x2up(struct dmodem *d, int mode, int enable, int disable)
 }
 
 /* see dmodem.h */
+int dmodem_set_sreg(struct dmodem *d, int num, int val)
+{
+	if (num < 0 || val < 0 || val > 255)
+		return -1;
+	return d->m->set_sreg(static_cast<u32>(num), val) ? -1 : 0;
+}
+
+/* see dmodem.h */
 void dmodem_listen(struct dmodem *d)
 {
 	d->listen.init(d->rate);

@@ -3498,7 +3498,7 @@ value, but it has no other effect.
   {\thd{Reg.} & \thd{Description} & \thd{Range} & \thd{Unit} & \thd{Default}}
 \hyperlink{sreg:0}{S0} & Rings before the modem answers. & 0--255 & rings & 0 \\ \hline
 \hyperlink{sreg:1}{S1} & Ring counter. & 0--255 & rings & 0 \\ \hline
-\hyperlink{sreg:2}{S2} & Escape character. & 0--255 & \std{ASCII} & 43 \\ \hline
+\hyperlink{sreg:2}{S2} & Escape character (above 127: no escape). & 0--255 & \std{ASCII} & 43 \\ \hline
 \hyperlink{sreg:3}{S3} & Command line end. & 0--255 & \std{ASCII} & 13 \\ \hline
 \hyperlink{sreg:4}{S4} & Line feed. & 0--255 & \std{ASCII} & 10 \\ \hline
 \hyperlink{sreg:5}{S5} & Backspace. & 0--255 & \std{ASCII} & 8 \\ \hline
@@ -3569,7 +3569,9 @@ The number of rings until now.  The modem compares it with the value of
 
 \sregdef{2}{Escape Character}
 The \std{ASCII} value of the character of the escape sequence, \cmdr{+++}
-(\hyperref[sec:online]{Section~\ref*{sec:online}}).
+(\hyperref[sec:online]{Section~\ref*{sec:online}}).  A value above
+127 turns the escape sequence off, as on Hayes modems.  Then all the
+data from the \std{DTE} goes to the far end.
 \facts{0--255}{43 (\cmd{+})}{\std{ASCII}}
 
 \sregdef{3}{Command Line Termination Character}
@@ -5118,7 +5120,8 @@ In online mode, the data from the \std{DTE} goes to the far end.  The
 exception is the escape sequence: three \sreg{2} characters
 (\cmdr{+++}), each in 0.5 s of the character before it, with 0.5 s of no
 data before them and after them.  The modem then gives \rc{OK} and goes
-into online command mode.  The call stays connected.
+into online command mode.  The call stays connected.  If \sreg{2} is
+more than 127, there is no escape sequence.
 \begin{itemize}
 \item \cmdl[O]{ATO} goes back online.
 \item \cmdl[H]{ATH} disconnects the call.

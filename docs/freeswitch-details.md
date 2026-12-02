@@ -97,7 +97,15 @@ mode. Then `dmodem` stops with `dmodem_status` `ERROR`.
 
 The modem is first configured with `ATE0Q1S0=0S2=255X3` (no echo, no result
 codes, no auto-answer, no `+++` escape, no wait for a dial tone).
-Then the `init` of the profile follows.
+Then the `init` of the profile follows. After the `init`, the module
+sets `S2=255` and `+DEBC=0` (commands in ASCII) again. When the call
+connects, the module sets `S2=255` again. Thus, the `init` and the
+`answer` of a profile cannot enable the escape. An `S2` value above 127
+disables the escape, as on Hayes modems.
+
+The modem reads data from the server or the program only while the call
+is connected. When the call disconnects, the module discards the data
+that the modem did not send.
 
 By default, the modem answers with `ATA`. The `answer` param of a profile
 gives a different command line. Commands that apply only to the
