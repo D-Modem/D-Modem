@@ -4846,12 +4846,11 @@ s16 V34V8<P>::v8_step(s32 c)
 		   (4.3/V.25), the answer tone then within it */
 		if (c >= ms2samples(200, self.srate) && self.k56 &&
 		    !self.k8_tried) {
-			/* K56flex: V.8bis first, MRe */
+			/* K56flex: V.8bis first, CRe (or MRe) */
 			self.k8_tried = 1;
 			self.k8_mre_start();
 			self.txm = TXM_K8;
 			self.set_state(K8_MRE);
-			DSP_DBG("v34: V.8bis MRe\n");
 			break;
 		}
 		if (c >= ms2samples(200, self.srate)) {

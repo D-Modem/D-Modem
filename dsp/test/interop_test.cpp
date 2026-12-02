@@ -391,13 +391,30 @@ std::vector<Call> calls()
 	      ".*k56rx: MP at.*K56flex connect [0-9]+/56000 \\(analogue "
 	      "modem\\)",
 	      "EXPECT_B=(?s)V.8bis MS: K56flex.*K56flex connect 56000/" });
-	/* the test setting for a louder MRe (issue #119): MRe 6 dB up,
-	   and the call is still K56flex */
+	/* the test setting for a louder initiating signal (issue #119):
+	   CRe 6 dB up, and the call is still K56flex */
 	add("open", "open_k56flex_mre_db", "open", "open8", "ATX3;AT+MS=56",
 	    { "NET=9600:8000:ulaw", "BULK=200000", "DSP_K56_MRE_DB=6",
 	      "EXPECT_A=(?s)V.8bis CL: K56flex.*K56flex connect "
 	      "[0-9]+/56000 \\(analogue modem\\)",
-	      "EXPECT_B=(?s)V.8bis MRe \\+6.0 dB.*V.8bis MS: K56flex"
+	      "EXPECT_B=(?s)V.8bis CRe \\+6.0 dB.*V.8bis MS: K56flex"
+	      ".*K56flex connect 56000/" });
+	/* our client sends a Rockwell client's MS (DSP_K56_MS9=1: a
+	   9-octet K56flex block, version 2): the server sends the standard
+	   TRN2A, not SM56's + - - + start, and the call is K56flex */
+	add("open", "open_k56flex_ms9", "open", "open8", "ATX3;AT+MS=56",
+	    { "NET=9600:8000:ulaw", "BULK=200000", "DSP_K56_MS9=1",
+	      "EXPECT_A=(?s)the Rockwell client's MS.*K56flex connect "
+	      "[0-9]+/56000 \\(analogue modem\\)",
+	      "EXPECT_B=(?s)V.8bis MS: K56flex\n.*K56flex connect 56000/",
+	      "REJECT_B=a 7-octet block" });
+	/* the server's MRe in place of its CRe (DSP_K56_MRE=1): our
+	   client answers it as before, and the call is K56flex */
+	add("open", "open_k56flex_mre", "open", "open8", "ATX3;AT+MS=56",
+	    { "NET=9600:8000:ulaw", "BULK=200000", "DSP_K56_MRE=1",
+	      "EXPECT_A=(?s)V.8bis CL: K56flex.*K56flex connect "
+	      "[0-9]+/56000 \\(analogue modem\\)",
+	      "EXPECT_B=(?s)V.8bis MRe \\+0.0 dB.*V.8bis MS: K56flex"
 	      ".*K56flex connect 56000/" });
 	/* a digital pad and robbed bits on the way down: TRN1B finds
 	   them (k56rx's means against SM56's models), our J's octet
@@ -1507,7 +1524,7 @@ std::vector<Call> calls()
 	    "ATX3;AT+MS=V90",
 	    { "NET=8000:8000:ulaw", "DSP_G711=ulaw",
 	      "PROTO_B=ATX3;AT+MS=56",
-	      "EXPECT_B=(?s)V.8bis MRe.*V.8bis: no CRd, V.8"
+	      "EXPECT_B=(?s)V.8bis CRe.*V.8bis: no CRd, V.8"
 	      ".*V.90 connect 5[0-9]{4}/" });
 	/* our INFO0d lost (DSP_V34_LOSE_INFO0): the HSF modem takes it all
 	   the same (its INFO0a acknowledges it) but repeats its INFO0a

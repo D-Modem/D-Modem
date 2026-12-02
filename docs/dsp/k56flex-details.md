@@ -25,16 +25,18 @@ Status:
   `dsp/v34_k56.h`; `Modem::change_dp()` in `core/modem.cpp` maps `DP_K56`
   to V.90 only when no pump is registered for it).
 - D-Modem is also a K56flex **client**. `AT+MS=56` on an analogue line at
-  9600 Hz calls with K56flex when the answer is the MRe of V.8bis. When the
+  9600 Hz calls with K56flex when the answer is the CRe or MRe of V.8bis. When the
   answer is ANSam, it calls with V.90 (section 6). `DSP_K56A=0` removes
   K56flex. On a digital line, when it calls, it operates V.90 as the
   digital modem.
-- The server sends its MRe at approximately -20.6 dBm0 (the two tones of
+- The server starts V.8bis with CRe, as the Rockwell server of a recorded
+  K56flex call does. `DSP_K56_MRE=1` makes it send MRe, as before.
+- The server sends its CRe at approximately -20.6 dBm0 (the two tones of
   segment 1 together) and its segment 2 at -17.5 dBm0. For a test,
   `DSP_K56_MRE_DB=<dB>` changes the level of the two segments by that
-  number of dB (-12 to +12). Use it when a caller does not answer MRe
-  (issue #119). When the value is not 0, the log shows
-  `v34: V.8bis MRe +6.0 dB` (for example).
+  number of dB (-12 to +12). Use it when a caller does not answer the
+  signal (issue #119). The log shows the signal and the change, for
+  example `v34: V.8bis CRe +6.0 dB`.
 - The interop test `sm56_k56flex` (label `sm56`) connects sm56 as the
   client at 44000 bit/s down and 31200 up, with V.42, and sends data
   [seen].
@@ -71,10 +73,11 @@ type upstream. The start-up:
 The answering server starts V.8bis as the initiating station, before its
 answer tone [seen]:
 
-1. The server sends **MRe** (1375 + 2002 Hz for 400 ms, then 650 Hz for
-   100 ms). **CRe** (the dual tone, then 400 Hz) also operates.
+1. The server sends **CRe** (1375 + 2002 Hz for 400 ms, then 400 Hz for
+   100 ms). With `DSP_K56_MRE=1`, it sends **MRe** (the dual tone, then
+   650 Hz). The two operate with SM56 and with our client [seen].
 2. The client answers **CRd** (1529 + 2225 Hz for 400 ms, then 1900 Hz for
-   100 ms), about 175 ms after MRe ends.
+   100 ms), about 175 ms after CRe or MRe ends.
 3. The server sends **CL** (capabilities list) on V.21 channel 1 (980 Hz
    mark, 1180 Hz space, 300 bit/s). The framing is similar to HDLC: about
    30 ones, 3 flags, the octets LSB first with bit stuffing, an FCS-16 (as
@@ -336,6 +339,27 @@ them [seen]. Other starts gave these results for the 26 delays:
 `+ - + -` 17 or 21 (this depends on the symbols after it), `- + + -`
 and `- + - +` 9 [seen]. `k56flex_sm56` compares our codes with those of
 `isdn_tx` with the start of `isdn_tx` (`K56Train::as_isdn`).
+
+The `+ - - +` start has a second cost. The changed data bits change the
+state of the scrambler. Thus, after the start, about half of the signs
+of TRN2A and of the subsequent segments are different from the standard
+sequence (scrambled ones from the first symbol). A client that trains its
+receiver on the known signs of TRN2A then trains on incorrect values.
+The client of BinModem does this. It did not find our MP, and the call
+stopped in phase 4 [seen].
+
+Thus, the server selects the start from the MS of the client
+(`V34K56::k56_ms7`):
+
+- The K56flex block of the MS has 7 octets, as the MS of SM56 and of our
+  client: TRN2A starts with `+ - - +`.
+- The block has a different length, for example the 9 octets of the
+  Rockwell client of a recorded call (and of BinModem): TRN2A is the
+  standard sequence (`K56Train::as_isdn`).
+
+The log shows `V.8bis MS: K56flex (a 7-octet block: TRN2A + - - +)` for
+the first case. `DSP_K56_MS9=1` makes our client send the MS of the
+Rockwell client, for a test (`open_k56flex_ms9`).
 
 Code conventions [seen]:
 
@@ -783,6 +807,8 @@ the data is 0.55 rms (77 dB below the signal). The tests:
 | `open_k56flex_ppm` | our codec 100 ppm fast, 0.3 of a sample off: the timing finds +100 ppm |
 | `open_k56flex_echo` | our own echo 10 dB down (`DSP_TEST_ECHO`): the canceller takes 54 dB of it away |
 | `open_k56flex_v90` | a V.90 server: V.90 |
+| `open_k56flex_mre` | the server sends MRe (`DSP_K56_MRE=1`): K56flex, as with CRe |
+| `open_k56flex_ms9` | the client sends the MS of a Rockwell client (`DSP_K56_MS9=1`): the standard TRN2A, and K56flex |
 | `open_k56flex_pad3` | a 3 dB pad: found, J's octet `0x40`, 54000 |
 | `open_k56flex_rbs` | robbed bits (`NET_RBS=0x24`): found as `0x12`, 50000 to 59000 |
 | `open_k56flex_pad6_rbs` | a 6 dB pad and robbed bits: J's octet `0x98`, 46000 |
@@ -812,6 +838,19 @@ on a line with a pad, with our server or with a different server.
 - 8000 Hz analogue lines.
 - The data of sm56 after a renegotiation, and the training of sm56 in a
   retrain (section 5).
+
+## Against BinModem
+
+BinModem (github.com/CasualArclamp/BinModem) has a K56flex server and a
+K56flex client. We made calls over SIP on one machine, with V.42 and text
+in the two directions [seen]:
+
+| Call | Result |
+|---|---|
+| Our client to the BinModem server | K56flex, 56000 down and 31200 up. The text is correct in the two directions |
+| The BinModem client to our server, with MRe | V.34 at 33600. The client answers MRe with ESr and an MS without K56flex, because it did not get our CL |
+| The BinModem client to our server, with CRe and the `+ - - +` start of TRN2A | K56flex is selected. The client does not find our MP, and the call stops in phase 4 |
+| The BinModem client to our server, with CRe and the standard TRN2A | K56flex, 56000 down and 31200 up. The text is correct in the two directions |
 
 ## 7. The firmwares
 
