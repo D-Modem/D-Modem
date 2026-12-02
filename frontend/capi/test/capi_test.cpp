@@ -28,8 +28,10 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include <gtest/gtest.h>
@@ -153,6 +155,8 @@ struct Bench : Controller::Out {
 	std::vector<u16> confs;         /* DATA_B3_CONF's handles */
 	u16 num = 100;
 	bool auto_b3_resp = true;
+	std::vector<bool> dtrs;         /* set_dtr()'s calls */
+	std::string sent;               /* what the controller wrote */
 
 	/* A (clear: a clear channel's line, as SIP's CLEARMODE) and B with
 	   its init; extra after the controller's setup */
@@ -213,7 +217,24 @@ struct Bench : Controller::Out {
 	size_t to_modem(const u8 *p, size_t n) override
 	{
 		ssize_t w = dmd::fd_write(dte.fd[1], p, static_cast<int>(n));
+		if (w > 0)
+			sent.append(reinterpret_cast<const char *>(p),
+				    static_cast<size_t>(w));
 		return w > 0 ? static_cast<size_t>(w) : 0;
+	}
+	/* see Controller::Out: A's DTR is dmodem_hangup() */
+	bool has_dtr() override { return true; }
+	/* see Controller::Out: off, what A has not read discarded (as
+	   tcflush() does), and A hangs up */
+	void set_dtr(bool on) override
+	{
+		dtrs.push_back(on);
+		if (on)
+			return;
+		char buf[4096];
+		while (dmd::fd_read(dte.fd[0], buf, sizeof(buf)) > 0)
+			;
+		dmodem_hangup(a);
 	}
 
 	/* a RESP of appl's (after the IND being handled) */
@@ -560,6 +581,51 @@ TEST(Capi, CallOutX75)
 	call_out(t, {});
 	EXPECT_TRUE(exchange(t, 2000, 10));
 	hang_up(t);
+}
+
+/* the setup on a link with DTR turns the escape off (S2=255, &D2);
+   the application hangs up by DTR, not by +++ */
+TEST(Capi, HangupByDtr)
+{
+	debug();
+	Bench t("ATE0+MS=CLEAR\r");
+	ASSERT_TRUE(t.ready());
+	EXPECT_NE(t.sent.find("&D2S2=255"), std::string::npos) << t.sent;
+	call_out(t, bprot(0, 0, 0));
+	t.sent.clear();
+	hang_up(t);
+	EXPECT_EQ(t.sent.find("+++"), std::string::npos) << t.sent;
+	EXPECT_NE(t.sent.find("ATH\r"), std::string::npos) << t.sent;
+	EXPECT_EQ(t.dtrs, std::vector<bool>({ false, true }));
+	struct dmodem_status st;
+	dmodem_status(t.a, &st);
+	EXPECT_EQ(st.link, DMODEM_IDLE);
+}
+
+/* the remote's data has a NO CARRIER line: the data before it goes to
+   the application, then the controller hangs the modem up by DTR (the
+   call ends, the modem is idle), and the lines after it are no results
+   (no call offered) */
+TEST(Capi, NoCarrierInData)
+{
+	debug();
+	Bench t("ATE0+MS=CLEAR\r");
+	t.send(LISTEN, REQ, listen_req(1u << CIP_UDI | 1u << CIP_AUDIO));
+	t.expect(LISTEN, CONF, 0);
+	call_out(t, bprot(0, 0, 0));
+	t.rx.clear();
+	t.b.out = "abc\r\nNO CARRIER\r\nRING\r\nRING\r\n";
+	t.b.sent = 0;
+	Msg d = t.expect(DISCONNECT, IND, 5);
+	ASSERT_EQ(d.cmd, DISCONNECT);
+	EXPECT_EQ(t.rx, "abc\r\n");
+	EXPECT_EQ(t.dtrs, std::vector<bool>({ false, true }));
+	struct dmodem_status st;
+	dmodem_status(t.a, &st);
+	EXPECT_EQ(st.link, DMODEM_IDLE);
+	t.run(2);
+	EXPECT_EQ(t.expect(CONNECT, IND, 0).cmd, 0);
+	EXPECT_FALSE(t.ctrl.busy());
 }
 
 /* V.120 (B1 0, B2 9): the same */
@@ -1003,4 +1069,46 @@ TEST(Capi, RcapiServer)
 		fm.take();
 	}
 	EXPECT_FALSE(s.controller().busy());
+}
+
+/* the server on a pty (as on dmodemd's): it has DTR.  The setup has
+   S2=255; DTR off sets the speed 0 and writes a CR (what the modem has
+   not read is flushed as far as the system can); DTR on sets the speed
+   from before */
+TEST(Capi, RcapiServerPtyDtr)
+{
+	int master = posix_openpt(O_RDWR | O_NOCTTY);
+	ASSERT_GE(master, 0);
+	ASSERT_EQ(grantpt(master), 0);
+	ASSERT_EQ(unlockpt(master), 0);
+	int slave = capi::open_modem(ptsname(master));
+	ASSERT_GE(slave, 0);
+	dmd::set_nonblocking(master);
+	FakeModem fm{ master };
+	Server s(slave);
+	EXPECT_TRUE(s.has_dtr());
+	for (int k = 0; k < 100 && !s.controller().ready(); k++) {
+		s.step(10);
+		fm.take();
+	}
+	ASSERT_TRUE(s.controller().ready()) << fm.got;
+	EXPECT_NE(fm.got.find("&D2S2=255"), std::string::npos) << fm.got;
+	struct termios t;
+	ASSERT_EQ(tcgetattr(master, &t), 0);
+	speed_t before = cfgetospeed(&t);
+	EXPECT_NE(before, static_cast<speed_t>(B0));
+
+	fm.got.clear();
+	const u8 junk[] = { 'x', 'y', 'z' };
+	EXPECT_EQ(s.to_modem(junk, sizeof(junk)), sizeof(junk));
+	s.set_dtr(false);
+	ASSERT_EQ(tcgetattr(master, &t), 0);
+	EXPECT_EQ(cfgetospeed(&t), static_cast<speed_t>(B0));
+	fm.take();
+	ASSERT_FALSE(fm.got.empty());
+	EXPECT_EQ(fm.got.back(), '\r');
+	s.set_dtr(true);
+	ASSERT_EQ(tcgetattr(master, &t), 0);
+	EXPECT_EQ(cfgetospeed(&t), before);
+	close(master);
 }

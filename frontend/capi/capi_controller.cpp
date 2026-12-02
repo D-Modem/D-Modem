@@ -21,6 +21,12 @@ namespace {
 const u32 GUARD_MS = 1100, INIT_MS = 2000, SETUP_MS = 3000,
 	DIAL_MS = 120000, ANSWER_MS = 60000, ESCAPE_MS = 3000,
 	HANGUP_MS = 5000, ABORT_MS = 5000;
+/* DTR off for so long: the modem hangs up, and the remote's data
+   written before that reaches us */
+const u32 DROP_MS = 500;
+/* the setup (see capi_controller.h), and with DTR */
+const char *const INIT = "E0V1Q0X3+CRC=1;+VCID=1S0=0";
+const char *const INIT_DTR = "&D2S2=255";
 /* the caller's number after the first +CRING, the rings over after
    (the modem rings each 6 s), the tail held as NO CARRIER's start, the
    data left to the application after the far end hung up */
@@ -172,8 +178,16 @@ Mode mode_of(const std::vector<u8> &bprot)
 
 /* see capi_controller.h */
 Controller::Controller(Out &out, const std::string &init_extra)
-	: out_(out), init_("E0V1Q0X3+CRC=1;+VCID=1S0=0" + init_extra)
+	: out_(out), init_(INIT + init_extra), extra_(init_extra)
 {
+}
+
+/* the setup line, once the link is known (DTR or not: has_dtr() is
+   not asked in the constructor, as out_ may not be complete then) */
+void Controller::init_line()
+{
+	dtr_ = out_.has_dtr();
+	init_ = std::string(INIT) + (dtr_ ? INIT_DTR : "") + extra_;
 }
 
 /* see capi_controller.h */
@@ -524,10 +538,15 @@ void Controller::facility_req(const Msg &m)
 	send(m.appl, FACILITY, CONF, m.num, p);
 }
 
-/* "AT" line to the modem, then the state s for timeout ms at most */
+/* "AT" line to the modem (DTR on again first), then the state s for
+   timeout ms at most */
 void Controller::command(const std::string &line, State s, u64 now,
 			 u32 timeout_ms)
 {
+	if (dtr_off_) {
+		out_.set_dtr(true);
+		dtr_off_ = false;
+	}
 	Block b;
 	std::string c = "AT" + line + "\r";
 	b.bytes.assign(c.begin(), c.end());
@@ -566,6 +585,10 @@ void Controller::hangup(u64 now)
 		return;
 	}
 	case State::Online:
+		if (dtr_) {
+			drop(now);
+			return;
+		}
 		drop_tx();
 		state_ = State::Escape;
 		escape_at_ = now + GUARD_MS;
@@ -573,9 +596,26 @@ void Controller::hangup(u64 now)
 		return;
 	case State::Setup:
 	case State::Escape:
+	case State::Drop:
 	case State::Hangup:
 		return;
 	}
+}
+
+/* the modem hangs up by DTR (online, with dtr_): what waits for it
+   dropped (DATA_B3_CONFs sent), DTR off; DROP_MS later DTR on and ATH,
+   whose result ends the call.  Until then the modem's output is
+   discarded: a line in the remote's data is no result */
+void Controller::drop(u64 now)
+{
+	drop_tx(true);
+	held_.clear();
+	line_.clear();
+	skip_lf_ = false;
+	out_.set_dtr(false);
+	dtr_off_ = true;
+	state_ = State::Drop;
+	deadline_ = now + DROP_MS;
 }
 
 /* the call is over: to the application, DISCONNECT_B3_IND (with B3)
@@ -659,6 +699,8 @@ void Controller::b3_active()
 /* see capi_controller.h */
 void Controller::modem_input(const u8 *p, size_t n, u64 now)
 {
+	if (state_ == State::Drop)
+		return;
 	for (size_t k = 0; k < n; k++) {
 		char c = static_cast<char>(p[k]);
 		if (skip_lf_ && c == '\n') {
@@ -771,6 +813,8 @@ void Controller::result(const std::string &l, u64 now)
 		else if (nc)
 			finish(CAUSE_NORMAL, now);
 		return;
+	case State::Drop:
+		return;
 	case State::Hangup:
 		if (ok || nc || error)
 			finish(CAUSE_NORMAL, now);
@@ -778,7 +822,9 @@ void Controller::result(const std::string &l, u64 now)
 	}
 }
 
-/* the modem's output online: the data, up to NO CARRIER */
+/* the modem's output online: the data, up to NO CARRIER.  With DTR,
+   NO CARRIER only starts the hangup by DTR (drop()), and what follows
+   it is discarded: the remote's data can have the same line */
 void Controller::online_input(const u8 *p, size_t n, u64 now)
 {
 	std::string s = held_;
@@ -787,6 +833,10 @@ void Controller::online_input(const u8 *p, size_t n, u64 now)
 	size_t at = s.find(NO_CARRIER);
 	if (at != std::string::npos) {
 		deliver(reinterpret_cast<const u8 *>(s.data()), at);
+		if (dtr_) {
+			drop(now);
+			return;
+		}
 		std::string rest = s.substr(at + NO_CARRIER.size());
 		finish(CAUSE_NORMAL, now);
 		modem_input(reinterpret_cast<const u8 *>(rest.data()),
@@ -893,13 +943,15 @@ void Controller::push_tx()
 }
 
 /* the data blocks not yet written, dropped (their CONFs sent: the
-   call is ending) */
-void Controller::drop_tx()
+   call is ending); with all, the commands too (the modem hangs up by
+   DTR, which discards what it has) */
+void Controller::drop_tx(bool all)
 {
 	std::deque<Block> keep;
 	for (Block &b : tx_) {
 		if (!b.conf) {
-			keep.push_back(std::move(b));
+			if (!all)
+				keep.push_back(std::move(b));
 			continue;
 		}
 		std::vector<u8> p;
@@ -977,10 +1029,17 @@ bool Controller::wants_modem_input() const
 void Controller::poll(u64 now)
 {
 	if (state_ == State::Init && !deadline_) {
+		init_line();
 		command(init_, State::Init, now, INIT_MS);
 	} else if (state_ == State::Init && now >= deadline_) {
-		/* no OK: the modem may be online (an earlier run's call) */
-		if (++init_tries_ % 2) {
+		/* no OK: the modem may be online (an earlier run's call):
+		   DTR off for a while (or +++), then ATH */
+		if (++init_tries_ % 2 && dtr_) {
+			tx_.clear();
+			out_.set_dtr(false);
+			dtr_off_ = true;
+			deadline_ = now + INIT_MS;
+		} else if (init_tries_ % 2) {
 			Block b;
 			b.bytes = { '+', '+', '+' };
 			tx_.push_back(std::move(b));
@@ -1011,6 +1070,10 @@ void Controller::poll(u64 now)
 			break;
 		case State::Escape:
 			escape_at_ = 0;
+			command("H", State::Hangup, now, HANGUP_MS);
+			break;
+		case State::Drop:
+			/* (DTR on again first) */
 			command("H", State::Hangup, now, HANGUP_MS);
 			break;
 		default:

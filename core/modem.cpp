@@ -118,6 +118,9 @@ static const u32 LEASED_AGAIN_MS = 2000;
 static const u32 CALLBACK_MS = 2000;
 /* the escape's guard time (before, between and after the S2s) */
 static const u32 ESCAPE_MS = 500;
+/* after a data call that the DTE did not end: the DTE's characters
+   are discarded until it sends none for this long (dte_hold()) */
+static const u32 DTE_QUIET_MS = 100;
 /* caller ID listens this long after the first ring */
 static const u32 CID_MS = 4000;
 /* caller ID before the ring, after a line reversal (ETSI EN 300 659-1:
@@ -590,6 +593,7 @@ s16 Modem::set_state(State s)
 	switch (s) {
 	case IDLE:
 		command_ = true;
+		data_on_ = false;
 		link_->set_online(false);
 		link_->stop();
 		/* (+FIT's <action> 0: +FCLASS=0 once the line is free) */
@@ -601,20 +605,24 @@ s16 Modem::set_state(State s)
 		break;
 	case DP_ESTAB:
 		command_ = false;
+		data_on_ = false;
 		link_->set_online(false);
 		link_->stop();
 		break;
 	case EC_ESTAB:
 		command_ = false;
+		data_on_ = false;
 		link_->set_online(false);
 		break;
 	case ONLINE:
 		command_ = false;
+		data_on_ = true;
 		link_->set_online(true);
 		carrier_ = true;
 		break;
 	case COMMAND_ONLINE:
 		command_ = true;
+		data_on_ = false;
 		link_->set_online(false);
 		break;
 	case EC_DISC:
@@ -819,6 +827,15 @@ s16 Modem::start_call(bool keep_line)
    DTE or the line ended the call */
 s16 Modem::stop_call()
 {
+	/* the DTE in data mode, and the call not ended by it (ATH, DTR,
+	   ATZ, a character while the call came up, V.80's <EM><eot>) */
+	const bool line_ended = data_on_ && !command_ &&
+		(mode_ == MODEM_MODE_DATA || mode_ == MODEM_MODE_FAX) &&
+		stats_.cause != Cause::LocalHangup &&
+		stats_.cause != Cause::DtrOff &&
+		stats_.cause != Cause::DteReset &&
+		stats_.cause != Cause::AnyKey;
+	const bool data_mode = mode_ == MODEM_MODE_DATA;
 	bool hold = sync_hold_ && started_ &&
 		stats_.cause != Cause::LineDropped &&
 		stats_.cause != Cause::DtrOff &&
@@ -881,7 +898,10 @@ s16 Modem::stop_call()
 		     stats_.tx1, stats_.rx1, stats_.end - stats_.start,
 		     cause_text[static_cast<s16>(stats_.cause)]);
 	}
-	/* data that did not go out is no command */
+	/* data that did not go out is no command; nor is what the DTE
+	   still sends (dte_hold()) */
+	if (line_ended)
+		dte_hold(data_mode);
 	if (!command_)
 		xmit_head_ = xmit_tail_ = xmit_count_ = 0;
 	esc_held_.clear();
@@ -923,6 +943,36 @@ s16 Modem::stop_call()
 	}
 	count_ = 0;
 	return started_;
+}
+
+/* A data call or a fax data phase ends, and the DTE did not end it.
+   The DTE can still send data that it wrote before it saw the result
+   (for example, a server that echoes the remote's last characters).
+   If the DTE was busy (data waits in the buffer, or the DTE sent data
+   within DTE_QUIET_MS; with output, also data to the DTE), this
+   discards the buffer and the DTE's characters from now until the DTE
+   sends none for DTE_QUIET_MS.  Thus they are not commands.  A DTE
+   that was quiet is not affected.  Returns true if it discards */
+bool Modem::dte_hold(bool output)
+{
+	u64 now = host_.now_ms();
+	u64 last = dte_in_ms_;
+	if (output && dte_out_ms_ > last)
+		last = dte_out_ms_;
+	bool busy = xmit_count_ > 0 || !esc_held_.empty() ||
+		(last && now - last < DTE_QUIET_MS);
+	if (!busy)
+		return false;
+	if (!dte_discard_)
+		logf("the call ended in data mode: the DTE's characters "
+		     "are discarded until it is quiet for %" PRIu32 " ms\n",
+		     DTE_QUIET_MS);
+	dte_discard_ = true;
+	dte_dropped_ += static_cast<u32>(xmit_count_ + esc_held_.size());
+	dte_in_ms_ = now;
+	xmit_head_ = xmit_tail_ = xmit_count_ = 0;
+	esc_held_.clear();
+	return true;
 }
 
 /* what to do once samples more of the line's samples have gone through,
@@ -1991,6 +2041,20 @@ s32 Modem::dte_input(const char *buf, s32 n)
 
 	if (n <= 0)
 		return 0;
+	/* (after a call the line ended: dte_hold()) */
+	u64 now = host_.now_ms();
+	if (dte_discard_ && now - dte_in_ms_ < DTE_QUIET_MS) {
+		dte_in_ms_ = now;
+		dte_dropped_ += static_cast<u32>(n);
+		return n;
+	}
+	if (dte_discard_) {
+		logf("the DTE is quiet: %" PRIu32 " characters discarded\n",
+		     dte_dropped_);
+		dte_discard_ = false;
+		dte_dropped_ = 0;
+	}
+	dte_in_ms_ = now;
 	/* (the packet protocol's <ACK>, <NAK> and <ENQ> taken out while a
 	   packet waits for them) */
 	std::string rest;
@@ -2358,6 +2422,8 @@ s32 Modem::put_chars(const char *buf, s32 n)
 		return n;
 	}
 	ret = host_.dte_write(*this, buf, n);
+	if (ret > 0 && state_ == ONLINE && !command_)
+		dte_out_ms_ = host_.now_ms();
 	return ret < 0 ? 0 : ret;
 }
 
@@ -5137,16 +5203,19 @@ s16 Modem::fax_start()
 
 /* the fax engine on the samples, its results to the DTE: after OK, NO
    CARRIER or ERROR the DTE's characters are commands again (those
-   already there run) */
+   already there run, unless the call ended the data phase:
+   dte_hold()) */
 void Modem::fax_process(s16 *in, s16 *out, s32 n)
 {
 	int st = fax2_ ? FAX2_process(fax_, in, out, n) :
 		FAX_process(fax_, in, out, n);
+	bool hung_up = false;
 
 	if (fax2_) {
 		/* (+FCS? and +FHS? while it runs) */
 		struct fax2_info i;
 		FAX2_info(fax_, &i);
+		hung_up = i.hangup >= 0;
 		if (i.session_set) {
 			std::copy(std::begin(i.session), std::end(i.session),
 				  f2_cs_);
@@ -5163,6 +5232,13 @@ void Modem::fax_process(s16 *in, s16 *out, s32 n)
 		stop_call();
 		return;
 	}
+	/* a data phase (+FTM, +FRM, +FDT, +FDR) that ends with no OK, or
+	   (class 2) with the call's hangup status: the page data that the
+	   DTE still sends is no command (dte_hold()) */
+	if (state_ == ONLINE &&
+	    (st == FAX_STATUS_NOCARRIER || st == FAX_STATUS_FRAME_ERROR ||
+	     st == FAX_STATUS_FCERROR || (st == FAX_STATUS_OK && hung_up)))
+		dte_hold(false);
 	switch (st) {
 	case FAX_STATUS_OK:
 		set_state(COMMAND_ONLINE);

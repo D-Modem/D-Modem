@@ -602,8 +602,10 @@ bool Pty::want_read(const dcore::Modem &m)
 	return m.dte_space() > 0;
 }
 
-/* the DTE's settings (DTR dropped: speed 0), then up to the modem's
-   room of its characters into the modem */
+/* the DTE's settings (DTR dropped: speed 0; the call hangs up, and
+   the characters that wait are discarded, as the DTE wrote them before
+   DTR went off), then up to the modem's room of its characters into
+   the modem */
 Pty::Read Pty::read(dcore::Modem &m)
 {
 	struct termios t;
@@ -618,6 +620,9 @@ Pty::Read Pty::read(dcore::Modem &m)
 			DBG("%s: the DTE dropped DTR\n", name_.c_str());
 			if (m.link_state() != dcore::LinkState::Idle)
 				m.hangup();
+			termios_ = t;
+			tcflush(fd_, TCIFLUSH);
+			return AGAIN;
 		}
 		termios_ = t;
 	}

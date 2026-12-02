@@ -192,7 +192,7 @@ commands instead:
 The 2-, 3- and 4-bit ADPCM of Rockwell and the GSM of US Robotics are not
 available. Give vgetty `rec_compression 8`.
 
-The pty has no DCD (carrier detect) line. When a call disconnects, the modem sends `NO CARRIER` and goes back to command mode. Then the modem reads all data from the pty as commands. Thus, a program that sends data through the pty must stop when it receives `NO CARRIER`. To disable the `+++` escape, set `S2` to a value above 127 (for example, `ATS2=255`).
+The pty has no DCD (carrier detect) line. When a call disconnects, the modem sends `NO CARRIER` and goes back to command mode. Then the modem reads the data from the pty as commands. If the remote end or the line ends the call while the program sends data, the modem discards the data from the pty until the program sends nothing for 100 ms. Thus, data that the program sent before it received `NO CARRIER` does not become commands. A program that was quiet can send a command immediately after `NO CARRIER`. If the program ends the call itself with `+++` and `ATH`, the modem does not discard data. To set DTR off, a program sets the speed of the pty to 0 (`B0`). The modem sees this when it reads the pty next: it hangs up the call, and it discards the data that waits in the pty. Thus, write one more character (for example, a CR) after the speed 0, and wait before you set the speed again. A program that sends data through the pty must stop when it receives `NO CARRIER`. To disable the `+++` escape, set `S2` to a value above 127 (for example, `ATS2=255`).
 
 ## Hosts that can call
 

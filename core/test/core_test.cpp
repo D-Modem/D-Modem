@@ -1644,6 +1644,101 @@ TEST(Core, EscapeCharS2)
 	}
 }
 
+/* a V.22 call between A and B, both online; the DTEs' output so far
+   cleared */
+static void online_v22(Pair &p)
+{
+	EXPECT_EQ(p.b->answer(), 0);
+	EXPECT_EQ(p.a->dial(""), 0);
+	ASSERT_TRUE(p.run_until([](Pair &q) {
+		return q.a->link_state() == LinkState::Online &&
+			q.b->link_state() == LinkState::Online; }, 40000));
+	p.got_a.clear();
+	p.got_b.clear();
+}
+
+/* A's DTE sends a data line in each step of 20 ms (a server that
+   still sends) until cond, at most ms; cond's value */
+static bool send_until(Pair &p, const std::string &line,
+		       bool (*cond)(Pair &), int ms)
+{
+	for (int t = 0; t < ms; t += 20) {
+		if (cond(p))
+			return true;
+		p.a->dte_input(line.data(), line.size());
+		p.step();
+	}
+	return cond(p);
+}
+
+/* the remote hangs up while A's DTE sends data: after NO CARRIER, the
+   DTE's characters are discarded until the DTE is quiet for 100 ms
+   (no command of the data runs); then a command runs as usual */
+TEST(Core, DteDataAfterRemoteHangup)
+{
+	Pair p("+MS=22");
+	online_v22(p);
+	if (testing::Test::HasFatalFailure())
+		return;
+	const std::string line = "ATS0=5\r";
+	send_until(p, line, [](Pair &) { return false; }, 400);
+	p.b->hangup();
+	ASSERT_TRUE(send_until(p, line, [](Pair &q) {
+		return q.got_a.find("NO CARRIER") != std::string::npos; },
+		10000)) << p.got_a;
+	send_until(p, line, [](Pair &) { return false; }, 200);
+	EXPECT_EQ(p.a->link_state(), LinkState::Idle);
+	EXPECT_EQ(p.got_a.find("OK"), std::string::npos) << p.got_a;
+	EXPECT_EQ(p.a->sreg(0), 0);
+	/* the DTE quiet for 100 ms: its commands run */
+	p.run_until([](Pair &) { return false; }, 120);
+	p.got_a.clear();
+	p.a->dte_input("ATS0=3\r", 7);
+	p.step();
+	EXPECT_EQ(p.got_a, "\r\nOK\r\n");
+	EXPECT_EQ(p.a->sreg(0), 3);
+}
+
+/* the remote hangs up while A's DTE is quiet: a command that the DTE
+   sends as soon as it has NO CARRIER runs */
+TEST(Core, DteCommandAfterNoCarrier)
+{
+	Pair p("+MS=22");
+	online_v22(p);
+	if (testing::Test::HasFatalFailure())
+		return;
+	p.run_until([](Pair &) { return false; }, 200);
+	p.b->hangup();
+	ASSERT_TRUE(p.run_until([](Pair &q) {
+		return q.got_a.find("NO CARRIER") != std::string::npos; },
+		10000)) << p.got_a;
+	p.got_a.clear();
+	p.a->dte_input("ATS0=2\r", 7);
+	p.step();
+	EXPECT_EQ(p.got_a, "\r\nOK\r\n");
+	EXPECT_EQ(p.a->sreg(0), 2);
+}
+
+/* A's DTE ends the call itself (DTR off) while it sends data: its
+   command right after NO CARRIER runs */
+TEST(Core, DteCommandAfterDtrOff)
+{
+	Pair p("+MS=22");
+	online_v22(p);
+	if (testing::Test::HasFatalFailure())
+		return;
+	send_until(p, "data", [](Pair &) { return false; }, 200);
+	p.a->hangup();
+	ASSERT_TRUE(p.run_until([](Pair &q) {
+		return q.got_a.find("NO CARRIER") != std::string::npos; },
+		5000)) << p.got_a;
+	p.got_a.clear();
+	p.a->dte_input("ATS0=2\r", 7);
+	p.step();
+	EXPECT_EQ(p.got_a, "\r\nOK\r\n");
+	EXPECT_EQ(p.a->sreg(0), 2);
+}
+
 /* the escape while the DTE's data still waits for the line (V.22 at
    1200 bit/s, 800 octets): none of it lost, the +++ after it as data,
    all of it to the remote once ATO is back online; the command
@@ -2533,6 +2628,60 @@ TEST(Core, Fax2Abort)
 	EXPECT_TRUE(until([&] {
 		return !p.a->started() && !p.b->started();
 	}, 2000));
+}
+
+/* class 2.0: the remote hangs up while A's DTE sends a page (+FDT).
+   The DTE ends the page (<DLE><ETX>) and sends more data at once, as
+   if it did not wait for the result: that data is no command (the
+   DTE's characters discarded until it is quiet for 100 ms) */
+TEST(Core, Fax2PageAfterRemoteHangup)
+{
+	Pair p("");
+	auto until = [&p](auto cond, int ms) {
+		for (int t = 0; t < ms; t += 20) {
+			if (cond())
+				return true;
+			p.step();
+		}
+		return cond();
+	};
+	p.a->dte_input("AT+FCLASS=2.0\r", 14);
+	p.b->dte_input("AT+FCLASS=2.0\r", 14);
+	p.step();
+	p.got_a.clear();
+	p.got_b.clear();
+	p.b->dte_input("ATA\r", 4);
+	p.a->dte_input("ATD\r", 4);
+	ASSERT_TRUE(until([&] {
+		return p.got_a.find("OK\r\n") != std::string::npos;
+	}, 30000)) << p.got_a;
+	p.got_a.clear();
+	p.a->dte_input("AT+FDT\r", 7);
+	ASSERT_TRUE(until([&] {
+		return p.got_a.find("CONNECT") != std::string::npos;
+	}, 30000)) << p.got_a;
+	p.got_a.clear();
+	const std::string line = "ATS0=5\r";
+	auto send = [&](int ms) {
+		for (int t = 0; t < ms; t += 20) {
+			p.a->dte_input(line.data(), line.size());
+			p.step();
+		}
+	};
+	send(200);
+	p.b->hangup();
+	send(2000);
+	p.a->dte_input("\x10\x03", 2);
+	send(2000);
+	EXPECT_NE(p.got_a.find("ERROR"), std::string::npos) << p.got_a;
+	EXPECT_EQ(p.got_a.find("OK"), std::string::npos) << p.got_a;
+	EXPECT_EQ(p.a->sreg(0), 0) << p.got_a;
+	p.run_until([](Pair &) { return false; }, 120);
+	p.got_a.clear();
+	p.a->dte_input("ATS0=3\r", 7);
+	p.step();
+	EXPECT_EQ(p.got_a, "\r\nOK\r\n");
+	EXPECT_EQ(p.a->sreg(0), 3);
 }
 
 /* class 2.0 polling: B has a document (+FLP=1), A polls it (+FSP=1):

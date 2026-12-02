@@ -306,6 +306,37 @@ size_t Server::to_modem(const u8 *p, size_t n)
 	return w > 0 ? static_cast<size_t>(w) : 0;
 }
 
+/* see rcapi_server.h: a pty or a serial port */
+bool Server::has_dtr()
+{
+	return isatty(modem_fd_) == 1;
+}
+
+/* see rcapi_server.h: off, the output not yet read discarded, the
+   speed 0, then a CR (so that dmodemd's pty reads, and sees it); on,
+   the settings from before */
+void Server::set_dtr(bool on)
+{
+	if (on) {
+		if (dtr_off_)
+			tcsetattr(modem_fd_, TCSANOW, &dtr_saved_);
+		dtr_off_ = false;
+		return;
+	}
+	struct termios t;
+	tcflush(modem_fd_, TCOFLUSH);
+	if (dtr_off_ || tcgetattr(modem_fd_, &t) != 0)
+		return;
+	dtr_saved_ = t;
+	cfsetospeed(&t, B0);
+	cfsetispeed(&t, B0);
+	if (tcsetattr(modem_fd_, TCSANOW, &t) != 0)
+		return;
+	dtr_off_ = true;
+	ssize_t w = write(modem_fd_, "\r", 1);
+	(void)w;
+}
+
 /* the connection's output, as much as it takes now */
 void Server::flush(int fd, Conn &c)
 {
