@@ -2,7 +2,7 @@
 // Copyright (C) 2026 D-Modem Authors
 
 // Command x2upgrade-host is the caller's screen of the x2 upgrade host
-// (docs/x2-upgrade.md). It does the same work as tools/x2upgrade-host.py.
+// (docs/proprietary/x2-upgrade.md). It does the same work as tools/x2upgrade-host.py.
 //
 // Run this program on the modem's DTE, for example as an exec profile of
 // app_dmodem or dmodem-ari. Its standard input and output are the call.

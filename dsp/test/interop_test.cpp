@@ -1991,7 +1991,7 @@ std::vector<Call> calls()
 	/* the SM56 and HSF modems have V.42bis on an MNP link (the SM56's
 	   LR has parameter 14, the HSF's parameter 9's short form): when
 	   they call, our answerer takes V.42bis in place of MNP 5
-	   (docs/mnp/mnp5.md); our caller offers it only with S114=1 */
+	   (docs/proprietary/mnp/mnp5.md); our caller offers it only with S114=1 */
 	const std::string v42 = "mnp: LR: framing mode 3, k 8, N401 256, "
 		"optimization 3\\.\n.*mnp: LR: V\\.42bis \\(parameter";
 	for (const char *p : { "agere", "pctel", "sm56", "hsf", "broadcom",

@@ -46,7 +46,7 @@ channel (`AT+EF`). The cellular side sends a calling tone of 1500 Hz. The
 landline side finds this tone and then enables ETC. CONNECT shows `/ETC`.
 
 For each MNP class (1 to 10 and 10EC), refer to
-[the MNP protocol suite](mnp/README.md).
+[the MNP protocol suite](proprietary/mnp/README.md).
 
 ## Compression
 
@@ -56,7 +56,7 @@ For each MNP class (1 to 10 and 10EC), refer to
 | **V.42bis** | the older standard, which V.34 modems use |
 | **MNP 5** | the compression of Microcom, used with MNP 4 |
 | **zstd** | modern Zstandard compression, used only when the two ends are D-Modem |
-| **Hayes ADC** | the compression of the Hayes V-series modems, used only with `ATS46=138` (refer to [Hayes V-series protocols](hayes.md)) |
+| **Hayes ADC** | the compression of the Hayes V-series modems, used only with `ATS46=138` (refer to [Hayes V-series protocols](proprietary/hayes.md)) |
 
 The modems agree on the best protocol that the two modems have. Between
 two D-Modems, the modems use zstd. On bulk data, it compresses 14 to 65%
@@ -71,7 +71,7 @@ better than V.44.
 - **The multiplexer of V.76** for voice and data together (V.70, DSVD).
   When V.8bis selects DSVD, the data goes on one channel of V.76 and the
   voice (G.729 Annex A) goes on a different channel. The messages of V.75
-  open each channel. Plain V.42 is not used. Refer to [V.70](v70.md).
+  open each channel. Plain V.42 is not used. Refer to [V.70](specs/v70.md).
 - **ISDN protocols.** On a digital ISDN channel, the link layer also does
   X.75, V.120 and synchronous PPP. Refer to [ISDN](isdn.md).
 

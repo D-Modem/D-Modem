@@ -60,29 +60,31 @@ measurements, and test lists.
   - [Fax](dsp/fax.md): fax modem classes 1, 2 and 2.0, a built-in fax
     machine, and fax over the internet (T.38)
 - [The data link layer](link.md): error correction and compression
-- [Hayes V-series protocols](hayes.md): Hayes ADC compression, the
+- [Hayes V-series protocols](proprietary/hayes.md): Hayes ADC compression, the
   Hayes XID sets, AFT framing and the link rules of Express 96
-- [The x2 upgrade host](x2-upgrade.md): enable x2 in a USRobotics
+- [The x2 upgrade host](proprietary/x2-upgrade.md): enable x2 in a USRobotics
   Courier that calls in, as the U.S. Robotics host did in 1997
 - [EBCDIC terminals and hosts](ebcdic.md): AT commands and result codes
   in EBCDIC. The modem identifies the character set from the `AT`.
 - [ZMODEM with zstd](zmodem-zstd.md): the specification of the zstd
   mode of ZMODEM in the D-Modem BBS, GUI and app
-- [The MNP protocol suite](mnp/README.md): MNP 1 to 10 and 10EC, one class at a time
+- [The MNP protocol suite](proprietary/mnp/README.md): MNP 1 to 10 and 10EC, one class at a time
 - [The modem core](core.md): AT commands, settings and how a call operates
 - [ISDN](isdn.md): 64000 bit/s ISDN data calls
-- [Voice and data together (V.70)](v70.md): DSVD, a telephone
+- [Voice and data together (V.70)](specs/v70.md): DSVD, a telephone
   conversation and a data connection on one call (now only its data channel).
   Or the ASVD of V.61 ([V.61](dsp/v61.md)), which sends the voice as
   sound on the carrier of the modem.
-- [Modem relay (V.150.1)](v150.md): data calls through a gateway that
+- [Modem relay (V.150.1)](specs/v150.md): data calls through a gateway that
   answers the far modem itself, and sends the data as bytes over the internet
 - [Leased lines and dry pairs](leased.md): private circuits with no
   telephone exchange, and their line tests
 - [The speaker of the modem](speaker.md): hear the call on a sound
   device of the computer (`--speaker`, `ATM`, `ATL`)
-- ZyXEL compatibility: [encryption (S102, ATCK)](zyxel-des.md),
-  [fax mode (class 6)](zyxel-fax.md) and [security](zyxel-security.md)
+- [Proprietary protocols](proprietary/README.md): the protocols of
+  companies such as Microcom, Hayes, U.S. Robotics, ZyXEL and Microsoft
+- ZyXEL compatibility: [encryption (S102, ATCK)](proprietary/zyxel-des.md),
+  [fax mode (class 6)](proprietary/zyxel-fax.md) and [security](proprietary/zyxel-security.md)
 
 ## Phone systems
 
@@ -159,4 +161,5 @@ measurements, and test lists.
   [Its technical details](vcvm-spec-details.md) give a guide to each
   clause.
 - [Unimodem diagnostics](specs/umud10.rtf): the specification of Microsoft,
-  which `AT#UD` obeys
+  which `AT#UD` obeys. [UMUD 1.0](proprietary/umud.md) gives it in
+  Simplified Technical English

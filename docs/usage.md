@@ -113,7 +113,7 @@ the error. With silence, V.42 sees the error and sends the data again.
 `SIP_V150=yes` adds the modem relay of V.150.1. On a data call with a gateway
 that has it, the gateway terminates the modulation of its modem. Then the data
 goes as bytes over SPRT, and SPRT sends lost data again. dmodemd
-has no modem sound ([docs/v150.md](v150.md)). dmodemd offers modem relay together with the
+has no modem sound ([docs/specs/v150.md](specs/v150.md)). dmodemd offers modem relay together with the
 audio. Thus, a far end without modem relay gets an ordinary call.
 
 dmodemd answers in SRTP if the offer of a call is SRTP. This is `RTP/SAVP` (RFC 3711), with its keys in

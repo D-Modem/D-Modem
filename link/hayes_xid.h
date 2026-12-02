@@ -8,7 +8,7 @@
  *
  *    The Hayes XID ends with the user data subfield (GI FFh, no group
  *    length).  It holds two sets, each a parameter FFh with the 3-letter
- *    name, then (PI, PL, PV) parameters (docs/hayes-details.md):
+ *    name, then (PI, PL, PV) parameters (docs/proprietary/hayes-details.md):
  *
  *        FF 03 41 46 54     "AFT"
  *           01 01 aa        P1: the AFT capabilities (Hayes: S44 AND S45)

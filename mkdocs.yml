@@ -151,31 +151,36 @@ nav:
     - The modem core: core.md
     - The data pumps: dsp/README.md
     - The data link layer: link.md
-    - The MNP protocol suite:
-      - Overview: mnp/README.md
-      - MNP 1: mnp/mnp1.md
-      - MNP 2: mnp/mnp2.md
-      - MNP 3: mnp/mnp3.md
-      - MNP 4: mnp/mnp4.md
-      - MNP 5: mnp/mnp5.md
-      - MNP 6: mnp/mnp6.md
-      - MNP 7 and 8: mnp/mnp7.md
-      - MNP 9: mnp/mnp9.md
-      - MNP 10: mnp/mnp10.md
-      - MNP 10EC: mnp/mnp10ec.md
-      - Firmware findings: mnp/firmware-findings.md
-    - Hayes V-series protocols: hayes.md
-    - The x2 upgrade host: x2-upgrade.md
     - EBCDIC terminals and hosts: ebcdic.md
     - ZMODEM with zstd: zmodem-zstd.md
     - ISDN: isdn.md
-    - Voice and data together (V.70): v70.md
-    - Modem relay (V.150.1): v150.md
+    - Voice and data together (V.70): specs/v70.md
+    - Modem relay (V.150.1): specs/v150.md
     - The V.cvm proposal: vcvm-spec.md
     - Leased lines and dry pairs: leased.md
     - The speaker of the modem: speaker.md
-    - ZyXEL security and call back: zyxel-security.md
-    - ZyXEL fax mode (class 6): zyxel-fax.md
+  - Proprietary protocols:
+    - Overview: proprietary/README.md
+    - The MNP protocol suite:
+      - Overview: proprietary/mnp/README.md
+      - MNP 1: proprietary/mnp/mnp1.md
+      - MNP 2: proprietary/mnp/mnp2.md
+      - MNP 3: proprietary/mnp/mnp3.md
+      - MNP 4: proprietary/mnp/mnp4.md
+      - MNP 5: proprietary/mnp/mnp5.md
+      - MNP 6: proprietary/mnp/mnp6.md
+      - MNP 7 and 8: proprietary/mnp/mnp7.md
+      - MNP 9: proprietary/mnp/mnp9.md
+      - MNP 10: proprietary/mnp/mnp10.md
+      - MNP 10EC: proprietary/mnp/mnp10ec.md
+      - Firmware findings: proprietary/mnp/firmware-findings.md
+    - Hayes V-series protocols: proprietary/hayes.md
+    - The x2 upgrade host: proprietary/x2-upgrade.md
+    - ZyXEL security and call back: proprietary/zyxel-security.md
+    - ZyXEL fax mode (class 6): proprietary/zyxel-fax.md
+    - "ZyXEL encryption (S102, ATCK)": proprietary/zyxel-des.md
+    - "UMUD 1.0: Unimodem diagnostics": proprietary/umud.md
+    - "UMUD 1.0: technical details": proprietary/umud-details.md
   - Phone systems:
     - Modules: modules.md
     - "Asterisk: app_dmodem": asterisk.md

@@ -2470,7 +2470,7 @@ channel opens next to the data.  The speech is coded with \std{G.729}
 Annex A.  If the two ends send the audio header of \std{V.75}, silence
 is coded with Annex B (comfort noise, and the data gets the line).  If
 the far end does not have \std{DSVD}, the call is a usual data call.
-Refer to \cmd{docs/v70.md}.
+Refer to \cmd{docs/specs/v70.md}.
 \begin{syntax}
 \item +DSVD=[\p{on}]
 \item +DSVD? (gives \rc{+DSVD: 0})
@@ -3132,7 +3132,7 @@ with \std{V.44} or \std{V.42bis}.  \cmd{0} offers only \std{V.44} and
 
 \begin{command}{plusX2UP}{+X2UP}{x2 Upgrade Host}
 D-Modem's own: the host side of the USRobotics remote feature upgrade
-(\texttt{docs/x2-upgrade.md}).  After \std{LAPM} connects, \p{mode} 1 reads
+(\texttt{docs/proprietary/x2-upgrade.md}).  After \std{LAPM} connects, \p{mode} 1 reads
 the serial number and the feature records of a Courier, and \p{mode} 2
 also enables the features in \p{enable} and disables the features in
 \p{disable}.  These are sums of Terbo (4), V.FC (8) and x2 (16).  The
@@ -3784,7 +3784,7 @@ modem disconnects.  After the link is up, each modem sends an \std{XID}
 frame with the ZyXEL parameters.  The data waits until the far end's
 parameters come.  If the far end sends no \std{XID} reply, the modem
 continues without encryption after 4 tries.  Refer to
-\texttt{docs/zyxel-des.md}.
+\texttt{docs/proprietary/zyxel-des.md}.
 \facts{0--15}{0}{none}
 
 \sregdef{115}{ZyXEL Peer Marker}

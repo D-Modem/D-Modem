@@ -45,7 +45,7 @@ operation of the receiver, refer to [the technical details](dsp-details.md).
 | Contact ID | (DTMF digits) | alarm panels that send reports to a monitoring centre. D-Modem can be the two ends |
 | Fixed-line SMS | 1200 bit/s | text messages to and from home telephones that have an SMS button, which some European telephone companies offered. D-Modem can be the telephone or the message centre |
 | [V.8bis](v8bis.md) | (a start-up) | agreement on the type of call before V.8. This is the first part of voice and data together (V.70, V.61) |
-| Modem relay (V.150.1) | the far modem's speed | data calls through a gateway that answers the far modem, sent as bytes through the internet (refer to [Modem relay](../v150.md)) |
+| Modem relay (V.150.1) | the far modem's speed | data calls through a gateway that answers the far modem, sent as bytes through the internet (refer to [Modem relay](../specs/v150.md)) |
 | Clear channel | 64000 bit/s | a fully digital ISDN data call, with no modulation (refer to [ISDN](../isdn.md)) |
 
 There are also pumps for **call progress** (dial tone, dialling, busy,

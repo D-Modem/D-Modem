@@ -439,10 +439,10 @@ D-Modem does not support MNP 6.
 D-Modem has some of the parts that MNP 6 needs:
 
 - A V.29 data pump with half duplex operation (the FastPOS mode,
-  `AT+MS=V29FP`, refer to [FastPOS](../dsp/fastpos.md)).
+  `AT+MS=V29FP`, refer to [FastPOS](../../dsp/fastpos.md)).
 - V.22bis, for the first connection of ULN.
 - The HST code changes the speed in the middle of a call, and keeps the
-  link (refer to [HST](../dsp/hst.md)). This is the same type of change that
+  link (refer to [HST](../../dsp/hst.md)). This is the same type of change that
   ULN does.
 - The MNP 10 code sends and receives type 8 frames with the same codes.
 

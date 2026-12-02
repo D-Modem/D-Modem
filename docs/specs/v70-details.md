@@ -78,8 +78,8 @@ sends it again after about one second of line bits, four times in total.
 Only a UA or a DM with F 1 answers it (7.1.2.1/V.76). If a SABME comes
 again after the channel is open, the modem answers it with the UA again.
 A SABME or a DISC with a two-octet address gets a DM. The standards are
-described in [V.70](standards/v70.md), [V.75](standards/v75.md) and
-[V.76](standards/v76.md).
+described in [V.70](../standards/v70.md), [V.75](../standards/v75.md) and
+[V.76](../standards/v76.md).
 
 The audio header (clause 9/V.75, Table 7) is one octet: bit 1 silence,
 bit 2 a SID frame, bits 3 to 7 a sequence number that counts the
@@ -184,7 +184,7 @@ the module of H.245) gives for each message.
 | `Link.V76VoiceResponderOpens` | An initiator that waits: the responder opens the voice channel 1 s after the data channel, each side hears the tone of the other, the initiator closes it and the data continues |
 | `Link.V76VoiceResponderDlci`, `Link.V76VoiceDiscAgain`, `Link.V76TwoOctetAddress` | The voice SABME of the responder on DLCI 63, a DM with F 0 ignored, an open of the initiator that crosses it accepted; the DISC sent again until its UA; a DM for a SABME with a two-octet address |
 | `Link.V76VoiceSilence` | One side quiet (low noise) for two seconds: the far end still hears 10 ms every 10 ms, comfort noise within 10 dB of the room's level and no tone, and the data of that side gets more than 1.5 times the data of a side that talks |
-| `G729a.*`, `G729aBcg729.BothWays`, `DsvdAudio.*` | The coder ([testing-details.md](testing-details.md)) |
+| `G729a.*`, `G729aBcg729.BothWays`, `DsvdAudio.*` | The coder ([testing-details.md](../testing-details.md)) |
 | `Core.A8e` | `+DSVD`'s value and range |
 
 ## Not done

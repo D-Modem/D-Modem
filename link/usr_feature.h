@@ -4,7 +4,7 @@
  *
  *    usr_feature.h - the USRobotics remote feature upgrade: the host's
  *                    side of the exchange that turned on x2 in a
- *                    Courier V.Everything (docs/x2-upgrade.md)
+ *                    Courier V.Everything (docs/proprietary/x2-upgrade.md)
  *
  *    In 1997 a Courier owner who bought x2 flashed the x2 code, then
  *    called a U.S. Robotics host, which turned the feature on.  The

@@ -44,7 +44,7 @@ The audit of the firmware is in
 On the host:
 
 - D-Modem on a line that can answer the call, for example
-  [app_dmodem](asterisk.md) or [dmodem-ari](ari.md).
+  [app_dmodem](../asterisk.md) or [dmodem-ari](../ari.md).
 - A program that shows the caller a menu of the features and the
   result. There are two versions of this program. They do the same
   work. Use one of them:
@@ -112,7 +112,7 @@ The options of the program:
 
 The control channel is available only in `mode = exec` profiles of
 app_dmodem, dmodem-ari and mod_dmodem. Refer to
-[the technical details of app_dmodem](asterisk-details.md).
+[the technical details of app_dmodem](../asterisk-details.md).
 
 ### A host with no menu
 

@@ -73,8 +73,10 @@ If it can, the LT size on such a call can only decrease.
 D-Modem supports the data phase optimization, but not adaptive packet
 assembly.
 
-- D-Modem's LR offers both optimizations (0x03). The responder answers
-  with the optimizations that both modems have.
+- When N401 is 256 octets (`AT\A3`, the default), D-Modem's LR offers
+  both optimizations (0x03). With a smaller N401, the LR offers only the
+  fixed-field optimization (0x02). The responder answers with the
+  optimizations that both modems have.
 - With the 256-octet optimization, D-Modem sends LT frames of up to 256
   octets. Without it, the LT size is N401. `AT\A0` to `AT\A3` set N401 to
   64, 128, 192 or 256 octets.

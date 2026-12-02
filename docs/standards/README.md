@@ -17,6 +17,12 @@ implementation in D-Modem.
 
 A standard that has no link has no pages yet.
 
+Each page has a "Related standards" section. In that section, the name of
+a standard links to our page for that standard. The "ITU-T" link after
+the name goes to the page of the Recommendation on the ITU-T website. If
+we have no page for a standard, the name has no link, and only the
+"ITU-T" link is given.
+
 ## Start-up and call control
 
 | Recommendation | Subject |
@@ -119,30 +125,31 @@ A standard that has no link has no pages yet.
 
 The pages above refer to these standards. D-Modem does not implement
 them as a whole, or they are only a part of a different standard. They
-have no pages yet.
+have no pages yet. Each link goes to the page of the Recommendation on
+the ITU-T website.
 
 | Recommendation | Subject | Referred to by |
 |---|---|---|
-| V.2 | The power levels for data transmission on telephone lines | V.21, V.25, V.26 bis, V.26 ter, V.27 ter, V.29, V.32, V.33, V.61 |
-| V.14 | Asynchronous characters on a synchronous channel | V.22, V.22 bis, V.26 ter, V.32, V.42, V.59, V.61, V.150.1, H.245 |
-| V.24 | The circuits between the DTE and the DCE | V.13, V.21, V.23, V.26 bis, V.58, V.61, V.110, V.120 |
-| V.25 bis | Dialling with a synchronous or asynchronous DTE | V.25 |
-| V.26 | 2400 bit/s on 4-wire leased circuits | V.26 bis, V.27 ter, V.29 |
-| V.27 | 4800 bit/s on leased circuits | V.27 ter, V.29 |
-| V.28 | The electrical characteristics of the V.24 circuits | V.21, V.23, V.26 bis, V.27 ter, V.29, V.61 |
-| G.164, G.165, G.168 | Echo suppressors and echo cancellers | V.25, V.26 ter, V.32, V.61, V.152 |
-| G.191 | Software tools for speech and audio coding | G.711 |
-| G.721, G.726 | ADPCM speech coding | G.711, V.253 |
-| H.223, H.324 | Multimedia terminals on the telephone line | V.8, V.8 bis, V.80, V.251, H.245 |
-| H.248, H.323 | Media gateway control and multimedia over IP | V.152, H.245 |
-| I.460 | Rate adaption to 64 kbit/s | V.110 |
-| M.1020, M.1025 | The quality of leased circuits | V.26 ter, V.29 |
-| M.3100, X.722 | The generic network information model, and GDMO | V.58 |
-| Q.921, Q.922 | LAPD and the frame relay data link | V.120 |
-| Q.931 | ISDN call control | V.120 |
-| T.35 | Country codes and manufacturer codes | V.8 |
-| T.66, T.101 | Codes for the V.8 call functions: Videotex and others | V.8, V.8 bis |
-| T.90 | ISDN terminals for telematic services | X.75 |
-| X.30 | ISDN support of X.21 terminals | V.110 |
-| X.25 | Packet mode DTEs | X.75 |
-| X.691 | The packed encoding rules (PER) of ASN.1 | H.245, V.75 |
+| [V.2](https://www.itu.int/rec/T-REC-V.2) | The power levels for data transmission on telephone lines | V.21, V.25, V.26 bis, V.26 ter, V.27 ter, V.29, V.32, V.33, V.61 |
+| [V.14](https://www.itu.int/rec/T-REC-V.14) | Asynchronous characters on a synchronous channel | V.22, V.22 bis, V.26 ter, V.32, V.42, V.59, V.61, V.150.1, H.245 |
+| [V.24](https://www.itu.int/rec/T-REC-V.24) | The circuits between the DTE and the DCE | V.13, V.21, V.23, V.26 bis, V.58, V.61, V.110, V.120 |
+| [V.25 bis](https://www.itu.int/rec/T-REC-V.25bis) | Dialling with a synchronous or asynchronous DTE | V.25 |
+| [V.26](https://www.itu.int/rec/T-REC-V.26) | 2400 bit/s on 4-wire leased circuits | V.26 bis, V.27 ter, V.29 |
+| [V.27](https://www.itu.int/rec/T-REC-V.27) | 4800 bit/s on leased circuits | V.27 ter, V.29 |
+| [V.28](https://www.itu.int/rec/T-REC-V.28) | The electrical characteristics of the V.24 circuits | V.21, V.23, V.26 bis, V.27 ter, V.29, V.61 |
+| [G.164](https://www.itu.int/rec/T-REC-G.164), [G.165](https://www.itu.int/rec/T-REC-G.165), [G.168](https://www.itu.int/rec/T-REC-G.168) | Echo suppressors and echo cancellers | V.25, V.26 ter, V.32, V.61, V.152 |
+| [G.191](https://www.itu.int/rec/T-REC-G.191) | Software tools for speech and audio coding | G.711 |
+| [G.721](https://www.itu.int/rec/T-REC-G.721), [G.726](https://www.itu.int/rec/T-REC-G.726) | ADPCM speech coding | G.711, V.253 |
+| [H.223](https://www.itu.int/rec/T-REC-H.223), [H.324](https://www.itu.int/rec/T-REC-H.324) | Multimedia terminals on the telephone line | V.8, V.8 bis, V.80, V.251, H.245 |
+| [H.248](https://www.itu.int/rec/T-REC-H.248), [H.323](https://www.itu.int/rec/T-REC-H.323) | Media gateway control and multimedia over IP | V.152, H.245 |
+| [I.460](https://www.itu.int/rec/T-REC-I.460) | Rate adaption to 64 kbit/s | V.110 |
+| [M.1020](https://www.itu.int/rec/T-REC-M.1020), [M.1025](https://www.itu.int/rec/T-REC-M.1025) | The quality of leased circuits | V.26 ter, V.29 |
+| [M.3100](https://www.itu.int/rec/T-REC-M.3100), [X.722](https://www.itu.int/rec/T-REC-X.722) | The generic network information model, and GDMO | V.58 |
+| [Q.921](https://www.itu.int/rec/T-REC-Q.921), [Q.922](https://www.itu.int/rec/T-REC-Q.922) | LAPD and the frame relay data link | V.120 |
+| [Q.931](https://www.itu.int/rec/T-REC-Q.931) | ISDN call control | V.120 |
+| [T.35](https://www.itu.int/rec/T-REC-T.35) | Country codes and manufacturer codes | V.8 |
+| [T.66](https://www.itu.int/rec/T-REC-T.66), [T.101](https://www.itu.int/rec/T-REC-T.101) | Codes for the V.8 call functions: Videotex and others | V.8, V.8 bis |
+| [T.90](https://www.itu.int/rec/T-REC-T.90) | ISDN terminals for telematic services | X.75 |
+| [X.30](https://www.itu.int/rec/T-REC-X.30) | ISDN support of X.21 terminals | V.110 |
+| [X.25](https://www.itu.int/rec/T-REC-X.25) | Packet mode DTEs | X.75 |
+| [X.691](https://www.itu.int/rec/T-REC-X.691) | The packed encoding rules (PER) of ASN.1 | H.245, V.75 |

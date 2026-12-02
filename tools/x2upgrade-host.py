@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 D-Modem Authors
-"""The caller's screen of the x2 upgrade host (docs/x2-upgrade.md).
+"""The caller's screen of the x2 upgrade host (docs/proprietary/x2-upgrade.md).
 
 Run this program on the modem's DTE, for example as an exec profile of
 app_dmodem or dmodem-ari. Its standard input and output are the call.

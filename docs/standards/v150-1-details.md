@@ -4,7 +4,7 @@ This page gives the technical details for [V.150.1](v150-1.md). The
 clause numbers are the clause numbers of V.150.1 (01/2003). This page
 is our own description, not a copy of the Recommendation. The details
 of the D-Modem implementation are on
-[modem relay: technical details](../v150-details.md).
+[modem relay: technical details](../specs/v150-details.md).
 
 ## Bit order (15.1.2)
 

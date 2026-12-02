@@ -47,5 +47,5 @@ D-Modem supports MNP 2.
 - The `Link.MnpOctets` and `Link.MnpBitErrors` tests examine the data
   phase in framing mode 2.
 
-Refer to [the technical details of the link layer](../link-details.md#mnp)
+Refer to [the technical details of the link layer](../../link-details.md#mnp)
 for the timers and the retransmission rules.

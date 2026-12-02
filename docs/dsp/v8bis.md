@@ -18,7 +18,7 @@ continues with V.8 and the usual modulations. These settings change the
 mode:
 
 - With `AT+DSVD=1` at the two ends, it selects V.70
-  ([voice and data together](../v70.md)).
+  ([voice and data together](../specs/v70.md)).
 - With `AT+ASVD=1` at the two ends, it selects V.61 ([ASVD](v61.md)).
   Then the start-up of V.61 replaces V.8.
 

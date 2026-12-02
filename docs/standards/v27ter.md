@@ -34,12 +34,15 @@ carry [V.29](https://www.itu.int/rec/T-REC-V.29) or V.17.
 
 ## Related standards
 
-- V.27: the 4800 bit/s modem for leased lines. V.27 ter uses its 8-phase
-  line code and its scrambler.
-- V.26: the 2400 bit/s modem. V.27 ter at 2400 bit/s uses alternative A
-  of V.26.
-- [V.23](v23.md): the backward channel.
-- T.30 and T.4: the fax procedure and the page coding.
+- V.27 ([ITU-T](https://www.itu.int/rec/T-REC-V.27)): the 4800 bit/s modem
+  for leased lines. V.27 ter uses its 8-phase line code and its scrambler.
+- V.26 ([ITU-T](https://www.itu.int/rec/T-REC-V.26)): the 2400 bit/s
+  modem. V.27 ter at 2400 bit/s uses alternative A of V.26.
+- [V.23](v23.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.23)): the
+  backward channel.
+- [T.30](t30.md) ([ITU-T](https://www.itu.int/rec/T-REC-T.30)) and
+  [T.4](t4.md) ([ITU-T](https://www.itu.int/rec/T-REC-T.4)): the fax
+  procedure and the page coding.
 
 ## V.27 ter in D-Modem
 

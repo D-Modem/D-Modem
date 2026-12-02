@@ -58,11 +58,17 @@ answer tone after about 3 seconds.
 
 ## Related standards
 
-- [V.8](v8.md): the start-up after V.8 bis.
-- [V.21](v21.md): the modulation of the messages.
-- [V.25](v25.md): the answer tone.
-- V.251: the AT commands that control V.8 bis (`+A8E` and others).
-- V.61 and V.70: simultaneous voice and data. They start with V.8 bis.
+- [V.8](v8.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.8)): the start-up
+  after V.8 bis.
+- [V.21](v21.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.21)): the
+  modulation of the messages.
+- [V.25](v25.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.25)): the answer
+  tone.
+- [V.251](v251.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.251)): the AT
+  commands that control V.8 bis (`+A8E` and others).
+- [V.61](v61.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.61)) and
+  [V.70](v70.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.70)):
+  simultaneous voice and data. They start with V.8 bis.
 
 ## V.8 bis in D-Modem
 

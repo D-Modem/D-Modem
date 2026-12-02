@@ -19,7 +19,7 @@ ITU-T V.61 (08/96) and V.8 bis (11/2000).
 
 With `+ASVD=1`, the SVD mode of the CL has V.61, V.42 and V.14 (8.3.2/V.8
 bis). The MS of the caller selects DSVD when the two ends have the items
-that V.70 must have (refer to [v70-details.md](../v70-details.md)). If
+that V.70 must have (refer to [v70-details.md](../specs/v70-details.md)). If
 not, it selects ASVD when the two ends have V.61. The MS then has these
 items:
 

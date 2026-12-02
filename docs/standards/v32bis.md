@@ -31,13 +31,18 @@ uses it after V.8, when the far modem does not have V.34. [V.17](v17.md) (fax) a
 
 ## Related standards
 
-- [V.32](v32.md): the base of V.32 bis. A V.32 bis modem operates with a
-  V.32 modem at the rates of V.32.
-- [V.25](v25.md): the answer tone before the start-up.
-- [V.22 bis](v22bis.md): Annex A gives an automode start-up that finds
-  V.22 bis and V.22 modems.
-- [V.17](v17.md) and [V.33](v33.md): the same trellis code and points.
-- V.54: the test loops.
+- [V.32](v32.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.32)): the base
+  of V.32 bis. A V.32 bis modem operates with a V.32 modem at the rates of
+  V.32.
+- [V.25](v25.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.25)): the answer
+  tone before the start-up.
+- [V.22 bis](v22bis.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.22bis)):
+  Annex A gives an automode start-up that finds V.22 bis and V.22 modems.
+- [V.17](v17.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.17)) and
+  [V.33](v33.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.33)): the same
+  trellis code and points.
+- [V.54](v54.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.54)): the test
+  loops.
 
 ## V.32 bis in D-Modem
 

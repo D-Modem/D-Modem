@@ -62,14 +62,14 @@ For a description of each standard in our own words, refer to
 | [V.92](https://www.itu.int/rec/T-REC-V.92) | Quick connect, modem-on-hold, PCM upstream | `dsp/v92.cpp`, `dsp/dp_v34.cpp` | [V.92.pdf](V.92.pdf) |
 | [V.110](https://www.itu.int/rec/T-REC-V.110) | Rate adaption on an ISDN B-channel | `dsp/v110.cpp`, `dsp/dp_clear.cpp` | [V.110.pdf](V.110.pdf) |
 | [V.120](https://www.itu.int/rec/T-REC-V.120) | HDLC rate adaption on an ISDN B-channel | `link/lapb.cpp`, `core/modem.cpp` (`+B2`) | [V.120.pdf](V.120.pdf) |
-| [V.150.1](https://www.itu.int/rec/T-REC-V.150.1) | Modem-over-IP: modem relay (SSE, SPRT, the MoIP messages, SDP) | `dsp/dp_relay.cpp`, `frontend/dmodemd/v150.cpp`, `frontend/dmodemd/sip.cpp` ([v150-details.md](../v150-details.md)) | [V.150.1.pdf](V.150.1.pdf) |
+| [V.150.1](https://www.itu.int/rec/T-REC-V.150.1) | Modem-over-IP: modem relay (SSE, SPRT, the MoIP messages, SDP) | `dsp/dp_relay.cpp`, `frontend/dmodemd/v150.cpp`, `frontend/dmodemd/sip.cpp` ([v150-details.md](v150-details.md)) | [V.150.1.pdf](V.150.1.pdf) |
 | [V.152](https://www.itu.int/rec/T-REC-V.152) | Voice band data over IP (`a=gpmd`) | `frontend/dmodemd/sip.cpp` | [V.152.pdf](V.152.pdf) |
 | [V.250](https://www.itu.int/rec/T-REC-V.250) | AT commands | `core/at.cpp` | [V.250.pdf](V.250.pdf) |
 | [V.61](https://www.itu.int/rec/T-REC-V.61) | Analogue simultaneous voice and data (ASVD): 4800 bit/s with speech, 14400 without | `dsp/dp_v61.cpp`, `dsp/v61_audio.cpp` ([v61-details.md](../dsp/v61-details.md)) | [V.61.pdf](V.61.pdf) |
-| [V.70](https://www.itu.int/rec/T-REC-V.70) | Digital simultaneous voice and data (DSVD) | `dsp/dp_v8bis.cpp`, `link/v76.cpp` ([v70-details.md](../v70-details.md)) | [V.70.pdf](V.70.pdf) |
+| [V.70](https://www.itu.int/rec/T-REC-V.70) | Digital simultaneous voice and data (DSVD) | `dsp/dp_v8bis.cpp`, `link/v76.cpp` ([v70-details.md](v70-details.md)) | [V.70.pdf](V.70.pdf) |
 | [V.75](https://www.itu.int/rec/T-REC-V.75) | DSVD's control: H.245's messages in V.76's frames | `link/v76.cpp`, `link/h245.cpp` | [V.75.pdf](V.75.pdf) |
 | [V.76](https://www.itu.int/rec/T-REC-V.76) | A multiplexer on V.42 LAPM's procedures | `link/v76.cpp`, `link/lapm.cpp` | [V.76.pdf](V.76.pdf) |
-| [G.729](https://www.itu.int/rec/T-REC-G.729) | CS-ACELP speech coding at 8 kbit/s; Annex A, its reduced complexity coder (DSVD's voice); Annex B, silence compression and comfort noise | `link/g729a_*.cpp`, `link/g729b.cpp` ([v70-details.md](../v70-details.md#g729-annex-a)) | [G.729.pdf](G.729.pdf) |
+| [G.729](https://www.itu.int/rec/T-REC-G.729) | CS-ACELP speech coding at 8 kbit/s; Annex A, its reduced complexity coder (DSVD's voice); Annex B, silence compression and comfort noise | `link/g729a_*.cpp`, `link/g729b.cpp` ([v70-details.md](v70-details.md#g729-annex-a)) | [G.729.pdf](G.729.pdf) |
 | [H.245](https://www.itu.int/rec/T-REC-H.245) | Multimedia control messages (OpenLogicalChannel and others, in aligned PER) | `link/h245.cpp` | [H.245.pdf](H.245.pdf) |
 | [V.251](https://www.itu.int/rec/T-REC-V.251) | AT commands for V.8 and V.8 bis (`+A8E`) | `core/at.cpp`, `core/modem.cpp` | [V.251.pdf](V.251.pdf) |
 | [V.253](https://www.itu.int/rec/T-REC-V.253) | Voice AT commands | `dsp/dsp_glue.cpp` (voice) | [V.253.pdf](V.253.pdf) |
@@ -100,7 +100,8 @@ continues with the next Recommendation.
 The Unimodem Diagnostics Command Reference Specification of Microsoft,
 version 1.0 (2 July 1998), is in this folder as [umud10.rtf](umud10.rtf) and as
 [umud10.pdf](umud10.pdf) (the same text, in PDF format). `AT#UD`
-(`core/modem.cpp`, `unimodem_diag()`) obeys it. Microsoft grants the
+(`core/modem.cpp`, `unimodem_diag()`) obeys it. [UMUD 1.0](../proprietary/umud.md) describes it in
+Simplified Technical English. Microsoft grants the
 right to reproduce and distribute it to make hardware that complies
 with it.
 

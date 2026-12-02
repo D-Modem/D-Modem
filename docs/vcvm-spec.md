@@ -90,7 +90,7 @@ tools. They used these codec implementations:
 
 Appendix I of the proposal gives the AMR and AMR-WB measurements.
 Appendix II gives the EVS measurements. The scripts that do the
-measurements are in [cellular/measure/](cellular/measure/).
+measurements are in [cellular/measure/](cellular/measure).
 
 ## How to build the PDF
 

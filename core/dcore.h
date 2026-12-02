@@ -1188,7 +1188,7 @@ private:
 	bool fax2_class() const {
 		return fax_class_ == 2 || fax_class_ == 20 || fax_class_ == 6;
 	}
-	/* ZyXEL's fax mode (class 6, docs/zyxel-fax.md): #B (0, 1: the
+	/* ZyXEL's fax mode (class 6, docs/proprietary/zyxel-fax.md): #B (0, 1: the
 	   DTE's DC2 for each page), #V, #T, #R, #L, #C and #P (the local
 	   identity) */
 	struct ZFax {

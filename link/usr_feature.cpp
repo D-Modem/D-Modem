@@ -3,7 +3,7 @@
  * Copyright (C) 2026 D-Modem Authors
  *
  *    usr_feature.cpp - the USRobotics remote feature upgrade, the host's
- *                      side (usr_feature.h, docs/x2-upgrade.md)
+ *                      side (usr_feature.h, docs/proprietary/x2-upgrade.md)
  *
  *    The steps: a second after LAPM is up, ask for the serial number,
  *    then for the records; with features to change, send a set or a

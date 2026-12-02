@@ -174,7 +174,7 @@ void dmodem_set_voice(struct dmodem *d, const struct dmodem_voice *v);
    follows), the data going on; nothing on another call (ASVD's voice
    has no closing of its own) */
 void dmodem_voice_close(struct dmodem *d);
-/* the USRobotics remote feature upgrade (docs/x2-upgrade.md) now, in a
+/* the USRobotics remote feature upgrade (docs/proprietary/x2-upgrade.md) now, in a
    call that is on with V.42 (LAPM): mode 1 reads the remote Courier's
    serial number and feature records, 2 also enables the features in
    enable and disables those in disable (sums of Terbo 4, V.FC 8,

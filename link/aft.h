@@ -27,7 +27,7 @@
  *
  *    The 7-bit mode (AFT P2 bit 2: a parity bit from the table at A032h
  *    in bit 7 of each character) is not done: the firmware analysis does
- *    not show how 8-bit data goes through it (docs/hayes-details.md).
+ *    not show how 8-bit data goes through it (docs/proprietary/hayes-details.md).
  *
  */
 

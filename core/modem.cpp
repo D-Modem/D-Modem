@@ -1058,7 +1058,7 @@ void Modem::setup_config()
 	   in its XID (512 bits, not 1024) */
 	if (sregs_[SREG_ETC])
 		c.tx_info = c.rx_info = 64;
-	/* V.42bis with LAPM (XID) or with MNP (its LR: docs/mnp/mnp5.md) */
+	/* V.42bis with LAPM (XID) or with MNP (its LR: docs/proprietary/mnp/mnp5.md) */
 	c.comp = (c.ec || c.mnp) && (comp & 2) ? 3 : 0;
 	c.mnp5 = c.mnp && (comp & 1);
 	c.dict_size = dlink::V42BIS_MAX_CODEWORDS;
