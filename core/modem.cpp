@@ -2434,12 +2434,18 @@ void Modem::text_head()
    rules of the guard time have it: all of it S2 and the S2s at most
    three, the first a guard time after the input before, the others
    within one; the third arms the escape a guard time later.  The S2s
-   so far */
+   so far.  S2 above 127 turns the escape off, as on Hayes modems (the
+   test is on S2 itself, thus the same with an EBCDIC DTE) */
 s16 Modem::check_escape(const char *buf, s32 n)
 {
 	u32 now = static_cast<u32>(host_.now_ms());
 	s32 since = static_cast<s32>(now - last_esc_check_);
 	bool escape = escape_count_ + n <= 3;
+	if (sregs_[SREG_ESCAPE_CHAR] > 127) {
+		last_esc_check_ = now;
+		escape_count_ = 0;
+		return 0;
+	}
 	/* (an EBCDIC DTE sends S2 in EBCDIC: '+' is 0x4E) */
 	char esc = static_cast<char>(sregs_[SREG_ESCAPE_CHAR]);
 	if (ebcdic())
@@ -4344,7 +4350,8 @@ void Modem::events(u16 ev)
 		}
 	}
 	if (ev & EV_ESCAPE) {
-		if (state_ == ONLINE && escape_count_ == 3) {
+		if (state_ == ONLINE && escape_count_ == 3 &&
+		    sregs_[SREG_ESCAPE_CHAR] <= 127) {
 			set_state(COMMAND_ONLINE);
 			/* the data not sent yet (the +++ too, which the
 			   line gets as data) waits for the return online;
