@@ -92,6 +92,8 @@ measurements, and test lists.
 - [Asterisk: app_dmodem](asterisk.md): a modem module for Asterisk
 - [dmodem-ari](ari.md): the same, as a separate program together with Asterisk
 - [FreePBX](freepbx.md): configure D-Modem from the web interface of FreePBX
+- [FreePBX test lines](freepbx-testlines.md): milliwatt, quiet line, echo,
+  loop-around and other test lines in the dialplan
 - [FreeSWITCH: mod_dmodem](freeswitch.md): a modem module for
   FreeSWITCH
 

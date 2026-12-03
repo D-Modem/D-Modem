@@ -28,6 +28,18 @@ set(DMODEM_FREEPBX_MODULES_DIR /var/www/html/admin/modules CACHE PATH
 install(DIRECTORY dmodem DESTINATION ${DMODEM_FREEPBX_MODULES_DIR}
 	COMPONENT freepbx EXCLUDE_FROM_ALL)
 
+# the freepbx-testlines component: the test lines dialplan
+# (testlines/dmodem-testlines.conf) in the Asterisk configuration
+# directory.  extensions_custom.conf must include it (refer to
+# docs/freepbx-testlines.md):
+#   sudo cmake --install build --component freepbx-testlines
+set(DMODEM_FREEPBX_ASTERISK_DIR /etc/asterisk CACHE PATH
+	"Asterisk configuration (cmake --install --component freepbx-testlines)")
+install(FILES testlines/dmodem-testlines.conf
+	DESTINATION ${DMODEM_FREEPBX_ASTERISK_DIR}
+	PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
+	COMPONENT freepbx-testlines EXCLUDE_FROM_ALL)
+
 if(DMODEM_TESTS)
 	find_program(DMODEM_PHP php)
 	if(DMODEM_PHP)
