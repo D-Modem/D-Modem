@@ -1835,6 +1835,9 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		$c[Dialplan::FAXOUT_CONTEXT] = Dialplan::faxOut($s, $this->fwconsole());
 		$c[Dialplan::SENT_CONTEXT] = ['s' => Dialplan::sentHandler(
 			$this->fwconsole())];
+		/* the diagnostic profiles' contexts: only when there is one */
+		if (Dialplan::hasDiag($this->getProfiles()))
+			$c += Dialplan::diagContexts();
 		return $c;
 	}
 
@@ -2185,7 +2188,8 @@ class Dmodem extends \FreePBX_Helpers implements \BMO
 		foreach ($this->dialplan() as $name => $context)
 			foreach ($context as $exten => $steps)
 				foreach ($steps as $st)
-					$ext->add($name, $exten, '',
+					$ext->add($name, $exten,
+						  isset($st[2]) ? $st[2] : '',
 						  new \ext_dmodem_app($st[0], $st[1]));
 		/* the feature code, from the extensions (from-internal) */
 		$fc = self::faxFeatureCode();

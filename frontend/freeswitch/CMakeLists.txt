@@ -62,6 +62,24 @@ target_link_options(mod_dmodem PRIVATE -Wl,--exclude-libs,ALL)
 
 install(TARGETS mod_dmodem LIBRARY DESTINATION ${FREESWITCH_MODULES_DIR}
 	COMPONENT freeswitch)
+
+# mod_dmodem_diag.so: the application dmodem_diag, with the live statistics
+# and the control commands of the debug line (docs/debug-line.md).  It
+# loads beside mod_dmodem.so.  It is not in "all":
+#   cmake --build build --target mod_dmodem_diag
+#   sudo cmake --install build --component mod_dmodem_diag
+add_library(mod_dmodem_diag MODULE EXCLUDE_FROM_ALL mod_dmodem.c
+	${DMODEM_PBX_DIR}/dmodem_bridge.c)
+set_target_properties(mod_dmodem_diag PROPERTIES PREFIX "")
+target_include_directories(mod_dmodem_diag PRIVATE ${FREESWITCH_INCLUDE_DIRS}
+	${DMODEM_PBX_DIR})
+target_compile_definitions(mod_dmodem_diag PRIVATE _GNU_SOURCE)
+target_compile_options(mod_dmodem_diag PRIVATE -Wall -g -O2 -pthread
+	${FREESWITCH_CFLAGS_OTHER})
+target_link_libraries(mod_dmodem_diag PRIVATE dmodem_diag)
+target_link_options(mod_dmodem_diag PRIVATE -Wl,--exclude-libs,ALL)
+install(TARGETS mod_dmodem_diag LIBRARY DESTINATION ${FREESWITCH_MODULES_DIR}
+	COMPONENT mod_dmodem_diag EXCLUDE_FROM_ALL OPTIONAL)
 install(FILES dmodem.conf.xml
 	DESTINATION ${FREESWITCH_CONF_DIR}/autoload_configs
 	COMPONENT freeswitch)

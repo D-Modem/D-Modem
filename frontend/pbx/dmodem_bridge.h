@@ -309,6 +309,20 @@ void dmbridge_dsvd_mic(struct dmbridge_call *c, const int16_t *pcm, int n);
 /* the extension's leg has gone: a DSVD voice channel closed (the data
    going on); an ASVD one stays, silent */
 void dmbridge_dsvd_close(struct dmbridge_call *c);
+#ifdef DMODEM_DIAG
+/* The statistics of the call now, or of the call that ended, as one
+   line of NAME=value items with a space between them (refer to
+   docs/debug-line.md).  "" if there is no modem.  A program gets this
+   line from the STATS command on its control channel.  The modules set
+   it as DMODEMSTATS when the call ends, with final set: the line then
+   has state=ended and the status of the call (status=NOCARRIER...). */
+void dmbridge_stats_text(struct dmbridge_call *c, int final, char *buf,
+			 size_t len);
+/* The debug line's AT commands for this call (DMODEMDIAGINIT, for
+   example "+MS=V32B"): added to the profile's init.  Only the
+   characters of AT commands are kept.  NULL or "": no change. */
+void dmbridge_diag_init(struct dmbridge_profile *p, const char *extra);
+#endif
 /* the end on the line: the modem hangs up if it is connected */
 void dmbridge_call_hangup(struct dmbridge_call *c);
 /* the modem, the server or the program (SIGHUP, SIGKILL after 5 s) and

@@ -168,7 +168,8 @@ For each call that comes into the app, `dmodem-ari` does these steps:
    environment of the program or the header of the server:
    `DMODEM_CHANNEL`, `DMODEM_PROFILE`, `DMODEM_RATE`,
    `DMODEM_MODULATION`, `DMODEM_PROTOCOL`, `DMODEM_COMPRESSION`,
-   `DMODEM_CALLERID`, `DMODEM_DIALED` and `DMODEM_CONNECTED`. A program also gets
+   `DMODEM_CALLERID`, `DMODEM_CALLERNAME`, `DMODEM_DIALED`,
+   `DMODEM_CONNECTED` and `DMODEM_CODEC`. A program also gets
    `DMODEM_CONTROL`, its control channel to the modem, as in
    [app_dmodem](asterisk-details.md#what-the-server-or-program-sees).
 6. **End.** At the end, it deletes the external media channel and

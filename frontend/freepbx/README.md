@@ -2,7 +2,8 @@
 
 This folder contains the FreePBX module (`dmodem/`) and the test lines
 (`testlines/`, refer to
-[docs/freepbx-testlines.md](../../docs/freepbx-testlines.md)). The module
+[docs/freepbx-testlines.md](../../docs/freepbx-testlines.md)), and the
+debug line (refer to [docs/debug-line.md](../../docs/debug-line.md)). The module
 has these parts:
 
 - The profiles of D-Modem as destinations in FreePBX.

@@ -122,7 +122,13 @@
 	</application>
  ***/
 
+#ifdef DMODEM_DIAG
+/* the diagnostic module (app_dmodem_diag.so, docs/debug-line.md): its
+   own name, so that it loads beside app_dmodem.so */
+static const char app[] = "DModemDiag";
+#else
 static const char app[] = "DModem";
+#endif
 static const char config_file[] = "dmodem.conf";
 
 static const char synopsis[] =
@@ -1609,6 +1615,13 @@ static int dmodem_exec(struct ast_channel *chan, const char *data)
 	}
 
 	ast_copy_string(name, ast_channel_name(chan), sizeof(name));
+#ifdef DMODEM_DIAG
+	/* the debug line's modulation for this call (docs/debug-line.md) */
+	ast_channel_lock(chan);
+	dmbridge_diag_init(&p, pbx_builtin_getvar_helper(chan,
+							 "DMODEMDIAGINIT"));
+	ast_channel_unlock(chan);
+#endif
 	if (dmbridge_call_start(&c, &host, name, &p, name, law, orig))
 		goto out;
 	ast_verb(3, "%s: DModem %s (profile %s, %s)\n", name,
@@ -1718,7 +1731,7 @@ static int dmodem_exec(struct ast_channel *chan, const char *data)
 			continue;
 		}
 		if (ev == DMBRIDGE_CONNECTED) {
-			char connected[24], peer[128];
+			char connected[24], peer[128], codec[32];
 			const char *env[] = {
 				"DMODEM_CHANNEL", name,
 				"DMODEM_PROFILE", args.profile,
@@ -1734,11 +1747,19 @@ static int dmodem_exec(struct ast_channel *chan, const char *data)
 				     ast_channel_exten(chan)),
 				"DMODEM_CONNECTED", connected,
 				"DMODEM_PEER", peer,
+				"DMODEM_CODEC", codec,
+				"DMODEM_CALLERNAME",
+				S_COR(ast_channel_caller(chan)->id.name.valid,
+				      ast_channel_caller(chan)->id.name.str, ""),
 				NULL
 			};
 			snprintf(connected, sizeof(connected), "%lld",
 				 (long long)time(NULL));
 			peer_address(chan, peer, sizeof(peer));
+			snprintf(codec, sizeof(codec), "%s",
+				 ast_channel_rawreadformat(chan) ?
+				 ast_format_get_name(
+					 ast_channel_rawreadformat(chan)) : "");
 			pbx_builtin_setvar_helper(chan, "DMODEMRATE", c.rate);
 			pbx_builtin_setvar_helper(chan, "DMODEMMODULATION",
 						  c.modulation);
@@ -1774,6 +1795,16 @@ static int dmodem_exec(struct ast_channel *chan, const char *data)
 	dmbridge_call_hangup(&c);
 	status = c.status;
 	ast_verb(3, "%s: DModem done: %s\n", name, status);
+#ifdef DMODEM_DIAG
+	{
+		/* the call's statistics, also for a call that did not
+		   connect (docs/debug-line.md) */
+		char stats[1024];
+		dmbridge_stats_text(&c, 1, stats, sizeof(stats));
+		pbx_builtin_setvar_helper(chan, "DMODEMSTATS", stats);
+		ast_verb(4, "%s: DModem stats: %s\n", name, stats);
+	}
+#endif
 
 out:
 	dmbridge_call_end(&c);
@@ -2790,6 +2821,9 @@ static void load_general(void)
 static int unload_module(void)
 {
 	int r = ast_unregister_application(app);
+#ifdef DMODEM_DIAG
+	return r;
+#endif
 	r |= ast_unregister_application(app_send);
 	r |= ast_unregister_application(app_recv);
 	r |= ast_unregister_application(app_detect);
@@ -2811,6 +2845,23 @@ static int load_module(void)
 	load_general();
 	/* built out of the tree, the XML documentation is not in Asterisk's:
 	   the text here for "core show application DModem" */
+#ifdef DMODEM_DIAG
+	/* the diagnostic module has DModemDiag() alone: the fax
+	   applications, the function, the CLI commands and the AMI
+	   actions stay app_dmodem.so's */
+	(void)send_exec;
+	(void)recv_exec;
+	(void)detect_exec;
+	(void)gateway_exec;
+	(void)ami_fax_sessions;
+	(void)ami_fax_session;
+	(void)ami_fax_stats;
+	if (ast_register_application(app, dmodem_exec, synopsis, descrip)) {
+		unload_module();
+		return AST_MODULE_LOAD_DECLINE;
+	}
+	return AST_MODULE_LOAD_SUCCESS;
+#endif
 	if (ast_register_application(app, dmodem_exec, synopsis, descrip) ||
 	    ast_register_application(app_send, send_exec, send_synopsis,
 				     send_descrip) ||
@@ -2841,7 +2892,12 @@ static int reload_module(void)
 	return 0;
 }
 
-AST_MODULE_INFO(ASTERISK_GPL_KEY, AST_MODFLAG_DEFAULT, "Software data modem and fax (BBS, PPP, G3 fax)",
+AST_MODULE_INFO(ASTERISK_GPL_KEY, AST_MODFLAG_DEFAULT,
+#ifdef DMODEM_DIAG
+	"Software data modem, diagnostic build (DModemDiag)",
+#else
+	"Software data modem and fax (BBS, PPP, G3 fax)",
+#endif
 	.support_level = AST_MODULE_SUPPORT_EXTENDED,
 	.load = load_module,
 	.unload = unload_module,

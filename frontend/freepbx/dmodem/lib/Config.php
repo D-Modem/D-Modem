@@ -133,6 +133,9 @@ class Config
 			'ari_user' => 'dmodem',
 			'ari_password' => '',
 			'ari_app' => 'dmodem',
+			/* the Stasis app of dmodem-ari-diag, for the
+			   diagnostic profiles */
+			'diag_ari_app' => 'dmodem-diag',
 			'ari_t38' => false,
 			'sip_endpoint' => 'dmodem',
 			'sip_bind' => '127.0.0.1:5090',
@@ -167,6 +170,9 @@ class Config
 			'voice' => '',
 			'voice_listen' => 3,
 			'voice_dsvd' => 'no',
+			/* the call runs on the diagnostic engine
+			   (docs/debug-line.md) */
+			'diag' => false,
 		];
 	}
 
@@ -401,6 +407,10 @@ class Config
 				$e['ari_password'] = _('One line, 128 characters at most');
 			if (!preg_match('/^[A-Za-z0-9._-]{1,64}$/', $s['ari_app']))
 				$e['ari_app'] = _('Letters, digits, ., - and _');
+			if (!preg_match('/^[A-Za-z0-9._-]{1,64}$/', $s['diag_ari_app']))
+				$e['diag_ari_app'] = _('Letters, digits, ., - and _');
+			elseif ($s['diag_ari_app'] === $s['ari_app'])
+				$e['diag_ari_app'] = _('A different app from the Stasis app');
 			if ($s['ari_t38']) {
 				if (!preg_match('/^[A-Za-z0-9._-]{1,64}$/',
 						$s['sip_endpoint']))

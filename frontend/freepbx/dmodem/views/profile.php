@@ -115,6 +115,8 @@ $check = function ($id, $on) {
 		     'open' => _('To the voice extension, opened at once'),
 	     ]),
 	     _('A modem with simultaneous voice and data (V.70 DSVD, V.61 ASVD) calling: its voice channel goes to the voice extension while the data goes on; the channel closes when the extension hangs up.'));
+	$row('diag', _('Diagnostics'), $check('diag', $p['diag']),
+	     _('The call runs on the diagnostic engine: DModemDiag() of app_dmodem_diag.so, or dmodem-ari-diag (the Diagnostic Stasis app of the settings). Its statistics go to DMODEMSTATS and are saved for the spoken report. With the command dmodem-diag, this makes a debug line (docs/debug-line.md). Not built by default: build the target app_dmodem_diag or dmodem-ari-diag.'));
 	?>
 </form>
 <?php if ($editing): ?>

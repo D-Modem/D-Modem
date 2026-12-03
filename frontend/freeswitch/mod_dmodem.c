@@ -24,10 +24,21 @@
 
 #include "dmodem_bridge.h"
 
+#ifdef DMODEM_DIAG
+/* the diagnostic module (mod_dmodem_diag.so, docs/debug-line.md): its
+   own module name and functions, so that it loads beside mod_dmodem.so */
+#define mod_dmodem_load mod_dmodem_diag_load
+#define mod_dmodem_shutdown mod_dmodem_diag_shutdown
+SWITCH_MODULE_LOAD_FUNCTION(mod_dmodem_load);
+SWITCH_MODULE_SHUTDOWN_FUNCTION(mod_dmodem_shutdown);
+SWITCH_MODULE_DEFINITION(mod_dmodem_diag, mod_dmodem_diag_load,
+			 mod_dmodem_diag_shutdown, NULL);
+#else
 SWITCH_MODULE_LOAD_FUNCTION(mod_dmodem_load);
 SWITCH_MODULE_SHUTDOWN_FUNCTION(mod_dmodem_shutdown);
 SWITCH_MODULE_DEFINITION(mod_dmodem, mod_dmodem_load, mod_dmodem_shutdown,
 			 NULL);
+#endif
 
 static const char config_file[] = "dmodem.conf";
 
@@ -1580,6 +1591,11 @@ SWITCH_STANDARD_APP(dmodem_function)
 
 	switch_copy_string(name, switch_channel_get_name(channel),
 			   sizeof(name));
+#ifdef DMODEM_DIAG
+	/* the debug line's modulation for this call (docs/debug-line.md) */
+	dmbridge_diag_init(&p.b, switch_channel_get_variable(channel,
+							      "dmodem_diag_init"));
+#endif
 	if (dmbridge_call_start(&c, &host, session, &p.b, name, law, orig))
 		goto out;
 	switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_INFO,
@@ -1656,6 +1672,10 @@ SWITCH_STANDARD_APP(dmodem_function)
 			   places a caller with no caller ID by it */
 			const char *peer = switch_channel_get_variable(channel,
 							"sip_network_ip");
+			const char *codec = switch_channel_get_variable(channel,
+							"read_codec");
+			const char *cname = switch_channel_get_variable(channel,
+							"caller_id_name");
 			char connected[24];
 			const char *env[] = {
 				"DMODEM_CHANNEL", name,
@@ -1669,6 +1689,8 @@ SWITCH_STANDARD_APP(dmodem_function)
 				"DMODEM_DIALED", dialed ? dialed : "",
 				"DMODEM_CONNECTED", connected,
 				"DMODEM_PEER", peer ? peer : "",
+				"DMODEM_CODEC", codec ? codec : "",
+				"DMODEM_CALLERNAME", cname ? cname : "",
 				NULL
 			};
 			snprintf(connected, sizeof(connected), "%lld",
@@ -1719,6 +1741,15 @@ SWITCH_STANDARD_APP(dmodem_function)
 						  CF_APP_T38_POSSIBLE);
 	switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_INFO,
 			  "dmodem done: %s\n", status);
+#ifdef DMODEM_DIAG
+	{
+		/* the call's statistics, also for a call that did not
+		   connect (docs/debug-line.md) */
+		char stats[1024];
+		dmbridge_stats_text(&c, 1, stats, sizeof(stats));
+		switch_channel_set_variable(channel, "dmodem_stats", stats);
+	}
+#endif
 
 out:
 	dmbridge_call_end(&c);
@@ -2828,6 +2859,31 @@ SWITCH_MODULE_LOAD_FUNCTION(mod_dmodem_load)
 								      modname);
 	memset(&faxg, 0, sizeof(faxg));
 	switch_mutex_init(&faxg.mutex, SWITCH_MUTEX_NESTED, pool);
+#ifdef DMODEM_DIAG
+	/* the diagnostic module has the application dmodem_diag alone: the
+	   fax applications, the API command and the event subclasses stay
+	   mod_dmodem.so's */
+	(void)api_interface;
+	(void)k;
+	(void)send_fax_function;
+	(void)receive_fax_function;
+	(void)detect_function;
+	(void)gateway_function;
+	(void)dmodem_api;
+	dmodem_set_log(log_line);
+	dmodem_init();
+	load_config();
+	SWITCH_ADD_APP(app_interface, "dmodem_diag",
+		       "dmodem with the live statistics of the debug line",
+		       "The application dmodem of the diagnostic build "
+		       "(docs/debug-line.md).\n"
+		       "A program of an exec profile also has the control commands\n"
+		       "STATS, RETRAIN, RENEG, RATE and NOISE.  Sets dmodem_stats at\n"
+		       "the end.  dmodem_diag_init: AT commands (without AT) added to\n"
+		       "the init of the profile for this call.\n",
+		       dmodem_function, DMODEM_SYNTAX, SAF_NONE);
+	return SWITCH_STATUS_SUCCESS;
+#endif
 	for (k = 0; event_subclasses[k]; k++)
 		if (switch_event_reserve_subclass(event_subclasses[k]) !=
 		    SWITCH_STATUS_SUCCESS)
@@ -2897,6 +2953,10 @@ SWITCH_MODULE_SHUTDOWN_FUNCTION(mod_dmodem_shutdown)
 {
 	size_t k;
 
+#ifdef DMODEM_DIAG
+	(void)k;
+	return SWITCH_STATUS_SUCCESS;
+#endif
 	switch_console_set_complete("del dmodem");
 	for (k = 0; event_subclasses[k]; k++)
 		switch_event_free_subclass(event_subclasses[k]);

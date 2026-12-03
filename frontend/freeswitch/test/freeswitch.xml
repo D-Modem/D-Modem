@@ -172,6 +172,13 @@
           <param name="command" value="exec python3 -I &quot;$DMODEM_TEST/bbs_sim.py&quot; --stdio"/>
           <param name="answer" value="$${bbs_answer}"/>
         </profile>
+        <!-- diag.sh: the debug line's probe on the pty and the control
+             channel (mod_dmodem_diag) -->
+        <profile name="diagexec">
+          <param name="mode" value="exec"/>
+          <param name="command" value="exec python3 -I &quot;$DMODEM_TEST/diag_probe.py&quot;"/>
+          <param name="timeout" value="20"/>
+        </profile>
       </profiles>
     </configuration>
   </section>
@@ -183,6 +190,15 @@
         <condition field="destination_number" expression="^answer-(\w+)$">
           <action application="dmodem" data="$1"/>
           <action application="log" data="INFO ANSWERER dmodem_status=${dmodem_status} dmodem_rate=${dmodem_rate}"/>
+          <action application="hangup"/>
+        </condition>
+      </extension>
+
+      <!-- diag.sh: the diagnostic module answers -->
+      <extension name="diag-answer">
+        <condition field="destination_number" expression="^diag-answer$">
+          <action application="dmodem_diag" data="diagexec"/>
+          <action application="log" data="INFO DIAGANSWER dmodem_status=${dmodem_status} dmodem_stats=${dmodem_stats}"/>
           <action application="hangup"/>
         </condition>
       </extension>

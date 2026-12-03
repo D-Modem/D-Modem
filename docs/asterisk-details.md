@@ -674,6 +674,8 @@ controlling terminal, in raw mode. Its environment has:
 | `DMODEM_DIALED` | the dialled number (the DNID, or if not, the extension) |
 | `DMODEM_CONNECTED` | the time when the modems connected, in Unix time |
 | `DMODEM_PEER` | the address from which the call came through SIP (the `remote_addr` of PJSIP, the `peerip` of chan_sip), or empty |
+| `DMODEM_CODEC` | the codec of the channel, for example `ulaw` |
+| `DMODEM_CALLERNAME` | the caller ID name, or empty |
 | `DMODEM_CONTROL` | `3`: the control channel of the program, on its file descriptor 3 (see below) |
 
 The program can send commands to the modem on its file descriptor 3, the
@@ -683,6 +685,10 @@ control channel. Send one command on each line. The module sends `OK` or
 | Command | Function |
 |---|---|
 | `X2UP=<mode>,<enable>,<disable>` | Start the USRobotics remote feature upgrade now, as `AT+X2UP` does at the start of a call ([the x2 upgrade host](proprietary/x2-upgrade.md)). The modem sends its `+X2UP:` line to the program on the pty. `ERROR` if the call has no V.42 (LAPM) link, or if an exchange is in progress. |
+
+The diagnostic module `app_dmodem_diag.so` (`DModemDiag()`) has more
+commands: `STATS`, `RETRAIN`, `RENEG`, `RATE` and `NOISE`. Refer to
+[the debug line](debug-line.md#the-control-commands).
 
 A server (`tcp` or `unix`) has no control channel.
 

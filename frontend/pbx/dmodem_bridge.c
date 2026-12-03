@@ -15,6 +15,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <netdb.h>
 #include <pthread.h>
 #include <signal.h>
@@ -1103,9 +1104,177 @@ static enum dmbridge_event end(struct dmbridge_call *c, const char *s)
 	return DMBRIDGE_END;
 }
 
+#ifdef DMODEM_DIAG
+/* Adds one NAME=value item to the line in buf (len octets).  It puts a
+   space before the item when the line is not empty.  It does nothing
+   when the item does not fit. */
+static void stats_item(char *buf, size_t len, const char *name,
+		       const char *fmt, ...)
+{
+	char value[128];
+	va_list ap;
+	size_t used = strlen(buf);
+	int n;
+
+	va_start(ap, fmt);
+	vsnprintf(value, sizeof(value), fmt, ap);
+	va_end(ap);
+	/* (a value has no spaces: the items are split on them) */
+	for (char *v = value; *v; v++)
+		if (*v == ' ')
+			*v = strcmp(name, "tried") ? '_' : ',';
+	n = snprintf(buf + used, len - used, "%s%s=%s", used ? " " : "",
+		     name, value);
+	if (n < 0 || (size_t)n >= len - used)
+		buf[used] = '\0';
+}
+
+/* Returns v, or 0 when v rounds to zero (less than half away from it),
+   so that the line has no "-0" or "-0.0". */
+static double unsigned_zero(float v, float half)
+{
+	return fabsf(v) < half ? 0.0 : (double)v;
+}
+
+/* Writes the statistics of the call (dmodem_stats()) into buf as
+   NAME=value items.  The items that the modem does not have are not
+   in the line. */
+void dmbridge_stats_text(struct dmbridge_call *c, int final, char *buf,
+			 size_t len)
+{
+	struct dmodem_stats s;
+	char cause[24];
+	size_t i;
+
+	if (!len)
+		return;
+	buf[0] = '\0';
+	if (!c->d)
+		return;
+	dmodem_stats(c->d, &s);
+	stats_item(buf, len, "state", "%s", final || s.ended ? "ended" :
+		   !s.call ? "idle" : s.connected ? "online" : "training");
+	if (final && c->status)
+		stats_item(buf, len, "status", "%s", c->status);
+	if (!s.call)
+		return;
+	stats_item(buf, len, "role", "%s", s.caller ? "caller" : "answerer");
+	stats_item(buf, len, "elapsed", "%.1f", s.elapsed_ms / 1000.0);
+	if (s.tried[0])
+		stats_item(buf, len, "tried", "%s", s.tried);
+	if (s.have & DMODEM_HAVE_TRAIN)
+		stats_item(buf, len, "trainpeak", "%.1f", s.train_peak);
+	/* (at the end of a call that the modem has not yet seen end:
+	   no carrier if it never connected, else the line dropped) */
+	if (!s.cause[0] && final)
+		snprintf(s.cause, sizeof(s.cause), "%s", !s.connected ?
+			 "No carrier" : !strcmp(c->status, "LOCAL") ?
+			 "Local hangup" : !strcmp(c->status, "REMOTE") ?
+			 "Remote hangup" : "Line dropped");
+	if (s.cause[0]) {
+		for (i = 0; s.cause[i] && i < sizeof(cause) - 1; i++)
+			cause[i] = (char)tolower((unsigned char)s.cause[i]);
+		cause[i] = '\0';
+		stats_item(buf, len, "cause", "%s", cause);
+	}
+	if (s.fax)
+		stats_item(buf, len, "fax", "1");
+	if (s.have & DMODEM_HAVE_NOISE) {
+		char rx[16], tx[16];
+		snprintf(rx, sizeof(rx), "%.0f", s.noise_rx);
+		snprintf(tx, sizeof(tx), "%.0f", s.noise_tx);
+		stats_item(buf, len, "noise", "%s/%s",
+			   s.noise_rx < -100 ? "off" : rx,
+			   s.noise_tx < -100 ? "off" : tx);
+	}
+	stats_item(buf, len, "v8", "%s", s.v8_cm && s.v8_jm ? "cm+jm" :
+		   s.v8_cm ? "cm" : s.v8_jm ? "jm" : "none");
+	if (!s.connected)
+		return;
+	if (!final && !s.ended)
+		stats_item(buf, len, "pending", "%u", c->st.tx_pending);
+	stats_item(buf, len, "modulation", "%s", s.modulation);
+	stats_item(buf, len, "protocol", "%s", s.protocol);
+	stats_item(buf, len, "compression", "%s", s.compression);
+	stats_item(buf, len, "online", "%.1f", s.online_ms / 1000.0);
+	stats_item(buf, len, "rate", "%u/%u", s.tx_rate, s.rx_rate);
+	stats_item(buf, len, "rate0", "%u/%u", s.tx_rate0, s.rx_rate0);
+	if (s.have & DMODEM_HAVE_LINE) {
+		stats_item(buf, len, "symrate", "%.0f/%.0f", s.sym_tx,
+			   s.sym_rx);
+		stats_item(buf, len, "carrier", "%.0f/%.0f", s.carrier_tx,
+			   s.carrier_rx);
+		stats_item(buf, len, "symbols", "%llu",
+			   (unsigned long long)s.symbols_rx);
+	}
+	if (s.have & DMODEM_HAVE_SNR)
+		stats_item(buf, len, "snr", "%.1f", s.snr);
+	if (s.have & DMODEM_HAVE_NMSE)
+		stats_item(buf, len, "nmse", "%.4f", s.nmse);
+	if (s.have & DMODEM_HAVE_LEVELS) {
+		stats_item(buf, len, "rxlevel", "%.1f", s.rx_level);
+		stats_item(buf, len, "txlevel", "%.1f", s.tx_level);
+	}
+	if (s.have & DMODEM_HAVE_RTD)
+		stats_item(buf, len, "rtd", "%d", (int)s.rtd_ms);
+	if (s.have & DMODEM_HAVE_ECHO) {
+		stats_item(buf, len, "nearecho", "%.1f", s.near_echo);
+		stats_item(buf, len, "farecho", "%.1f", s.far_echo);
+	}
+	if (s.have & DMODEM_HAVE_FREQ)
+		stats_item(buf, len, "freqoffset", "%.1f",
+			   unsigned_zero(s.freq_offset, 0.05f));
+	if (s.have & DMODEM_HAVE_TIMING)
+		stats_item(buf, len, "timingoffset", "%.0f",
+			   unsigned_zero(s.timing_offset, 0.5f));
+	if (s.have & DMODEM_HAVE_PCM)
+		stats_item(buf, len, "law", "%s", s.pcm_alaw ? "alaw" : "ulaw");
+	if (s.have & DMODEM_HAVE_DIL) {
+		stats_item(buf, len, "digitalloss", "%.1f", s.digital_loss);
+		stats_item(buf, len, "robbedbits", "%d", s.robbed_bits);
+	}
+	stats_item(buf, len, "retrains", "%u/%u", s.retrains_local,
+		   s.retrains_remote);
+	stats_item(buf, len, "renegs", "%u/%u", s.renegs_local,
+		   s.renegs_remote);
+	stats_item(buf, len, "carrierloss", "%u", s.carrier_losses);
+	stats_item(buf, len, "chars", "%u/%u", s.tx_chars, s.rx_chars);
+	if (s.tx_lost)
+		stats_item(buf, len, "txlost", "%u", s.tx_lost);
+	if (s.have & DMODEM_HAVE_LINK) {
+		stats_item(buf, len, "frames", "%u/%u", s.tx_frames,
+			   s.rx_frames);
+		stats_item(buf, len, "resent", "%u", s.tx_resent);
+		stats_item(buf, len, "rxerrors", "%u", s.rx_errors);
+		stats_item(buf, len, "timeouts", "%u", s.timeouts);
+		stats_item(buf, len, "naks", "%u", s.naks);
+		stats_item(buf, len, "rxlost", "%u", s.rx_lost);
+	}
+}
+#endif
+
+#ifdef DMODEM_DIAG
+/* Adds the debug line's commands to p->init.  It keeps letters, digits
+   and + = , & % * # . : only, so that a variable cannot add a command
+   line of its own. */
+void dmbridge_diag_init(struct dmbridge_profile *p, const char *extra)
+{
+	size_t n = strlen(p->init);
+
+	if (!extra || !*extra)
+		return;
+	for (; *extra && n < sizeof(p->init) - 1; extra++)
+		if (isalnum((unsigned char)*extra) || strchr("+=,&%*#.:", *extra))
+			p->init[n++] = *extra;
+	p->init[n] = '\0';
+}
+#endif
+
 /* one command line of the program's control channel, done: X2UP=<mode>,
    <enable>,<disable> (dmodem_x2up(), as AT+X2UP; the result comes
-   to the program as the modem's +X2UP: line); the answer OK or ERROR */
+   to the program as the modem's +X2UP: line); the answer OK or ERROR.
+   The diagnostic build also has STATS, RETRAIN, RENEG, RATE=<tx>,<rx>
+   and NOISE=<rx>,<tx> (docs/debug-line.md) */
 static void control_command(struct dmbridge_call *c, const char *line)
 {
 	int mode, enable = 16, disable = 0, n = 0, ok = 0;
@@ -1113,6 +1282,54 @@ static void control_command(struct dmbridge_call *c, const char *line)
 
 	if (!strncasecmp(line, "AT", 2))
 		line += 2;
+#ifdef DMODEM_DIAG
+	if (!strcasecmp(line, "STATS")) {
+		/* the answer is one line: STATS <items> */
+		char buf[1024];
+		size_t used;
+		strcpy(buf, "STATS ");
+		dmbridge_stats_text(c, 0, buf + 6, sizeof(buf) - 7);
+		used = strlen(buf);
+		buf[used++] = '\n';
+		if (write(c->ctl, buf, used) < 0)
+			log_line(c->h, c->call, DMBRIDGE_DEBUG,
+				 "control: write: %s", strerror(errno));
+		return;
+	}
+	if (!strncasecmp(line, "RETRAIN", 7) && !line[7]) {
+		ok = c->online && c->st.link == DMODEM_ONLINE &&
+			!dmodem_retrain(c->d, 0);
+		goto reply;
+	}
+	if (!strncasecmp(line, "RATE=", 5)) {
+		unsigned tx = 0, rx = 0;
+		int k = 0;
+		ok = sscanf(line + 5, "%u,%u%n", &tx, &rx, &k) == 2 &&
+			!line[5 + k] && c->online &&
+			c->st.link == DMODEM_ONLINE &&
+			!dmodem_rate_limit(c->d, tx, rx);
+		goto reply;
+	}
+	if (!strncasecmp(line, "NOISE=", 6)) {
+		/* NOISE=<rx dBm0>,<tx dBm0> ("off" for none) */
+		char rx[16], tx[16];
+		float r = -999, t = -999;
+		int k = 0;
+		ok = sscanf(line + 6, "%15[^,],%15s%n", rx, tx, &k) == 2 &&
+			!line[6 + k] &&
+			(!strcasecmp(rx, "off") || sscanf(rx, "%f", &r) == 1) &&
+			(!strcasecmp(tx, "off") || sscanf(tx, "%f", &t) == 1) &&
+			r <= 0 && t <= 0;
+		if (ok)
+			dmodem_set_noise(c->d, r, t);
+		goto reply;
+	}
+	if (!strncasecmp(line, "RENEG", 5) && !line[5]) {
+		ok = c->online && c->st.link == DMODEM_ONLINE &&
+			!dmodem_retrain(c->d, 1);
+		goto reply;
+	}
+#endif
 	if (*line == '+')
 		line++;
 	if (!strncasecmp(line, "X2UP=", 5) &&
@@ -1120,6 +1337,9 @@ static void control_command(struct dmbridge_call *c, const char *line)
 		   &disable, &n) >= 1 && !line[5 + n] &&
 	    c->online && c->st.link == DMODEM_ONLINE)
 		ok = !dmodem_x2up(c->d, mode, enable, disable);
+#ifdef DMODEM_DIAG
+reply:
+#endif
 	log_line(c->h, c->call, DMBRIDGE_INFO, "control: %s: %s", line,
 		 ok ? "OK" : "ERROR");
 	answer = ok ? "OK\n" : "ERROR\n";

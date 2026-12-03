@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -41,6 +42,15 @@ struct dmodem final : public dcore::Host {
 	dsp::CngDetect cng;
 	/* a person's speech or a calling modem's tones, as cng */
 	dsp::CallerListen listen;
+#ifdef DMODEM_DIAG
+	/* the debug line's noise (dmodem_set_noise()): the RMS of white
+	   Gaussian noise added to the samples the modem hears (rx) and
+	   sends (tx), 0 for none; the levels as set (dBm0); the random
+	   numbers' state */
+	float noise_rx = 0, noise_tx = 0;
+	float noise_rx_db = 0, noise_tx_db = 0;
+	u64 noise_seed = 0x9e3779b97f4a7c15ull;
+#endif
 
 	/* the line is the caller's: nothing to start */
 	s16 start(dcore::Modem &) override { return 0; }
@@ -272,13 +282,69 @@ void dmodem_ring(struct dmodem *d, int first, const char *number)
 	d->m->poll();
 }
 
+#ifdef DMODEM_DIAG
+/* Returns a random number with a normal distribution (mean 0, variance
+   1), from the state *seed (xorshift64*, then the Box-Muller method). */
+static float noise_gauss(u64 *seed)
+{
+	auto uniform = [seed]() {
+		u64 x = *seed;
+		x ^= x >> 12;
+		x ^= x << 25;
+		x ^= x >> 27;
+		*seed = x;
+		return ((x * 0x2545f4914f6cdd1dull) >> 11) * (1.0 / 9007199254740992.0);
+	};
+	double u1 = uniform(), u2 = uniform();
+	if (u1 < 1e-300)
+		u1 = 1e-300;
+	return static_cast<float>(sqrt(-2 * log(u1)) * cos(2 * M_PI * u2));
+}
+
+/* Adds white noise of RMS rms to the n samples of buf, clipped to 16
+   bits. */
+static void noise_add(s16 *buf, s32 n, float rms, u64 *seed)
+{
+	for (s32 i = 0; i < n; i++) {
+		long v = lrintf(buf[i] + rms * noise_gauss(seed));
+		buf[i] = static_cast<s16>(v > 32767 ? 32767 :
+					  v < -32768 ? -32768 : v);
+	}
+}
+
+/* Sets the noise of the debug line: each level in dBm0, or off (a level
+   below -100). */
+void dmodem_set_noise(struct dmodem *d, float rx_dbm0, float tx_dbm0)
+{
+	auto rms = [](float db) {
+		return db < -100 ? 0.0f : static_cast<float>(
+			sqrt(DP_DBM0_POWER * pow(10.0, db / 10.0)));
+	};
+	d->noise_rx = rms(rx_dbm0);
+	d->noise_tx = rms(tx_dbm0);
+	d->noise_rx_db = rx_dbm0;
+	d->noise_tx_db = tx_dbm0;
+}
+#endif
+
 /* n samples of the line: the CNG and caller detectors while not
    online, the core (silence out while on hook); the clock moves by n
-   samples and the timers run */
+   samples and the timers run (diagnostic build: the noise of
+   dmodem_set_noise() added to in and out) */
 void dmodem_process(struct dmodem *d, const s16 *in, s16 *out,
 		    s32 n)
 {
 	dcore::Modem *m = d->m;
+#ifdef DMODEM_DIAG
+	/* the debug line's noise on what the modem hears (blocks of at
+	   most 1024 samples: the PBX modules send 160) */
+	s16 noisy[1024];
+	if (d->noise_rx > 0 && n <= 1024) {
+		std::copy_n(in, n, noisy);
+		noise_add(noisy, n, d->noise_rx, &d->noise_seed);
+		in = noisy;
+	}
+#endif
 
 	/* a fax machine calling, while there is no connection */
 	if (m->link_state() != dcore::LinkState::Online) {
@@ -292,6 +358,10 @@ void dmodem_process(struct dmodem *d, const s16 *in, s16 *out,
 		m->process(in, out, n);
 	else
 		std::fill_n(out, n, 0);
+#ifdef DMODEM_DIAG
+	if (d->noise_tx > 0)
+		noise_add(out, n, d->noise_tx, &d->noise_seed);
+#endif
 	d->samples += n;
 	m->poll();
 }
@@ -359,6 +429,112 @@ void dmodem_connection(struct dmodem *d, struct dmodem_connection *c)
 	copy_name(c->compression, sizeof(c->compression),
 		  m->link_compression());
 }
+
+#ifdef DMODEM_DIAG
+/* Copies the core's snapshot of the call (Modem::snapshot()) into *s,
+   in the C layout of dmodem.h. */
+void dmodem_stats(struct dmodem *d, struct dmodem_stats *s)
+{
+	dcore::Modem::Snapshot k;
+	d->m->snapshot(k);
+	memset(s, 0, sizeof(*s));
+	s->call = k.call;
+	s->connected = k.connected;
+	s->ended = k.ended;
+	s->fax = k.fax;
+	s->caller = k.caller;
+	copy_name(s->modulation, sizeof(s->modulation), k.modulation);
+	copy_name(s->protocol, sizeof(s->protocol), k.protocol);
+	copy_name(s->compression, sizeof(s->compression), k.compression);
+	copy_name(s->cause, sizeof(s->cause), k.cause);
+	copy_name(s->tried, sizeof(s->tried), k.tried);
+	s->tx_rate0 = k.tx_rate0;
+	s->rx_rate0 = k.rx_rate0;
+	s->tx_rate = k.tx_rate;
+	s->rx_rate = k.rx_rate;
+	s->elapsed_ms = k.elapsed_ms;
+	s->online_ms = k.online_ms;
+	const struct dp_stats &p = k.dp;
+	const unsigned h = k.dp_have;
+	struct {
+		unsigned dp, ours;
+	} const map[] = {
+		{ DP_STATS_SNR, DMODEM_HAVE_SNR },
+		{ DP_STATS_NMSE, DMODEM_HAVE_NMSE },
+		{ DP_STATS_RTD, DMODEM_HAVE_RTD },
+		{ DP_STATS_NEAR_ECHO | DP_STATS_FAR_ECHO, DMODEM_HAVE_ECHO },
+		{ DP_STATS_LINE, DMODEM_HAVE_LINE },
+		{ DP_STATS_FREQ_OFFSET, DMODEM_HAVE_FREQ },
+		{ DP_STATS_TIMING_OFFSET, DMODEM_HAVE_TIMING },
+		{ DP_STATS_PCM, DMODEM_HAVE_PCM },
+		{ DP_STATS_DIL, DMODEM_HAVE_DIL },
+	};
+	for (const auto &m : map)
+		if (h & m.dp)
+			s->have |= m.ours;
+	if (k.have & dcore::Modem::SNAP_LEVELS)
+		s->have |= DMODEM_HAVE_LEVELS;
+	if (k.have & dcore::Modem::SNAP_TRAIN)
+		s->have |= DMODEM_HAVE_TRAIN;
+	if (k.have & dcore::Modem::SNAP_LINK)
+		s->have |= DMODEM_HAVE_LINK;
+	s->snr = p.snr;
+	s->nmse = p.nmse;
+	s->rtd_ms = p.rtd;
+	s->near_echo = p.near_echo;
+	s->far_echo = p.far_echo;
+	s->sym_tx = p.sym_tx;
+	s->sym_rx = p.sym_rx;
+	s->carrier_tx = p.carrier_tx;
+	s->carrier_rx = p.carrier_rx;
+	s->freq_offset = p.freq_offset;
+	s->timing_offset = p.timing_offset;
+	s->pcm_alaw = p.pcm_alaw;
+	s->digital_loss = p.digital_loss;
+	s->robbed_bits = p.robbed_bits;
+	s->rx_level = k.rx_level;
+	s->tx_level = k.tx_level;
+	s->train_peak = k.train_peak;
+	s->retrains_local = p.retrains_local;
+	s->retrains_remote = p.retrains_remote;
+	s->renegs_local = p.renegs_local;
+	s->renegs_remote = p.renegs_remote;
+	s->carrier_losses = p.carrier_losses;
+	s->v8_cm = p.v8_cm_n > 0;
+	s->v8_jm = p.v8_jm_n > 0;
+	s->tx_chars = k.tx_chars;
+	s->rx_chars = k.rx_chars;
+	s->tx_lost = k.tx_lost;
+	s->tx_frames = k.tx_frames;
+	s->tx_resent = k.tx_resent;
+	s->rx_frames = k.rx_frames;
+	s->rx_errors = k.rx_errors;
+	s->timeouts = k.timeouts;
+	s->naks = k.naks;
+	s->rx_lost = k.rx_lost;
+	if (d->noise_rx > 0 || d->noise_tx > 0) {
+		s->have |= DMODEM_HAVE_NOISE;
+		s->noise_rx = d->noise_rx > 0 ? d->noise_rx_db : -999;
+		s->noise_tx = d->noise_tx > 0 ? d->noise_tx_db : -999;
+	}
+	if (s->have & DMODEM_HAVE_LINE)
+		s->symbols_rx = static_cast<uint64_t>(
+			static_cast<double>(s->sym_rx) * s->online_ms / 1000);
+}
+
+/* Asks the pump for a retrain or a rate renegotiation
+   (Modem::link_req()). */
+int dmodem_retrain(struct dmodem *d, int reneg)
+{
+	return d->m->link_req(reneg ? 2 : 1) ? 0 : -1;
+}
+
+/* Caps the rates of the call and renegotiates (Modem::rate_limit()). */
+int dmodem_rate_limit(struct dmodem *d, uint32_t tx, uint32_t rx)
+{
+	return d->m->rate_limit(tx, rx) ? 0 : -1;
+}
+#endif
 
 /* the core's state into *s: tx_pending one more while V.42 has frames
    unacknowledged; fax_caller latched by a CNG burst (or 0.4 s of one),
