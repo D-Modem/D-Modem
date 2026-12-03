@@ -38,13 +38,10 @@ the diagnostic engine together with the usual engine and compare them.
 | Diagnostic library | `dmodem_diag` (static library) | `libdmodem` with `dmodem_stats()`, `dmodem_retrain()`, `dmodem_rate_limit()` and `dmodem_set_noise()`. |
 | Asterisk module | `app_dmodem_diag` | `app_dmodem_diag.so`. It registers the application `DModemDiag()` only. It loads together with `app_dmodem.so`. |
 | ARI program | `dmodem-ari-diag` | `dmodem-ari` on the diagnostic library. Run it with `-a dmodem-diag`, together with `dmodem-ari`. |
+| FreeSWITCH module | `mod_dmodem_diag` | `mod_dmodem_diag.so`. It registers the application `dmodem_diag` only. It loads together with `mod_dmodem.so`. |
 | Program on the call | `tools/dmodem-diag` | The screens, the keys, and the spoken report. It is a Go program. |
 | Dialplan | `frontend/freepbx/testlines/dmodem-debugline.conf` | The numbers 9920, 9921 and 9922, and the hangup handler that saves the result of each call. |
 | Profiles | `frontend/freepbx/testlines/dmodem-debugline.dmodem.conf` | The profiles `diag-full` and `diag-slow` for `dmodem.conf`. |
-
-The FreeSWITCH module has the same `DMODEM_DIAG` code in its source
-(the variables `dmodem_stats` and `dmodem_diag_init`). It has no
-diagnostic build target at this time.
 
 ## Build and install
 
@@ -59,6 +56,14 @@ sudo cmake --install build --component dmodem-ari-diag
 
 You need only one of the two engines: `app_dmodem_diag` for `DModem()`
 calls, `dmodem-ari-diag` for `dmodem-ari` calls.
+
+For FreeSWITCH, build and install `mod_dmodem_diag`:
+
+```
+cmake --build build --target mod_dmodem_diag
+sudo cmake --install build --component mod_dmodem_diag
+fs_cli -x "load mod_dmodem_diag"
+```
 
 Load the Asterisk module:
 
@@ -303,8 +308,8 @@ descriptor 3) of a program in `mode = exec`. The engine sends `OK` or
 | `RATE=<tx>,<rx>` | Set the highest transmit and receive rates in bit/s, then renegotiate. |
 | `NOISE=<rx>,<tx>` | Add noise at `<rx>` dBm0 to the received signal and at `<tx>` dBm0 to the transmitted signal. Use `off` for no noise. This command also operates before the modems connect. |
 
-The usual engines (`app_dmodem.so`, `dmodem-ari`) send `ERROR` for
-these commands.
+The usual engines (`app_dmodem.so`, `dmodem-ari`, `mod_dmodem.so`) send
+`ERROR` for these commands.
 
 ## Variables
 
@@ -312,6 +317,8 @@ these commands.
 |---|---|---|
 | `DMODEMSTATS` | `DModemDiag()`, `dmodem-ari-diag` | The final `STATS` items of the call, also for a call that did not connect. |
 | `DMODEMDIAGINIT` | The dialplan | AT commands, without `AT`, that the engine adds to the `init` of the profile for this call. For example, `+MS=V34,0`. |
+| `dmodem_stats` | `dmodem_diag` (FreeSWITCH) | The same as `DMODEMSTATS`. |
+| `dmodem_diag_init` | The FreeSWITCH dialplan | The same as `DMODEMDIAGINIT`. |
 | `DMODEM_CODEC` | All engines | The codec of the channel, in the environment of the program and in the header. |
 | `DMODEM_CALLERNAME` | All engines | The caller ID name, in the environment of the program and in the header. |
 
@@ -358,6 +365,10 @@ call to `DModemDiag()` with a program that reads `STATS` and sends
 cmake --build build --target app_dmodem app_dmodem_diag
 frontend/asterisk/test/diag.sh
 ```
+
+`frontend/freeswitch/test/diag.sh` does the same tests in a private
+FreeSWITCH, with `mod_dmodem.so` and `mod_dmodem_diag.so` loaded
+together.
 
 The tests of the program:
 

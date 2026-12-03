@@ -924,6 +924,7 @@ jobs:
           - shard: calls
             run: |
               timeout 300 frontend/freeswitch/test/run.sh
+              timeout 300 frontend/freeswitch/test/diag.sh
               timeout 300 frontend/freeswitch/test/run.sh AT+MS=132
               LAW=alaw timeout 300 frontend/freeswitch/test/run.sh
               timeout 300 frontend/freeswitch/test/run.sh AT+MS=34 bbsalaw
@@ -985,6 +986,8 @@ jobs:
           cmake -B build -G Ninja -DDMODEM_WERROR=ON \
             -DFREESWITCH_PKGCONFIG=$FS_PREFIX/lib/pkgconfig
           cmake --build build
+          # the diagnostic module (docs/debug-line.md): not in "all"
+          cmake --build build --target mod_dmodem_diag
           test -f build/freeswitch/mod_dmodem.so
           ccache -s
 

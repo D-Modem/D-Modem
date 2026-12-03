@@ -24,10 +24,21 @@
 
 #include "dmodem_bridge.h"
 
+#ifdef DMODEM_DIAG
+/* the diagnostic module (mod_dmodem_diag.so, docs/debug-line.md): its
+   own module name and functions, so that it loads beside mod_dmodem.so */
+#define mod_dmodem_load mod_dmodem_diag_load
+#define mod_dmodem_shutdown mod_dmodem_diag_shutdown
+SWITCH_MODULE_LOAD_FUNCTION(mod_dmodem_load);
+SWITCH_MODULE_SHUTDOWN_FUNCTION(mod_dmodem_shutdown);
+SWITCH_MODULE_DEFINITION(mod_dmodem_diag, mod_dmodem_diag_load,
+			 mod_dmodem_diag_shutdown, NULL);
+#else
 SWITCH_MODULE_LOAD_FUNCTION(mod_dmodem_load);
 SWITCH_MODULE_SHUTDOWN_FUNCTION(mod_dmodem_shutdown);
 SWITCH_MODULE_DEFINITION(mod_dmodem, mod_dmodem_load, mod_dmodem_shutdown,
 			 NULL);
+#endif
 
 static const char config_file[] = "dmodem.conf";
 
@@ -2848,6 +2859,31 @@ SWITCH_MODULE_LOAD_FUNCTION(mod_dmodem_load)
 								      modname);
 	memset(&faxg, 0, sizeof(faxg));
 	switch_mutex_init(&faxg.mutex, SWITCH_MUTEX_NESTED, pool);
+#ifdef DMODEM_DIAG
+	/* the diagnostic module has the application dmodem_diag alone: the
+	   fax applications, the API command and the event subclasses stay
+	   mod_dmodem.so's */
+	(void)api_interface;
+	(void)k;
+	(void)send_fax_function;
+	(void)receive_fax_function;
+	(void)detect_function;
+	(void)gateway_function;
+	(void)dmodem_api;
+	dmodem_set_log(log_line);
+	dmodem_init();
+	load_config();
+	SWITCH_ADD_APP(app_interface, "dmodem_diag",
+		       "dmodem with the live statistics of the debug line",
+		       "The application dmodem of the diagnostic build "
+		       "(docs/debug-line.md).\n"
+		       "A program of an exec profile also has the control commands\n"
+		       "STATS, RETRAIN, RENEG, RATE and NOISE.  Sets dmodem_stats at\n"
+		       "the end.  dmodem_diag_init: AT commands (without AT) added to\n"
+		       "the init of the profile for this call.\n",
+		       dmodem_function, DMODEM_SYNTAX, SAF_NONE);
+	return SWITCH_STATUS_SUCCESS;
+#endif
 	for (k = 0; event_subclasses[k]; k++)
 		if (switch_event_reserve_subclass(event_subclasses[k]) !=
 		    SWITCH_STATUS_SUCCESS)
@@ -2917,6 +2953,10 @@ SWITCH_MODULE_SHUTDOWN_FUNCTION(mod_dmodem_shutdown)
 {
 	size_t k;
 
+#ifdef DMODEM_DIAG
+	(void)k;
+	return SWITCH_STATUS_SUCCESS;
+#endif
 	switch_console_set_complete("del dmodem");
 	for (k = 0; event_subclasses[k]; k++)
 		switch_event_free_subclass(event_subclasses[k]);

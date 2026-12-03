@@ -679,6 +679,10 @@ control channel. Send one command on each line. The module sends `OK` or
 |---|---|
 | `X2UP=<mode>,<enable>,<disable>` | Start the USRobotics remote feature upgrade now, as `AT+X2UP` does at the start of a call ([the x2 upgrade host](proprietary/x2-upgrade.md)). The modem sends its `+X2UP:` line to the program on the pty. `ERROR` if the call has no V.42 (LAPM) link, or if an exchange is in progress. |
 
+The diagnostic module `mod_dmodem_diag.so` (application `dmodem_diag`)
+has more commands: `STATS`, `RETRAIN`, `RENEG`, `RATE` and `NOISE`.
+Refer to [the debug line](debug-line.md#the-control-commands).
+
 A server (`tcp` or `unix`) has no control channel.
 
 A server has no environment. Instead, with `header` `true` in a `tcp` or
