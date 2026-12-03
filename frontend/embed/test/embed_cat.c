@@ -56,6 +56,8 @@ int main(int argc, char *argv[])
 			cfg.log_level = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "-S") && i + 1 < argc)
 			sip_log_level = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "-A") && i + 1 < argc)
+			cfg.sip_accept_from = argv[++i];
 	}
 	/* (no account: anonymous) */
 	cfg.sip_log_level = sip_log_level;

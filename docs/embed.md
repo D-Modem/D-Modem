@@ -34,6 +34,9 @@ The library has the same lines as `dmodemd`:
   the scheduling priority of the program.
 - The library does not read environment variables. The program gives all
   of the settings in `dmodem_embed_config`.
+  For example, `sip_accept_from` has the hosts that can call, as
+  `SIP_ACCEPT_FROM` has them for dmodemd. If a program does not set it,
+  the library does not read `SIP_ACCEPT_FROM`.
 - Each process can run one modem at a time.
 
 ## How to use it

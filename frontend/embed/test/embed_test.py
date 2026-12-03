@@ -9,7 +9,10 @@
 # 2. Modem A takes calls (-L, ATS0=1). Modem B dials it with
 #    ATDsip:a@127.0.0.1:<A's port>. The two modems train and both give
 #    CONNECT. Text that B sends after CONNECT comes out of A.
-# 3. At the end of stdin, program A closes its descriptor, and program B
+# 3. Modem C takes calls with sip_accept_from set to a host that is not
+#    127.0.0.1 (-A 192.0.2.1). Modem D dials C. C refuses the call (403),
+#    and D gives no CONNECT.
+# 4. At the end of stdin, program A closes its descriptor, and program B
 #    calls dmodem_embed_stop() (-s). Each modem stops with status 0
 #    ("exit 0").
 import os, random, socket, subprocess, sys, threading, time
@@ -102,6 +105,35 @@ since = len(a.out)
 send(b, "hello from B\r")
 wait_for(a, "hello from B", 20, procs, since)
 print("data from B to A")
+
+port_c = free_port()
+port_d = free_port()
+c = start("C", "-p", str(port_c), "-L", "-A", "192.0.2.1", "-d", "2",
+          "-S", "4")
+d = start("D", "-p", str(port_d), "-s", "-d", "2", "-S", "4")
+procs = (a, b, c, d)
+send(d, "AT\r")
+wait_for(d, "OK", 10, procs)
+send(c, "ATS0=1\r")
+wait_for(c, "OK", 10, procs)
+time.sleep(1)
+since = len(d.out)
+send(d, "ATX3DTsip:c@127.0.0.1:%d\r" % port_c)
+end = time.time() + 60
+results = ("NO CARRIER", "BUSY", "NO ANSWER", "NO DIALTONE", "ERROR")
+while time.time() < end:
+    if "CONNECT" in d.out[since:]:
+        fail("D: CONNECT to C, which does not accept 127.0.0.1", procs)
+    if any(r in d.out[since:] for r in results):
+        break
+    time.sleep(0.05)
+else:
+    fail("D: no result for the call to C", procs)
+if "CONNECT" in c.out or "RING" in c.out:
+    fail("C: the call from 127.0.0.1 came to the modem", procs)
+if "403" not in c.err:
+    fail("C: no 403 in the log", procs)
+print("C refused the call from 127.0.0.1 (sip_accept_from)")
 
 for p in procs:
     p.stdin.close()

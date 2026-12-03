@@ -27,6 +27,8 @@ extern "C" {
 
 /* dmodem_embed_config has nvram_file */
 #define DMODEM_EMBED_HAS_NVRAM 1
+/* dmodem_embed_config has sip_accept_from */
+#define DMODEM_EMBED_HAS_ACCEPT_FROM 1
 
 /* the kinds of line (dmodem_embed_config.line) */
 enum {
@@ -90,6 +92,14 @@ typedef struct dmodem_embed_config {
 	const char *misdn;
 	const char *misdn_msn;
 	int misdn_flip;
+
+	/* DMODEM_EMBED_SIP: SIP_ACCEPT_FROM, the hosts that can send
+	   requests (calls) in addition to the registrar: addresses,
+	   networks and host names, separated by commas or spaces; "any":
+	   all hosts.  None: with an account, only the registrar; with no
+	   account, all hosts (NULL).  (At the end of the struct, after the
+	   fields of earlier versions) */
+	const char *sip_accept_from;
 } dmodem_embed_config;
 
 typedef struct dmodem_embed dmodem_embed;
