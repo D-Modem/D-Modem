@@ -6003,6 +6003,9 @@ s16 V34Pump::hdx_step(s32 c)
 			hdx_pri_done = 0;
 			ptx.start_data(&hdx_p, CoreBits{ modem, hdx_pri_get,
 							 nullptr, this });
+			/* (hdx_pri_get() sends this B1: not the data
+			   encoder's own one) */
+			ptx.dtx.b1_left = 0;
 			tx_next(PRI_DATA, V34_TX_DATA);
 			hdx_event(V34HDX_PRIMARY_UP);
 		}
