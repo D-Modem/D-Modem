@@ -973,6 +973,43 @@ $dpa = Dialplan::render(Dialplan::build(array_merge($m->getSettings(), ['engine'
 ok(strpos($dpa, " same => n,Stasis(dmodem,receivefax,/var/spool/asterisk/fax/") !== false,
    'ari: the recipient\'s fax through Stasis(<app>,receivefax,<file>)');
 
+/* diagnostic profiles: the diagnostic engine, the next call's modem
+   commands, the result saved */
+$dp = array_merge(Config::defaultProfile(), ['name' => 'dbg', 'mode' => 'exec',
+	'command' => 'exec /usr/local/bin/dmodem-diag', 'fax' => false, 'diag' => true]);
+same(Config::validateProfile($dp), [], 'diag: a valid profile');
+same(Config::normalizeProfile(['name' => 'x', 'diag' => 'yes'])['diag'], true, 'diag: the checkbox');
+same(Config::normalizeProfile(['name' => 'x'])['diag'], false, 'diag: off when not posted');
+$dx = Dialplan::build($m->getSettings(), ['dbg' => $dp]);
+same(array_column($dx['dbg'], 0), ['NoOp', 'Gosub', 'Gosub', 'Set', 'DModemDiag', 'NoOp', 'Hangup'],
+     'diag: app_dmodem runs DModemDiag() after the key, the next call and the save handler');
+same($dx['dbg'][3][1], 'CHANNEL(hangup_handler_push)=app-dmodem-diag-save,s,1', 'diag: the save handler');
+$dx = Dialplan::build(array_merge($m->getSettings(), ['engine' => 'ari']), ['dbg' => $dp]);
+same($dx['dbg'][4], ['Stasis', 'dmodem-diag,dbg'], 'diag: ari runs the Stasis app of dmodem-ari-diag');
+$dc = Dialplan::render(Dialplan::diagContexts()['app-dmodem-diag-next'], 'app-dmodem-diag-next');
+ok(strpos($dc, ' same => n(found),Set(DMODEMDIAGINIT=${FILTER(0-9A-Za-z+=\x2c,${FILE(${DMDIAG_NEXT})})})') !== false &&
+   strpos($dc, ' same => n(done),Return()') !== false, 'diag: the labels in the rendered steps');
+$dc = Dialplan::render(['s' => Dialplan::diagSave()], 'app-dmodem-diag-save');
+ok(strpos($dc, 'Set(DB(dmodem-diag/cid/${DMDIAG_CID})=${DMDIAG_REC})') !== false &&
+   strpos($dc, 'Set(DB(dmodem-diag/ip/${DMDIAG_IP})=${DMDIAG_REC})') !== false, 'diag: the records saved');
+ok(Dialplan::hasDiag(['dbg' => $dp]) && !Dialplan::hasDiag(['bbs' => Config::defaultProfile()]),
+   'diag: hasDiag()');
+ok(!isset($m->dialplan()['app-dmodem-diag-save']), 'diag: no diagnostic contexts without a diagnostic profile');
+$e = Config::validateSettings(array_merge($m->getSettings(), ['engine' => 'ari', 'diag_ari_app' => 'dmodem',
+								   'ari_app' => 'dmodem']));
+ok(isset($e['diag_ari_app']), 'diag: the diagnostic app is not the Stasis app');
+$e = Config::validateSettings(array_merge($m->getSettings(), ['engine' => 'ari', 'diag_ari_app' => 'a b']));
+ok(isset($e['diag_ari_app']), 'diag: the diagnostic app\'s name');
+$ext = new extensions();
+$saved = $m->getProfiles();
+$m->saveProfile($dp);
+$m->doDialplanHook($ext, 'asterisk', 500);
+$conf = $ext->generateConf();
+ok(strpos($conf, '[app-dmodem-diag-key]') !== false && strpos($conf, 'n(pjsip),Set(DMDIAG_IP=') !== false,
+   'diag: the hook adds the contexts, with their labels');
+$m->deleteProfile('dbg');
+same(array_keys($m->getProfiles()), array_keys($saved), 'diag: the profile deleted again');
+
 /* --- fax detection on inbound routes (Core's display=did page) --- */
 
 /* the inbound route form posted to the module after Core saved it */

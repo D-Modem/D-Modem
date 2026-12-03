@@ -478,6 +478,44 @@ public:
 	/* the call's compression ("V42bis", "V44", "MNP5", "NONE"...), as
 	   CONNECT's Compression: line names it */
 	const char *link_compression() const { return compression_name(); }
+#ifdef DMODEM_DIAG
+	/* The statistics of the call that goes on now, or of the last
+	   call.  A program reads them while the call goes on
+	   (dmodem_stats()).  "have" tells which measures are valid
+	   (DP_STATS_* of the pump, and SNAP_* below). */
+	enum {
+		SNAP_LEVELS = 1u << 0,   /* rx_level, tx_level */
+		SNAP_TRAIN = 1u << 1,    /* train_peak */
+		SNAP_LINK = 1u << 2,     /* the frame counts (V.42 or MNP) */
+	};
+	struct Snapshot {
+		bool call, connected, ended, fax, caller;
+		const char *modulation;  /* nullptr: never connected */
+		const char *protocol, *compression;
+		const char *cause;       /* nullptr while the call goes on */
+		char tried[96];          /* the pumps in the order they ran */
+		u32 tx_rate0, rx_rate0, tx_rate, rx_rate;
+		u32 elapsed_ms, online_ms;
+		u32 dp_have;             /* DP_STATS_* */
+		u32 have;                /* SNAP_* */
+		struct dp_stats dp;
+		float rx_level, tx_level;        /* dBm0, while online */
+		float train_peak;                /* dBm0, before CONNECT */
+		u32 tx_chars, rx_chars, tx_frames, tx_resent;
+		u32 rx_frames, rx_errors, timeouts, naks, rx_lost, tx_lost;
+	};
+	void snapshot(Snapshot &s) const;
+#endif
+	/* the DTE's retrain (what 1) or rate renegotiation (2) for the
+	   pump to start (MDMPRM_LINK_REQ): false where it cannot be */
+	bool link_req(s32 what);
+#ifdef DMODEM_DIAG
+	/* the highest rates to send (tx) and to receive (rx) at, bit/s (0:
+	   no change; not below +MS's minimum), then a rate renegotiation
+	   for them (as V.80's <EM><rate>, then <EM><rrn>): false where the
+	   modulation cannot renegotiate */
+	bool rate_limit(u32 tx, u32 rx);
+#endif
 	/* DTE data the remote does not have yet (with V.42: not
 	   acknowledged) */
 	bool tx_pending() const;
@@ -608,6 +646,9 @@ private:
 	s16 set_hook(s16 state);
 	void setup_config();
 	void change_dp();
+#ifdef DMODEM_DIAG
+	void note_pump(u32 id);
+#endif
 	s16 dial_start();
 	void dialed();
 	s16 link_init();
@@ -994,7 +1035,6 @@ private:
 	/* the highest rate to receive at (V.80's <EM><rate>), 0: as
 	   max_rate_ */
 	u32 max_rx_rate_ = 0;
-	bool link_req(s32 what);
 	dlink::Link *link_ = nullptr;
 	LinkOwner *link_owner_ = nullptr;
 	/* V.54's loop tests (AT&T): the test, loop 3's samples back into
@@ -1096,6 +1136,14 @@ private:
 		   last RATE_HISTORY) */
 		u32 tx_hist[RATE_HISTORY], rx_hist[RATE_HISTORY];
 		u8 tx_hist_n, rx_hist_n;
+#ifdef DMODEM_DIAG
+		/* the pumps in the order they ran (dp_name()s, one space
+		   between them), and the highest received level of a block
+		   before CONNECT (dBm0; -99 if none): they tell how far a
+		   call that failed came */
+		char tried[96];
+		float train_peak;
+#endif
 	} stats_ = {};
 	/* the last +TMO's arguments (+TMO alone repeats it) */
 	std::string last_tmo_;

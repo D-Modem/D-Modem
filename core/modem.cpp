@@ -101,7 +101,11 @@ namespace dcore {
 
 const char *const Modem::author = "D-Modem project";
 const char *const Modem::product = "D-Modem";
+#ifdef DMODEM_DIAG
+const char *const Modem::version = DMODEM_VERSION "+diag";
+#else
 const char *const Modem::version = DMODEM_VERSION;
+#endif
 
 /* the DTE's characters waiting for the line or the interpreter */
 static const s16 XMIT_SIZE = 4096;
@@ -758,6 +762,9 @@ s16 Modem::start_call(bool keep_line)
 	stats_.fax = mode_ == MODEM_MODE_FAX;
 	stats_.caller = caller_;
 	stats_.start = static_cast<u32>(host_.now_ms());
+#ifdef DMODEM_DIAG
+	stats_.train_peak = -99;
+#endif
 	dsp::zero(dp_stats_);
 	setup_config();
 	set_state(DP_ESTAB);
@@ -1494,6 +1501,66 @@ const char *Modem::modulation_name() const
 {
 	return dp_name(modulation(dp_stats_, dp_));
 }
+
+#ifdef DMODEM_DIAG
+/* Fills s with the statistics of the call now, or of the last call
+   (dcore.h).  It reads only: the program can call it at any time. */
+void Modem::snapshot(Snapshot &s) const
+{
+	const u32 now = static_cast<u32>(host_.now_ms());
+	s = Snapshot();
+	s.call = stats_.call;
+	if (!s.call)
+		return;
+	s.connected = stats_.connected;
+	s.ended = stats_.ended;
+	s.fax = stats_.fax;
+	s.caller = stats_.caller;
+	memcpy(s.tried, stats_.tried, sizeof(s.tried));
+	s.cause = stats_.ended ?
+		cause_text[static_cast<s16>(stats_.cause)] : nullptr;
+	s.elapsed_ms = (stats_.ended ? stats_.end : now) - stats_.start;
+	s.train_peak = stats_.train_peak;
+	if (stats_.train_peak > -99)
+		s.have |= SNAP_TRAIN;
+	/* (also before CONNECT: V.8's CM and JM tell how far it came) */
+	s.dp = dp_stats_;
+	if (!stats_.connected || stats_.fax)
+		return;
+	s.dp_have = dp_stats_.have;
+	s.modulation = dp_name(stats_.dp);
+	s.protocol = protocol_name();
+	s.compression = compression_name();
+	s.online_ms = (stats_.ended ? stats_.end : now) - stats_.up;
+	s.tx_rate0 = stats_.tx0;
+	s.rx_rate0 = stats_.rx0;
+	s.tx_rate = stats_.ended ? stats_.tx1 : tx_rate_;
+	s.rx_rate = stats_.ended ? stats_.rx1 : rx_rate_;
+	if (stats_.samples) {
+		s.rx_level = static_cast<float>(10 * log10(
+			stats_.rx_pow / stats_.samples / DP_DBM0_POWER +
+			1e-9));
+		s.tx_level = static_cast<float>(10 * log10(
+			stats_.tx_pow / stats_.samples / DP_DBM0_POWER +
+			1e-9));
+		s.have |= SNAP_LEVELS;
+	}
+	const dlink::Stats &l = link_->stats();
+	s.tx_chars = l.tx_chars;
+	s.rx_chars = l.rx_chars;
+	s.tx_lost = stats_.tx_lost;
+	if (cfg_.ec || cfg_.mnp_on) {
+		s.have |= SNAP_LINK;
+		s.tx_frames = l.tx_frames;
+		s.tx_resent = l.tx_again;
+		s.rx_frames = l.rx_frames;
+		s.rx_errors = l.rx_errors;
+		s.timeouts = l.timeouts;
+		s.naks = l.naks;
+		s.rx_lost = l.rx_lost;
+	}
+}
+#endif
 
 /* the call's error correction, as CONNECT and ATI11 name it */
 const char *Modem::protocol_name() const
@@ -2353,6 +2420,22 @@ void Modem::sync_command(dlink::SyncCommand c, u8 tx, u8 rx)
 	}
 }
 
+#ifdef DMODEM_DIAG
+/* Sets the highest rates (as V.80's <EM><rate> does), then asks the pump
+   for a rate renegotiation (link_req()).  The debug line uses it to make
+   the call go slower. */
+bool Modem::rate_limit(u32 tx, u32 rx)
+{
+	if (tx && tx >= min_rate_)
+		max_rate_ = tx;
+	if (rx && rx >= min_rate_)
+		max_rx_rate_ = rx;
+	logf("highest rates %u/%u asked\n", static_cast<unsigned>(tx),
+	     static_cast<unsigned>(rx));
+	return link_req(2);
+}
+#endif
+
 /* the DTE's retrain (what 1) or rate renegotiation (2) for the pump to
    start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92, V.61 or
    the V.32 family (their data modes take it; V.32's renegotiation is a
@@ -2578,6 +2661,19 @@ void Modem::process(const s16 *in, s16 *out, s32 n)
 	log_data(this, LOG_TX_SAMPLES, out, 2 * n);
 	if (speaker_on_ > 0 && speaker_path_)
 		speaker_path_->audio(in, out, n);
+#ifdef DMODEM_DIAG
+	/* before CONNECT: the highest level of a block, to tell a line
+	   with no signal from a training that failed */
+	if (stats_.call && !stats_.connected && !stats_.ended && n > 0) {
+		double sq = 0;
+		for (s32 i = 0; i < n; i++)
+			sq += static_cast<double>(scratch_[i]) * scratch_[i];
+		const float db = static_cast<float>(10 * log10(
+			sq / n / DP_DBM0_POWER + 1e-9));
+		if (db > stats_.train_peak)
+			stats_.train_peak = db;
+	}
+#endif
 	if (stats_.connected && !stats_.ended && !stats_.fax &&
 	    (state_ == ONLINE || state_ == COMMAND_ONLINE)) {
 		for (s32 i = 0; i < n; i++) {
@@ -2893,7 +2989,33 @@ void Modem::change_dp()
 	run_ = Run::Dp;
 	if (old)
 		old->op->destroy(old);
+#ifdef DMODEM_DIAG
+	note_pump(id);
+#endif
 }
+
+#ifdef DMODEM_DIAG
+/* Adds the name of pump id to the pumps that the call tried
+   (CallStats::tried).  It does not add a name two times in a row, and
+   it does not add a name that does not fit. */
+void Modem::note_pump(u32 id)
+{
+	const char *name = dp_name(static_cast<s16>(id));
+	if (!name || !stats_.call)
+		return;
+	char *t = stats_.tried;
+	size_t len = strlen(t);
+	const char *last = strrchr(t, ' ');
+	last = last ? last + 1 : t;
+	if (len && !strcmp(last, name))
+		return;
+	if (len + strlen(name) + 2 > sizeof(stats_.tried))
+		return;
+	if (len)
+		t[len++] = ' ';
+	strcpy(t + len, name);
+}
+#endif
 
 /*
  *    dialling and answering

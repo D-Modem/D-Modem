@@ -142,6 +142,79 @@ struct dmodem_connection {
 void dmodem_connection(struct dmodem *d, struct dmodem_connection *c);
 /* hang up (as ATH) */
 void dmodem_hangup(struct dmodem *d);
+#ifdef DMODEM_DIAG
+/* The statistics of the call now, or of the last call, for a program
+   that shows them while the call goes on.  "have" tells which measures
+   are valid (DMODEM_HAVE_*).  The rates, the line measures and the
+   counts are 0 before CONNECT.  "tried" and train_peak tell how far a
+   call that did not connect came. */
+#define DMODEM_HAVE_SNR         (1u << 0)
+#define DMODEM_HAVE_NMSE        (1u << 1)
+#define DMODEM_HAVE_RTD         (1u << 2)
+#define DMODEM_HAVE_ECHO        (1u << 3)   /* near_echo, far_echo */
+#define DMODEM_HAVE_LINE        (1u << 4)   /* sym_*, carrier_* */
+#define DMODEM_HAVE_FREQ        (1u << 5)   /* freq_offset */
+#define DMODEM_HAVE_TIMING      (1u << 6)   /* timing_offset */
+#define DMODEM_HAVE_PCM         (1u << 7)   /* pcm_alaw */
+#define DMODEM_HAVE_DIL         (1u << 8)   /* digital_loss, robbed_bits */
+#define DMODEM_HAVE_LEVELS      (1u << 9)   /* rx_level, tx_level */
+#define DMODEM_HAVE_TRAIN       (1u << 10)  /* train_peak */
+#define DMODEM_HAVE_LINK        (1u << 11)  /* the frame counts */
+#define DMODEM_HAVE_NOISE       (1u << 12)  /* noise_rx, noise_tx */
+struct dmodem_stats {
+	int call;                       /* a call started */
+	int connected;                  /* the modems connected */
+	int ended;                      /* the call is over */
+	int fax;                        /* a fax call */
+	int caller;                     /* this modem dialled */
+	char modulation[24];            /* "" if never connected */
+	char protocol[16], compression[16];
+	char cause[24];                 /* why it ended; "" while it goes on */
+	char tried[96];                 /* the pumps in turn: "V8 V34" */
+	uint32_t tx_rate0, rx_rate0;    /* bit/s at CONNECT */
+	uint32_t tx_rate, rx_rate;      /* bit/s now, or at the end */
+	uint32_t elapsed_ms;            /* since the call started */
+	uint32_t online_ms;             /* since CONNECT */
+	unsigned have;                  /* DMODEM_HAVE_* */
+	float snr;                      /* dB */
+	float nmse;                     /* mean squared error / distance^2 */
+	int32_t rtd_ms;                 /* round trip delay */
+	float near_echo, far_echo;      /* dBm0 */
+	float sym_tx, sym_rx;           /* symbols/s (PCM: 8000) */
+	float carrier_tx, carrier_rx;   /* Hz (PCM: 0) */
+	float freq_offset;              /* Hz */
+	float timing_offset;            /* ppm */
+	int pcm_alaw;                   /* the network's law: 1 A-law */
+	float digital_loss;             /* dB */
+	int robbed_bits;                /* bit 0: the first of 6 frames */
+	float rx_level, tx_level;       /* dBm0, while online */
+	float train_peak;               /* highest level before CONNECT, dBm0 */
+	uint32_t retrains_local, retrains_remote;
+	uint32_t renegs_local, renegs_remote;
+	uint32_t carrier_losses;
+	int v8_cm, v8_jm;               /* V.8's CM and JM were exchanged */
+	uint32_t tx_chars, rx_chars;    /* DTE characters */
+	uint32_t tx_lost;               /* DTE characters that did not fit */
+	uint32_t tx_frames, tx_resent;  /* V.42 / MNP frames, and resent */
+	uint32_t rx_frames, rx_errors;  /* and received with an error */
+	uint32_t timeouts, naks, rx_lost;
+	uint64_t symbols_rx;            /* symbols received (estimate) */
+	/* the debug line's noise (dmodem_set_noise()), dBm0; -999: none */
+	float noise_rx, noise_tx;
+};
+void dmodem_stats(struct dmodem *d, struct dmodem_stats *s);
+/* online: start a retrain now (reneg 0), or a rate renegotiation
+   (reneg 1), as ATO1 and ATO3 do; -1 if the modulation cannot */
+int dmodem_retrain(struct dmodem *d, int reneg);
+/* online: the highest rates to send and to receive at (bit/s, 0: no
+   change), then a rate renegotiation to them; -1 if the modulation
+   cannot renegotiate */
+int dmodem_rate_limit(struct dmodem *d, uint32_t tx, uint32_t rx);
+/* white noise added to the line, to test a modem on a noisy line: on
+   what this modem hears (rx_dbm0) and on what it sends (tx_dbm0), each
+   a level in dBm0, or below -100 for none */
+void dmodem_set_noise(struct dmodem *d, float rx_dbm0, float tx_dbm0);
+#endif
 /* dmodem_status()'s caller_speech_ms and caller_modem from nothing
    again */
 void dmodem_listen(struct dmodem *d);

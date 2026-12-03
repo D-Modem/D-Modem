@@ -7,7 +7,8 @@
 // destination, and fax-<id> for each fax recipient (the fax received,
 // then mailed by the hangup handler, app-dmodem-fax2mail).  build() gives the steps; Dmodem::doDialplanHook()
 // hands them to FreePBX, render() writes them as extensions.conf would
-// (for the tests and the page that shows them).
+// (for the tests and the page that shows them).  A diagnostic profile
+// also has the contexts of diagContexts().
 
 namespace FreePBX\modules\Dmodem;
 
@@ -140,8 +141,98 @@ class Dialplan
 		];
 	}
 
-	/* the context: exten => [[application, data], ...] in order;
-	   recipients: id => recipient */
+	/* the diagnostic profiles' contexts (docs/debug-line.md): the
+	   caller's keys, the modulation the caller chose for the next call,
+	   and the hangup handler that saves the call's result */
+	const DIAG_KEY_CONTEXT = 'app-dmodem-diag-key';
+	const DIAG_NEXT_CONTEXT = 'app-dmodem-diag-next';
+	const DIAG_SAVE_CONTEXT = 'app-dmodem-diag-save';
+	/* where dmodem-diag writes the next call's modem commands, a file
+	   for each caller key */
+	const DIAG_NEXT_DIR = '/var/lib/dmodem-diag/next';
+
+	/* the steps of DIAG_KEY_CONTEXT (a Gosub): DMDIAG_CID (the caller
+	   ID) and DMDIAG_IP (the caller's IPv4 address, PJSIP or chan_sip).
+	   Only the characters that dmodem-diag keeps in a key stay */
+	public static function diagKey()
+	{
+		return [
+			['Set', 'DMDIAG_CID=${FILTER(0-9A-Za-z+*#.\x2d,${CALLERID(num)})}'],
+			['ExecIf', '$["${DMDIAG_CID}" = "unknown"]?Set(DMDIAG_CID=)'],
+			['Set', 'DMDIAG_IP='],
+			['GotoIf', '$["${CHANNEL(channeltype)}" = "PJSIP"]?pjsip'],
+			['GotoIf', '$["${CHANNEL(channeltype)}" = "SIP"]?sip'],
+			['Return', ''],
+			['Set', 'DMDIAG_IP=${CUT(CHANNEL(pjsip,remote_addr),:,1)}', 'pjsip'],
+			['Goto', 'clean'],
+			['Set', 'DMDIAG_IP=${CHANNEL(peerip)}', 'sip'],
+			['Set', 'DMDIAG_IP=${FILTER(0-9A-Za-z.,${DMDIAG_IP})}', 'clean'],
+			['Return', ''],
+		];
+	}
+
+	/* the steps of DIAG_NEXT_CONTEXT (a Gosub, after diagKey()): the
+	   modem commands that the caller chose on the debug line for the
+	   next call (its key M) into DMODEMDIAGINIT.  The file of the caller
+	   ID comes first, then the file of the address.  The file is for one
+	   call: it is deleted */
+	public static function diagNext()
+	{
+		$d = self::DIAG_NEXT_DIR . '/';
+		return [
+			['GotoIf', '$["${DMDIAG_CID}" = ""]?ip'],
+			['Set', 'DMDIAG_NEXT=' . $d . '${DMDIAG_CID}'],
+			['GotoIf', '${STAT(e,${DMDIAG_NEXT})}?found'],
+			['GotoIf', '$["${DMDIAG_IP}" = ""]?done', 'ip'],
+			['Set', 'DMDIAG_NEXT=' . $d . '${DMDIAG_IP}'],
+			['GotoIf', '${STAT(e,${DMDIAG_NEXT})}?found:done'],
+			['Set', 'DMODEMDIAGINIT=${FILTER(0-9A-Za-z+=\x2c,${FILE(${DMDIAG_NEXT})})}', 'found'],
+			['System', 'rm -f ${DMDIAG_NEXT}'],
+			['Verbose', '2,D-Modem diagnostics: this call with ${DMODEMDIAGINIT}'],
+			['Return', '', 'done'],
+		];
+	}
+
+	/* the steps of DIAG_SAVE_CONTEXT (a hangup handler): "<time>
+	   <status> <DMODEMSTATS>" into AstDB, under dmodem-diag/cid/<caller
+	   ID> and dmodem-diag/ip/<address>.  The spoken report reads them */
+	public static function diagSave()
+	{
+		return [
+			['Gosub', self::DIAG_KEY_CONTEXT . ',s,1'],
+			['Set', 'DMDIAG_STATUS=${IF($["${DMODEMSTATUS}" = ""]?HANGUP:${DMODEMSTATUS})}'],
+			['Set', 'DMDIAG_REC=${EPOCH} ${DMDIAG_STATUS} ${DMODEMSTATS}'],
+			['GotoIf', '$["${DMDIAG_CID}" = ""]?ip'],
+			['Set', 'DB(dmodem-diag/cid/${DMDIAG_CID})=${DMDIAG_REC}'],
+			['GotoIf', '$["${DMDIAG_IP}" = ""]?done', 'ip'],
+			['Set', 'DB(dmodem-diag/ip/${DMDIAG_IP})=${DMDIAG_REC}'],
+			['Return', '', 'done'],
+		];
+	}
+
+	/* the diagnostic contexts, name => [exten => steps] */
+	public static function diagContexts()
+	{
+		return [
+			self::DIAG_KEY_CONTEXT => ['s' => self::diagKey()],
+			self::DIAG_NEXT_CONTEXT => ['s' => self::diagNext()],
+			self::DIAG_SAVE_CONTEXT => ['s' => self::diagSave()],
+		];
+	}
+
+	/* true if a profile of profiles is a diagnostic profile */
+	public static function hasDiag(array $profiles)
+	{
+		foreach ($profiles as $p)
+			if (!empty($p['diag']))
+				return true;
+		return false;
+	}
+
+	/* the context: exten => [[application, data(, label)], ...] in
+	   order; recipients: id => recipient.  A diagnostic profile runs
+	   on the diagnostic engine (DModemDiag(), or the Stasis app of
+	   dmodem-ari-diag) */
 	public static function build(array $settings, array $profiles,
 				     array $recipients = [])
 	{
@@ -150,10 +241,17 @@ class Dialplan
 		$x = [];
 		ksort($profiles, SORT_STRING);
 		foreach ($profiles as $name => $p) {
+			$diag = !empty($p['diag']);
+			if ($diag)
+				$run = $ari ? ['Stasis', $s['diag_ari_app'] . ',' . $name]
+					    : ['DModemDiag', $name];
+			else
+				$run = $ari ? ['Stasis', $s['ari_app'] . ',' . $name]
+					    : ['DModem', $name];
 			$steps = [
-				['NoOp', 'D-Modem profile ' . $name],
-				$ari ? ['Stasis', $s['ari_app'] . ',' . $name]
-				     : ['DModem', $name],
+				['NoOp', 'D-Modem profile ' . $name .
+				 ($diag ? ' (diagnostics)' : '')],
+				$run,
 				['NoOp', 'D-Modem ' . $name .
 				 ': ${DMODEMSTATUS} ${DMODEMRATE}'],
 				['Hangup', ''],
@@ -161,6 +259,15 @@ class Dialplan
 			/* a fax that the profile takes goes into the log */
 			if (!empty($p['fax']))
 				array_splice($steps, 1, 0, [self::pushHandler()]);
+			/* diagnostics: the next call's modem commands, and the
+			   result saved for the spoken report */
+			if ($diag)
+				array_splice($steps, 1, 0, [
+					['Gosub', self::DIAG_KEY_CONTEXT . ',s,1'],
+					['Gosub', self::DIAG_NEXT_CONTEXT . ',s,1'],
+					['Set', 'CHANNEL(hangup_handler_push)=' .
+					 self::DIAG_SAVE_CONTEXT . ',s,1'],
+				]);
 			$x[$name] = $steps;
 		}
 		if ($s['fax_destination'])
@@ -254,7 +361,8 @@ class Dialplan
 		foreach ($context as $exten => $steps) {
 			foreach ($steps as $i => $st)
 				$o[] = ($i === 0 ? 'exten => ' . $exten . ',1,'
-					    : ' same => n,') .
+					    : ' same => n' .
+					    (empty($st[2]) ? '' : '(' . $st[2] . ')') . ',') .
 					$st[0] . '(' . $st[1] . ')';
 		}
 		return implode("\n", $o) . "\n";

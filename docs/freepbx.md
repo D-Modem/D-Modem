@@ -133,3 +133,6 @@ The line check page shows the settings that are still incorrect.
 To examine a line, an ATA or a trunk, use the test lines (milliwatt,
 quiet line, echo, loop-around). Refer to
 [freepbx-testlines.md](freepbx-testlines.md).
+
+To see the statistics of a modem call while it continues, use the
+debug line. Refer to [debug-line.md](debug-line.md).

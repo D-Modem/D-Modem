@@ -745,5 +745,23 @@ if(WIN32)
 endif()
 install(TARGETS dmodem ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 	COMPONENT libdmodem)
+
+# libdmodem_diag: libdmodem with DMODEM_DIAG (dmodem_stats(),
+# dmodem_retrain()), for the diagnostic targets of the debug line
+# (docs/debug-line.md).  It is not in "all": build it with
+#   cmake --build build --target dmodem-ari-diag
+add_library(dmodem_diag STATIC EXCLUDE_FROM_ALL dmodem.cpp dmodem_fax.cpp
+	dmodem_faxgw.cpp
+	$<TARGET_OBJECTS:dmodem_core_diag> $<TARGET_OBJECTS:dmodem_dsp>
+	$<TARGET_OBJECTS:dmodem_t30> $<TARGET_OBJECTS:dmodem_link>)
+target_include_directories(dmodem_diag PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+	PRIVATE ${DMODEM_CORE_NEW_DIR} ${DMODEM_DSP_DIR} ${DMODEM_LINK_DIR})
+target_compile_definitions(dmodem_diag PUBLIC DMODEM_DIAG=1)
+dmodem_flags(dmodem_diag)
+set_target_properties(dmodem_diag PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(dmodem_diag PUBLIC ${DMODEM_LIBM} Threads::Threads)
+if(WIN32)
+	target_link_libraries(dmodem_diag PUBLIC ws2_32)
+endif()
 install(FILES dmodem.h dmodem.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 	COMPONENT libdmodem)

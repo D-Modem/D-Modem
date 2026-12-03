@@ -40,6 +40,15 @@ install(FILES testlines/dmodem-testlines.conf
 	PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
 	COMPONENT freepbx-testlines EXCLUDE_FROM_ALL)
 
+# the freepbx-debugline component: the debug line dialplan
+# (testlines/dmodem-debugline.conf) in the same directory.  It needs a
+# diagnostic engine and dmodem-diag (refer to docs/debug-line.md):
+#   sudo cmake --install build --component freepbx-debugline
+install(FILES testlines/dmodem-debugline.conf
+	DESTINATION ${DMODEM_FREEPBX_ASTERISK_DIR}
+	PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
+	COMPONENT freepbx-debugline EXCLUDE_FROM_ALL)
+
 if(DMODEM_TESTS)
 	find_program(DMODEM_PHP php)
 	if(DMODEM_PHP)

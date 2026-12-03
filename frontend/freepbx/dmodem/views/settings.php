@@ -86,6 +86,8 @@ foreach (Config::FAX_RATES as $r)
 		     _('Left empty, the one there is stays. A new ARI URL needs the password again.'));
 		$row('ari_app', _('Stasis app'), $text('ari_app', $s['ari_app']),
 		     _('The name dmodem-ari registers; the dialplan calls Stasis(<name>,<profile>).'));
+		$row('diag_ari_app', _('Diagnostic Stasis app'), $text('diag_ari_app', $s['diag_ari_app']),
+		     _('The name dmodem-ari-diag registers (its -a option), for the profiles with Diagnostics set. It runs beside dmodem-ari.'));
 		$row('ari_t38', _('T.38 through its own SIP side'), $check('ari_t38', $s['ari_t38']),
 		     _('Faxes over T.38: the calls\' lines go on legs to dmodem-ari\'s SIP side, a PJSIP endpoint with T.38 (docs/ari.md, T.38).'));
 		$row('sip_endpoint', _('Its PJSIP endpoint'), $text('sip_endpoint', $s['sip_endpoint']),

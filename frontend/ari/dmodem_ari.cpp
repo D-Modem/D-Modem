@@ -1316,9 +1316,14 @@ bool dsvd_move(DsvdLeg *d, struct dmbridge_call &bc, s16 n)
    profile with fax on: the fax receiver in its place; also when the
    other end goes over to T.38 before the modems are connected); its
    status */
-std::string run_modem(Call &c, const struct dmbridge_profile &p,
+std::string run_modem(Call &c, const struct dmbridge_profile &prof,
 		      enum dmodem_law law, Line &line)
 {
+	struct dmbridge_profile p = prof;
+#ifdef DMODEM_DIAG
+	/* the debug line's modulation for this call (docs/debug-line.md) */
+	dmbridge_diag_init(&p, get_var(c.id, "DMODEMDIAGINIT").c_str());
+#endif
 	struct dmbridge_call bc;
 	char *who = const_cast<char *>(c.name.c_str());
 	u8 in[MAX_SAMPLES], out[MAX_SAMPLES];
@@ -1397,6 +1402,10 @@ std::string run_modem(Call &c, const struct dmbridge_profile &p,
 			continue;
 		}
 		if (ev == DMBRIDGE_CONNECTED) {
+			/* the codec of the channel: CHANNEL() reads it
+			   (ARI has no field for it) */
+			const std::string codec = get_var(c.id,
+				"CHANNEL(audionativeformat)");
 			char connected[24];
 			const char *env[] = {
 				"DMODEM_CHANNEL", c.name.c_str(),
@@ -1408,6 +1417,8 @@ std::string run_modem(Call &c, const struct dmbridge_profile &p,
 				"DMODEM_CALLERID", c.caller.c_str(),
 				"DMODEM_DIALED", c.exten.c_str(),
 				"DMODEM_CONNECTED", connected,
+				"DMODEM_CODEC", codec.c_str(),
+				"DMODEM_CALLERNAME", c.caller_name.c_str(),
 				nullptr
 			};
 			snprintf(connected, sizeof(connected), "%" PRId64,
@@ -1446,6 +1457,15 @@ std::string run_modem(Call &c, const struct dmbridge_profile &p,
 		dsvd_unmake(dsvd);
 	dmbridge_call_hangup(&bc);
 	status = fax ? "FAX" : bc.status;
+#ifdef DMODEM_DIAG
+	if (!fax && !c.hungup) {
+		/* the call's statistics, also for a call that did not
+		   connect (docs/debug-line.md) */
+		char stats[1024];
+		dmbridge_stats_text(&bc, 1, stats, sizeof(stats));
+		set_var(c.id, "DMODEMSTATS", stats);
+	}
+#endif
 	dmbridge_call_end(&bc);
 	return status;
 }

@@ -94,6 +94,8 @@ measurements, and test lists.
 - [FreePBX](freepbx.md): configure D-Modem from the web interface of FreePBX
 - [FreePBX test lines](freepbx-testlines.md): milliwatt, quiet line, echo,
   loop-around and other test lines in the dialplan
+- [The debug line](debug-line.md): live statistics of a modem call on a
+  terminal screen, and a spoken report of the last call
 - [FreeSWITCH: mod_dmodem](freeswitch.md): a modem module for
   FreeSWITCH
 

@@ -1580,6 +1580,11 @@ SWITCH_STANDARD_APP(dmodem_function)
 
 	switch_copy_string(name, switch_channel_get_name(channel),
 			   sizeof(name));
+#ifdef DMODEM_DIAG
+	/* the debug line's modulation for this call (docs/debug-line.md) */
+	dmbridge_diag_init(&p.b, switch_channel_get_variable(channel,
+							      "dmodem_diag_init"));
+#endif
 	if (dmbridge_call_start(&c, &host, session, &p.b, name, law, orig))
 		goto out;
 	switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_INFO,
@@ -1656,6 +1661,10 @@ SWITCH_STANDARD_APP(dmodem_function)
 			   places a caller with no caller ID by it */
 			const char *peer = switch_channel_get_variable(channel,
 							"sip_network_ip");
+			const char *codec = switch_channel_get_variable(channel,
+							"read_codec");
+			const char *cname = switch_channel_get_variable(channel,
+							"caller_id_name");
 			char connected[24];
 			const char *env[] = {
 				"DMODEM_CHANNEL", name,
@@ -1669,6 +1678,8 @@ SWITCH_STANDARD_APP(dmodem_function)
 				"DMODEM_DIALED", dialed ? dialed : "",
 				"DMODEM_CONNECTED", connected,
 				"DMODEM_PEER", peer ? peer : "",
+				"DMODEM_CODEC", codec ? codec : "",
+				"DMODEM_CALLERNAME", cname ? cname : "",
 				NULL
 			};
 			snprintf(connected, sizeof(connected), "%lld",
@@ -1719,6 +1730,15 @@ SWITCH_STANDARD_APP(dmodem_function)
 						  CF_APP_T38_POSSIBLE);
 	switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_INFO,
 			  "dmodem done: %s\n", status);
+#ifdef DMODEM_DIAG
+	{
+		/* the call's statistics, also for a call that did not
+		   connect (docs/debug-line.md) */
+		char stats[1024];
+		dmbridge_stats_text(&c, 1, stats, sizeof(stats));
+		switch_channel_set_variable(channel, "dmodem_stats", stats);
+	}
+#endif
 
 out:
 	dmbridge_call_end(&c);

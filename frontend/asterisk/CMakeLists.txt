@@ -63,6 +63,29 @@ if(DMODEM_APP_DMODEM)
 	# the library's symbols stay inside the module
 	target_link_libraries(app_dmodem PRIVATE dmodem)
 	target_link_options(app_dmodem PRIVATE -Wl,--exclude-libs,ALL)
+
+	# app_dmodem_diag.so: DModemDiag(), app_dmodem with the live
+	# statistics of the debug line (docs/debug-line.md).  It loads
+	# beside app_dmodem.so.  It is not in "all":
+	#   cmake --build build --target app_dmodem_diag
+	#   sudo cmake --install build --component app_dmodem_diag
+	add_library(app_dmodem_diag MODULE EXCLUDE_FROM_ALL app_dmodem.c
+		${DMODEM_PBX_DIR}/dmodem_bridge.c)
+	set_target_properties(app_dmodem_diag PROPERTIES PREFIX "")
+	target_include_directories(app_dmodem_diag PRIVATE
+		${ASTERISK_INCLUDE_DIR} ${DMODEM_PBX_DIR})
+	target_compile_definitions(app_dmodem_diag PRIVATE _GNU_SOURCE
+		AST_MODULE="app_dmodem_diag"
+		AST_MODULE_SELF_SYM=__internal_app_dmodem_diag_self)
+	target_compile_options(app_dmodem_diag PRIVATE -Wall -g -O2 -pthread)
+	if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+		target_compile_options(app_dmodem_diag PRIVATE -fblocks)
+	endif()
+	target_link_libraries(app_dmodem_diag PRIVATE dmodem_diag)
+	target_link_options(app_dmodem_diag PRIVATE -Wl,--exclude-libs,ALL)
+	install(TARGETS app_dmodem_diag LIBRARY
+		DESTINATION ${ASTERISK_MODULES_DIR}
+		COMPONENT app_dmodem_diag EXCLUDE_FROM_ALL OPTIONAL)
 endif()
 
 # the CLEARMODE pseudo-codec: a module of its own (nothing of D-Modem's,

@@ -667,6 +667,8 @@ controlling terminal, in raw mode. Its environment has:
 | `DMODEM_DIALED` | the number dialled (`destination_number`) |
 | `DMODEM_CONNECTED` | when the modems connected, in Unix time |
 | `DMODEM_PEER` | the address the call came from by SIP (`sip_network_ip`), or empty |
+| `DMODEM_CODEC` | the codec of the channel (`read_codec`), for example `PCMU` |
+| `DMODEM_CALLERNAME` | the caller ID name (`caller_id_name`), or empty |
 | `DMODEM_CONTROL` | `3`: the control channel of the program, on its file descriptor 3 (see below) |
 
 The program can send commands to the modem on its file descriptor 3, the
