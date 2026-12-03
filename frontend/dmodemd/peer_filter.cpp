@@ -7,11 +7,31 @@
  *
  */
 
+/* the system headers that libre's re.h has, here before its namespace
+   (as in sip.cpp): their include guards then keep them out of it.  In
+   a namespace, the C++ library's <stdlib.h> (libc++ on Mac OS X 10.4)
+   does not compile */
+#include <cassert>
+#include <cerrno>
+#include <cinttypes>
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <cwchar>
 
+#include <sys/types.h>
 #ifndef _WIN32
 #include <arpa/inet.h>
 #include <netdb.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #endif
 
 #include "peer_filter.h"
