@@ -1,7 +1,9 @@
 # D-Modem for FreePBX
 
-This folder contains the FreePBX module (`dmodem/`). The module has these
-parts:
+This folder contains the FreePBX module (`dmodem/`) and the test lines
+(`testlines/`, refer to
+[docs/freepbx-testlines.md](../../docs/freepbx-testlines.md)). The module
+has these parts:
 
 - The profiles of D-Modem as destinations in FreePBX.
 - `dmodem.conf` and the dialplan that the module writes for the profiles.

@@ -129,3 +129,7 @@ the modem with no changes. In FreePBX, do these steps:
   call.
 
 The line check page shows the settings that are still incorrect.
+
+To examine a line, an ATA or a trunk, use the test lines (milliwatt,
+quiet line, echo, loop-around). Refer to
+[freepbx-testlines.md](freepbx-testlines.md).
