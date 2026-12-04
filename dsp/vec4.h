@@ -42,6 +42,24 @@ static inline float vec4_get(vec4 v, int i)
 	return v[i];
 }
 
+/* stores v to the four floats at p */
+static inline void vec4_store(float *p, vec4 v)
+{
+	memcpy(p, &v, sizeof(v));
+}
+
+/* returns p[0], p[-1], p[-2] and p[-3] */
+static inline vec4 vec4_load_rev(const float *p)
+{
+	vec4 v = vec4_load(p - 3);
+#if defined(__clang__) || __GNUC__ >= 12
+	return __builtin_shufflevector(v, v, 3, 2, 1, 0);
+#else
+	vec4 r = { v[3], v[2], v[1], v[0] };
+	return r;
+#endif
+}
+
 #else
 
 struct vec4 {
@@ -93,6 +111,19 @@ static inline vec4 operator*(vec4 a, vec4 b)
 	vec4 r;
 	for (int i = 0; i < 4; i++)
 		r.v[i] = a.v[i] * b.v[i];
+	return r;
+}
+
+/* stores v to the four floats at p */
+static inline void vec4_store(float *p, vec4 v)
+{
+	memcpy(p, v.v, sizeof(v.v));
+}
+
+/* returns p[0], p[-1], p[-2] and p[-3] */
+static inline vec4 vec4_load_rev(const float *p)
+{
+	vec4 r = { { p[0], p[-1], p[-2], p[-3] } };
 	return r;
 }
 

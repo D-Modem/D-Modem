@@ -499,7 +499,8 @@ void K56Rx::line(float v)
 /* one sample at 16 000 Hz: R's detector, then the symbols */
 void K56Rx::sample(float v)
 {
-	x[n & (K56RX_HIST - 1)] = v;
+	/* twice, for xrow() */
+	x[n & (K56RX_HIST - 1)] = x[(n & (K56RX_HIST - 1)) + K56RX_HIST] = v;
 	n++;
 	if (stage == WAIT_R) {
 		if (n & 1) {

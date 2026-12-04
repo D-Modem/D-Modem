@@ -657,7 +657,8 @@ void X2Rx::line(float v)
 /* one sample at 16 000 Hz: the preamble's detector, then the codes */
 void X2Rx::sample(float v)
 {
-	x[n & (X2RX_HIST - 1)] = v;
+	/* twice, for xrow() */
+	x[n & (X2RX_HIST - 1)] = x[(n & (X2RX_HIST - 1)) + X2RX_HIST] = v;
 	n++;
 	if (stage == WAIT_PRE) {
 		if (n & 1) {
