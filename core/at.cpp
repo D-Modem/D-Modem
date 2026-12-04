@@ -17,6 +17,7 @@
  */
 
 #include <algorithm>
+#include <cstdint>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -3324,7 +3325,20 @@ void Modem::kept_init()
    it); NULL for one there is not */
 const u32 *Modem::kept(const char *name) const
 {
-	s16 i = kept_index(name);
+	/* called per sample and per character with the same literals: their
+	   indices (the same for every modem) remembered by address */
+	static thread_local const char *k_name[64];
+	static thread_local s16 k_index[64];
+	unsigned h = static_cast<unsigned>(
+		(reinterpret_cast<uintptr_t>(name) >> 3) & 63);
+	s16 i;
+	if (k_name[h] == name) {
+		i = k_index[h];
+	} else {
+		i = kept_index(name);
+		k_name[h] = name;
+		k_index[h] = i;
+	}
 	return i < 0 ? nullptr : kept_[i];
 }
 
