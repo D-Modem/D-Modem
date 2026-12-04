@@ -82,6 +82,8 @@ struct T4Bits {
 	size_t n = 0, cap = 0;          /* bits */
 
 	void put(u16 code, s16 len);
+	/* count bits of 0 */
+	void put_zeros(size_t count);
 	void release();
 	void put_code(const char *bits);
 	void put_run(s16 run, s16 black);
