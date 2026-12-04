@@ -60,6 +60,34 @@ static inline vec4 vec4_load_rev(const float *p)
 #endif
 }
 
+/* the eight floats at p, dealt in two: *even gets p[0], p[2], p[4] and
+   p[6], *odd gets p[1], p[3], p[5] and p[7] (the real and the imaginary
+   parts of four complex values) */
+static inline void vec4_load2(const float *p, vec4 *even, vec4 *odd)
+{
+	vec4 a = vec4_load(p), b = vec4_load(p + 4);
+#if defined(__clang__) || __GNUC__ >= 12
+	*even = __builtin_shufflevector(a, b, 0, 2, 4, 6);
+	*odd = __builtin_shufflevector(a, b, 1, 3, 5, 7);
+#else
+	vec4 e = { a[0], a[2], b[0], b[2] }, o = { a[1], a[3], b[1], b[3] };
+	*even = e;
+	*odd = o;
+#endif
+}
+
+/* returns v1, v0, v3 and v2 (the parts of two complex values changed
+   over) */
+static inline vec4 vec4_swap2(vec4 v)
+{
+#if defined(__clang__) || __GNUC__ >= 12
+	return __builtin_shufflevector(v, v, 1, 0, 3, 2);
+#else
+	vec4 r = { v[1], v[0], v[3], v[2] };
+	return r;
+#endif
+}
+
 #else
 
 struct vec4 {
@@ -124,6 +152,25 @@ static inline void vec4_store(float *p, vec4 v)
 static inline vec4 vec4_load_rev(const float *p)
 {
 	vec4 r = { { p[0], p[-1], p[-2], p[-3] } };
+	return r;
+}
+
+/* the eight floats at p, dealt in two: *even gets p[0], p[2], p[4] and
+   p[6], *odd gets p[1], p[3], p[5] and p[7] (the real and the imaginary
+   parts of four complex values) */
+static inline void vec4_load2(const float *p, vec4 *even, vec4 *odd)
+{
+	for (int i = 0; i < 4; i++) {
+		even->v[i] = p[2 * i];
+		odd->v[i] = p[2 * i + 1];
+	}
+}
+
+/* returns v1, v0, v3 and v2 (the parts of two complex values changed
+   over) */
+static inline vec4 vec4_swap2(vec4 v)
+{
+	vec4 r = { { v.v[1], v.v[0], v.v[3], v.v[2] } };
 	return r;
 }
 

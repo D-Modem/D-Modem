@@ -15,6 +15,7 @@
 #include "dm_types.h"
 #include "qam.h"
 #include "vec4.h"
+#include "cplx_vec.h"
 
 namespace dsp {
 
@@ -197,7 +198,7 @@ cplx QamRx::mf_dot(const float *a, float f, s32 pos)
 s16 QamRx::sample(float x)
 {
 	cplx b;
-	s16 i, ret = 0;
+	s16 ret = 0;
 
 	power += power_alpha * (x * x - power);
 
@@ -256,8 +257,7 @@ s16 QamRx::sample(float x)
 				t_next += t_adj;
 			prev_sym = s;
 			y = s;
-			for (i = 0; i < eq_len; i++)
-				out = cplx_add(out, cplx_mul(eq[i], eq_buf[i]));
+			out = cplx_dot(eq, eq_buf, eq_len);
 			eq_out = out;
 			rot = cplx_make(dsp_cosf(theta), -dsp_sinf(theta));
 			z = cplx_mul(out, rot);
@@ -279,7 +279,6 @@ s16 QamRx::sample(float x)
 void QamRx::adapt(cplx d, float mu, float k1, float k2)
 {
 	float p = cplx_pow(d), perr;
-	s16 i;
 
 	if (p > 0 && (k1 > 0 || k2 > 0)) {
 		perr = (z.im * d.re - z.re * d.im) / p;
@@ -295,16 +294,10 @@ void QamRx::adapt(cplx d, float mu, float k1, float k2)
 			dtheta = -0.05f;
 	}
 	if (mu > 0) {
-		float norm = 1e-3f;
 		cplx e = cplx_mulc(cplx_sub(d, z), rot);
-		for (i = 0; i < eq_len; i++)
-			norm += cplx_pow(eq_buf[i]);
+		const float norm = 1e-3f + cplx_pow_sum(eq_buf, eq_len);
 		mu /= norm;
-		for (i = 0; i < eq_len; i++) {
-			cplx g = cplx_mulc(e, eq_buf[i]);
-			eq[i].re += mu * g.re;
-			eq[i].im += mu * g.im;
-		}
+		cplx_lms(eq, eq_buf, e, mu, eq_len);
 	}
 }
 
@@ -525,10 +518,7 @@ float EchoCanceller::judge()
 /* eq_out and z again from the current eq_buf, after eq was changed */
 void QamRx::recompute()
 {
-	cplx out = { 0, 0 };
-	s16 i;
-	for (i = 0; i < eq_len; i++)
-		out = cplx_add(out, cplx_mul(eq[i], eq_buf[i]));
+	const cplx out = cplx_dot(eq, eq_buf, eq_len);
 	eq_out = out;
 	z = cplx_mul(out, rot);
 }
