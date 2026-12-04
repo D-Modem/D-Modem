@@ -50,6 +50,14 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <process.h>
+#define bench_pid() _getpid()
+#else
+#include <unistd.h>
+#define bench_pid() getpid()
+#endif
+
 #include "dmodem.h"
 #include "portable.h"            /* (and windows.h on Windows) */
 #include "fax_util.h"
@@ -461,8 +469,10 @@ static BenchResult run_fax(const BenchCase &bc, int seconds)
 	struct dmodem_fax *snd, *rcv;
 	struct dmodem_fax_status ss = {}, rs = {};
 	unsigned char ab[FRAME], ba[FRAME], oa[FRAME], ob[FRAME];
-	std::string in = "bench_" + bc.name + "_in.tif";
-	std::string out = "bench_" + bc.name + "_out.tif";
+	/* (the process id: two runs of a case at the same time) */
+	std::string tag = bc.name + "_" + std::to_string((long)bench_pid());
+	std::string in = "bench_" + tag + "_in.tif";
+	std::string out = "bench_" + tag + "_out.tif";
 	uint64_t h = FNV_START;
 	int i;
 	double t0;
