@@ -242,10 +242,6 @@ struct Resampler {
 	s16 init(s16 L, s16 M);
 	/* one input sample in; returns the number of outputs (0 to 2) */
 	s16 run(float x, float out[2]);
-	/* run() on each of x[0..n): its outputs in out (room for
-	   n * L / M + 2), how many each input gave in counts; the same
-	   outputs bit for bit, several worked out at once */
-	s32 run_block(const float *x, s32 n, float *out, s16 *counts);
 };
 
 /* sin, cos and atan2 of floats, calculated in double and rounded once:

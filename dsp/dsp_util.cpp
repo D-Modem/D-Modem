@@ -14,6 +14,7 @@
 
 #include "dm_types.h"
 #include "dsp.h"
+#include "vec4.h"
 
 namespace dsp {
 
@@ -802,19 +803,19 @@ s16 Resampler::init(s16 up, s16 down)
 }
 
 /* one output: phase hp of the filter on the history b (newest first),
-   the sum in tap order */
+   as four partial sums (vec4.h; taps is a multiple of 4) */
 static inline float rs_dot(const float *hp, const float *b, s16 taps)
 {
-	float y = 0;
-	for (s16 k = 0; k < taps; k++)
-		y += hp[k] * b[k];
-	return y;
+	vec4 y = vec4_splat(0);
+	for (s16 k = 0; k < taps; k += 4)
+		y = y + vec4_load(hp + k) * vec4_load(b + k);
+	return vec4_sum(y);
 }
 
 /* x into the history, then every output due before the next input:
    phase t of the polyphase filter, t stepping by M modulo L.  (Two
-   outputs of one input are summed side by side, each in tap order; a
-   history all of zeros gives +0 without the sums, as they would.) */
+   outputs of one input are summed side by side; a history all of zeros
+   gives +0 without the sums, as they would.) */
 s16 Resampler::run(float x, float out[2])
 {
 	s16 n = 0;
@@ -836,13 +837,14 @@ s16 Resampler::run(float x, float out[2])
 		}
 	} else if (t < L && t + M < L) {
 		const float *h0 = h + t * taps, *h1 = h + (t + M) * taps;
-		float y0 = 0, y1 = 0;
-		for (s16 k = 0; k < taps; k++) {
-			y0 += h0[k] * b[k];
-			y1 += h1[k] * b[k];
+		vec4 y0 = vec4_splat(0), y1 = y0;
+		for (s16 k = 0; k < taps; k += 4) {
+			const vec4 bv = vec4_load(b + k);
+			y0 = y0 + vec4_load(h0 + k) * bv;
+			y1 = y1 + vec4_load(h1 + k) * bv;
 		}
-		out[n++] = y0;
-		out[n++] = y1;
+		out[n++] = vec4_sum(y0);
+		out[n++] = vec4_sum(y1);
 		t += 2 * M;
 		while (t < L) {         /* (none for these L, M) */
 			out[n++] = rs_dot(h + t * taps, b, taps);
@@ -856,114 +858,6 @@ s16 Resampler::run(float x, float out[2])
 	}
 	t -= L;
 	return n;
-}
-
-/* (see dsp.h) The history and the block as one line, oldest first, and
-   the outputs' places in it and phases listed as run() would make them.
-   Outputs L apart have the same phase and lie M inputs apart, so with
-   the line dealt into M rows (row r: its samples r, r + M, ...) the
-   inputs of eight such outputs at each tap are next to each other: each
-   tap one coefficient times eight neighbours, eight sums side by side,
-   each in tap order (which vectorises).  The rest one at a time.  The
-   state is left as run() leaves it. */
-s32 Resampler::run_block(const float *x, s32 n, float *out, s16 *counts)
-{
-	const s32 h_len = taps - 1, len = h_len + n;
-	const s32 row_len = len / M + 2;
-	static thread_local std::vector<float> rows;
-	static thread_local std::vector<s32> at;
-	static thread_local std::vector<s16> ph;
-	static thread_local std::vector<char> zero_out;
-	s32 i, o;
-
-	rows.resize(static_cast<size_t>(M * row_len));
-	at.clear();
-	ph.clear();
-	zero_out.clear();
-	/* the line, dealt into M rows: line[p] at rows[(p % M) * row_len +
-	   p / M]; hist[pos + k] is k inputs back */
-	{
-		s32 r = 0, q = 0;
-		float *rw = rows.data();
-		for (i = 0; i < len; i++) {
-			rw[r * row_len + q] = i < h_len ?
-				hist[pos + h_len - 1 - i] : x[i - h_len];
-			if (++r == M) {
-				r = 0;
-				q++;
-			}
-		}
-	}
-	/* the outputs: input i (at h_len + i in the line), phase t */
-	s16 tt = t, zz = zeros;
-	for (i = 0; i < n; i++) {
-		s16 c = 0;
-		if (x[i] == 0) {
-			if (zz < taps)
-				zz++;
-		} else
-			zz = 0;
-		while (tt < L) {
-			at.push_back(h_len + i);
-			ph.push_back(tt);
-			zero_out.push_back(zz >= taps);
-			c++;
-			tt += M;
-		}
-		tt -= L;
-		counts[i] = c;
-	}
-	const s32 nout = static_cast<s32>(at.size());
-	/* by phase: outputs s, s + L, s + 2L, ..., eight at a time */
-	for (s16 s0 = 0; s0 < L && s0 < nout; s0++) {
-		for (o = s0; o + 7 * L < nout; o += 8 * L) {
-			const float *hp = h + ph[static_cast<size_t>(o)] * taps;
-			float acc[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-			s32 p = at[static_cast<size_t>(o)];
-			s32 r = p % M, q = p / M;
-			for (s16 k = 0; k < taps; k++) {
-				const float hk = hp[k];
-				const float *src = rows.data() + r * row_len + q;
-				for (s16 j = 0; j < 8; j++)
-					acc[j] += hk * src[j];
-				/* the next tap: one input further back */
-				if (--r < 0) {
-					r = static_cast<s32>(M - 1);
-					q--;
-				}
-			}
-			for (s16 j = 0; j < 8; j++)
-				out[o + j * L] = acc[j];
-		}
-		for (; o < nout; o += L) {
-			const float *hp = h + ph[static_cast<size_t>(o)] * taps;
-			s32 p = at[static_cast<size_t>(o)];
-			s32 r = p % M, q = p / M;
-			float y = 0;
-			for (s16 k = 0; k < taps; k++) {
-				y += hp[k] * rows[static_cast<size_t>(
-					r * row_len + q)];
-				if (--r < 0) {
-					r = static_cast<s32>(M - 1);
-					q--;
-				}
-			}
-			out[o] = y;
-		}
-	}
-	/* (a history all of zeros: +0, as the sums give) */
-	for (o = 0; o < nout; o++)
-		if (zero_out[static_cast<size_t>(o)])
-			out[o] = 0;
-	/* the state as after run() on each input */
-	for (i = 0; i < n; i++) {
-		if (--pos < 0)
-			pos = taps - 1;
-		hist[pos] = hist[pos + taps] = x[i];
-	}
-	t = tt;
-	zeros = zz;
-	return nout;
 }
 
 } // namespace dsp
