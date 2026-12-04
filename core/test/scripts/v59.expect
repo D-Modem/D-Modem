@@ -79,380 +79,380 @@
       0 A: OK\r\n
       0 B< ATA\r
       0 A< ATD123\r
-  26940 B: \r\n
-  26940 B: CONNECT 33600\r\n
-  27000 A: \r\n
-  27000 A: CONNECT 24000\r\n
-  27000 until A 'CONNECT': yes
-  27000 until B 'CONNECT': yes
-  27100 B: A0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27100 B: A0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27120 A: B0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27120 A: B0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27140 B: A0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27140 B: A0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27140 B: A0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27140 B: A0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27140 B: A0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27140 B: A0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27160 A: B0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27160 A: B0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27160 A: B0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27160 A: B0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27160 A: B0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27160 A: B0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27180 B: A0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27180 B: A0009 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27180 B: A0010 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27180 B: A0011 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27180 B: A0012 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27180 B: A0013 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27180 B: A0014 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27180 B: A0015 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0016 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0017 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0018 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0019 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0020 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0021 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0022 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0023 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27200 B: A0024 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27220 A: B0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27220 A: B0009 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27220 A: B0010 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27220 A: B0011 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27220 A: B0012 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27220 A: B0013 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27220 A: B0014 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27220 A: B0015 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0025 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0026 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0027 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0028 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0029 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0030 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0031 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0032 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0033 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0034 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27240 B: A0035 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0016 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0017 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0018 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0019 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0020 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0021 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0022 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0023 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 A: B0024 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0036 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0037 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0038 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0039 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0040 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0041 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0042 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0043 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0044 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0045 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0046 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27260 B: A0047 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0025 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0026 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0027 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0028 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0029 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0030 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0031 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0032 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0033 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0034 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27300 A: B0035 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0036 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0037 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0038 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0039 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0040 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0041 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0042 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0043 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0044 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0045 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0046 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  27340 A: B0047 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  33000 A< +++
-  33500 A: B0048 The quick brown fo\r\n
-  33500 A: OK\r\n
-  34000 A< AT+TMO 0C\r
-  34000 A: \r\n
-  34000 A: 0C00{1}\r\n
-  34000 A: 0C45{-15.1dBm0}\r\n
-  34000 A: 0C47{-15.0dBm0}\r\n
-  34000 A: 0C48{1}\r\n
-  34000 A: 0C49{1}\r\n
-  34000 A: 0C4A{9}\r\n
-  34000 A: 0C4B{9}\r\n
-  34000 A: 0C4C{33600}\r\n
-  34000 A: 0C4D{24000}\r\n
-  34000 A: 0C4E{-14.8dBm0}\r\n
-  34000 A: 0C4F{-44.3dBm0}\r\n
-  34000 A: 0C51{-57.7dBm0}\r\n
-  34000 A: 0C52{-27.1dBm0}\r\n
-  34000 A: 0C53{39ms}\r\n
-  34000 A: \r\n
-  34000 A: OK\r\n
-  34000 A< AT+TMO ModeSelected\r
-  34000 A: \r\n
-  34000 A: modulationHistory{V.34}\r\n
-  34000 A: \r\n
-  34000 A: OK\r\n
-  34000 A< AT+TMO 2E02\r
-  34000 A: \r\n
-  34000 A: 2E02{NULL}\r\n
-  34000 A: \r\n
-  34000 A: OK\r\n
-  34000 A< ATH\r
-  34000 A: \r\n
-  34000 A: OK\r\n
-  34320 A: \r\n
-  34320 A: NO CARRIER\r\n
-  34340 B: A0048 The quick brown fo+++\r\n
-  34340 B: NO CARRIER\r\n
-  34340 until B 'NO CARRIER': yes
-  34840 A< AT+TMO V34 All\r
-  34840 A: \r\n
-  34840 A: modeV34{1}\r\n
-  34840 A: initialTxPower{-15.1dBm0}\r\n
-  34840 A: txPower{-15.0dBm0}\r\n
-  34840 A: txSymbolRate{1}\r\n
-  34840 A: rxSymbolRate{1}\r\n
-  34840 A: txCarrierFreq{9}\r\n
-  34840 A: rxCarrierFreq{9}\r\n
-  34840 A: txDataHistory{33600}\r\n
-  34840 A: rxDataHistory{24000}\r\n
-  34840 A: rxLevelEstimate{-14.8dBm0}\r\n
-  34840 A: noiseEstimate{-44.3dBm0}\r\n
-  34840 A: nearEchoEstimate{-57.5dBm0}\r\n
-  34840 A: farEchoEstimate{-27.1dBm0}\r\n
-  34840 A: roundTripDelay{39ms}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO txDataHistory\r
-  34840 A: \r\n
-  34840 A: txDataHistory{33600}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO V34 rxDataHistory\r
-  34840 A: \r\n
-  34840 A: rxDataHistory{24000}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO V90\r
-  34840 A: \r\n
-  34840 A: modeV90{2}\r\n
-  34840 A: initialTxPower{NULL}\r\n
-  34840 A: txPower{NULL}\r\n
-  34840 A: txSymbolRate{NULL}\r\n
-  34840 A: rxSymbolRate{NULL}\r\n
-  34840 A: txCarrierFreq{NULL}\r\n
-  34840 A: rxCarrierFreq{NULL}\r\n
-  34840 A: txDataHistory{NULL}\r\n
-  34840 A: rxDataHistory{NULL}\r\n
-  34840 A: rxLevelEstimate{NULL}\r\n
-  34840 A: noiseEstimate{NULL}\r\n
-  34840 A: nearEchoEstimate{NULL}\r\n
-  34840 A: farEchoEstimate{NULL}\r\n
-  34840 A: roundTripDelay{NULL}\r\n
-  34840 A: rBSPattern{NULL}\r\n
-  34840 A: digitalPadLoss{NULL}\r\n
-  34840 A: codecLaw{NULL}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO\r
-  34840 A: \r\n
-  34840 A: modeV90{2}\r\n
-  34840 A: initialTxPower{NULL}\r\n
-  34840 A: txPower{NULL}\r\n
-  34840 A: txSymbolRate{NULL}\r\n
-  34840 A: rxSymbolRate{NULL}\r\n
-  34840 A: txCarrierFreq{NULL}\r\n
-  34840 A: rxCarrierFreq{NULL}\r\n
-  34840 A: txDataHistory{NULL}\r\n
-  34840 A: rxDataHistory{NULL}\r\n
-  34840 A: rxLevelEstimate{NULL}\r\n
-  34840 A: noiseEstimate{NULL}\r\n
-  34840 A: nearEchoEstimate{NULL}\r\n
-  34840 A: farEchoEstimate{NULL}\r\n
-  34840 A: roundTripDelay{NULL}\r\n
-  34840 A: rBSPattern{NULL}\r\n
-  34840 A: digitalPadLoss{NULL}\r\n
-  34840 A: codecLaw{NULL}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO V8Diag\r
-  34840 A: \r\n
-  34840 A: cm{C1;45;13;94;2A;0D}\r\n
-  34840 A: jm{C1;45;13;94;2A;0D}\r\n
-  34840 A: v8Result{0}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO 2C\r
-  34840 A: \r\n
-  34840 A: 2C01{V34}\r\n
-  34840 A: 2C02{V34}\r\n
-  34840 A: 2C03{0}\r\n
-  34840 A: 2C04{1}\r\n
-  34840 A: 2C05{1}\r\n
-  34840 A: 2C06{1}\r\n
-  34840 A: 2C07{1}\r\n
-  34840 A: 2C09{00H00M07S}\r\n
-  34840 A: 2C0A{TRUE}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO 2E\r
-  34840 A: \r\n
-  34840 A: 2E01{40}\r\n
-  34840 A: 2E02{90}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO ErrorControl\r
-  34840 A: \r\n
-  34840 A: modeV42{1}\r\n
-  34840 A: protocolNegotiation{1}\r\n
-  34840 A: v42featureNegotiation{26C}\r\n
-  34840 A: txFrameSize{128}\r\n
-  34840 A: rxFrameSize{128}\r\n
-  34840 A: txWindow{15}\r\n
-  34840 A: rxWindow{15}\r\n
-  34840 A: linkTimeout{0}\r\n
-  34840 A: framesSentAck{16}\r\n
-  34840 A: framesRetransmitted{0}\r\n
-  34840 A: framesReceivedAck{10}\r\n
-  34840 A: framesReceivedDiscard{50}\r\n
-  34840 A: txErrors{0}\r\n
-  34840 A: rxErrors{50}\r\n
-  34840 A: txThroughput{3282}\r\n
-  34840 A: rxThroughput{3279}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO Compression\r
-  34840 A: \r\n
-  34840 A: modeV42B{1}\r\n
-  34840 A: compressionNegotiationResult{2}\r\n
-  34840 A: v42bisCompressionActive{3}\r\n
-  34840 A: v42bisDictionarySize{2048}\r\n
-  34840 A: v42bisStringLength{34}\r\n
-  34840 A: modeV44{1}\r\n
-  34840 A: v44CompressionActive{0}\r\n
-  34840 A: v44EncoderDictionarySize{NULL}\r\n
-  34840 A: v44EncoderStringLength{NULL}\r\n
-  34840 A: v44DecoderDictionarySize{NULL}\r\n
-  34840 A: v44DecoderStringLength{NULL}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 A< AT+TMO DTEDCE\r
-  34840 A: \r\n
-  34840 A: txFlowControl{None}\r\n
-  34840 A: rxFlowControl{None}\r\n
-  34840 A: protocol{8N1}\r\n
-  34840 A: txSpeed{NULL}\r\n
-  34840 A: rxSpeed{NULL}\r\n
-  34840 A: txThroughput{3282}\r\n
-  34840 A: rxThroughput{3279}\r\n
-  34840 A: txErrors{0}\r\n
-  34840 A: rxErrors{0}\r\n
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 B< AT+TMO 2C0A;+TMO2E02\r
-  34840 B: \r\n
-  34840 B: 2C0A{FALSE}\r\n
-  34840 B: 2E02{65}\r\n
-  34840 B: \r\n
-  34840 B: OK\r\n
-  34840 A< AT\\N0+MS=132\r
-  34840 A: \r\n
-  34840 A: OK\r\n
-  34840 until A 'OK': yes
-  34840 B< AT\\N0+MS=132\r
-  34840 B: \r\n
-  34840 B: OK\r\n
-  34840 until B 'OK': yes
-  34840 B< ATA\r
-  34840 A< ATD\r
-  44080 B: \r\n
-  44080 B: CONNECT 14400\r\n
-  44100 A: \r\n
-  44100 A: CONNECT 14400\r\n
-  44100 until A 'CONNECT': yes
-  44100 until B 'CONNECT': yes
-  44180 B: A0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44240 B: A0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44280 B: A0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44320 B: A0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44360 B: A0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44400 B: A0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44440 B: A0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44480 B: A0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44540 B: A0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44580 B: A0009 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44620 B: A0010 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44660 B: A0011 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44700 B: A0012 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44740 B: A0013 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44800 B: A0014 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  44840 B: A0015 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  47120 B: A0016 Th\r\n
-  47120 B: NO CARRIER\r\n
-  47980 A: N\xc4\xdf\xbc\xdf\xee\\xae\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\r\n
-  47980 A: NO CARRIER\r\n
-  47980 until A 'NO CARRIER': yes
-  48480 A< AT+TMO V32\r
-  48480 A: \r\n
-  48480 A: modeV32B{1}\r\n
-  48480 A: initialTxPower{-17.9dBm0}\r\n
-  48480 A: txPower{-17.8dBm0}\r\n
-  48480 A: txDataHistory{14400}\r\n
-  48480 A: rxDataHistory{14400}\r\n
-  48480 A: rxLevelEstimate{-18.8dBm0}\r\n
-  48480 A: noiseEstimate{-65.2dBm0}\r\n
-  48480 A: nearEchoEstimate{NULL}\r\n
-  48480 A: farEchoEstimate{NULL}\r\n
-  48480 A: roundTripDelay{NULL}\r\n
-  48480 A: \r\n
-  48480 A: OK\r\n
-  48480 A< AT+TMO 2F\r
-  48480 A: \r\n
-  48480 A: 2F00{3}\r\n
-  48480 A: 2F01{0}\r\n
-  48480 A: 2F02{NULL}\r\n
-  48480 A: 2F03{NULL}\r\n
-  48480 A: 2F04{NULL}\r\n
-  48480 A: 2F05{NULL}\r\n
-  48480 A: 2F06{NULL}\r\n
-  48480 A: 2F07{NULL}\r\n
-  48480 A: 2F08{NULL}\r\n
-  48480 A: 2F09{NULL}\r\n
-  48480 A: 2F0A{NULL}\r\n
-  48480 A: 2F0B{NULL}\r\n
-  48480 A: 2F0C{NULL}\r\n
-  48480 A: 2F0D{NULL}\r\n
-  48480 A: 2F0E{NULL}\r\n
-  48480 A: 2F0F{NULL}\r\n
-  48480 A: \r\n
-  48480 A: OK\r\n
-  48480 A< AT+TMO 2E\r
-  48480 A: \r\n
-  48480 A: 2E01{40}\r\n
-  48480 A: 2E02{53}\r\n
-  48480 A: \r\n
-  48480 A: OK\r\n
-  48480 A< AT+TMO NoSuchObject\r
-  48480 A: \r\n
-  48480 A: ERROR\r\n
-  48480 A< AT+TMO 0999\r
-  48480 A: \r\n
-  48480 A: ERROR\r\n
-  48480 A< AT+TMO 5=?\r
-  48480 A: \r\n
-  48480 A: ERROR\r\n
+  13040 B: \r\n
+  13040 B: CONNECT 33600\r\n
+  13100 A: \r\n
+  13100 A: CONNECT 26400\r\n
+  13100 until A 'CONNECT': yes
+  13100 until B 'CONNECT': yes
+  13200 B: A0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0009 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0010 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0011 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0012 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0013 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0014 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13200 B: A0015 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0009 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0010 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0011 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0012 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0013 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0014 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 A: B0015 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0016 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0017 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0018 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0019 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0020 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0021 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0022 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0023 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0024 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0025 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0026 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0027 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0028 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0029 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0030 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0031 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0032 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0033 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0034 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0035 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0036 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0037 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0038 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0039 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0040 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0041 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0042 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0043 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0044 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0045 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0046 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13220 B: A0047 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0016 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0017 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0018 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0019 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0020 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0021 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0022 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0023 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0024 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0025 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0026 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0027 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0028 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0029 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0030 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0031 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0032 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0033 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0034 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0035 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0036 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0037 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0038 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0039 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0040 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0041 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0042 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0043 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0044 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0045 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0046 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  13240 A: B0047 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  19100 A< +++
+  19600 A: B0048 The quick brown fo\r\n
+  19600 A: OK\r\n
+  20100 A< AT+TMO 0C\r
+  20100 A: \r\n
+  20100 A: 0C00{1}\r\n
+  20100 A: 0C45{-15.1dBm0}\r\n
+  20100 A: 0C47{-15.1dBm0}\r\n
+  20100 A: 0C48{1}\r\n
+  20100 A: 0C49{1}\r\n
+  20100 A: 0C4A{9}\r\n
+  20100 A: 0C4B{9}\r\n
+  20100 A: 0C4C{33600}\r\n
+  20100 A: 0C4D{26400}\r\n
+  20100 A: 0C4E{-14.8dBm0}\r\n
+  20100 A: 0C4F{-44.0dBm0}\r\n
+  20100 A: 0C51{-57.8dBm0}\r\n
+  20100 A: 0C52{-27.2dBm0}\r\n
+  20100 A: 0C53{38ms}\r\n
+  20100 A: \r\n
+  20100 A: OK\r\n
+  20100 A< AT+TMO ModeSelected\r
+  20100 A: \r\n
+  20100 A: modulationHistory{V.34}\r\n
+  20100 A: \r\n
+  20100 A: OK\r\n
+  20100 A< AT+TMO 2E02\r
+  20100 A: \r\n
+  20100 A: 2E02{NULL}\r\n
+  20100 A: \r\n
+  20100 A: OK\r\n
+  20100 A< ATH\r
+  20100 A: \r\n
+  20100 A: OK\r\n
+  20420 A: \r\n
+  20420 A: NO CARRIER\r\n
+  20440 B: A0048 The quick brown fo+++\r\n
+  20440 B: NO CARRIER\r\n
+  20440 until B 'NO CARRIER': yes
+  20940 A< AT+TMO V34 All\r
+  20940 A: \r\n
+  20940 A: modeV34{1}\r\n
+  20940 A: initialTxPower{-15.1dBm0}\r\n
+  20940 A: txPower{-15.1dBm0}\r\n
+  20940 A: txSymbolRate{1}\r\n
+  20940 A: rxSymbolRate{1}\r\n
+  20940 A: txCarrierFreq{9}\r\n
+  20940 A: rxCarrierFreq{9}\r\n
+  20940 A: txDataHistory{33600}\r\n
+  20940 A: rxDataHistory{26400}\r\n
+  20940 A: rxLevelEstimate{-14.8dBm0}\r\n
+  20940 A: noiseEstimate{-44.6dBm0}\r\n
+  20940 A: nearEchoEstimate{-57.1dBm0}\r\n
+  20940 A: farEchoEstimate{-27.1dBm0}\r\n
+  20940 A: roundTripDelay{38ms}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO txDataHistory\r
+  20940 A: \r\n
+  20940 A: txDataHistory{33600}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO V34 rxDataHistory\r
+  20940 A: \r\n
+  20940 A: rxDataHistory{26400}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO V90\r
+  20940 A: \r\n
+  20940 A: modeV90{2}\r\n
+  20940 A: initialTxPower{NULL}\r\n
+  20940 A: txPower{NULL}\r\n
+  20940 A: txSymbolRate{NULL}\r\n
+  20940 A: rxSymbolRate{NULL}\r\n
+  20940 A: txCarrierFreq{NULL}\r\n
+  20940 A: rxCarrierFreq{NULL}\r\n
+  20940 A: txDataHistory{NULL}\r\n
+  20940 A: rxDataHistory{NULL}\r\n
+  20940 A: rxLevelEstimate{NULL}\r\n
+  20940 A: noiseEstimate{NULL}\r\n
+  20940 A: nearEchoEstimate{NULL}\r\n
+  20940 A: farEchoEstimate{NULL}\r\n
+  20940 A: roundTripDelay{NULL}\r\n
+  20940 A: rBSPattern{NULL}\r\n
+  20940 A: digitalPadLoss{NULL}\r\n
+  20940 A: codecLaw{NULL}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO\r
+  20940 A: \r\n
+  20940 A: modeV90{2}\r\n
+  20940 A: initialTxPower{NULL}\r\n
+  20940 A: txPower{NULL}\r\n
+  20940 A: txSymbolRate{NULL}\r\n
+  20940 A: rxSymbolRate{NULL}\r\n
+  20940 A: txCarrierFreq{NULL}\r\n
+  20940 A: rxCarrierFreq{NULL}\r\n
+  20940 A: txDataHistory{NULL}\r\n
+  20940 A: rxDataHistory{NULL}\r\n
+  20940 A: rxLevelEstimate{NULL}\r\n
+  20940 A: noiseEstimate{NULL}\r\n
+  20940 A: nearEchoEstimate{NULL}\r\n
+  20940 A: farEchoEstimate{NULL}\r\n
+  20940 A: roundTripDelay{NULL}\r\n
+  20940 A: rBSPattern{NULL}\r\n
+  20940 A: digitalPadLoss{NULL}\r\n
+  20940 A: codecLaw{NULL}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO V8Diag\r
+  20940 A: \r\n
+  20940 A: cm{C1;45;13;94;2A;0D}\r\n
+  20940 A: jm{C1;45;13;94;2A;0D}\r\n
+  20940 A: v8Result{0}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO 2C\r
+  20940 A: \r\n
+  20940 A: 2C01{V34}\r\n
+  20940 A: 2C02{V34}\r\n
+  20940 A: 2C03{0}\r\n
+  20940 A: 2C04{0}\r\n
+  20940 A: 2C05{0}\r\n
+  20940 A: 2C06{0}\r\n
+  20940 A: 2C07{0}\r\n
+  20940 A: 2C09{00H00M07S}\r\n
+  20940 A: 2C0A{TRUE}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO 2E\r
+  20940 A: \r\n
+  20940 A: 2E01{40}\r\n
+  20940 A: 2E02{90}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO ErrorControl\r
+  20940 A: \r\n
+  20940 A: modeV42{1}\r\n
+  20940 A: protocolNegotiation{1}\r\n
+  20940 A: v42featureNegotiation{26C}\r\n
+  20940 A: txFrameSize{128}\r\n
+  20940 A: rxFrameSize{128}\r\n
+  20940 A: txWindow{15}\r\n
+  20940 A: rxWindow{15}\r\n
+  20940 A: linkTimeout{0}\r\n
+  20940 A: framesSentAck{8}\r\n
+  20940 A: framesRetransmitted{0}\r\n
+  20940 A: framesReceivedAck{7}\r\n
+  20940 A: framesReceivedDiscard{0}\r\n
+  20940 A: txErrors{0}\r\n
+  20940 A: rxErrors{0}\r\n
+  20940 A: txThroughput{3282}\r\n
+  20940 A: rxThroughput{3279}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO Compression\r
+  20940 A: \r\n
+  20940 A: modeV42B{1}\r\n
+  20940 A: compressionNegotiationResult{5}\r\n
+  20940 A: v42bisCompressionActive{0}\r\n
+  20940 A: v42bisDictionarySize{NULL}\r\n
+  20940 A: v42bisStringLength{NULL}\r\n
+  20940 A: modeV44{1}\r\n
+  20940 A: v44CompressionActive{0}\r\n
+  20940 A: v44EncoderDictionarySize{NULL}\r\n
+  20940 A: v44EncoderStringLength{NULL}\r\n
+  20940 A: v44DecoderDictionarySize{NULL}\r\n
+  20940 A: v44DecoderStringLength{NULL}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 A< AT+TMO DTEDCE\r
+  20940 A: \r\n
+  20940 A: txFlowControl{None}\r\n
+  20940 A: rxFlowControl{None}\r\n
+  20940 A: protocol{8N1}\r\n
+  20940 A: txSpeed{NULL}\r\n
+  20940 A: rxSpeed{NULL}\r\n
+  20940 A: txThroughput{3282}\r\n
+  20940 A: rxThroughput{3279}\r\n
+  20940 A: txErrors{0}\r\n
+  20940 A: rxErrors{0}\r\n
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 B< AT+TMO 2C0A;+TMO2E02\r
+  20940 B: \r\n
+  20940 B: 2C0A{FALSE}\r\n
+  20940 B: 2E02{65}\r\n
+  20940 B: \r\n
+  20940 B: OK\r\n
+  20940 A< AT\\N0+MS=132\r
+  20940 A: \r\n
+  20940 A: OK\r\n
+  20940 until A 'OK': yes
+  20940 B< AT\\N0+MS=132\r
+  20940 B: \r\n
+  20940 B: OK\r\n
+  20940 until B 'OK': yes
+  20940 B< ATA\r
+  20940 A< ATD\r
+  30180 B: \r\n
+  30180 B: CONNECT 14400\r\n
+  30200 A: \r\n
+  30200 A: CONNECT 14400\r\n
+  30200 until A 'CONNECT': yes
+  30200 until B 'CONNECT': yes
+  30280 B: A0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30340 B: A0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30380 B: A0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30420 B: A0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30460 B: A0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30500 B: A0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30540 B: A0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30580 B: A0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30640 B: A0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30680 B: A0009 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30720 B: A0010 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30760 B: A0011 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30800 B: A0012 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30840 B: A0013 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30900 B: A0014 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  30940 B: A0015 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  33220 B: A0016 Th\r\n
+  33220 B: NO CARRIER\r\n
+  34080 A: N\xc4\xdf\xbc\xdf\xee\\xae\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\r\n
+  34080 A: NO CARRIER\r\n
+  34080 until A 'NO CARRIER': yes
+  34580 A< AT+TMO V32\r
+  34580 A: \r\n
+  34580 A: modeV32B{1}\r\n
+  34580 A: initialTxPower{-17.9dBm0}\r\n
+  34580 A: txPower{-17.8dBm0}\r\n
+  34580 A: txDataHistory{14400}\r\n
+  34580 A: rxDataHistory{14400}\r\n
+  34580 A: rxLevelEstimate{-18.8dBm0}\r\n
+  34580 A: noiseEstimate{-65.2dBm0}\r\n
+  34580 A: nearEchoEstimate{NULL}\r\n
+  34580 A: farEchoEstimate{NULL}\r\n
+  34580 A: roundTripDelay{NULL}\r\n
+  34580 A: \r\n
+  34580 A: OK\r\n
+  34580 A< AT+TMO 2F\r
+  34580 A: \r\n
+  34580 A: 2F00{3}\r\n
+  34580 A: 2F01{0}\r\n
+  34580 A: 2F02{NULL}\r\n
+  34580 A: 2F03{NULL}\r\n
+  34580 A: 2F04{NULL}\r\n
+  34580 A: 2F05{NULL}\r\n
+  34580 A: 2F06{NULL}\r\n
+  34580 A: 2F07{NULL}\r\n
+  34580 A: 2F08{NULL}\r\n
+  34580 A: 2F09{NULL}\r\n
+  34580 A: 2F0A{NULL}\r\n
+  34580 A: 2F0B{NULL}\r\n
+  34580 A: 2F0C{NULL}\r\n
+  34580 A: 2F0D{NULL}\r\n
+  34580 A: 2F0E{NULL}\r\n
+  34580 A: 2F0F{NULL}\r\n
+  34580 A: \r\n
+  34580 A: OK\r\n
+  34580 A< AT+TMO 2E\r
+  34580 A: \r\n
+  34580 A: 2E01{40}\r\n
+  34580 A: 2E02{53}\r\n
+  34580 A: \r\n
+  34580 A: OK\r\n
+  34580 A< AT+TMO NoSuchObject\r
+  34580 A: \r\n
+  34580 A: ERROR\r\n
+  34580 A< AT+TMO 0999\r
+  34580 A: \r\n
+  34580 A: ERROR\r\n
+  34580 A< AT+TMO 5=?\r
+  34580 A: \r\n
+  34580 A: ERROR\r\n

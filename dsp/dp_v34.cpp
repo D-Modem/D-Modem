@@ -1154,6 +1154,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 data_setup();
 	void stat_link();
 	void mp_start();
+	void mp_cap_by_training();
 	s16 rate_floor() const;
 	void v90_renegotiate(const char *why, s16 n, s16 remote);
 	void v90_rd_start();
@@ -4441,6 +4442,27 @@ void V34Pump::aux_put(void *ctx, s16 bit)
 	v->aux_hist = static_cast<u16>((h << 1 | (bit & 1)) & 0x7FFF);
 }
 
+/*
+ *    Phase 4, before our first MP: the most we receive is no more than
+ *    the mean square error of the training allows.  The line probing of
+ *    phase 2 is half duplex and does not see what stays of our own echo.
+ *    The training of phase 4 is full duplex and does.  Without this
+ *    limit, a line with a strong echo starts the data at a rate that is
+ *    too high, and then needs a rate renegotiation or a retrain.
+ */
+void V34Pump::mp_cap_by_training()
+{
+	if (pcm || prx.stage != V34_RX_TRN)
+		return;
+	s16 n = v34_rate_of_mse(baud_rx, prx.mse);
+	DSP_DBG("v34: training mse %.5f at symbol %" PRId32 ": at most %"
+		PRId32 " bit/s (probing: %" PRId32 ")\n", prx.mse,
+		static_cast<s32>(prx.n), n * INT32_C(2400),
+		max_rate_rx * INT32_C(2400));
+	if (n < max_rate_rx)
+		max_rate_rx = n;
+}
+
 /* phase 4 or a renegotiation: our MP (10.1.3.9/V.34), type 1 with the
    precoder, the most we receive (max_rate_rx, at most DSP_V34_RX_MAX),
    anything the other way */
@@ -7251,8 +7273,10 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P4A_TRN:
-		if (ptx.n >= TRN4_LEN)
+		if (ptx.n >= TRN4_LEN) {
+			mp_cap_by_training();
 			mp_start();
+		}
 		break;
 
 	/* phase 3 caller */
@@ -7294,8 +7318,10 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P4C_TRN:
-		if (ptx.seg == V34_TX_TRN && ptx.n >= TRN4_LEN)
+		if (ptx.seg == V34_TX_TRN && ptx.n >= TRN4_LEN) {
+			mp_cap_by_training();
 			mp_start();
+		}
 		break;
 
 	/* V.90 digital modem, phase 3 */
