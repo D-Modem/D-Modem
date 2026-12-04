@@ -851,6 +851,8 @@ the terms that are less frequent.
 \cmdl[plusFAA]{+FAA} & Adaptive answer. & \cmdl[plusFMI]{+FMI, +FMM, +FMR} & Fax identification. \\ \hline
 \cmdl[plusFTS]{+FTS, +FRS} & Fax silence. & \cmdl[plusFTM]{+FTM, +FRM} & Fax data. \\ \hline
 \cmdl[plusFTH]{+FTH, +FRH} & Fax \std{HDLC} frames. & \cmdl[plusFPR]{+FPR} & Fax \std{DTE} rate (kept). \\ \hline
+\cmdl[plusFAR]{+FAR} & Fax adaptive reception. & \cmdl[plusFIT]{+FIT} & Fax \std{DTE} inactivity timer. \\ \hline
+\cmdl[plusFCL]{+FCL} & Fax carrier loss time (kept). & \cmdl[plusFDD]{+FDD} & Fax double escape (kept). \\ \hline
 \cmdl[vcmds]{+V\ldots} & Voice (\hyperref[sec:voice]{Section~\ref*{sec:voice}}). & \cmdl[plusFLI]{+FLI, +FPI} & Fax \std{Class 2} identity. \\ \hline
 \cmdl[plusFLP]{+FLP, +FSP} & Fax \std{Class 2} polling. & \cmdl[plusFCC]{+FCC, +FIS, +FCS} & Fax \std{Class 2} capabilities. \\ \hline
 \cmdl[plusFBO]{+FBO, +FHS, \ldots} & Fax \std{Class 2} settings. & \cmdl[plusFDT]{+FDT, +FDR, +FET, +FKS} & Fax \std{Class 2} pages. \\ \hline
@@ -3537,8 +3539,17 @@ value, but it has no other effect.
 \hyperlink{sreg:103}{S103} & Error correction (\cmdl[bsN]{\bs N}). & 0--5 & -- & 3 \\ \hline
 \hyperlink{sreg:104}{S104} & Data compression (\cmdl[pctC]{\%C}). & 0--3 & -- & 3 \\ \hline
 \hyperlink{sreg:105}{S105} & \std{MNP} block size (\cmdl[bsA]{\bs A}). & 0--3 & -- & 3 \\ \hline
+\hyperlink{sreg:102}{S102} & ZyXEL encryption (\cmdl[CK]{CK}). & 0--15 & -- & 0 \\ \hline
 \hyperlink{sreg:106}{S106} & Protocol in \rc{CONNECT} (\cmdl[bsV]{\bs V}). & 0--2 & -- & 0 \\ \hline
+\hyperlink{sreg:107}{S107} & \std{MNP~10} upgrade (\cmdl[mnp10]{-K}). & 0--2 & -- & 0 \\ \hline
+\hyperlink{sreg:108}{S108} & \std{MNP~10} lowest rate (\cmdl[mnp10]{-Q}). & 0--2 & -- & 2 \\ \hline
+\hyperlink{sreg:109}{S109} & \std{MNP~10} cellular (\cmdl[mnp10]{)M}). & 0--2 & -- & 0 \\ \hline
+\hyperlink{sreg:110}{S110} & \std{MNP~10} transmit level (\cmdl[mnp10]{@M}). & 0--30 & -- & 0 \\ \hline
+\hyperlink{sreg:111}{S111} & \std{MNP~10} start rate (\cmdl[mnp10]{*H}). & 0--2 & -- & 0 \\ \hline
+\hyperlink{sreg:112}{S112} & \std{MNP~10} 1200 bit/s timer (\cmdl[mnp10]{:T19}). & 0, 1 & -- & 1 \\ \hline
+\hyperlink{sreg:113}{S113} & \std{MNP~10} offered. & 0--7 & -- & 3 \\ \hline
 \hyperlink{sreg:114}{S114} & \std{V.42bis} offered in an \std{MNP} call. & 0, 1 & -- & 0 \\ \hline
+\hyperlink{sreg:115}{S115} & ZyXEL peer marker. & 0, 1 & -- & 0 \\ \hline
 \hyperlink{sreg:116}{S116} & \std{ETC} flags (\cmdl[etc]{\&F5, \&F6}). & 0--255 & -- & 0 \\ \hline
 \hyperlink{sreg:117}{S117} & \std{PCM} end on a digital line. & 0--2 & -- & 0 \\ \hline
 \hyperlink{sreg:161}{S161} & \cmdl[Y]{Y} (kept). & 0--3 & -- & 0 \\ \hline
@@ -3767,6 +3778,38 @@ The setting of \cmdl[bsA]{\bs A}.
 The setting of \cmdl[bsV]{\bs V}.
 \facts{0--2}{0}{none}
 
+\sregdef{107}{\texorpdfstring{\texttt{MNP}}{MNP} 10 Upgrade}
+The setting of \cmdl[mnp10]{-K}.
+\facts{0--2}{0}{none}
+
+\sregdef{108}{\texorpdfstring{\texttt{MNP}}{MNP} 10 Lowest Rate}
+The setting of \cmdl[mnp10]{-Q}.
+\facts{0--2}{2}{none}
+
+\sregdef{109}{\texorpdfstring{\texttt{MNP}}{MNP} 10 Cellular}
+The setting of \cmdl[mnp10]{)M}.
+\facts{0--2}{0}{none}
+
+\sregdef{110}{\texorpdfstring{\texttt{MNP}}{MNP} 10 Transmit Level}
+The setting of \cmdl[mnp10]{@M}.
+\facts{0--30}{0}{none}
+
+\sregdef{111}{\texorpdfstring{\texttt{MNP}}{MNP} 10 Start Rate}
+The setting of \cmdl[mnp10]{*H}.
+\facts{0--2}{0}{none}
+
+\sregdef{112}{\texorpdfstring{\texttt{MNP}}{MNP} 10 Timer at 1200}
+The setting of \cmdl[mnp10]{:T19}.
+\facts{0, 1}{1}{none}
+
+\sregdef{113}{\texorpdfstring{\texttt{MNP}}{MNP} 10 Offered}
+Bit 0: the modem offers \std{MNP~10} in all \std{MNP} calls.  Bit 1: if
+the far end is a D-Modem, the call can change between all the
+modulations that the two modems have.  Bit 2: the caller sends the long
+\std{LR}, with all the \std{MNP~10} parameters.  Refer to
+\cmdl[mnp10]{-C, -K, -Q}.
+\facts{0--7}{3}{none}
+
 \sregdef{114}{V.42bis in MNP}
 1: when the modem calls with \std{MNP}, its \std{LR} offers \std{V.42bis}
 (with \cmdl[pctC]{\%C2} or \cmdl[pctC]{\%C3}) in place of \std{MNP~5}.
@@ -3969,6 +4012,55 @@ These commands send or receive \std{HDLC} frames at \std{V.21} channel 2
 \begin{command}{plusFPR}{+FPR}{Fax \texorpdfstring{\texttt{DTE}}{DTE} Rate}
 This is the rate of the fax \std{DTE}.  The modem keeps the value, but
 it has no effect.  0 (\emph{default}), 1, 2, 4, 8, 10 or 18.
+\end{command}
+
+\begin{command}{plusFAR}{+FAR}{Adaptive Reception}
+This command sets what \cmdl[plusFTM]{+FRM} does when \std{V.21} flags
+come in place of the fast modulation (\std{T.31} 8.5.1).
+\begin{syntax}
+\item +FAR=\p{n}
+\item +FAR? (gives \rc{+FAR: 0})
+\item +FAR=? (gives \rc{+FAR: (0,1)})
+\end{syntax}
+\begin{vtable}{2}{|C{0.08\textwidth}|L{0.78\textwidth}|}{+FAR Values}
+  {\thd{\p{n}} & \thd{Function}}
+0 & \cmdl[plusFTM]{+FRM} gives \rc{+FCERROR} (\emph{default}). \\ \hline
+1 & \cmdl[plusFTM]{+FRM} gives \rc{+FRH:3}, then it receives the
+  \std{HDLC} frames as \cmdl[plusFTH]{+FRH=3} does. \\ \hline
+\end{vtable}
+\end{command}
+
+\begin{command}{plusFIT}{+FIT}{\texorpdfstring{\texttt{DTE}}{DTE} Inactivity Timer}
+This command sets a timer for the fax \std{DTE} (\std{T.31} 8.5.4).  The
+timer operates in command state, off hook, in a fax mode.  If the
+\std{DTE} sends no character for \p{time} seconds, the modem hangs up.
+The timer starts again at each final result code.
+\begin{syntax}
+\item +FIT=\p{time}[,\p{action}]
+\item +FIT? (gives \rc{+FIT: 0,0})
+\item +FIT=? (gives \rc{+FIT: (0-255),(0,1)})
+\end{syntax}
+\begin{vtable}{2}{|C{0.14\textwidth}|L{0.72\textwidth}|}{+FIT Values}
+  {\thd{Value} & \thd{Function}}
+\p{time} 0 & No timer (\emph{default}). \\ \hline
+\p{time} 1--255 & The time in seconds. \\ \hline
+\p{action} 0 & After the hang up, \cmdl[plusFCLASS]{+FCLASS} becomes 0
+  (\emph{default}). \\ \hline
+\p{action} 1 & After the hang up, \cmdl[plusFCLASS]{+FCLASS} does not
+  change. \\ \hline
+\end{vtable}
+\end{command}
+
+\begin{command}{plusFCL}{+FCL}{Carrier Loss Time}
+This is the time in 100 ms that the modem waits after it loses the
+carrier (\std{T.31} 8.5.2).  The modem keeps the value, but it has no
+effect: the fax receivers use their own times.  0 (\emph{default}) to 255.
+\end{command}
+
+\begin{command}{plusFDD}{+FDD}{Double Escape}
+With \cmdl[plusFDD]{+FDD=1}, \cmd{<DLE><SUB>} sends two \cmd{<DLE>}
+characters (\std{T.31} 8.5.3).  The modem has only 0 (\emph{default}):
+a \cmd{<DLE>} character is sent as \cmd{<DLE><DLE>}.
 \end{command}
 
 \begin{command}{plusF34}{+F34}{\texorpdfstring{\texttt{V.34}}{V.34} Fax Rates}
