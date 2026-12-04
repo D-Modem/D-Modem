@@ -2206,6 +2206,9 @@ s16 V34Probe<P>::probe_analyse()
 	double periods = static_cast<double>(pcount) / PROBE_PERIOD, pt, pn,
 	       ptone[26];
 	s16 i, k, n, b, best = 1;
+	const P &self = static_cast<const P &>(*this);
+	const double noise_bw = (self.line_rate < V34_SRATE ?
+				 self.line_rate : V34_SRATE) / 2.0;
 
 	zero(rate_of_baud);
 	if (periods < 4)
@@ -2258,9 +2261,10 @@ s16 V34Probe<P>::probe_analyse()
 					continue;
 				/* the data signal's density over the noise
 				   density (white up to half the sample
-				   rate) */
+				   rate of the line: an 8000 Hz line has no
+				   noise above 4000 Hz) */
 				inv += 1 / (ptone[k] * g[k] / gm * 21 *
-					    (V34_SRATE / 2) / (rs * pn) + 1e-9);
+					    noise_bw / (rs * pn) + 1e-9);
 			}
 			/* what the receiver itself achieves: about 40 dB */
 			x = 10 * log10(1 / (inv / cnt + 1e-4));
