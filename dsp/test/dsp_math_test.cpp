@@ -23,6 +23,8 @@ static double uniform(unsigned *st)
 	return (*st >> 8) / 8388608.0 - 1;
 }
 
+/* dsp_atan2() within 1e-15 of atan2() at 200000 points, also near
+   the axes */
 TEST(DspMath, Atan2MatchesTheCLibrary)
 {
 	unsigned st = 1;
@@ -40,6 +42,7 @@ TEST(DspMath, Atan2MatchesTheCLibrary)
 	EXPECT_LT(worst, 1e-15);
 }
 
+/* dsp_atan2() on the axes, on the diagonals and at the signed zeros */
 TEST(DspMath, Atan2AxesAndZeros)
 {
 	EXPECT_EQ(dsp_atan2(0.0, 1.0), 0.0);
@@ -54,6 +57,8 @@ TEST(DspMath, Atan2AxesAndZeros)
 	EXPECT_TRUE(signbit(dsp_atan2(-0.0, 0.0)));
 }
 
+/* the oscillator's cosine and sine within a float's step of cos() and
+   sin() over 100000 samples */
 TEST(DspMath, OscillatorMatchesTheCLibrary)
 {
 	Osc o;
