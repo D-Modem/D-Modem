@@ -408,8 +408,7 @@ void K56Rx::data(float y)
 	float e = a - y;
 	/* (a gap of silence: no training on it, no error counted) */
 	if (!gap.step(y, dpow)) {
-		adapt(k, e);
-		timing(k, y, a);
+		train(k, y, a);
 		de_mse += 0.001f * (e * e - de_mse);
 	}
 	dpow += 0.001f * (a * a - dpow);
@@ -696,8 +695,7 @@ void K56Rx::sample(float v)
 			timing(k, y, a);
 		} else {
 			float e = a - y;
-			adapt(k, e);
-			timing(k, y, a);
+			train(k, y, a);
 			err_sum += static_cast<double>(e) * e;
 			if (++err_n == 4096) {
 				mse = static_cast<float>(

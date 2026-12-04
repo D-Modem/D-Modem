@@ -177,6 +177,40 @@ struct PcmEqualizer {
 		}
 	}
 
+	/*
+	 *    Does adapt(kk, a - y), then timing(kk, y, a), with the same
+	 *    results.  One pass over the taps changes each coefficient
+	 *    and adds it to the two sums of the timing gradient (the
+	 *    outputs a sample later and a sample earlier).
+	 */
+	void train(s32 kk, float y, float a)
+	{
+		const float *x = host().xrow(kk, 0);
+		vec4 p4 = vec4_splat(0), yp = p4, ym = p4;
+		float pw;
+		s16 i;
+		if (!t_on) {
+			adapt(kk, a - y);
+			return;
+		}
+		for (i = 0; i < TAPS; i += 4) {
+			vec4 xv = vec4_load_rev(x - i);
+			p4 = p4 + xv * xv;
+		}
+		pw = vec4_sum(p4);
+		const vec4 gv = vec4_splat(pw > 0 ? EQ_MU * (a - y) / pw : 0);
+		for (i = 0; i < TAPS; i += 4) {
+			vec4 cv = vec4_load(c + i);
+			if (pw > 0) {
+				cv = cv + gv * vec4_load_rev(x - i);
+				vec4_store(c + i, cv);
+			}
+			yp = yp + cv * vec4_load_rev(x + 1 - i);
+			ym = ym + cv * vec4_load_rev(x - 1 - i);
+		}
+		timing_slope(y, a, vec4_sum(yp) - vec4_sum(ym));
+	}
+
 	/* symbol kk's input and its target a into the normal equations
 	   (their upper triangle) */
 	void ls_add(s32 kk, float a)
@@ -214,12 +248,19 @@ struct PcmEqualizer {
 	   TIM_KI2) */
 	void timing(s32 kk, float y, float a)
 	{
-		double e, dt;
 		if (!t_on)
 			return;
+		timing_slope(y, a, equalize(kk, 1) - equalize(kk, -1));
+	}
+
+	/* the timing loop (see timing()) on the output y against a, with
+	   slope the output a sample later less the output a sample
+	   earlier */
+	void timing_slope(float y, float a, float slope)
+	{
+		double e, dt;
 		t_pow += 0.05 * (static_cast<double>(a) * a - t_pow);
-		e = static_cast<double>(a - y) *
-			(equalize(kk, 1) - equalize(kk, -1)) /
+		e = static_cast<double>(a - y) * slope /
 			(t_pow + 1e-3 * static_cast<double>(host().level) *
 					host().level);
 		if (e > 0.05)

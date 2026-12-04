@@ -217,8 +217,7 @@ void X2Rx::refine()
 void X2Rx::known(float y, float a)
 {
 	float e = a - y;
-	adapt(k, e);
-	timing(k, y, a);
+	train(k, y, a);
 	err_sum += static_cast<double>(e) * e;
 	if (++err_n == 4096) {
 		mse = static_cast<float>(err_sum / err_n /

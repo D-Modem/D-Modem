@@ -584,8 +584,7 @@ void V90Rx::sample(float v)
 			rs[j] = y > 0;
 			if (ev_ri) {
 				float a4 = y > 0 ? tlev[j] : -tlev[j];
-				adapt(k, a4 - y);
-				timing(k, y, a4);
+				train(k, y, a4);
 			} else
 				timing_free();
 			if (j == 5)
@@ -666,8 +665,7 @@ void V90Rx::sample(float v)
 		}
 		{
 			float e = a - y;
-			adapt(k, e);
-			timing(k, y, a);
+			train(k, y, a);
 			err_sum += static_cast<double>(e) * e;
 			err_n++;
 			if (err_n == 512) {
@@ -1256,31 +1254,33 @@ void V90Rx::mp_bit(s16 bit)
 
 /*
  *    Returns the index of the level in lev[0 .. n - 1] nearest to m (the
- *    first one of equal distance).  The first pass finds the least
- *    distance with four independent minima and no branches, the second
- *    finds the first level at that distance.
+ *    first one of equal distance).  Four independent minima, each with
+ *    the index of its level, and no branches in the loop.
  */
 static s16 nearest(const float *lev, s16 n, float m)
 {
-	float b[4] = { 1e30f, 1e30f, 1e30f, 1e30f }, best;
-	s16 l, k;
+	float b[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
+	s32 bi[4] = { 0, 0, 0, 0 };
+	s32 l, k, best = 0;
 
 	for (l = 0; l + 4 <= n; l += 4)
 		for (k = 0; k < 4; k++) {
 			float dd = fabsf(lev[l + k] - m);
-			b[k] = dd < b[k] ? dd : b[k];
+			bool lt = dd < b[k];
+			b[k] = lt ? dd : b[k];
+			bi[k] = lt ? l + k : bi[k];
 		}
 	for (; l < n; l++) {
 		float dd = fabsf(lev[l] - m);
-		b[0] = dd < b[0] ? dd : b[0];
+		if (dd < b[0] || (dd == b[0] && l < bi[0])) {
+			b[0] = dd;
+			bi[0] = l;
+		}
 	}
-	best = b[0] < b[1] ? b[0] : b[1];
-	best = b[2] < best ? b[2] : best;
-	best = b[3] < best ? b[3] : best;
-	for (l = 0; l < n; l++)
-		if (fabsf(lev[l] - m) == best)
-			return l;
-	return 0;
+	for (k = 1; k < 4; k++)
+		if (b[k] < b[best] || (b[k] == b[best] && bi[k] < bi[best]))
+			best = k;
+	return static_cast<s16>(bi[best]);
 }
 
 /* a data frame's values fy[] decoded (5.4/V.90, Sr 0): each the
@@ -1342,8 +1342,7 @@ void V90Rx::frame()
 			t2_n++;
 		}
 		if (!hold) {
-			adapt(k - 5 + j, tg - fy[j]);
-			timing(k - 5 + j, fy[j], tg);
+			train(k - 5 + j, fy[j], tg);
 		}
 		if (cn == &con_data && hold) {
 			dpow += 0.0002f * (fy[j] * fy[j] - dpow);
