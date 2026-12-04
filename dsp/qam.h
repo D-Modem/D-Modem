@@ -33,10 +33,14 @@ struct QamTx {
 	float sps;
 	float t;
 	s16 span;
-	cplx sym[2 * QAM_MAX_SPAN];
+	s16 taps;               /* 2 * span, up to a multiple of 4 */
+	/* the symbols in flight, newest first (zero after 2 * span) */
+	float sym_re[2 * QAM_MAX_SPAN], sym_im[2 * QAM_MAX_SPAN];
 	Osc carrier;
 	float scale;
-	float pulse[2 * QAM_MAX_SPAN * QAM_PULSE_RES + 2];
+	/* the pulse: row r, tap k is the point r + k * QAM_PULSE_RES of
+	   the pulse table (zero after 2 * span taps) */
+	float pulse[(QAM_PULSE_RES + 1) * 2 * QAM_MAX_SPAN];
 	float step;             /* symbol periods a sample: 1 / (sps + dt) */
 
 	/* carrier (Hz), baud, root raised cosine roll off alpha over span
@@ -51,9 +55,13 @@ struct QamTx {
 		t += step;
 		if (t >= 1) {
 			t -= 1;
-			std::copy_backward(sym, sym + 2 * span - 1,
-					   sym + 2 * span);
-			sym[0] = next();
+			cplx z = next();
+			std::copy_backward(sym_re, sym_re + 2 * span - 1,
+					   sym_re + 2 * span);
+			std::copy_backward(sym_im, sym_im + 2 * span - 1,
+					   sym_im + 2 * span);
+			sym_re[0] = z.re;
+			sym_im[0] = z.im;
 		}
 		return out();
 	}
@@ -62,8 +70,6 @@ struct QamTx {
 	   remote's clock, as our receiver measures it) */
 	void  set_clock(float dt) { step = 1.0f / (sps + dt); }
 private:
-	/* the pulse at t symbol periods from its centre (interpolated) */
-	float pulse_at(float t);
 	/* the symbols in flight shaped and up converted: the sample */
 	float out();
 };

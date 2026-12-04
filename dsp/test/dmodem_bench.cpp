@@ -285,6 +285,10 @@ static void take(int fd, long *in, uint64_t *h, long *bad, unsigned seed)
 
 /* -p: the handshake's own Callgrind dump */
 static bool phase_dump = false;
+/* -n: line noise for each data call in place of the noise of the case
+   (below -100: the noise of the case); -S: the seed of the noise */
+static float noise_all = -999;
+static uint64_t noise_seed = 0x9e3779b97f4a7c15ull;
 
 /* white Gaussian noise on the line, from a fixed seed (the same noise
    in each run) */
@@ -344,7 +348,9 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 	int frames = seconds * 50, online = -1;
 	uint64_t h = FNV_START;
 	double t0;
-	LineNoise noise(bc.noise_dbm0);
+	LineNoise noise(noise_all >= -100 ? noise_all : bc.noise_dbm0);
+
+	noise.st = noise_seed;
 
 	dmd::stream_pair(sa);
 	dmd::stream_pair(sb);
@@ -519,7 +525,7 @@ static BenchResult run_fax(const BenchCase &bc, int seconds)
 static void usage(void)
 {
 	fprintf(stderr, "usage: dmodem_bench [-s seconds] [-r repeats] "
-		"[-p] [-M] [-l] [case ...]\n");
+		"[-p] [-M] [-n dBm0] [-S seed] [-l] [case ...]\n");
 }
 
 /* parse the arguments, run the cases and print one line for each;
@@ -539,6 +545,12 @@ int main(int argc, char **argv)
 			seconds = atoi(argv[++i]);
 		} else if (!strcmp(argv[i], "-r") && i + 1 < argc) {
 			repeats = atoi(argv[++i]);
+		} else if (!strcmp(argv[i], "-n") && i + 1 < argc) {
+			noise_all = (float)atof(argv[++i]);
+		} else if (!strcmp(argv[i], "-S") && i + 1 < argc) {
+			/* (0 would stop xorshift) */
+			noise_seed = strtoull(argv[++i], nullptr, 0) |
+				     0x100000000ull;
 		} else if (!strcmp(argv[i], "-p")) {
 			phase_dump = true;
 		} else if (!strcmp(argv[i], "-M")) {

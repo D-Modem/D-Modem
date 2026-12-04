@@ -28,17 +28,19 @@ namespace dsp {
 void QamTx::init(s32 srate_, float carrier_, float baud,
 		 float alpha, s16 span_, float rms_symbol, float amplitude)
 {
-	s16 i, n;
+	s32 r, k;
 
 	reinit(*this);
 	srate = srate_;
 	sps = srate_ / baud;
 	step = 1.0f / sps;
 	span = span_ > QAM_MAX_SPAN ? QAM_MAX_SPAN : span_;
-	n = 2 * span * QAM_PULSE_RES;
-	for (i = 0; i <= n + 1; i++)
-		pulse[i] = rrc_pulse(
-			static_cast<float>(i) / QAM_PULSE_RES - span, alpha);
+	taps = static_cast<s16>((2 * span + 3) & ~3);
+	for (r = 0; r <= QAM_PULSE_RES; r++)
+		for (k = 0; k < 2 * span; k++)
+			pulse[r * 2 * QAM_MAX_SPAN + k] = rrc_pulse(
+				static_cast<float>(r + k * QAM_PULSE_RES) /
+				QAM_PULSE_RES - span, alpha);
 	/* unit energy pulses: the pass band rms is amplitude / sqrt(2) */
 	scale = amplitude / rms_symbol;
 	carrier.set_freq(carrier_, srate_);
@@ -47,37 +49,40 @@ void QamTx::init(s32 srate_, float carrier_, float baud,
 /* the symbols still in the pulse shaping filter are dropped */
 void QamTx::flush()
 {
-	zero(sym);
-}
-
-/* the root raised cosine pulse at t_ symbol periods from its centre,
-   linear interpolation in the table, 0 outside +-span */
-float QamTx::pulse_at(float t_)
-{
-	float p = (t_ + span) * QAM_PULSE_RES;
-	s16 i;
-	if (p < 0 || p >= 2 * span * QAM_PULSE_RES)
-		return 0;
-	i = static_cast<s16>(p);
-	p -= i;
-	return pulse[i] + p * (pulse[i + 1] - pulse[i]);
+	zero(sym_re);
+	zero(sym_im);
 }
 
 /* the pass band sample at t: the sum of the 2 * span symbols in flight
-   (sym[k] went out k periods ago, delayed by span), up converted (real
-   part) */
+   (symbol k went out k periods ago, delayed by span), up converted (real
+   part).  The pulse is interpolated between two rows of the table; the
+   sum uses four partial sums (vec4.h) */
 float QamTx::out()
 {
-	cplx s = { 0, 0 }, c;
-	s16 k;
+	float p = t * QAM_PULSE_RES, fr;
+	s32 r, k;
+	cplx c;
 
-	for (k = 0; k < 2 * span; k++) {
-		float g = pulse_at(t + k - span);
-		s.re += g * sym[k].re;
-		s.im += g * sym[k].im;
+	if (p < 0)
+		p = 0;
+	r = static_cast<s32>(p);
+	if (r > QAM_PULSE_RES - 1)
+		r = QAM_PULSE_RES - 1;
+	fr = p - r;
+	{
+		const float *a = &pulse[r * 2 * QAM_MAX_SPAN];
+		const float *b = a + 2 * QAM_MAX_SPAN;
+		const vec4 fv = vec4_splat(fr);
+		vec4 re = vec4_splat(0), im = vec4_splat(0);
+		for (k = 0; k < taps; k += 4) {
+			vec4 ga = vec4_load(a + k);
+			vec4 g = ga + fv * (vec4_load(b + k) - ga);
+			re = re + g * vec4_load(sym_re + k);
+			im = im + g * vec4_load(sym_im + k);
+		}
+		c = carrier.next_cplx();
+		return scale * (vec4_sum(re) * c.re - vec4_sum(im) * c.im);
 	}
-	c = carrier.next_cplx();
-	return scale * (s.re * c.re - s.im * c.im);
 }
 
 

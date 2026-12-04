@@ -40,6 +40,8 @@ fingerprints, the output of the modem is bit-exact.
 | `-r <repeats>` | Run each case this number of times. The output shows the fastest run. |
 | `-p` | Under Callgrind: write the profile of the handshake to a file of its own. |
 | `-M` | Use the rate matrix in place of the standard cases. |
+| `-n <dBm0>` | Add white noise at this level to the line of each data call, in place of the noise of the case. |
+| `-S <seed>` | The seed of the line noise. Use different seeds to make a set of calls with different noise. |
 | `-l` | Show the cases, then stop. |
 | `<case> ...` | The names of the cases to run. The default is all the cases of the set. |
 
@@ -96,6 +98,20 @@ The exit status is 1 if a case did not connect or if data was wrong.
 3. Compare the fingerprints. If a fingerprint changed, the output of that
    case is not bit-exact.
 4. Compare the `cpu_s` column.
+
+A change that is not bit-exact can change the fingerprints. Then compare
+the bit error performance:
+
+1. Run the same calls with line noise and different seeds in the two
+   builds. For example:
+
+   ```sh
+   for s in 1 2 3 4 5 6; do build/dsp/test/dmodem_bench -s 30 -n -48 -S $s v34; done
+   ```
+
+2. Compare the `rate`, `rx_a` and `rx_b` columns. The error correction
+   sends frames with errors again, thus more bit errors give fewer
+   received bytes.
 
 The CPU time changes from run to run. Use `-r 5` or more on a machine
 that does no other work. For a measurement that does not change, count
