@@ -726,7 +726,7 @@ void V22Pump::rx_reset()
 void V22Pump::rx_sample(float x)
 {
 	cplx b, y;
-	s16 i, j;
+	s16 i;
 	float g, mu;
 
 	/* carrier detector on the band passed input */
@@ -745,13 +745,19 @@ void V22Pump::rx_sample(float x)
 
 	/* down conversion and matched filter */
 	b = cplx_scale(rx_lo.next_cplx(), x);
+	/* (each sample at mf_pos and at mf_pos + mf_len: the newest
+	   mf_len samples, newest first, are then p[0], p[-1] ... with no
+	   wrap; the same products in the same order as on a ring) */
 	mf_buf[mf_pos] = b;
+	mf_buf[mf_pos + mf_len] = b;
 	y = cplx_make(0, 0);
-	for (i = 0, j = mf_pos; i < mf_len; i++) {
-		y.re += mf[i] * mf_buf[j].re;
-		y.im += mf[i] * mf_buf[j].im;
-		if (--j < 0)
-			j = mf_len - 1;
+	{
+		const cplx *p = &mf_buf[mf_pos + mf_len];
+		const float *h = mf.data();
+		for (i = 0; i < mf_len; i++) {
+			y.re += h[i] * p[-i].re;
+			y.im += h[i] * p[-i].im;
+		}
 	}
 	if (++mf_pos >= mf_len)
 		mf_pos = 0;
@@ -1125,7 +1131,7 @@ s16 V22Pump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	rx_lo.set_freq(caller_ ? -2400 : -1200, srate_);
 	mf_len = static_cast<s16>(2 * V22_SPAN * sps) | 1;
 	mf.assign(mf_len, 0);
-	mf_buf.assign(mf_len, cplx());
+	mf_buf.assign(2 * mf_len, cplx());   /* twice: rx_sample() */
 	for (i = 0, sum = 0; i < mf_len; i++) {
 		mf[i] = rrc_pulse((i - mf_len / 2) / sps, V22_ALPHA);
 		sum += mf[i] * mf[i];
