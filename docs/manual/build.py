@@ -310,6 +310,18 @@ def fit_table(m):
     return "\\begin{longtable}[]{@{}" + cols + "@{}}" + body + "\\end{longtable}"
 
 
+def url_note(m):
+    """Return a web link with its full URL in a footnote.
+
+    The URL in the footnote can break after / . - _ and #.
+    """
+    url, text = m.group(1), m.group(2)
+    shown = url.replace("_", "\\_")
+    shown = re.sub(r"(\\#|\\_|/|\.|-)", lambda n: n.group(1) + "\\allowbreak{}", shown)
+    return (f"\\href{{{url}}}{{{text}}}"
+            f"\\footnote{{\\href{{{url}}}{{\\texttt{{{shown}}}}}}}")
+
+
 def style(tex):
     """Adjust the LaTeX of pandoc to the theme of the manual."""
     # tinted header rows in the tables
@@ -320,6 +332,9 @@ def style(tex):
     # code in the text: line breaks allowed after / . _ and ,
     tex = re.sub(r"\\texttt\{((?:[^{}]|\{[^{}]*\})*)\}", lambda m: "\\texttt{" + re.sub(
         r"(\\_|/|\.|,|\()", lambda n: n.group(1) + "\\allowbreak{}", m.group(1)) + "}", tex)
+    # links to the web: the full URL in a footnote, for the printed page
+    tex = re.sub(r"\\href\{([^{}]*)\}\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}",
+                 url_note, tex)
     # code blocks: listings, which break the long lines
     tex = tex.replace("\\begin{verbatim}", "\\begin{lstlisting}")
     tex = tex.replace("\\end{verbatim}", "\\end{lstlisting}")
@@ -380,31 +395,55 @@ def rec_body(edition):
     return "CCITT" if year < 1993 else "ITU-T"
 
 
+def cell_tex(md):
+    """Return the LaTeX of the Markdown text of one table cell."""
+    return convert(md, 0).strip()
+
+
+def rec_table(specs, docs):
+    """Return the LaTeX table of the Recommendations that D-Modem implements.
+
+    Each row has the number, the subject with the full URL of the original
+    document under it, the edition and the chapter.
+    """
+    rows = sorted(rec_rows(specs, "Recommendation | Subject | In D-Modem"),
+                  key=lambda r: rec_key(re.sub(r"\[([^\]]*)\].*", r"\1", r[0])))
+    out = ["\\begin{longtable}[]{@{}"
+           ">{\\raggedright\\arraybackslash}p{1.5cm}"
+           ">{\\raggedright\\arraybackslash}p{\\dimexpr\\linewidth-5.5cm-6\\tabcolsep\\relax}"
+           ">{\\raggedright\\arraybackslash}p{2.4cm}"
+           ">{\\raggedright\\arraybackslash}p{1.6cm}@{}}",
+           "\\toprule\\noalign{}",
+           "Number & Subject and original document & Edition & Chapter \\\\",
+           "\\midrule\\noalign{}", "\\endhead",
+           "\\bottomrule\\noalign{}", "\\endlastfoot"]
+    for cells in rows:
+        m = re.match(r"\[([^\]]*)\]\(([^)]*)\)", cells[0])
+        name, url = m.group(1), m.group(2)
+        page = rec_page(name, docs)
+        ed = rec_edition(page, docs)
+        edition = f"\\mbox{{{rec_body(ed)} {ed}}}" if ed else ""
+        chap = f"\\hyperlink{{{slug(page)}}}{{{name}}}" if page else ""
+        out.append(f"{name} & {cell_tex(cells[1])}\\newline"
+                   f"{{\\footnotesize\\url{{{url}}}}} & {edition} & {chap} \\\\")
+    out.append("\\end{longtable}")
+    return "\n".join(out)
+
+
 def appendix_md(docs):
     """Return the Markdown of the appendix: the Recommendations and links."""
     specs = open(os.path.join(docs, "specs/README.md"), encoding="utf-8").read()
     std = open(os.path.join(docs, "standards/README.md"), encoding="utf-8").read()
     out = ["# ITU-T and CCITT Recommendations", "",
            "This appendix lists the Recommendations that this manual refers to. "
-           "The link of each Recommendation goes to its page on the ITU-T website. "
-           "On that page, you can download each edition of the Recommendation "
+           "The URL under the subject of each Recommendation goes to its page "
+           "on the ITU-T website. On that page, you can download each edition "
+           "of the Recommendation "
            "free of charge. Before March 1993, the CCITT published the "
            "Recommendations. Then the ITU-T replaced the CCITT.", "",
            "## The Recommendations that D-Modem implements", "",
            "The edition is the edition that the chapter describes.", "",
-           "| Number | Subject | Edition | Chapter | Original document |",
-           "|---|---|---|---|---|"]
-    rows = sorted(rec_rows(specs, "Recommendation | Subject | In D-Modem"),
-                  key=lambda r: rec_key(re.sub(r"\[([^\]]*)\].*", r"\1", r[0])))
-    for cells in rows:
-        m = re.match(r"\[([^\]]*)\]\(([^)]*)\)", cells[0])
-        name, url = m.group(1), m.group(2)
-        page = rec_page(name, docs)
-        ed = rec_edition(page, docs)
-        body = rec_body(ed)
-        chap = f"[{name}]({page})" if page else ""
-        out.append(f"| {name} | {cells[1]} | {(body + chr(0xA0) + ed).strip(chr(0xA0))} | {chap} "
-                   f"| [{url.replace('https://www.', '')}]({url}) |")
+           "```{=latex}", rec_table(specs, docs), "```"]
     out += ["", "## Related Recommendations", "",
             "The chapters refer to these Recommendations. D-Modem does not "
             "implement them as a whole, or they are only a part of a different "
