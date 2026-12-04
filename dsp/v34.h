@@ -9,6 +9,7 @@
 #ifndef __V34_H__
 #define __V34_H__
 
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -250,12 +251,27 @@ s16 v34_trellis_next(s16 states, s16 st, s16 y);
    and 32 rows); the same as v34_trellis_next(), looked up */
 struct V34TrellisTab {
 	unsigned char next[3][64][16];
+	/* the Viterbi decoder's view (Viterbi4d::step()): the ny inputs
+	   (4 for 16 states, 16 else) into each state, in the order the
+	   decoder meets them (by state from, then input): pred_s, pred_y
+	   their state and input; dest the place of each (state, input)
+	   in that order, k * 64 + next state for the k-th way in */
+	unsigned char pred_s[3][64][16], pred_y[3][64][16];
+	unsigned short dest[3][64][16];
+	/* v34_conv_in(l0, l1) by l0 * 8 + l1 */
+	unsigned char conv[64];
+	bool ok;                /* every state has ny ways in */
 };
 extern const V34TrellisTab v34_trellis;
 /* the rows of the code of states (16, 32 or 64) */
 static inline const unsigned char (*v34_trellis_rows(s16 states))[16]
 {
 	return v34_trellis.next[states == 16 ? 0 : states == 32 ? 1 : 2];
+}
+/* the code (0, 1, 2) of states 16, 32 or 64 */
+static inline s16 v34_trellis_code(s16 states)
+{
+	return states == 16 ? 0 : states == 32 ? 1 : 2;
 }
 
 /* the Viterbi decoder of the 4D trellis code (9.6.3/V.34; V.92's PCM
@@ -301,7 +317,7 @@ struct Viterbi4d {
 		for (l0 = 0; l0 < 8; l0++)
 			for (l1 = 0; l1 < 8; l1++) {
 				float m = da[l0] + db[l1];
-				g = (v34_conv_in(l0, l1) & (ny - 1)) +
+				g = (v34_trellis.conv[l0 * 8 + l1] & (ny - 1)) +
 				    ((l0 ^ l1) & 1) * ny;
 				if (m < gm[g]) {
 					gm[g] = m;
@@ -309,29 +325,59 @@ struct Viterbi4d {
 					gb[g] = cb[l1];
 				}
 			}
-		for (s = 0; s < states; s++)
-			m2[s] = 1e30f;
-		const unsigned char (*next)[16] = v34_trellis_rows(states);
+		/* add: every way into every state, laid out by the state it
+		   goes to (cand[k * 64 + ns]: the k-th way into ns, the
+		   order the paths' states and inputs come in); a state
+		   with no path (metric 1e30) gives none */
+		const s16 c = v34_trellis_code(states);
+		const unsigned short (*dest)[16] = v34_trellis.dest[c];
+		float cand[16 * V34_STATES];
 		for (s = 0; s < states; s++) {
 			/* U0 = Y0 ^ V0 (no precoding: C0 = 0) */
-			s16 y0 = (s ^ v0) & 1;
+			const s16 y0 = (s ^ v0) & 1;
 			const float ms = metric[s];
 			const float *gmy = gm + y0 * ny;
-			const s32 *gay = ga + y0 * ny, *gby = gb + y0 * ny;
-			const unsigned char *ns_of = next[s];
-			if (ms >= 1e29f)
+			const unsigned short *d = dest[s];
+			if (ms >= 1e29f) {
+				for (y = 0; y < ny; y++)
+					cand[d[y]] = HUGE_VALF;
 				continue;
-			for (y = 0; y < ny; y++) {
-				s16 ns = ns_of[y];
-				float m = ms + gmy[y];
-				if (m < m2[ns]) {
-					m2[ns] = m;
-					prev[tt][ns] =
-						static_cast<unsigned char>(s);
-					pa[tt][ns] = gay[y];
-					pb[tt][ns] = gby[y];
-				}
 			}
+			for (y = 0; y < ny; y++)
+				cand[d[y]] = ms + gmy[y];
+		}
+		/* compare and select: each state's ways in, in that order, the
+		   first strictly smallest under 1e30 (as one pass over the
+		   states and inputs, each way taken when it beats the best
+		   before it) */
+		float bm[V34_STATES];
+		s32 bk[V34_STATES];
+		for (s32 i = 0; i < states; i++) {
+			bm[i] = 1e30f;
+			bk[i] = -1;
+		}
+		for (s32 kk = 0; kk < ny; kk++) {
+			const float *ck = cand + kk * V34_STATES;
+			for (s32 i = 0; i < states; i += 16)
+				for (s32 j = 0; j < 16; j++) {
+					/* (as masks, which vectorise) */
+					const float cv = ck[i + j], bv = bm[i + j];
+					const s32 lt = -static_cast<s32>(cv < bv);
+					bm[i + j] = cv < bv ? cv : bv;
+					bk[i + j] = (bk[i + j] & ~lt) | (kk & lt);
+				}
+		}
+		const unsigned char (*ps)[16] = v34_trellis.pred_s[c];
+		const unsigned char (*py)[16] = v34_trellis.pred_y[c];
+		for (s = 0; s < states; s++) {
+			m2[s] = bm[s];
+			if (bk[s] < 0)
+				continue;
+			const s16 from = ps[s][bk[s]], yy = py[s][bk[s]];
+			const s16 gi = yy + ((from ^ v0) & 1) * ny;
+			prev[tt][s] = static_cast<unsigned char>(from);
+			pa[tt][s] = ga[gi];
+			pb[tt][s] = gb[gi];
 		}
 		best = m2[0];
 		bs = 0;

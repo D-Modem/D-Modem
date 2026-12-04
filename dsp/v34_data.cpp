@@ -44,9 +44,9 @@ static const unsigned char v34_subset[16] = {
 
 /* the encoder inputs from the subset labels of a 4D symbol:
    Y1 | Y2 << 1 | Y3 << 2 | Y4 << 3 */
-static s16 conv_in(s16 s0, s16 s1)
+static constexpr s16 conv_in(s16 s0, s16 s1)
 {
-	static const unsigned char row[4][8] = {
+	constexpr unsigned char row[4][8] = {
 		{ 0, 0, 1, 1, 0, 0, 1, 1 },
 		{ 3, 2, 2, 3, 3, 2, 2, 3 },
 		{ 1, 1, 0, 0, 1, 1, 0, 0 },
@@ -93,9 +93,36 @@ static constexpr V34TrellisTab trellis_tab()
 				t.next[c][st][y] = static_cast<unsigned char>(
 					trellis_calc(static_cast<s16>(16 << c),
 						     st, y));
+	/* the decoder's ways in, by state from and then input */
+	t.ok = true;
+	for (s16 c = 0; c < 3; c++) {
+		s16 states = static_cast<s16>(16 << c), ny = c ? 16 : 4;
+		s16 n[64] = {};
+		for (s16 st = 0; st < states; st++)
+			for (s16 y = 0; y < ny; y++) {
+				s16 ns = t.next[c][st][y], k = n[ns]++;
+				if (ns >= states || k >= ny) {
+					t.ok = false;
+					continue;
+				}
+				t.pred_s[c][ns][k] = static_cast<unsigned char>(st);
+				t.pred_y[c][ns][k] = static_cast<unsigned char>(y);
+				t.dest[c][st][y] =
+					static_cast<unsigned short>(k * 64 + ns);
+			}
+		for (s16 ns = 0; ns < states; ns++)
+			if (n[ns] != ny)
+				t.ok = false;
+	}
+	for (s16 l0 = 0; l0 < 8; l0++)
+		for (s16 l1 = 0; l1 < 8; l1++)
+			t.conv[l0 * 8 + l1] =
+				static_cast<unsigned char>(conv_in(l0, l1));
 	return t;
 }
-const V34TrellisTab v34_trellis = trellis_tab();
+static constexpr V34TrellisTab v34_trellis_c = trellis_tab();
+static_assert(v34_trellis_c.ok, "a trellis state without ny ways in");
+const V34TrellisTab v34_trellis = v34_trellis_c;
 
 /* the next encoder state; its low bit is Y0 */
 static inline s16 trellis_next(s16 states, s16 st, s16 y)
