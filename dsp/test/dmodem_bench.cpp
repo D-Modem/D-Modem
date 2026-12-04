@@ -33,15 +33,11 @@
 #include <string.h>
 #include <time.h>
 
-#if defined(_WIN32)
-#include <windows.h>
-#endif
-
 #include <string>
 #include <vector>
 
 #include "dmodem.h"
-#include "portable.h"
+#include "portable.h"            /* (and windows.h on Windows) */
 #include "fax_util.h"
 
 #define FRAME 160               /* 20 ms at 8000 Hz */
