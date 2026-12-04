@@ -61,7 +61,7 @@
 #endif
 #endif
 #ifndef CALLGRIND_DUMP_STATS_AT
-#define CALLGRIND_DUMP_STATS_AT(x)
+#define CALLGRIND_DUMP_STATS_AT(x) do { } while (0)
 #endif
 
 #define FRAME 160               /* 20 ms at 8000 Hz */
@@ -406,8 +406,9 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 				online = i;
 				r.hs_s = (i + 1) / 50.0;
 				r.hs_cpu = cpu_now() - t0;
-				if (phase_dump)
+				if (phase_dump) {
 					CALLGRIND_DUMP_STATS_AT("handshake");
+				}
 				r.tx_rate = s1.tx_rate;
 				r.rx_rate = s1.rx_rate;
 				/* the result codes and the like */
