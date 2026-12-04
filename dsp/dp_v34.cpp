@@ -3027,7 +3027,7 @@ out:
 void V34Echo::search()
 {
 	const s16 mask = EC_HIST - 1;
-	float best = 0, run = 0, c, floor;
+	float best = 0, run = 0, floor;
 	s16 d, k, best_d = -1;
 	/* only where our signal has been sent */
 	s32 n_ = filled - EC_SEARCH;
@@ -3040,12 +3040,36 @@ void V34Echo::search()
 	}
 	float *corr_ = corr, *win_ = win;
 
-	for (d = 0; d < n_; d++) {
-		c = 0;
+	/* the correlation at each delay d: the sum over k of
+	   rxh[rpos - k] * hist[pos - k - d].  The two rings are first
+	   copied in the order of k (rl) and of k + d (into win_, free
+	   until the windows below).  Then each block of delays takes the
+	   products of one k at a time: no index wraps in the inner loop,
+	   the delays of a block are independent (the compiler can
+	   vectorise them), and each delay adds its products in the same
+	   order of k as before (the same sums) */
+	{
+		float rl[EC_SEARCH];
+		float *hl = win_;
+		const s32 nh = n_ + EC_SEARCH - 1;
+		const s32 blk = 512;
 		for (k = 0; k < EC_SEARCH; k++)
-			c += rxh[(rpos - k) & (EC_SEARCH - 1)] *
-			     hist[(pos - k - d) & mask];
-		corr_[d] = c * c;
+			rl[k] = rxh[(rpos - k) & (EC_SEARCH - 1)];
+		for (s32 m = 0; m < nh; m++)
+			hl[m] = hist[(pos - m) & mask];
+		for (s32 d0 = 0; d0 < n_; d0 += blk) {
+			const s32 d1 = d0 + blk < n_ ? d0 + blk : n_;
+			for (s32 i = d0; i < d1; i++)
+				corr_[i] = 0;
+			for (k = 0; k < EC_SEARCH; k++) {
+				const float r = rl[k];
+				const float *h = hl + k;
+				for (s32 i = d0; i < d1; i++)
+					corr_[i] += r * h[i];
+			}
+			for (s32 i = d0; i < d1; i++)
+				corr_[i] = corr_[i] * corr_[i];
+		}
 	}
 	/* the echo energy in windows of 32 delays, beyond the near part */
 	for (d = 0; d < n_; d++) {
