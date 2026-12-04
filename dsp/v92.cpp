@@ -2711,8 +2711,33 @@ double V92Up::pf_qslope(double v) const
 	s16 j;
 
 	/* the thresholds within 5 sigma on either side (and the one at
-	   zero, between -L0 and L0) */
+	   zero, between -L0 and L0).  pf_lev is ascending, so the
+	   thresholds are: only those near a (term 1) and those below
+	   5 sigma - a (term 2) can count; found by bisection, with a
+	   sigma's slack, and the terms still tested and added in order */
+	auto thr = [this](s16 i) {
+		return (static_cast<s32>(pf_lev[i]) + pf_lev[i + 1]) / 2.0;
+	};
+	auto first = [&thr](double t) {         /* first i: thr(i) >= t */
+		s16 lo = 0, hi = 127;
+		while (lo < hi) {
+			s16 mid = static_cast<s16>((lo + hi) / 2);
+			if (thr(mid) < t)
+				lo = static_cast<s16>(mid + 1);
+			else
+				hi = mid;
+		}
+		return lo;
+	};
+	const s16 j_lo = first(a - 6 * sg), j_hi = first(a + 6 * sg),
+		j_zero = first(6 * sg - a);
 	for (j = 0; j < 127; j++) {
+		if (j >= j_zero && j < j_lo) {
+			j = static_cast<s16>(j_lo - 1);
+			continue;
+		}
+		if (j >= j_zero && j >= j_hi)
+			break;
 		double b = (static_cast<s32>(pf_lev[j]) + pf_lev[j + 1]) /
 			2.0,
 			z = (b - a) / sg;
