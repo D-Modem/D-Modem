@@ -42,31 +42,57 @@ static inline void sincos_small(double x, double *s, double *c)
 	     x2 * (1.0 / 479001600 + x2 * (-1.0 / 87178291200.0)))))));
 }
 
+/* points of the oscillators' table in one cycle */
+#define OSC_TABLE 256
+
+/* sin(2 pi k / OSC_TABLE) and cos(2 pi k / OSC_TABLE) for k = 0 to
+   OSC_TABLE, from sincos_small() (thus the same on all platforms, with
+   no C library call) */
+struct OscTable {
+	double s[OSC_TABLE + 1], c[OSC_TABLE + 1];
+
+	/* fills the table: the quadrant, then an angle of at most pi/4
+	   from its nearer edge */
+	OscTable()
+	{
+		for (s32 k = 0; k <= OSC_TABLE; k++) {
+			s32 q = k / (OSC_TABLE / 4), r = k % (OSC_TABLE / 4);
+			double s0, c0, cs, sn;
+			if (2 * r <= OSC_TABLE / 4)
+				sincos_small(r * (2 * M_PI / OSC_TABLE), &s0, &c0);
+			else
+				sincos_small((OSC_TABLE / 4 - r) *
+					     (2 * M_PI / OSC_TABLE), &c0, &s0);
+			switch (q & 3) {
+			case 0: cs = c0; sn = s0; break;
+			case 1: cs = -s0; sn = c0; break;
+			case 2: cs = -c0; sn = -s0; break;
+			default: cs = s0; sn = -c0; break;
+			}
+			c[k] = cs;
+			s[k] = sn;
+		}
+	}
+};
+
+/* the table, filled before main() */
+static const OscTable osc_table;
+
 /* cos(2 pi ph) and sin(2 pi ph) for ph in cycles, 0 <= ph < 1, into *c
-   and *s, without the C library: the quadrant from ph * 4 (exact), then
-   an angle of at most pi/4 from the quadrant's nearer edge.  It needs no
-   SIMD and no table, and it gives the C library's float value in all
-   but the rare cases at a float's rounding edge */
+   and *s: the table's point k at or below ph, then the angle d from it
+   (at most 2 pi / OSC_TABLE) by sin(a + d) = sin a cos d + cos a sin d,
+   with sin d and cos d to d^4 (the error is below 1e-10, far below a
+   float's step).  It needs no SIMD and no C library call */
 static inline void sincos_cycles(double ph, float *c, float *s)
 {
-	const double t = ph * 4;
-	s32 q = static_cast<s32>(floor(t));
-	const double f = t - q;
-	double s0, c0, cs, sn;
-	if (f <= 0.5) {
-		sincos_small(f * (M_PI / 2), &s0, &c0);
-	} else {
-		/* sin and cos of pi/2 - x */
-		sincos_small((1 - f) * (M_PI / 2), &c0, &s0);
-	}
-	switch (q & 3) {
-	case 0: cs = c0; sn = s0; break;
-	case 1: cs = -s0; sn = c0; break;
-	case 2: cs = -c0; sn = -s0; break;
-	default: cs = s0; sn = -c0; break;
-	}
-	*c = static_cast<float>(cs);
-	*s = static_cast<float>(sn);
+	const double t = ph * OSC_TABLE;
+	const s32 k = static_cast<s32>(t) & (OSC_TABLE - 1);
+	const double d = (t - k) * (2 * M_PI / OSC_TABLE), d2 = d * d;
+	const double sd = d * (1 - d2 * (1.0 / 6));
+	const double cd = 1 - d2 * (0.5 - d2 * (1.0 / 24));
+	const double a = osc_table.s[k], b = osc_table.c[k];
+	*c = static_cast<float>(b * cd - a * sd);
+	*s = static_cast<float>(a * cd + b * sd);
 }
 
 /* sin(2 pi phase), then one sample on */
