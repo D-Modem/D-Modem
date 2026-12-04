@@ -1,8 +1,7 @@
 # V.22 bis: technical details
 
 This page gives the technical details for [V.22 bis](v22bis.md). The
-clause numbers are the clause numbers of V.22 bis (11/1988). This page is
-our own description, not a copy of the Recommendation.
+clause numbers are the clause numbers of V.22 bis (11/1988).
 
 ## The signal (2)
 

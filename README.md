@@ -48,6 +48,7 @@ The documentation is also a website, [d-modem.github.io/D-Modem](https://d-modem
 - [The PBX modules](docs/modules.md): Asterisk, dmodem-ari, FreePBX, FreeSWITCH and dmodem-login
 - [docs/](docs/README.md): how each part operates, with a page of technical details next to each
 - [The AT command reference](docs/at_commands.pdf) (PDF)
+- [The Technical Reference Manual](docs/technical_reference.pdf) (PDF): the standards of D-Modem and their implementation
 - [Source layout](docs/layout.md), [How it works](docs/how-it-works.md), [Known issues](docs/known-issues.md)
 
 D-Modem started at Aon's Cyber Labs in 2021 ([acknowledgements](docs/acknowledgements.md)).

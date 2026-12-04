@@ -1,8 +1,7 @@
 # V.42 bis: technical details
 
 This page gives the technical details for [V.42 bis](v42bis.md). The
-clause numbers are the clause numbers of V.42 bis (01/90). This page is
-our own description, not a copy of the Recommendation. The details of
+clause numbers are the clause numbers of V.42 bis (01/90). The details of
 the D-Modem implementation are on [the data link layer: technical
 details](../link-details.md).
 

@@ -138,7 +138,7 @@ measurements, and test lists.
   from the source
 - [ITU-T Recommendations](specs/README.md): the standards that D-Modem
   implements, with a script that downloads them
-- [The standards in Simplified Technical English](standards/README.md):
+- [The ITU-T standards](standards/README.md):
   our own description of each standard, with a summary page and a page of
   technical details
 - [AT command reference](at_commands.pdf): all commands, result codes and
@@ -156,6 +156,11 @@ measurements, and test lists.
   [the LaTeX source](at/at_commands.tex). The
   [AT manual](../.github/workflows/at-manual.yml) workflow builds them again and
   commits them each time the LaTeX changes on main.
+- [Technical Reference Manual](technical_reference.pdf): all the standards
+  that D-Modem uses and how D-Modem implements them, in 12 parts, on A4
+  pages. The [cover](technical_reference-cover.pdf) prints the covers and
+  the spine on one sheet. `docs/manual/build.sh` builds the two files from
+  the pages in `docs/` and [the LaTeX source](manual/manual.tex).
 - [Data over mobile telephony's speech paths](specs/v_cvm.pdf): the
   proposed V.cvm standard of D-Modem, written as an ITU-T Recommendation, with
   measurements of the effects of mobile codecs on modem signals. Its source is

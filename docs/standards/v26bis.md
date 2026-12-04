@@ -1,11 +1,10 @@
 # V.26 bis: 2400/1200 bit/s with a backward channel
 
-This page describes ITU-T Recommendation V.26 bis (11/1988), "2400/1200
-bits per second modem standardized for use in the general switched
-telephone network". It is our own description. It is not a copy of the
-Recommendation. For the normative text, refer to the Recommendation
-(`docs/specs/fetch.sh V.26bis`). For the signal and the timing, refer to
-[the technical details](v26bis-details.md).
+This page describes [ITU-T Recommendation V.26 bis
+(11/1988)](https://www.itu.int/rec/T-REC-V.26bis), "2400/1200 bits per
+second modem standardized for use in the general switched telephone
+network". For the signal and the timing, refer to [the technical
+details](v26bis-details.md).
 
 ## Summary
 

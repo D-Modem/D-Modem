@@ -1,10 +1,8 @@
 # V.76: technical details
 
 This page gives the technical details for [V.76](v76.md). The clause
-numbers are the clause numbers of V.76 (08/96). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [DSVD: technical
-details](../specs/v70-details.md).
+numbers are the clause numbers of V.76 (08/96). The details of the D-Modem
+implementation are on [DSVD: technical details](../specs/v70-details.md).
 
 ## The address field (6.1)
 

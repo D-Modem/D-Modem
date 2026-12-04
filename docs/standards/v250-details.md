@@ -1,8 +1,7 @@
 # V.250: technical details
 
 This page gives the technical details for [V.250](v250.md). The clause
-numbers are the clause numbers of V.250 (07/2003). This page is our own
-description, not a copy of the Recommendation. The commands of D-Modem
+numbers are the clause numbers of V.250 (07/2003). The commands of D-Modem
 are on [the core: technical details](../core-details.md).
 
 ## The command line (5.2)

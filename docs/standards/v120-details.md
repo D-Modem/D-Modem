@@ -1,10 +1,9 @@
 # V.120: technical details
 
 This page gives the technical details for [V.120](v120.md). The clause
-numbers are the clause numbers of V.120 (10/96). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on
-[ISDN: technical details](../isdn-details.md#atb29-v120).
+numbers are the clause numbers of V.120 (10/96). The details of the
+D-Modem implementation are on [ISDN: technical
+details](../isdn-details.md#atb29-v120).
 
 ## The terminal adaption header (3.1.1)
 

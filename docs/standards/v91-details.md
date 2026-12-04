@@ -1,9 +1,8 @@
 # V.91: technical details
 
 This page gives the technical details for [V.91](v91.md). The clause
-numbers are the clause numbers of V.91 (05/99). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [V.91 digital to digital: technical
+numbers are the clause numbers of V.91 (05/99). The details of the D-Modem
+implementation are on [V.91 digital to digital: technical
 details](../dsp/v91-details.md).
 
 ## The line signals (6)

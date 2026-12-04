@@ -1,11 +1,9 @@
 # V.90: technical details
 
 This page gives the technical details for [V.90](v90.md). The clause
-numbers are the clause numbers of V.90 (09/98). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [V.90: technical
-details](../dsp/v90-details.md) and [V.90 analogue modem: technical
-details](../dsp/v90a-details.md).
+numbers are the clause numbers of V.90 (09/98). The details of the D-Modem
+implementation are on [V.90: technical details](../dsp/v90-details.md) and
+[V.90 analogue modem: technical details](../dsp/v90a-details.md).
 
 ## The digital modem (5)
 

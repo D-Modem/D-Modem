@@ -1,9 +1,8 @@
 # V.80: technical details
 
 This page gives the technical details for [V.80](v80.md). The clause
-numbers are the clause numbers of V.80 (08/96). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [the data link layer: technical
+numbers are the clause numbers of V.80 (08/96). The details of the D-Modem
+implementation are on [the data link layer: technical
 details](../link-details.md#v80).
 
 ## How the mode starts (8.1 to 8.3)

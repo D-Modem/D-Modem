@@ -1,8 +1,7 @@
 # V.32 bis: technical details
 
 This page gives the technical details for [V.32 bis](v32bis.md). The
-clause numbers are the clause numbers of V.32 bis (02/91). This page is
-our own description, not a copy of the Recommendation. The items that
+clause numbers are the clause numbers of V.32 bis (02/91). The items that
 are the same as in V.32 are on [the V.32 page](v32-details.md).
 
 ## The signal (2)

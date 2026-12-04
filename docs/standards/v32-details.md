@@ -1,8 +1,7 @@
 # V.32: technical details
 
 This page gives the technical details for [V.32](v32.md). The clause
-numbers are the clause numbers of V.32 (03/93). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.32 (03/93).
 
 ## The signal (2)
 

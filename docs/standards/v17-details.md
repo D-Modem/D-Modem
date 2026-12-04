@@ -1,8 +1,7 @@
 # V.17: technical details
 
 This page gives the technical details for [V.17](v17.md). The clause
-numbers are the clause numbers of V.17 (02/91). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.17 (02/91).
 
 ## The signal (2)
 

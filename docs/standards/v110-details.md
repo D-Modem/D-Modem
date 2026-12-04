@@ -1,10 +1,9 @@
 # V.110: technical details
 
 This page gives the technical details for [V.110](v110.md). The clause
-numbers are the clause numbers of V.110 (02/2000). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on
-[ISDN: technical details](../isdn-details.md#atcbst-v110-rate-adaption).
+numbers are the clause numbers of V.110 (02/2000). The details of the
+D-Modem implementation are on [ISDN: technical
+details](../isdn-details.md#atcbst-v110-rate-adaption).
 
 ## The three steps (5.1.1)
 

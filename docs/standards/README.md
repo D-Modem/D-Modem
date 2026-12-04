@@ -1,12 +1,10 @@
-# The ITU-T standards in Simplified Technical English
+# The ITU-T standards
 
 This folder has a description of each ITU-T (formerly CCITT)
 Recommendation that D-Modem implements. Each page tells what the standard
-does and how it operates, in ASD-STE100 Simplified Technical English.
+does and how it operates.
 
-The pages are our own descriptions. They are not copies or translations of
-the Recommendations, because ITU-T does not let persons share copies. For
-the normative text, download the Recommendations with
+For the normative text, download the Recommendations with
 `docs/specs/fetch.sh`. For the location of each standard in the code,
 refer to [ITU-T Recommendations](../specs/README.md).
 

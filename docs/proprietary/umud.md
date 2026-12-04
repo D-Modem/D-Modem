@@ -1,12 +1,12 @@
 # UMUD 1.0: Unimodem diagnostics
 
-This page describes the Microsoft "Unimodem Diagnostics Command
-Reference Specification", version 1.0 (2 July 1998). It is our own
-description. It is not a copy of the specification. The specification
-is in this repository as `docs/specs/umud10.rtf` and
-`docs/specs/umud10.pdf`. Microsoft lets persons reproduce and distribute
-it to make hardware that complies with it. For the keys, the codes and
-the compliance levels, refer to [the technical details](umud-details.md).
+This page describes the Microsoft ["Unimodem Diagnostics Command
+Reference Specification"](../specs/umud10.pdf), version 1.0 (2 July
+1998). The specification is in this repository as
+`docs/specs/umud10.rtf` and `docs/specs/umud10.pdf`.
+Microsoft lets persons reproduce and distribute it to make hardware that
+complies with it. For the keys, the codes and the compliance levels, refer
+to [the technical details](umud-details.md).
 
 UMUD is not an ITU-T Recommendation. Microsoft gave earlier versions to
 TIA TR-30 and to ITU-T Study Group 16. Later, ITU-T made V.59 on the

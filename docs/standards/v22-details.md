@@ -1,8 +1,7 @@
 # V.22: technical details
 
 This page gives the technical details for [V.22](v22.md). The clause
-numbers are the clause numbers of V.22 (11/1988). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.22 (11/1988).
 
 ## The signal (2)
 

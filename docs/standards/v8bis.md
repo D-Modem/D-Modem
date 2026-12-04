@@ -1,14 +1,12 @@
 # V.8 bis: mode selection before V.8
 
-This page describes ITU-T Recommendation V.8 bis (11/2000), "Procedures
-for the identification and selection of common modes of operation
-between data circuit-terminating equipments (DCEs) and between data
-terminal equipments (DTEs) over the public switched telephone network
-and on leased point-to-point telephone-type circuits". It is our own
-description. It is not a copy of the Recommendation. For the normative
-text, refer to the Recommendation (`docs/specs/fetch.sh V.8bis`). For
-the signals, the messages and the codes, refer to
-[the technical details](v8bis-details.md).
+This page describes [ITU-T Recommendation V.8 bis
+(11/2000)](https://www.itu.int/rec/T-REC-V.8bis), "Procedures for the
+identification and selection of common modes of operation between data
+circuit-terminating equipments (DCEs) and between data terminal equipments
+(DTEs) over the public switched telephone network and on leased
+point-to-point telephone-type circuits". For the signals, the messages and
+the codes, refer to [the technical details](v8bis-details.md).
 
 ## Summary
 

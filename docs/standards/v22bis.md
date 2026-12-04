@@ -1,13 +1,11 @@
 # V.22 bis: 2400 bit/s duplex QAM
 
-This page describes ITU-T Recommendation V.22 bis (11/1988), "2400 bits
-per second duplex modem using the frequency division technique
-standardized for use on the general switched telephone network and on
-point-to-point 2-wire leased telephone-type circuits". It is our own
-description. It is not a copy of the Recommendation. For the normative
-text, refer to the Recommendation (`docs/specs/fetch.sh V.22bis`). For
-the signal, the handshake and the timing, refer to
-[the technical details](v22bis-details.md).
+This page describes [ITU-T Recommendation V.22 bis
+(11/1988)](https://www.itu.int/rec/T-REC-V.22bis), "2400 bits per second
+duplex modem using the frequency division technique standardized for use
+on the general switched telephone network and on point-to-point 2-wire
+leased telephone-type circuits". For the signal, the handshake and the
+timing, refer to [the technical details](v22bis-details.md).
 
 ## Summary
 

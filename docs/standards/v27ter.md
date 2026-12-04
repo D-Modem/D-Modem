@@ -1,11 +1,10 @@
 # V.27 ter: 4800/2400 bit/s for fax
 
-This page describes ITU-T Recommendation V.27 ter (11/1988), "4800/2400
-bits per second modem standardized for use in the general switched
-telephone network". It is our own description. It is not a copy of the
-Recommendation. For the normative text, refer to the Recommendation
-(`docs/specs/fetch.sh V.27ter`). For the signal, the training and the
-timing, refer to [the technical details](v27ter-details.md).
+This page describes [ITU-T Recommendation V.27 ter
+(11/1988)](https://www.itu.int/rec/T-REC-V.27ter), "4800/2400 bits per
+second modem standardized for use in the general switched telephone
+network". For the signal, the training and the timing, refer to [the
+technical details](v27ter-details.md).
 
 ## Summary
 

@@ -1,8 +1,7 @@
 # V.42: technical details
 
 This page gives the technical details for [V.42](v42.md). The clause
-numbers are the clause numbers of V.42 (03/2002). This page is our own
-description, not a copy of the Recommendation. The details of the
+numbers are the clause numbers of V.42 (03/2002). The details of the
 D-Modem implementation are on [the data link layer: technical
 details](../link-details.md).
 

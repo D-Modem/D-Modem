@@ -1,8 +1,7 @@
 # V.251: technical details
 
 This page gives the technical details for [V.251](v251.md). The clause
-numbers are the clause numbers of V.251 (02/98). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.251 (02/98).
 
 ## +A8E (5.1)
 

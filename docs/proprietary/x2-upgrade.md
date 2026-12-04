@@ -13,10 +13,10 @@ The U.S. Robotics host is not available now. D-Modem can do its work.
 A Courier calls D-Modem, and D-Modem enables the x2 feature of that
 Courier.
 
-U.S. Robotics did not publish how the host operates. The method comes
-from the Courier firmware, which contains the modem side of the
-exchange. [The technical details](x2-upgrade-details.md) give the
-messages.
+There is no official specification for how the host operates. This
+document is the only known publication. The method comes from the Courier
+firmware, which contains the modem side of the exchange. [The technical
+details](x2-upgrade-details.md) give the messages.
 
 ## What is necessary
 
