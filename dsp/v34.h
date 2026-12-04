@@ -245,6 +245,18 @@ s16 v34_conv_in(s16 s0, s16 s1);
 cplx v34_nonlinear(cplx s, float theta);
 cplx v34_nonlinear_inv(cplx w, float theta);
 s16 v34_trellis_next(s16 states, s16 st, s16 y);
+/* every next state of the three codes: next[c][state][Y1..Y4], c 0, 1, 2
+   for 16, 32 and 64 states (the 16 and 32 state codes use the first 16
+   and 32 rows); the same as v34_trellis_next(), looked up */
+struct V34TrellisTab {
+	unsigned char next[3][64][16];
+};
+extern const V34TrellisTab v34_trellis;
+/* the rows of the code of states (16, 32 or 64) */
+static inline const unsigned char (*v34_trellis_rows(s16 states))[16]
+{
+	return v34_trellis.next[states == 16 ? 0 : states == 32 ? 1 : 2];
+}
 
 /* the Viterbi decoder of the 4D trellis code (9.6.3/V.34; V.92's PCM
    upstream codes the same way), TB 4D symbols behind: in, each 2D half's
@@ -299,20 +311,25 @@ struct Viterbi4d {
 			}
 		for (s = 0; s < states; s++)
 			m2[s] = 1e30f;
+		const unsigned char (*next)[16] = v34_trellis_rows(states);
 		for (s = 0; s < states; s++) {
 			/* U0 = Y0 ^ V0 (no precoding: C0 = 0) */
 			s16 y0 = (s ^ v0) & 1;
-			if (metric[s] >= 1e29f)
+			const float ms = metric[s];
+			const float *gmy = gm + y0 * ny;
+			const s32 *gay = ga + y0 * ny, *gby = gb + y0 * ny;
+			const unsigned char *ns_of = next[s];
+			if (ms >= 1e29f)
 				continue;
 			for (y = 0; y < ny; y++) {
-				s16 ns = v34_trellis_next(states, s, y);
-				float m = metric[s] + gm[y + y0 * ny];
+				s16 ns = ns_of[y];
+				float m = ms + gmy[y];
 				if (m < m2[ns]) {
 					m2[ns] = m;
 					prev[tt][ns] =
 						static_cast<unsigned char>(s);
-					pa[tt][ns] = ga[y + y0 * ny];
-					pb[tt][ns] = gb[y + y0 * ny];
+					pa[tt][ns] = gay[y];
+					pb[tt][ns] = gby[y];
 				}
 			}
 		}

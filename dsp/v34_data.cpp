@@ -55,12 +55,13 @@ static s16 conv_in(s16 s0, s16 s1)
 	return row[s0 & 3][s1] | (s0 & 2) << 1 | ((s0 ^ s1) & 4) << 1;
 }
 
-/* the next encoder state; its low bit is Y0 */
-static s16 trellis_next(s16 states, s16 st, s16 y)
+/* the next encoder state; its low bit is Y0.  Only to build
+   v34_trellis (below): the coders look it up there */
+static constexpr s16 trellis_calc(s16 states, s16 st, s16 y)
 {
 	s16 y0 = st & 1, y1 = y & 1, y2 = (y >> 1) & 1;
 	s16 y3 = (y >> 2) & 1, y4 = (y >> 3) & 1;
-	s16 r[6], i;
+	s16 r[6] = {}, i = 0;
 
 	switch (states) {
 	case 16:        /* Figure 10 */
@@ -79,6 +80,27 @@ static s16 trellis_next(s16 states, s16 st, s16 y)
 	       (r[3] ^ y1 ^ r[4]) << 3 |
 	       (r[2] ^ y3 ^ (r[3] & y2) ^ r[4] ^ r[5]) << 4 |
 	       (y4 ^ r[4] ^ r[5] ^ (r[3] & (y1 ^ r[4]))) << 5;
+}
+
+/* the 16, 32 and 64 state codes' next states, all of them: 3 kB,
+   built at compile time (see v34.h) */
+static constexpr V34TrellisTab trellis_tab()
+{
+	V34TrellisTab t = {};
+	for (s16 c = 0; c < 3; c++)
+		for (s16 st = 0; st < (16 << c); st++)
+			for (s16 y = 0; y < 16; y++)
+				t.next[c][st][y] = static_cast<unsigned char>(
+					trellis_calc(static_cast<s16>(16 << c),
+						     st, y));
+	return t;
+}
+const V34TrellisTab v34_trellis = trellis_tab();
+
+/* the next encoder state; its low bit is Y0 */
+static inline s16 trellis_next(s16 states, s16 st, s16 y)
+{
+	return v34_trellis_rows(states)[st][y];
 }
 
 /* the 2D subset label (0..7) of the point (x, y), odd coordinates */
