@@ -544,6 +544,23 @@ void ToneTrk::init(float freq, s32 srate)
 {
 	reinit(*this);
 	lo.set_freq(-freq, srate);
+	/* a tone of a whole number of Hz comes round after srate /
+	   gcd(freq, srate) samples: the oscillator's values of one
+	   period in a table, then run() does not calculate them */
+	const s32 hz = static_cast<s32>(freq);
+	if (hz > 0 && static_cast<float>(hz) == freq && srate > 0) {
+		s32 g = hz, r = srate;
+		while (r) {
+			const s32 t = g % r;
+			g = r;
+			r = t;
+		}
+		if (srate / g <= TONETRK_LO_MAX) {
+			lo_n = static_cast<s16>(srate / g);
+			for (s16 i = 0; i < lo_n; i++)
+				lo_tab[i] = lo.next_cplx();
+		}
+	}
 	a = 1.0f / (0.0015f * srate);
 	lag = srate / 100;   /* compare with 10 ms ago */
 	if (lag > 127)
@@ -554,7 +571,13 @@ void ToneTrk::init(float freq, s32 srate)
    the total input power (in_power), noise alone does not turn it on */
 s16 ToneTrk::run(float x, float in_power, s32 srate)
 {
-	cplx v = cplx_scale(lo.next_cplx(), x), old;
+	cplx v, old;
+	if (lo_n) {
+		v = cplx_scale(lo_tab[lo_i], x);
+		if (++lo_i == lo_n)
+			lo_i = 0;
+	} else
+		v = cplx_scale(lo.next_cplx(), x);
 	float p, po;
 	s16 rev = 0;
 

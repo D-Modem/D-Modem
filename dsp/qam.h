@@ -237,8 +237,13 @@ extern const cplx hst_points_16800[256];
 
 /* narrow band tone tracker for a tone and its phase reversals (V.32's
    AA / AC, V.61's tones) */
+#define TONETRK_LO_MAX  256     /* the oscillator's table, samples */
 struct ToneTrk {
 	Osc lo;
+	/* the oscillator's values over one period, when the tone has a
+	   period of lo_n samples (lo_n 0: none, lo runs) */
+	cplx lo_tab[TONETRK_LO_MAX];
+	s16 lo_n, lo_i;
 	cplx lp1, lp2;
 	float a;
 	cplx hist[256];

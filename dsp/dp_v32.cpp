@@ -1110,8 +1110,14 @@ void V32Pump::rx_sample(float x)
 		ev_rev = 1;
 	if (aa.run(x, rx.power, srate) && !caller)
 		ev_rev = 1;
-	usb1.run(x, rx.power, srate);
-	ans2100.run(x, rx.power, srate);
+	/* (only C_AA with automode reads these two, and no way leads
+	   back to it from the data with automode set: retrain() clears
+	   it) */
+	const bool fb_tones = automode && state != V32_DATA;
+	if (fb_tones) {
+		usb1.run(x, rx.power, srate);
+		ans2100.run(x, rx.power, srate);
+	}
 	if (zlisten)
 		for (ToneTrk *t : { &z1200, &z2400, &z1500, &z2100 })
 			t->run(x, rx.power, srate);
@@ -1122,7 +1128,7 @@ void V32Pump::rx_sample(float x)
 	ev_ac = ac.on;
 	ev_aa = aa.on;
 	/* V.22 unscrambled ones (2250 Hz), not the 2100 Hz answer tone */
-	ev_usb1 = usb1.on && !ac.on &&
+	ev_usb1 = fb_tones && usb1.on && !ac.on &&
 		cplx_pow(usb1.lp2) > 4 * cplx_pow(ans2100.lp2);
 
 	qam_rx(x);
