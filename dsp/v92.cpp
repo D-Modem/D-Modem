@@ -2658,19 +2658,39 @@ void V92Up::pf_slip_sample()
 {
 	double v = 0, u = 0, d = 0, e, k;
 	const double lam = 1 - 1.0 / 8000;
-	s16 i, j;
 
-	for (i = 0; i < V92_PF_W && sym - i >= pf_s0; i++)
-		v += pf_rw[i] * pf_xr[(sym - i) & (V92_PF_XR - 1)];
+	/* (the ring in two straight parts, the sum in the same order) */
+	{
+		s32 n = sym - pf_s0 + 1;
+		if (n > V92_PF_W)
+			n = V92_PF_W;
+		const s32 p = sym & (V92_PF_XR - 1);
+		const s32 n1 = n < p + 1 ? n : p + 1;
+		const double *xr = pf_xr + p;
+		for (s32 k = 0; k < n1; k++)
+			v += pf_rw[k] * xr[-k];
+		xr = pf_xr + V92_PF_XR + p;
+		for (s32 k = n1 > 0 ? n1 : 0; k < n; k++)
+			v += pf_rw[k] * xr[-k];
+	}
 	pf_ln[sym & (V92_PF_XR - 1)] = v;
 	/* the line signal the sample has is all from pf_s0 on, and the
 	   decisions are the data's */
 	if (sym - V92_CH + 1 < pf_s0 || rn || fpe_rx || pf_new)
 		return;
-	for (j = 0; j < V92_CH; j++) {
-		double l = pf_ln[(sym - j) & (V92_PF_XR - 1)];
-		u += ch[j] * l;
-		d += pf_dch[j] * l;
+	{
+		const s32 p = sym & (V92_PF_XR - 1);
+		const s32 n1 = V92_CH < p + 1 ? V92_CH : p + 1;
+		const double *ln = pf_ln + p;
+		for (s32 k = 0; k < n1; k++) {
+			u += ch[k] * ln[-k];
+			d += pf_dch[k] * ln[-k];
+		}
+		ln = pf_ln + V92_PF_XR + p;
+		for (s32 k = n1; k < V92_CH; k++) {
+			u += ch[k] * ln[-k];
+			d += pf_dch[k] * ln[-k];
+		}
 	}
 	e = pf_sample(sym - V92_CH_PRE) - u;
 	/* the network's codec passes a small change of its input only as
