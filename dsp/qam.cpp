@@ -361,16 +361,18 @@ void Viterbi::init(const cplx *points_, s16 nbits_)
    fill */
 s16 Viterbi::decode(cplx z, cplx *decided)
 {
-	float best_d[8], m[8];
-	s16 best_i[8], i, s, k, pos_, ret = -1;
-	float bm;
+	nearest(z);
+	return decode_nearest(decided);
+}
 
-	/* nearest point of each of the 8 subsets (index bits 0-2) */
-	/* (a subset at a time, four points side by side: each of the
-	   four keeps the first of its smallest (as masks, which
-	   vectorise); then the first of the smallest of the four.  The
-	   subsets are filled up to fours with points far away) */
+/* (see qam.h) A subset at a time, four points side by side: each of the
+   four keeps the first of its smallest (as masks, which vectorise);
+   then the first of the smallest of the four.  The subsets are filled
+   up to fours with points far away. */
+s16 Viterbi::nearest(cplx z)
+{
 	const s16 n8 = static_cast<s16>(((npoints >> 3) + 3) & ~3);
+	s16 k, best = 0;
 	for (k = 0; k < 8; k++) {
 		const float *pr = sub_re[k], *pi = sub_im[k];
 		float bd4[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
@@ -392,9 +394,25 @@ s16 Viterbi::decode(cplx z, cplx *decided)
 				bd = bd4[e];
 				bj = bj4[e];
 			}
-		best_d[k] = bd;
-		best_i[k] = static_cast<s16>(bj * 8 + k);
+		near_d[k] = bd;
+		near_i[k] = static_cast<s16>(bj * 8 + k);
 	}
+	for (k = 1; k < 8; k++)
+		if (near_d[k] < near_d[best] ||
+		    (near_d[k] == near_d[best] && near_i[k] < near_i[best]))
+			best = k;
+	return near_i[best];
+}
+
+/* (see qam.h) The branch metrics are the distances of nearest(); add,
+   compare and select, then the trace back. */
+s16 Viterbi::decode_nearest(cplx *decided)
+{
+	const float *best_d = near_d;
+	const s16 *best_i = near_i;
+	float m[8];
+	s16 i, s, k, pos_, ret = -1;
+	float bm;
 
 	pos_ = pos;
 	for (s = 0; s < 8; s++)

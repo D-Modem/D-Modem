@@ -182,12 +182,22 @@ struct Viterbi {
 	/* the points by subset (index bits 0-2), real and imaginary parts
 	   apart: point j * 8 + k is sub_re[k][j], sub_im[k][j] */
 	float sub_re[8][VITERBI_SUB_MAX], sub_im[8][VITERBI_SUB_MAX];
+	/* nearest()'s results: the nearest point of each subset (its
+	   index) and the square of its distance */
+	float near_d[8];
+	s16 near_i[8];
 
 	/* points: the 2^(nbits + 1) point constellation; clears the paths */
 	void init(const cplx *points, s16 nbits);
 	/* feed one received point; returns the decoded data bits (Q1 in bit
 	   0) of the symbol VITERBI_DEPTH-1 periods ago, or -1 while filling */
 	s16  decode(cplx z, cplx *decided);
+	/* the first half of decode(): finds the nearest point of each
+	   subset to z, and returns the index of the nearest of all points
+	   (the first of equals, as nearest_point() on points) */
+	s16  nearest(cplx z);
+	/* the second half of decode(), on the point of the last nearest() */
+	s16  decode_nearest(cplx *decided);
 };
 
 /*

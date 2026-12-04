@@ -1019,8 +1019,13 @@ void V32Pump::rx_symbol()
 				if (pre_run >= 4)
 					pre_mu = 0;
 			}
-			k = nearest_point(r->points, 1 << (uncoded ? n : n + 1),
-					  z);
+			/* (the trellis decoder finds the nearest point on
+			   its way) */
+			const bool by_vit = !uncoded && vit.points == r->points &&
+				vit.npoints == 1 << (n + 1);
+			k = by_vit ? vit.nearest(z) :
+				nearest_point(r->points,
+					      1 << (uncoded ? n : n + 1), z);
 			d = r->points[k];
 			/* B1: train on the points the remote sends */
 			bool b1 = !uncoded && b1_point(n, z, &d);
@@ -1058,7 +1063,8 @@ void V32Pump::rx_symbol()
 				if (n == 4)
 					q |= ((k >> 1) & 1) << 2 | (k & 1) << 3;
 			} else
-				q = vit.decode(z, nullptr);
+				q = by_vit ? vit.decode_nearest(nullptr) :
+					vit.decode(z, nullptr);
 			if (q >= 0 && r->frame) {
 				/* ZyX 16800 to 7200: the frame's 7N bits once
 				   its 8 symbols are in */
