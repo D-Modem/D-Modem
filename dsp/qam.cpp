@@ -344,6 +344,20 @@ void Viterbi::init(const cplx *points_, s16 nbits_)
 	points = points_;
 	nbits = nbits_;
 	npoints = 1 << (nbits_ + 1);
+	/* (V.32terbo's 512 points are the most) */
+	if (npoints > 8 * VITERBI_SUB_MAX)
+		npoints = 8 * VITERBI_SUB_MAX;
+	/* (a point far away where a subset has none: its distance is
+	   above 1e30, the decoder never takes it) */
+	for (s16 k = 0; k < 8; k++)
+		for (s16 j = 0; j < VITERBI_SUB_MAX; j++) {
+			sub_re[k][j] = 1e18f;
+			sub_im[k][j] = 0;
+		}
+	for (s16 i = 0; i < npoints; i++) {
+		sub_re[i & 7][i >> 3] = points_[i].re;
+		sub_im[i & 7][i >> 3] = points_[i].im;
+	}
 }
 
 /* one received point z: branch metrics from the nearest point of each
@@ -359,15 +373,34 @@ s16 Viterbi::decode(cplx z, cplx *decided)
 	float bm;
 
 	/* nearest point of each of the 8 subsets (index bits 0-2) */
-	for (k = 0; k < 8; k++)
-		best_d[k] = 1e30f;
-	for (i = 0; i < npoints; i++) {
-		float d = cplx_pow(cplx_sub(z, points[i]));
-		k = i & 7;
-		if (d < best_d[k]) {
-			best_d[k] = d;
-			best_i[k] = i;
-		}
+	/* (a subset at a time, four points side by side: each of the
+	   four keeps the first of its smallest (as masks, which
+	   vectorise); then the first of the smallest of the four.  The
+	   subsets are filled up to fours with points far away) */
+	const s16 n8 = static_cast<s16>(((npoints >> 3) + 3) & ~3);
+	for (k = 0; k < 8; k++) {
+		const float *pr = sub_re[k], *pi = sub_im[k];
+		float bd4[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
+		s32 bj4[4] = { 0, 1, 2, 3 };
+		for (s32 j = 0; j < n8; j += 4)
+			for (s32 e = 0; e < 4; e++) {
+				const float dr = z.re - pr[j + e];
+				const float di = z.im - pi[j + e];
+				const float d = dr * dr + di * di;
+				const float bv = bd4[e];
+				const s32 lt = -static_cast<s32>(d < bv);
+				bd4[e] = d < bv ? d : bv;
+				bj4[e] = (bj4[e] & ~lt) | ((j + e) & lt);
+			}
+		float bd = bd4[0];
+		s32 bj = bj4[0];
+		for (s32 e = 1; e < 4; e++)
+			if (bd4[e] < bd || (bd4[e] == bd && bj4[e] < bj)) {
+				bd = bd4[e];
+				bj = bj4[e];
+			}
+		best_d[k] = bd;
+		best_i[k] = static_cast<s16>(bj * 8 + k);
 	}
 
 	pos_ = pos;

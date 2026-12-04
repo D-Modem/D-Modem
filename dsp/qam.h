@@ -167,6 +167,7 @@ inline s16 nearest_point(const cplx *pts, s16 n, cplx z, s16 step = 1)
 }
 
 #define VITERBI_DEPTH 16
+#define VITERBI_SUB_MAX 64    /* points in a subset, at most */
 struct Viterbi {
 	s16 nbits;              /* bits per symbol */
 	const cplx *points;     /* constellation, indexed like trellis_encode */
@@ -178,6 +179,9 @@ struct Viterbi {
 	s16 pos;
 	s16 filled;
 	s16 last_y12;           /* differential decoder state */
+	/* the points by subset (index bits 0-2), real and imaginary parts
+	   apart: point j * 8 + k is sub_re[k][j], sub_im[k][j] */
+	float sub_re[8][VITERBI_SUB_MAX], sub_im[8][VITERBI_SUB_MAX];
 
 	/* points: the 2^(nbits + 1) point constellation; clears the paths */
 	void init(const cplx *points, s16 nbits);
