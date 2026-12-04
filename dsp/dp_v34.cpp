@@ -4459,7 +4459,10 @@ void V34Pump::mp_cap_by_training()
 		PRId32 " bit/s (probing: %" PRId32 ")\n", prx.mse,
 		static_cast<s32>(prx.n), n * INT32_C(2400),
 		max_rate_rx * INT32_C(2400));
-	if (n < max_rate_rx)
+	/* (one rate step of difference is the spread of the two
+	   estimates on a line with noise, which the probing sees: the
+	   rate of the probing stays) */
+	if (n + 1 < max_rate_rx)
 		max_rate_rx = n;
 }
 
