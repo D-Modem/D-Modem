@@ -332,6 +332,39 @@
   compatibility.  No endorsement by, or affiliation with, their owners
   is implied.\par}}
 
+% the appendix: chapters numbered A, B and on, after the parts, with a
+% line of their own in the contents
+\newcommand{\dmappendix}{%
+  \clearpage\appendix
+  \phantomsection\addcontentsline{toc}{part}{Appendix}%
+  \markboth{Appendix}{}}
+
+% the notes pages: ruled pages after the last chapter, as in the AT
+% Command Reference.  \dmnotes adds them until the pages between the
+% covers fill whole A2 sheets: 8 A4 pages on each sheet (4 on each
+% side).  The front cover (the title page) and the back cover are not
+% counted.
+\newcount\dmnotelines
+\newcommand{\notespage}{%
+  \markboth{Notes}{}%
+  {\large\bfseries\color{dmnavy}Notes}\par\vspace{1ex}%
+  {\color{dmaccent}\hrule height 1.6pt}\vspace{3ex}%
+  \dmnotelines=\numexpr\dimexpr\textheight-16mm\relax/\dimexpr7mm\relax-1\relax
+  \noindent\begin{tikzpicture}
+    \begin{scope}[overlay]\renewcommand{\qamstep}{2}%
+     \qam{16}{0.7cm}{(\linewidth-58mm,-\dmnotelines*7mm+58mm)}{dmaccent,opacity=0.12}{axes}%
+    \end{scope}
+    \foreach \l in {0,...,\dmnotelines}
+      \draw[dmhead,line width=0.5pt] (0.25pt,-\l*7mm) -- (\linewidth-0.25pt,-\l*7mm);
+  \end{tikzpicture}\clearpage}
+\makeatletter
+\newcommand{\dm@notes}{%
+  \ifnum\numexpr\ReadonlyShipoutCounter-1-8*((\ReadonlyShipoutCounter-1-4)/8)\relax=0
+  \else\notespage\expandafter\dm@notes\fi}
+\newcommand{\dmnotes}{\clearpage\phantomsection
+  \pdfbookmark[0]{Notes}{notes}\dm@notes}
+\makeatother
+
 % the back cover: the last page, as in the AT Command Reference, at the
 % scale of an A4 page
 \newcommand{\backcover}{%
@@ -438,5 +471,6 @@ how a call operates on the line.
 \dmmaintrue
 \input{body.tex}
 
+\dmnotes
 \backcover
 \end{document}

@@ -335,6 +335,101 @@ def page_tex(page, docs, pages, shift):
     return style(convert(md, shift))
 
 
+def rec_rows(text, columns):
+    """Return the rows of the first Markdown table that has these columns.
+
+    Each row is a list of its cells.
+    """
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.startswith("| " + columns):
+            rows = []
+            for row in lines[i + 2:]:
+                if not row.startswith("|"):
+                    break
+                rows.append([c.strip() for c in row.strip("|").split(" | ")])
+            return rows
+    raise SystemExit(f"build.py: no table with the columns {columns!r}")
+
+
+def rec_page(name, docs):
+    """Return the page of the manual for a Recommendation, or None."""
+    fn = name.lower().replace(" ", "").replace(".", "", 1).replace(".", "-") + ".md"
+    for d in ("standards", "specs"):
+        if os.path.exists(os.path.join(docs, d, fn)):
+            return f"{d}/{fn}"
+    return None
+
+
+def rec_edition(page, docs):
+    """Return the edition that a page describes, for example "10/1996"."""
+    if not page:
+        return ""
+    text = open(os.path.join(docs, page), encoding="utf-8").read()
+    m = re.search(r"ITU-T\s+Recommendations?\s+[A-Z]\.[0-9.]+(?:\s(?:bis|ter))?"
+                  r"\s+\(([0-9]{1,2}/[0-9]{2,4})\)", text)
+    return m.group(1) if m else ""
+
+
+def rec_body(edition):
+    """Return the body that published an edition: CCITT before 1993."""
+    if not edition:
+        return ""
+    year = int(edition.split("/")[1])
+    year += 1900 if year >= 50 and year < 100 else 2000 if year < 50 else 0
+    return "CCITT" if year < 1993 else "ITU-T"
+
+
+def appendix_md(docs):
+    """Return the Markdown of the appendix: the Recommendations and links."""
+    specs = open(os.path.join(docs, "specs/README.md"), encoding="utf-8").read()
+    std = open(os.path.join(docs, "standards/README.md"), encoding="utf-8").read()
+    out = ["# ITU-T and CCITT Recommendations", "",
+           "This appendix lists the Recommendations that this manual refers to. "
+           "The link of each Recommendation goes to its page on the ITU-T website. "
+           "On that page, you can download each edition of the Recommendation "
+           "free of charge. Before March 1993, the CCITT published the "
+           "Recommendations. Then the ITU-T replaced the CCITT.", "",
+           "## The Recommendations that D-Modem implements", "",
+           "The edition is the edition that the chapter describes.", "",
+           "| Number | Subject | Edition | Chapter | Original document |",
+           "|---|---|---|---|---|"]
+    rows = sorted(rec_rows(specs, "Recommendation | Subject | In D-Modem"),
+                  key=lambda r: rec_key(re.sub(r"\[([^\]]*)\].*", r"\1", r[0])))
+    for cells in rows:
+        m = re.match(r"\[([^\]]*)\]\(([^)]*)\)", cells[0])
+        name, url = m.group(1), m.group(2)
+        page = rec_page(name, docs)
+        ed = rec_edition(page, docs)
+        body = rec_body(ed)
+        chap = f"[{name}]({page})" if page else ""
+        out.append(f"| {name} | {cells[1]} | {(body + chr(0xA0) + ed).strip(chr(0xA0))} | {chap} "
+                   f"| [{url.replace('https://www.', '')}]({url}) |")
+    out += ["", "## Related Recommendations", "",
+            "The chapters refer to these Recommendations. D-Modem does not "
+            "implement them as a whole, or they are only a part of a different "
+            "standard.", "",
+            "| Recommendation | Subject | Referred to by |", "|---|---|---|"]
+    for cells in rec_rows(std, "Recommendation | Subject | Referred to by"):
+        out.append("| " + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n"
+
+
+def rec_key(name):
+    """Return the sort key of a Recommendation name: the series, then the numbers."""
+    m = re.match(r"([A-Z])\.([0-9]+)(?:\.([0-9]+))?\s*(bis|ter)?", name)
+    return (m.group(1), int(m.group(2)), int(m.group(3) or 0),
+            {"": 0, "bis": 1, "ter": 2}[m.group(4) or ""])
+
+
+def appendix_tex(docs, pages):
+    """Return the LaTeX of the appendix."""
+    md = appendix_md(docs)
+    md = rewrite_links(md, "appendix.md", pages)
+    md = add_ids(md, "appendix.md")
+    return style(convert(md, 0))
+
+
 def main():
     """Write body.tex from the pages of PARTS."""
     docs, out = sys.argv[1], sys.argv[2]
@@ -346,6 +441,8 @@ def main():
             for i, page in enumerate(chapter):
                 # the first page: a chapter; the next pages: sections
                 body.append(page_tex(page, docs, pages, 0 if i == 0 else 1))
+    body.append("\\dmappendix\n")
+    body.append(appendix_tex(docs, pages))
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "body.tex"), "w", encoding="utf-8") as f:
         f.write("\n".join(body))
