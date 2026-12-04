@@ -1,0 +1,110 @@
+/*
+ *    A vector of four floats for loops with four partial sums.
+ *
+ *    With GCC and Clang, the type uses the vector extension of the
+ *    compiler.  The compiler then uses the vector instructions of the
+ *    target (SSE2, NEON ...) when it has them, and scalar instructions
+ *    when it does not.  With other compilers (or with DMODEM_VEC4_SCALAR
+ *    defined, to test that form), the type is a plain array.
+ *    Each operation is done on each element on its own, thus the two
+ *    forms give the same results bit for bit.
+ */
+
+#ifndef DSP_VEC4_H
+#define DSP_VEC4_H
+
+#include <string.h>
+
+namespace dsp {
+
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(DMODEM_VEC4_SCALAR)
+
+typedef float vec4 __attribute__((vector_size(16)));
+
+/* returns the four floats at p (p needs no alignment) */
+static inline vec4 vec4_load(const float *p)
+{
+	vec4 v;
+	memcpy(&v, p, sizeof(v));
+	return v;
+}
+
+/* returns a vector with x in each element */
+static inline vec4 vec4_splat(float x)
+{
+	vec4 v = { x, x, x, x };
+	return v;
+}
+
+/* returns element i of v */
+static inline float vec4_get(vec4 v, int i)
+{
+	return v[i];
+}
+
+#else
+
+struct vec4 {
+	float v[4];
+};
+
+/* returns the four floats at p */
+static inline vec4 vec4_load(const float *p)
+{
+	vec4 r;
+	memcpy(r.v, p, sizeof(r.v));
+	return r;
+}
+
+/* returns a vector with x in each element */
+static inline vec4 vec4_splat(float x)
+{
+	vec4 r = { { x, x, x, x } };
+	return r;
+}
+
+/* returns element i of v */
+static inline float vec4_get(vec4 v, int i)
+{
+	return v.v[i];
+}
+
+/* returns the sum of a and b, element by element */
+static inline vec4 operator+(vec4 a, vec4 b)
+{
+	vec4 r;
+	for (int i = 0; i < 4; i++)
+		r.v[i] = a.v[i] + b.v[i];
+	return r;
+}
+
+/* returns the difference of a and b, element by element */
+static inline vec4 operator-(vec4 a, vec4 b)
+{
+	vec4 r;
+	for (int i = 0; i < 4; i++)
+		r.v[i] = a.v[i] - b.v[i];
+	return r;
+}
+
+/* returns the product of a and b, element by element */
+static inline vec4 operator*(vec4 a, vec4 b)
+{
+	vec4 r;
+	for (int i = 0; i < 4; i++)
+		r.v[i] = a.v[i] * b.v[i];
+	return r;
+}
+
+#endif
+
+/* returns (v0 + v1) + (v2 + v3) */
+static inline float vec4_sum(vec4 v)
+{
+	return (vec4_get(v, 0) + vec4_get(v, 1)) +
+	       (vec4_get(v, 2) + vec4_get(v, 3));
+}
+
+} // namespace dsp
+
+#endif

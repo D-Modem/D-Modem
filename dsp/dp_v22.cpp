@@ -45,6 +45,7 @@
 #include "dsp.h"
 #include "pump.h"
 #include "qam.h"
+#include "vec4.h"
 
 namespace dsp {
 
@@ -149,9 +150,11 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	/* receiver front end */
 	Biquad rx_bp;
 	Osc rx_lo;
-	std::vector<float> mf;  /* matched filter taps */
-	std::vector<cplx> mf_buf;
-	s16 mf_len, mf_pos;
+	/* matched filter taps, oldest sample first, then zeros up to
+	   mf_stride (a multiple of 4) */
+	std::vector<float> mf;
+	std::vector<float> mf_re, mf_im;   /* the input, real and imaginary */
+	s16 mf_len, mf_pos, mf_stride;
 	Circuit109 carrier;
 	float agc_pwr, agc_alpha;
 
@@ -746,18 +749,20 @@ void V22Pump::rx_sample(float x)
 	/* down conversion and matched filter */
 	b = cplx_scale(rx_lo.next_cplx(), x);
 	/* (each sample at mf_pos and at mf_pos + mf_len: the newest
-	   mf_len samples, newest first, are then p[0], p[-1] ... with no
-	   wrap; the same products in the same order as on a ring) */
-	mf_buf[mf_pos] = b;
-	mf_buf[mf_pos + mf_len] = b;
-	y = cplx_make(0, 0);
+	   mf_len samples, oldest first, are then x[0], x[1] ... with no
+	   wrap.  Four partial sums, see vec4.h) */
+	mf_re[mf_pos] = mf_re[mf_pos + mf_len] = b.re;
+	mf_im[mf_pos] = mf_im[mf_pos + mf_len] = b.im;
 	{
-		const cplx *p = &mf_buf[mf_pos + mf_len];
+		const float *xr = &mf_re[mf_pos + 1], *xi = &mf_im[mf_pos + 1];
 		const float *h = mf.data();
-		for (i = 0; i < mf_len; i++) {
-			y.re += h[i] * p[-i].re;
-			y.im += h[i] * p[-i].im;
+		vec4 re = vec4_splat(0), im = vec4_splat(0);
+		for (i = 0; i < mf_stride; i += 4) {
+			vec4 hv = vec4_load(h + i);
+			re = re + hv * vec4_load(xr + i);
+			im = im + hv * vec4_load(xi + i);
 		}
+		y = cplx_make(vec4_sum(re), vec4_sum(im));
 	}
 	if (++mf_pos >= mf_len)
 		mf_pos = 0;
@@ -1130,14 +1135,19 @@ s16 V22Pump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	rx_bp.bandpass(caller_ ? 2400 : 1200, 1.0f, srate_);
 	rx_lo.set_freq(caller_ ? -2400 : -1200, srate_);
 	mf_len = static_cast<s16>(2 * V22_SPAN * sps) | 1;
-	mf.assign(mf_len, 0);
-	mf_buf.assign(2 * mf_len, cplx());   /* twice: rx_sample() */
+	mf_stride = static_cast<s16>((mf_len + 3) & ~3);
+	mf.assign(mf_stride, 0);
+	/* twice (rx_sample()), and the samples under the zero taps */
+	mf_re.assign(2 * mf_len + 3, 0);
+	mf_im.assign(2 * mf_len + 3, 0);
 	for (i = 0, sum = 0; i < mf_len; i++) {
-		mf[i] = rrc_pulse((i - mf_len / 2) / sps, V22_ALPHA);
-		sum += mf[i] * mf[i];
+		float h = rrc_pulse((i - mf_len / 2) / sps, V22_ALPHA);
+		sum += h * h;
 	}
+	/* tap i applies to the sample i samples old */
 	for (i = 0; i < mf_len; i++)
-		mf[i] /= sqrtf(sum);
+		mf[mf_len - 1 - i] = rrc_pulse((i - mf_len / 2) / sps,
+					       V22_ALPHA) / sqrtf(sum);
 	carrier.init(V22_ON_AMP, V22_OFF_AMP, srate_);
 	agc_alpha = 1.0f / (0.05f * srate_);
 	t_next = sps / 2;

@@ -14,6 +14,7 @@
 
 #include "dm_types.h"
 #include "qam.h"
+#include "vec4.h"
 
 namespace dsp {
 
@@ -99,12 +100,14 @@ s16 QamRx::init(s32 srate_, float carrier, float baud_,
 	sps = srate_ / baud_;
 	lo.set_freq(-carrier, srate_);
 	mf_len = static_cast<s16>(2 * span * sps) | 1;
+	mf_stride = static_cast<s16>((mf_len + 3) & ~3);
 	/* the matched filter is evaluated at the T/2 instants themselves,
 	   from a table of QAM_MF_RES points per sample */
-	/* the last mf_len + 1 samples, twice */
-	if (!alloc_zeroed(mf, (static_cast<s32>(mf_len) + 2) *
-				      QAM_MF_RES + 2) ||
-	    !alloc_zeroed(mf_buf, 2 * (mf_len + 1))) {
+	/* the last mf_len + 1 samples, twice, and space for the taps of
+	   the padding */
+	if (!alloc_zeroed(mf, (QAM_MF_RES + 2) * mf_stride) ||
+	    !alloc_zeroed(mf_re, 2 * (mf_len + 1) + 4) ||
+	    !alloc_zeroed(mf_im, 2 * (mf_len + 1) + 4)) {
 		release();
 		return -1;
 	}
@@ -112,10 +115,15 @@ s16 QamRx::init(s32 srate_, float carrier, float baud_,
 		float h = rrc_pulse((i - mf_len / 2) / sps, alpha);
 		sum += h * h;
 	}
-	for (i = 0; i < (static_cast<s32>(mf_len) + 2) * QAM_MF_RES + 2;
-	     i++)
-		mf[i] = rrc_pulse((static_cast<float>(i) / QAM_MF_RES - 1 -
-				      mf_len / 2) / sps, alpha) / sqrtf(sum);
+	/* point n of the pulse (QAM_MF_RES points per sample) goes to
+	   phase n % QAM_MF_RES, tap n / QAM_MF_RES */
+	for (i = 0; i < (QAM_MF_RES + 2) * mf_len; i++) {
+		s32 ph = i / mf_len, tap = i % mf_len;
+		s32 n = ph + tap * QAM_MF_RES;
+		mf[ph * mf_stride + tap] =
+			rrc_pulse((static_cast<float>(n) / QAM_MF_RES - 1 -
+				   mf_len / 2) / sps, alpha) / sqrtf(sum);
+	}
 	power_alpha = 1.0f / (0.02f * srate_);
 	agc_alpha = 1.0f / (0.03f * 2 * baud_);
 	/* the mean power of the matched filter output is lower than at the
@@ -134,7 +142,8 @@ s16 QamRx::init(s32 srate_, float carrier, float baud_,
 void QamRx::release()
 {
 	free_buffer(mf);
-	free_buffer(mf_buf);
+	free_buffer(mf_re);
+	free_buffer(mf_im);
 }
 
 /* equalizer back to a single (even, centre) tap, carrier phase and
@@ -145,6 +154,34 @@ void QamRx::reset()
 	eq[eq_len / 2 & ~1].re = 1;
 	theta = dtheta = 0;
 	t_adj = 0;
+}
+
+/*
+ *    Returns the matched filter output for one table phase.  a holds the
+ *    taps of the phase and a + mf_stride the taps of the next phase; f
+ *    is the fraction between them.  pos is the index of the first
+ *    sample in mf_re and mf_im.  The sum uses four partial sums, so
+ *    that the compiler can use vector instructions on all targets that
+ *    have them (and plain code on the others).
+ */
+cplx QamRx::mf_dot(const float *a, float f, s32 pos)
+{
+	const float *b = a + mf_stride;
+	const float *xr = mf_re.data() + pos, *xi = mf_im.data() + pos;
+	const vec4 fv = vec4_splat(f);
+	vec4 re = vec4_splat(0), im = vec4_splat(0);
+	s32 i;
+
+	/* element j of re and im is the partial sum of taps j, j + 4,
+	   j + 8 ... */
+	for (i = 0; i < mf_stride; i += 4) {
+		vec4 ha = vec4_load(a + i);
+		vec4 h = ha + fv * (vec4_load(b + i) - ha);
+		re = re + h * vec4_load(xr + i);
+		im = im + h * vec4_load(xi + i);
+	}
+	cplx s = { vec4_sum(re), vec4_sum(im) };
+	return s;
 }
 
 /* one line sample x: power meter, down conversion, then at each T/2
@@ -160,29 +197,26 @@ s16 QamRx::sample(float x)
 	power += power_alpha * (x * x - power);
 
 	b = cplx_scale(lo.next_cplx(), x);
-	/* newest sample at mf_buf[mf_pos], kept twice for a contiguous run */
+	/* newest sample at mf_re/mf_im[mf_pos], kept twice for a
+	   contiguous run */
 	if (--mf_pos < 0)
 		mf_pos = mf_len;
-	mf_buf[mf_pos] = mf_buf[mf_pos + mf_len + 1] = b;
+	mf_re[mf_pos] = mf_re[mf_pos + mf_len + 1] = b.re;
+	mf_im[mf_pos] = mf_im[mf_pos + mf_len + 1] = b.im;
 
 	t_next -= 1;
 	while (t_next <= 0) {
 		/* the matched filter output at t_next (<= 0) samples before
 		   the previous sample (the latency the handshake timings
 		   were tuned with) */
-		const cplx *buf = mf_buf.data() + mf_pos + 1;
 		float p = (1 + t_next) * QAM_MF_RES, f;
 		s32 k;
-		cplx s = { 0, 0 };
+		cplx s;
 		if (p < 0)
 			p = 0;
 		k = static_cast<s32>(p);
 		f = p - k;
-		for (i = 0; i < mf_len; i++, k += QAM_MF_RES) {
-			float h = mf[k] + f * (mf[k + 1] - mf[k]);
-			s.re += h * buf[i].re;
-			s.im += h * buf[i].im;
-		}
+		s = mf_dot(&mf[k * mf_stride], f, mf_pos + 1);
 		if (!agc_hold) {
 			agc_pwr += agc_alpha * (cplx_pow(s) - agc_pwr);
 			agc_gain = agc_pwr > 1e-3f ?

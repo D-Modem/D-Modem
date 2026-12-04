@@ -79,9 +79,12 @@ struct QamRx {
 	float sps;
 	float baud;
 	Osc lo;
+	/* the matched filter table, one row of mf_stride taps for each
+	   of the QAM_MF_RES + 2 phases (zero after the mf_len taps) */
 	std::vector<float> mf;
-	std::vector<cplx> mf_buf;
+	std::vector<float> mf_re, mf_im;   /* the input, real and imaginary */
 	s16 mf_len, mf_pos;
+	s16 mf_stride;          /* mf_len, up to a multiple of 4 */
 	/* level */
 	float power;            /* input power (tc 20 ms) */
 	float power_alpha;
@@ -116,6 +119,9 @@ struct QamRx {
 	void  reset();          /* eq to centre tap, PLL to 0 */
 	/* returns 1 when a new symbol is available in z */
 	s16   sample(float x);
+	/* the matched filter output for the taps a of one phase (see
+	   qam.cpp) */
+	cplx  mf_dot(const float *a, float f, s32 pos);
 	/* adapt equalizer (mu, normalized) and carrier loop toward
 	   decision d: k1 the phase gain, k2 the frequency gain (rad per
 	   symbol per radian of error), 0 leaves that part alone */
