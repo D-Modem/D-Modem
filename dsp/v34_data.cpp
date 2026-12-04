@@ -93,35 +93,95 @@ static constexpr V34TrellisTab trellis_tab()
 				t.next[c][st][y] = static_cast<unsigned char>(
 					trellis_calc(static_cast<s16>(16 << c),
 						     st, y));
-	/* the decoder's ways in, by state from and then input */
+	/* the decoder's groups (see v34.h) */
 	t.ok = true;
 	for (s16 c = 0; c < 3; c++) {
-		s16 states = static_cast<s16>(16 << c), ny = c ? 16 : 4;
-		s16 n[64] = {};
-		for (s16 st = 0; st < states; st++)
-			for (s16 y = 0; y < ny; y++) {
-				s16 ns = t.next[c][st][y], k = n[ns]++;
-				if (ns >= states || k >= ny) {
+		const s16 states = static_cast<s16>(16 << c), ny = c ? 16 : 4;
+		const s16 gs = static_cast<s16>(states / 4);
+		s16 key[4] = {}, cnt[4] = {}, groups = 0, seen[64] = {};
+		for (s16 y = 0; y < 16; y++)
+			t.red[c][y] = static_cast<unsigned char>(
+				c == 1 ? (y & 3) | (y >> 3) << 2 : y);
+		/* the states that go to the same states are a group */
+		for (s16 st = 0; st < states; st++) {
+			s16 low = 64, g = 0;
+			for (s16 y = 0; y < ny; y++)
+				if (t.next[c][st][y] < low)
+					low = t.next[c][st][y];
+			while (g < groups && key[g] != low)
+				g++;
+			if (g == groups) {
+				if (groups == 4) {
 					t.ok = false;
 					continue;
 				}
-				t.pred_s[c][ns][k] = static_cast<unsigned char>(st);
-				t.pred_y[c][ns][k] = static_cast<unsigned char>(y);
-				t.dest[c][st][y] =
-					static_cast<unsigned short>(k * 64 + ns);
+				key[groups++] = low;
 			}
+			if (cnt[g] == gs) {
+				t.ok = false;
+				continue;
+			}
+			t.grp_src[c][g][cnt[g]++] = static_cast<unsigned char>(st);
+		}
+		for (s16 g = 0; g < 4; g++) {
+			if (cnt[g] != gs) {
+				t.ok = false;
+				continue;
+			}
+			const s16 s0 = t.grp_src[c][g][0];
+			for (s16 y = 0; y < ny; y++)
+				t.grp_dst[c][g][t.red[c][y]] = t.next[c][s0][y];
+			for (s16 u = 0; u < gs; u++)
+				seen[t.grp_dst[c][g][u]]++;
+			for (s16 i = 0; i < gs; i++) {
+				const s16 st = t.grp_src[c][g][i];
+				s16 w = -1;
+				for (s16 y = 0; y < ny; y++)
+					if (t.next[c][st][y] == t.grp_dst[c][g][0])
+						w = t.red[c][y];
+				if (w < 0) {
+					t.ok = false;
+					continue;
+				}
+				t.grp_w[c][g][i] = static_cast<unsigned char>(
+					w | (st & 1) << 4);
+				for (s16 y = 0; y < ny; y++)
+					if (t.red[c][y] >= gs ||
+					    t.next[c][st][y] !=
+					    t.grp_dst[c][g][t.red[c][y] ^ w])
+						t.ok = false;
+			}
+		}
 		for (s16 ns = 0; ns < states; ns++)
-			if (n[ns] != ny)
+			if (seen[ns] != 1)
 				t.ok = false;
 	}
 	for (s16 l0 = 0; l0 < 8; l0++)
 		for (s16 l1 = 0; l1 < 8; l1++)
 			t.conv[l0 * 8 + l1] =
 				static_cast<unsigned char>(conv_in(l0, l1));
+	/* the decoder's pairs of labels (see v34.h) */
+	for (s16 n = 0; n < 2; n++) {
+		const s16 ny = n ? 16 : 4;
+		s16 cnt[32] = {};
+		for (s16 l = 0; l < 64; l++) {
+			const s16 g = static_cast<s16>(
+				(t.conv[l] & (ny - 1)) +
+				(((l >> 3) ^ l) & 1) * ny);
+			if (cnt[g] == 32 / ny) {
+				t.ok = false;
+				continue;
+			}
+			t.pair[n][g][cnt[g]++] = static_cast<unsigned char>(l);
+		}
+		for (s16 g = 0; g < 2 * ny; g++)
+			if (cnt[g] != 32 / ny)
+				t.ok = false;
+	}
 	return t;
 }
 static constexpr V34TrellisTab v34_trellis_c = trellis_tab();
-static_assert(v34_trellis_c.ok, "a trellis state without ny ways in");
+static_assert(v34_trellis_c.ok, "a trellis code without the group form");
 const V34TrellisTab v34_trellis = v34_trellis_c;
 
 /* the next encoder state; its low bit is Y0 */
