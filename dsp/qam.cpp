@@ -61,7 +61,7 @@ void QamTx::flush()
 float QamTx::out()
 {
 	float p = t * QAM_PULSE_RES, fr;
-	s32 r, k;
+	s32 r;
 	cplx c;
 
 	if (p < 0)
@@ -75,11 +75,12 @@ float QamTx::out()
 		const float *b = a + 2 * QAM_MAX_SPAN;
 		const vec4 fv = vec4_splat(fr);
 		vec4 re = vec4_splat(0), im = vec4_splat(0);
-		for (k = 0; k < taps; k += 4) {
-			vec4 ga = vec4_load(a + k);
-			vec4 g = ga + fv * (vec4_load(b + k) - ga);
-			re = re + g * vec4_load(sym_re + k);
-			im = im + g * vec4_load(sym_im + k);
+		const s32 nt = taps;
+		for (s32 j = 0; j < nt; j += 4) {
+			vec4 ga = vec4_load(a + j);
+			vec4 g = ga + fv * (vec4_load(b + j) - ga);
+			re = re + g * vec4_load(sym_re + j);
+			im = im + g * vec4_load(sym_im + j);
 		}
 		c = carrier.next_cplx();
 		return scale * (vec4_sum(re) * c.re - vec4_sum(im) * c.im);
@@ -176,11 +177,12 @@ cplx QamRx::mf_dot(const float *a, float f, s32 pos)
 	const float *xr = mf_re.data() + pos, *xi = mf_im.data() + pos;
 	const vec4 fv = vec4_splat(f);
 	vec4 re = vec4_splat(0), im = vec4_splat(0);
+	const s32 n = mf_stride;
 	s32 i;
 
 	/* element j of re and im is the partial sum of taps j, j + 4,
 	   j + 8 ... */
-	for (i = 0; i < mf_stride; i += 4) {
+	for (i = 0; i < n; i += 4) {
 		vec4 ha = vec4_load(a + i);
 		vec4 h = ha + fv * (vec4_load(b + i) - ha);
 		re = re + h * vec4_load(xr + i);

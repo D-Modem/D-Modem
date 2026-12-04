@@ -729,7 +729,6 @@ void V22Pump::rx_reset()
 void V22Pump::rx_sample(float x)
 {
 	cplx b, y;
-	s16 i;
 	float g, mu;
 
 	/* carrier detector on the band passed input */
@@ -757,7 +756,10 @@ void V22Pump::rx_sample(float x)
 		const float *xr = &mf_re[mf_pos + 1], *xi = &mf_im[mf_pos + 1];
 		const float *h = mf.data();
 		vec4 re = vec4_splat(0), im = vec4_splat(0);
-		for (i = 0; i < mf_stride; i += 4) {
+		/* (the length in a local: the compiler then knows that
+		   it stays the same) */
+		const s32 n = mf_stride;
+		for (s32 i = 0; i < n; i += 4) {
 			vec4 hv = vec4_load(h + i);
 			re = re + hv * vec4_load(xr + i);
 			im = im + hv * vec4_load(xi + i);

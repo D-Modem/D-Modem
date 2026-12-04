@@ -807,7 +807,8 @@ s16 Resampler::init(s16 up, s16 down)
 static inline float rs_dot(const float *hp, const float *b, s16 taps)
 {
 	vec4 y = vec4_splat(0);
-	for (s16 k = 0; k < taps; k += 4)
+	const s32 n = taps;
+	for (s32 k = 0; k < n; k += 4)
 		y = y + vec4_load(hp + k) * vec4_load(b + k);
 	return vec4_sum(y);
 }
@@ -838,7 +839,8 @@ s16 Resampler::run(float x, float out[2])
 	} else if (t < L && t + M < L) {
 		const float *h0 = h + t * taps, *h1 = h + (t + M) * taps;
 		vec4 y0 = vec4_splat(0), y1 = y0;
-		for (s16 k = 0; k < taps; k += 4) {
+		const s32 nt = taps;
+		for (s32 k = 0; k < nt; k += 4) {
 			const vec4 bv = vec4_load(b + k);
 			y0 = y0 + vec4_load(h0 + k) * bv;
 			y1 = y1 + vec4_load(h1 + k) * bv;
