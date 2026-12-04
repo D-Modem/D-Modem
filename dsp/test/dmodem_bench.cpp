@@ -33,6 +33,10 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 #include <string>
 #include <vector>
 
@@ -113,12 +117,29 @@ static uint64_t fnv(uint64_t h, const void *p, size_t n)
 /* the start value of the FNV-1a hash */
 static const uint64_t FNV_START = 14695981039346656037ull;
 
-/* the CPU time of this thread, in seconds */
+/* the CPU time of this thread, in seconds: GetThreadTimes() on
+   Windows (NT and later; Windows 9x has none, then the process's
+   clock()), CLOCK_THREAD_CPUTIME_ID where POSIX has it, else clock() */
 static double cpu_now(void)
 {
+#if defined(_WIN32)
+	FILETIME c, e, k, u;
+	if (GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) {
+		ULARGE_INTEGER a, b;
+		a.LowPart = k.dwLowDateTime;
+		a.HighPart = k.dwHighDateTime;
+		b.LowPart = u.dwLowDateTime;
+		b.HighPart = u.dwHighDateTime;
+		return (a.QuadPart + b.QuadPart) * 1e-7;
+	}
+	return (double)clock() / CLOCKS_PER_SEC;
+#elif defined(CLOCK_THREAD_CPUTIME_ID)
 	struct timespec t;
 	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
 	return t.tv_sec + t.tv_nsec * 1e-9;
+#else
+	return (double)clock() / CLOCKS_PER_SEC;
+#endif
 }
 
 /* byte k of a stream of data that does not compress; seed makes the
