@@ -996,6 +996,17 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 rn_sbar;            /* S-bar count at its S */
 	s16 sil_cp;             /* CP count when our silence began */
 	Resampler rs_up, rs_down;
+	/* rs_up on the rest of the block at once (Resampler::run_block()):
+	   rsb_n inputs from rsb_from (their values rsb_x), their outputs
+	   rsb_out (rsb_cnt each); rsb_in, rsb_o how many inputs and
+	   outputs taken; rsb_snap rs_up before, for rsb_flush() */
+#define V34_RSB 256
+	s16 rsb_on;
+	s32 rsb_from, rsb_n, rsb_in, rsb_o;
+	float rsb_x[V34_RSB];
+	float rsb_out[V34_RSB * 6 / 5 + 4];
+	s16 rsb_cnt[V34_RSB];
+	Resampler rsb_snap;
 	float fifo[V34_FIFO];   /* converted output, 8000 Hz */
 	s16 fifo_n;
 	s32 out_n;                 /* samples sent on the 8000 Hz line */
@@ -1117,6 +1128,8 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	bool remote_j() const;
 	bool ec_far_late() const;
 	void pump_rx_sample(float x);
+	s16 rs_up_take(const s16 *src, s32 i, s32 cnt, float up[2]);
+	void rsb_flush();
 	s16 fallback(const char *why);
 	void choose_bauds();
 	void v90a_choose();
@@ -7765,6 +7778,45 @@ s16 V34Pump::sample(float x, float *y, const float *ref)
 	return r;
 }
 
+/* rs_up.run(src[i]) (up: its outputs, the count returned): from the
+   outputs of the rest of the block, worked out at once, while the inputs
+   come in order from where they started (the same values: rs_up's sums
+   are run()'s, see Resampler::run_block()) */
+s16 V34Pump::rs_up_take(const s16 *src, s32 i, s32 cnt, float up[2])
+{
+	if (rsb_on && (i != rsb_from + rsb_in || rsb_in == rsb_n))
+		rsb_flush();
+	if (!rsb_on) {
+		rsb_from = i;
+		rsb_n = std::min<s32>(cnt - i, V34_RSB);
+		for (s32 j = 0; j < rsb_n; j++)
+			rsb_x[j] = src[i + j];
+		rsb_snap = rs_up;
+		rs_up.run_block(rsb_x, rsb_n, rsb_out, rsb_cnt);
+		rsb_in = rsb_o = 0;
+		rsb_on = 1;
+	}
+	s16 n = rsb_cnt[rsb_in++];
+	for (s16 k = 0; k < n; k++)
+		up[k] = rsb_out[rsb_o++];
+	return n;
+}
+
+/* the inputs worked out ahead and not taken: rs_up back to where the
+   ones taken leave it, as run() on each of them would */
+void V34Pump::rsb_flush()
+{
+	if (!rsb_on)
+		return;
+	if (rsb_in < rsb_n) {
+		float o[2];
+		rs_up = rsb_snap;
+		for (s32 j = 0; j < rsb_in; j++)
+			rs_up.run(rsb_x[j], o);
+	}
+	rsb_on = 0;
+}
+
 /* cnt line samples each way (s16 at line_rate): V.91 and V.92's PCM
    upstream at 8000 Hz; the rest at 9600 Hz, through the converters on
    an 8000 Hz line (V.90's PCM codes go out as they are); returns
@@ -7772,6 +7824,11 @@ s16 V34Pump::sample(float x, float *y, const float *ref)
    once */
 s16 V34Pump::process(void *in, void *out, s32 cnt)
 {
+	/* (rs_up as run() leaves it, whichever way this returns) */
+	struct RsbFlush {
+		V34Pump *p;
+		~RsbFlush() { p->rsb_flush(); }
+	} rsb_guard{this};
 	s16 *src = static_cast<s16*>(in), *dst = static_cast<s16*>(out);
 	s16 ret = DPSTAT_OK, r, k, n;
 	s32 i;
@@ -7915,7 +7972,11 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 			for (k = 0; k < m && ref_n < V34_FIFO; k++)
 				ref_fifo[ref_n++] = ref[k];
 		}
-		n = rs_up.run(src[i], up);
+		if (test_echo.g) {      /* (src[i] changed just above) */
+			rsb_flush();
+			n = rs_up.run(src[i], up);
+		} else
+			n = rs_up_take(src, i, cnt, up);
 		for (k = 0; k < n; k++) {
 			float rf = 0;
 			if (pcm_tx && ref_n) {
@@ -7985,6 +8046,7 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	line_rate = srate_;
 	srate_ = V34_SRATE;
 	rs_up.init(6, 5);
+	rsb_on = 0;
 	rs_down.init(5, 6);
 	rs_ref.init(6, 5);
 	fifo_n = 2;          /* so that it never runs dry */
