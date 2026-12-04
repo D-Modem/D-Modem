@@ -345,6 +345,19 @@ dmodem_gtest(pos_test LABELS quick)
 dmodem_test_exe(dmodem_fax_test dmodem_fax_test.cpp fax_docs.cpp)
 target_link_libraries(dmodem_fax_test PRIVATE dmodem)
 dmodem_gtest(dmodem_fax_test LABELS quick)
+# the CPU benchmark of libdmodem: data calls back to back (V.92, V.90,
+# V.91, V.34, V.32bis, V.22bis) and fax calls (V.17, V.29) for a fixed
+# line time; the CPU time and a fingerprint of the output of each
+# (docs/benchmark.md).  'cmake --build build --target bench' runs
+# it; not a ctest test
+dmodem_test_exe(dmodem_bench dmodem_bench.cpp fax_docs.cpp)
+target_link_libraries(dmodem_bench PRIVATE dmodem GTest::gtest)
+add_custom_target(bench
+	COMMAND dmodem_bench -r 3
+	DEPENDS dmodem_bench
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+	USES_TERMINAL
+	COMMENT "libdmodem CPU benchmark (fastest of 3 runs of each case)")
 
 # --- spandsp: as Asterisk's SendFAX uses it (libspandsp-dev)
 find_package(PkgConfig QUIET)
