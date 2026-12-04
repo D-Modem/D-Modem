@@ -29,10 +29,51 @@ void Osc::set_freq(float freq, s32 srate)
 	inc = static_cast<double>(freq) / srate;
 }
 
+/* sin(x) and cos(x) for |x| <= pi/4, as polynomials (Taylor series to
+   x^15 and x^14: the error is below 1e-16, far below a float's step) */
+static inline void sincos_small(double x, double *s, double *c)
+{
+	const double x2 = x * x;
+	*s = x * (1 + x2 * (-1.0 / 6 + x2 * (1.0 / 120 + x2 * (-1.0 / 5040 +
+	     x2 * (1.0 / 362880 + x2 * (-1.0 / 39916800 +
+	     x2 * (1.0 / 6227020800.0 + x2 * (-1.0 / 1307674368000.0))))))));
+	*c = 1 + x2 * (-0.5 + x2 * (1.0 / 24 + x2 * (-1.0 / 720 +
+	     x2 * (1.0 / 40320 + x2 * (-1.0 / 3628800 +
+	     x2 * (1.0 / 479001600 + x2 * (-1.0 / 87178291200.0)))))));
+}
+
+/* cos(2 pi ph) and sin(2 pi ph) for ph in cycles, 0 <= ph < 1, into *c
+   and *s, without the C library: the quadrant from ph * 4 (exact), then
+   an angle of at most pi/4 from the quadrant's nearer edge.  It needs no
+   SIMD and no table, and it gives the C library's float value in all
+   but the rare cases at a float's rounding edge */
+static inline void sincos_cycles(double ph, float *c, float *s)
+{
+	const double t = ph * 4;
+	s32 q = static_cast<s32>(floor(t));
+	const double f = t - q;
+	double s0, c0, cs, sn;
+	if (f <= 0.5) {
+		sincos_small(f * (M_PI / 2), &s0, &c0);
+	} else {
+		/* sin and cos of pi/2 - x */
+		sincos_small((1 - f) * (M_PI / 2), &c0, &s0);
+	}
+	switch (q & 3) {
+	case 0: cs = c0; sn = s0; break;
+	case 1: cs = -s0; sn = c0; break;
+	case 2: cs = -c0; sn = -s0; break;
+	default: cs = s0; sn = -c0; break;
+	}
+	*c = static_cast<float>(cs);
+	*s = static_cast<float>(sn);
+}
+
 /* sin(2 pi phase), then one sample on */
 float Osc::next()
 {
-	float v = static_cast<float>(sin(2 * M_PI * phase));
+	float c, v;
+	sincos_cycles(phase, &c, &v);
 	phase += inc;
 	phase -= floor(phase);
 	return v;
@@ -41,9 +82,8 @@ float Osc::next()
 /* exp(j 2 pi phase), then one sample on */
 cplx Osc::next_cplx()
 {
-	double a = 2 * M_PI * phase;
-	cplx v = cplx_make(static_cast<float>(cos(a)),
-			   static_cast<float>(sin(a)));
+	cplx v;
+	sincos_cycles(phase, &v.re, &v.im);
 	phase += inc;
 	phase -= floor(phase);
 	return v;
