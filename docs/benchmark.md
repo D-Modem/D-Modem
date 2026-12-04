@@ -38,8 +38,10 @@ fingerprints, the output of the modem is bit-exact.
 |---|---|
 | `-s <seconds>` | The line time of each case. The default is the line time of the case. |
 | `-r <repeats>` | Run each case this number of times. The output shows the fastest run. |
+| `-p` | Under Callgrind: write the profile of the handshake to a file of its own. |
+| `-M` | Use the rate matrix in place of the standard cases. |
 | `-l` | Show the cases, then stop. |
-| `<case> ...` | The names of the cases to run. The default is all the cases. |
+| `<case> ...` | The names of the cases to run. The default is all the cases of the set. |
 
 ## The cases
 
@@ -54,6 +56,21 @@ fingerprints, the output of the modem is bit-exact.
 | `fax_v17` | 120 s at most | A fax of two pages with V.17. G.711 network. |
 | `fax_v29` | 120 s at most | A fax of two pages with V.29. G.711 network. |
 
+## The rate matrix
+
+The `-M` option selects a matrix of 32 calls. Each modulation runs at each of its rates:
+
+| Cases | Calls |
+|---|---|
+| `v92_clean`, `v92_n70` ... `v92_n45` | V.92 with no line noise, and with white noise at -70, -60, -50 and -45 dBm0. |
+| `v90_clean` ... `v90_n45` | V.90 with the same noise levels. |
+| `v34_33600` ... `v34_2400` | V.34 with `+MS` maximum rates from 33600 to 2400 bit/s. |
+| `v32b_14400` ... `v32b_4800` | V.32bis with `+MS` maximum rates from 14400 to 4800 bit/s. |
+| `v22b_2400`, `v22_1200`, `b212_1200`, `v21_300`, `b103_300` | V.22bis, V.22, Bell 212A, V.21 and Bell 103. |
+| `fax_v17_14400` ... `fax_v27_2400` | Fax with V.17, V.29 and V.27ter, each at two rates. |
+
+`+MS` does not set a maximum for the PCM downstream rate. Thus the V.92 and V.90 cases add noise to the line, and the modems select lower rates, as on a real line. The noise comes from a fixed seed, thus each run is the same.
+
 ## The output
 
 The program writes one line for each case and a total line:
@@ -64,6 +81,8 @@ The program writes one line for each case and a total line:
 | `cpu_s` | The CPU time of the call, in seconds. |
 | `x_real` | The line time divided by the CPU time. This value is the number of calls that one CPU core can do in real time. |
 | `ms_per_s` | The CPU time, in milliseconds, for each second of line time. |
+| `hs_s` | The line time of the handshake, in seconds: from the dial to the time that the two modems are online. |
+| `hs_ms`, `dat_ms` | The CPU time, in milliseconds, for each second of the handshake and of the data mode. |
 | `rate` | The transmit and receive rates of the caller, in bit/s. |
 | `rx_a`, `rx_b` | The bytes that the caller and the answerer received. For a fax, `rx_b` is the number of pages that the receiver received. |
 | `fingerprint` | The hash of the samples and of the received data. |
@@ -86,3 +105,5 @@ the instructions with Callgrind:
 valgrind --tool=callgrind build/dsp/test/dmodem_bench -s 30 v92
 callgrind_annotate callgrind.out.<pid> | head -40
 ```
+
+To see the hot spots of the handshake alone, add `-p`. Then the call writes the profile of its handshake to a file that ends in `.1`. To get the hot spots of the data mode, subtract each function's cost in the `.1` file from its cost in a profile of the whole call (a run without `-p`).

@@ -10,20 +10,34 @@
  *    and all the received data.  If a change keeps the fingerprint of
  *    each case, the change keeps the output bit-exact.
  *
- *    usage: dmodem_bench [-s seconds] [-r repeats] [case ...]
+ *    usage: dmodem_bench [-s seconds] [-r repeats] [-p] [-M] [-l]
+ *                        [case ...]
  *
  *    -s seconds   the line time of each case (default: the case's own)
  *    -r repeats   run each case this many times, report the fastest
+ *    -p           under Callgrind: the handshake's profile as a dump of
+ *                 its own
+ *    -M           the rate matrix: each modulation at each of its rates
+ *                 (+MS with a maximum rate, the fax's maximum rate)
  *    -l           list the cases and stop
- *    case         the names of the cases to run (default: all)
+ *    case         the names of the cases to run (default: all of the
+ *                 set, the standard set or with -M the matrix)
  *
  *    DMODEM_DEBUG=<level>   libdmodem's log
  *
  *    Output: one line for each case, then the total.  The columns are:
  *    the case, the line time, the CPU time, the line time divided by
  *    the CPU time (the "x real time" speed of one call), the CPU time
- *    for each second of line time, the rates, the bytes received each
- *    way and the fingerprint.
+ *    for each second of line time, the CPU time of the handshake (to
+ *    the moment the two modems are online) and of the data mode in ms
+ *    for each second of each, the rates, the bytes received each way
+ *    and the fingerprint.
+ *
+ *    With -p under Callgrind, a data call writes the profile of its
+ *    handshake (to online) as a dump of its own
+ *    (callgrind.out.<pid>.1).  A profile of the whole call (without
+ *    -p) less this one gives the hot spots of the data mode
+ *    (docs/benchmark.md).
  */
 
 #include <math.h>
@@ -39,6 +53,16 @@
 #include "dmodem.h"
 #include "portable.h"            /* (and windows.h on Windows) */
 #include "fax_util.h"
+#include "g711.h"
+
+#if defined(__has_include)
+#if __has_include(<valgrind/callgrind.h>)
+#include <valgrind/callgrind.h>
+#endif
+#endif
+#ifndef CALLGRIND_DUMP_STATS_AT
+#define CALLGRIND_DUMP_STATS_AT(x)
+#endif
 
 #define FRAME 160               /* 20 ms at 8000 Hz */
 
@@ -50,20 +74,24 @@ enum BenchNet {
 
 /* one case of the benchmark */
 struct BenchCase {
-	const char *name;
-	const char *what;               /* a short description */
-	const char *init_a;             /* the caller's AT commands */
-	const char *init_b;             /* the answerer's AT commands */
+	std::string name;
+	std::string what;               /* a short description */
+	std::string init_a;             /* the caller's AT commands */
+	std::string init_b;             /* the answerer's AT commands */
 	BenchNet net;
 	int seconds;                    /* line time */
 	bool fax;                       /* a fax call, not a data call */
 	int fax_modems;                 /* DMODEM_FAX_V17 ... (fax only) */
+	int fax_bps = 0;                /* the fax's maximum rate (0: its
+					   default) */
+	float noise_dbm0 = -999;        /* white noise on the line each
+					   way, dBm0 (below -100: none) */
 };
 
 /* the cases.  For V.92 and V.90 the answerer is the digital modem
    (S117=1) and the caller is the analogue modem (S117=2), on a G.711
    network */
-static const BenchCase cases[] = {
+static const BenchCase std_cases[] = {
 	{ "v92", "V.92: analogue modem to digital modem, G.711",
 	  "ATE0Q1X3S117=2+MS=V92\r", "ATE0Q1X3S117=1+MS=V92\r",
 	  BNET_G711, 60, false, 0 },
@@ -83,15 +111,89 @@ static const BenchCase cases[] = {
 	  "ATE0Q1X3+MS=122\r", "ATE0Q1X3+MS=122\r",
 	  BNET_LINEAR, 60, false, 0 },
 	{ "fax_v17", "fax: V.17 14400 bit/s, two pages, G.711",
-	  nullptr, nullptr, BNET_G711, 120, true, DMODEM_FAX_V17 },
+	  "", "", BNET_G711, 120, true, DMODEM_FAX_V17 },
 	{ "fax_v29", "fax: V.29 9600 bit/s, two pages, G.711",
-	  nullptr, nullptr, BNET_G711, 120, true, DMODEM_FAX_V29 },
+	  "", "", BNET_G711, 120, true, DMODEM_FAX_V29 },
 };
+
+/* the rate matrix (-M): each modulation at each of its rates.  A data
+   case limits the rate with +MS's maximum (V.250: +MS=<carrier>,
+   <automode>,<min tx>,<max tx>,<min rx>,<max rx>); for V.92 and V.90
+   the caller's maximum (both ways) limits the downstream rate */
+static std::vector<BenchCase> matrix_cases(void)
+{
+	std::vector<BenchCase> m;
+	char a[96], b[96], n[32], w[96];
+
+	/* V.92 and V.90: +MS does not limit the PCM downstream rate, thus
+	   white noise on the line makes the rates lower, as on a real line */
+	for (const char *ms : { "V92", "V90" })
+		for (int nz : { -999, -70, -60, -50, -45 }) {
+			const char *v = ms[2] == '2' ? "v92" : "v90";
+			if (nz < -100)
+				snprintf(n, sizeof(n), "%s_clean", v);
+			else
+				snprintf(n, sizeof(n), "%s_n%d", v, -nz);
+			snprintf(a, sizeof(a), "ATE0Q1X3S117=2+MS=%s\r", ms);
+			snprintf(b, sizeof(b), "ATE0Q1X3S117=1+MS=%s\r", ms);
+			snprintf(w, sizeof(w), "%s, noise %s", ms[2] == '2' ?
+				 "V.92" : "V.90", nz < -100 ? "none" :
+				 (std::to_string(nz) + " dBm0").c_str());
+			BenchCase c = { n, w, a, b, BNET_G711, 30, false, 0 };
+			c.noise_dbm0 = (float)nz;
+			m.push_back(c);
+		}
+	for (int r : { 33600, 28800, 24000, 19200, 14400, 9600, 4800,
+		       2400 }) {
+		snprintf(n, sizeof(n), "v34_%d", r);
+		snprintf(a, sizeof(a), "ATE0Q1X3+MS=V34,0,300,%d,300,%d\r", r,
+			 r);
+		snprintf(w, sizeof(w), "V.34 at %d bit/s", r);
+		m.push_back({ n, w, a, a, BNET_LINEAR, 30, false, 0 });
+	}
+	for (int r : { 14400, 12000, 9600, 7200, 4800 }) {
+		snprintf(n, sizeof(n), "v32b_%d", r);
+		snprintf(a, sizeof(a), "ATE0Q1X3+MS=V32B,0,300,%d,300,%d\r",
+			 r, r);
+		snprintf(w, sizeof(w), "V.32bis at %d bit/s", r);
+		m.push_back({ n, w, a, a, BNET_LINEAR, 30, false, 0 });
+	}
+	m.push_back({ "v22b_2400", "V.22bis at 2400 bit/s",
+		      "ATE0Q1X3+MS=V22B\r", "ATE0Q1X3+MS=V22B\r",
+		      BNET_LINEAR, 30, false, 0 });
+	m.push_back({ "v22_1200", "V.22 at 1200 bit/s", "ATE0Q1X3+MS=V22\r",
+		      "ATE0Q1X3+MS=V22\r", BNET_LINEAR, 30, false, 0 });
+	m.push_back({ "b212_1200", "Bell 212A at 1200 bit/s",
+		      "ATE0Q1X3+MS=B212\r", "ATE0Q1X3+MS=B212\r",
+		      BNET_LINEAR, 30, false, 0 });
+	m.push_back({ "v21_300", "V.21 at 300 bit/s", "ATE0Q1X3+MS=V21\r",
+		      "ATE0Q1X3+MS=V21\r", BNET_LINEAR, 30, false, 0 });
+	m.push_back({ "b103_300", "Bell 103 at 300 bit/s",
+		      "ATE0Q1X3+MS=B103\r", "ATE0Q1X3+MS=B103\r",
+		      BNET_LINEAR, 30, false, 0 });
+	struct { const char *n; int modems, bps; } fx[] = {
+		{ "fax_v17_14400", DMODEM_FAX_V17, 14400 },
+		{ "fax_v17_9600", DMODEM_FAX_V17, 9600 },
+		{ "fax_v29_9600", DMODEM_FAX_V29, 9600 },
+		{ "fax_v29_7200", DMODEM_FAX_V29, 7200 },
+		{ "fax_v27_4800", DMODEM_FAX_V27, 4800 },
+		{ "fax_v27_2400", DMODEM_FAX_V27, 2400 },
+	};
+	for (auto &f : fx) {
+		BenchCase c = { f.n, "fax, two pages, G.711", "", "", BNET_G711,
+				600, true, f.modems };
+		c.fax_bps = f.bps;
+		m.push_back(c);
+	}
+	return m;
+}
 
 /* the result of one case */
 struct BenchResult {
 	double line_s = 0;              /* line time */
 	double cpu_s = 0;               /* CPU time of the thread */
+	double hs_s = 0, hs_cpu = 0;    /* line time and CPU time to
+					   online (the handshake) */
 	unsigned tx_rate = 0, rx_rate = 0;
 	long rx_a = 0, rx_b = 0;        /* bytes that each side received */
 	uint64_t fp = 0;                /* the fingerprint */
@@ -181,6 +283,52 @@ static void take(int fd, long *in, uint64_t *h, long *bad, unsigned seed)
 	}
 }
 
+/* -p: the handshake's own Callgrind dump */
+static bool phase_dump = false;
+
+/* white Gaussian noise on the line, from a fixed seed (the same noise
+   in each run) */
+struct LineNoise {
+	uint64_t st = 0x9e3779b97f4a7c15ull;
+	float rms = 0;
+	bool have = false;              /* a second value is ready */
+	float spare = 0;
+
+	/* the noise at dbm0 (below -100: none) */
+	explicit LineNoise(float dbm0)
+	{
+		if (dbm0 >= -100)
+			rms = (float)sqrt(2.49e8 * pow(10.0, dbm0 / 10.0));
+	}
+	/* a uniform value in (0, 1] (xorshift64*) */
+	double uniform()
+	{
+		st ^= st >> 12;
+		st ^= st << 25;
+		st ^= st >> 27;
+		return ((st * 2685821657736338717ull) >> 11) *
+			(1.0 / 9007199254740992.0) + 1e-300;
+	}
+	/* the next noise sample (Box-Muller, two at a time) */
+	float next()
+	{
+		if (have) {
+			have = false;
+			return spare;
+		}
+		double r = sqrt(-2 * log(uniform())), a = 2 * M_PI * uniform();
+		spare = (float)(r * sin(a)) * rms;
+		have = true;
+		return (float)(r * cos(a)) * rms;
+	}
+	/* a 16 bit sample with the noise added, clipped */
+	short add(short x)
+	{
+		float v = x + next();
+		return (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+	}
+};
+
 /* run the data call of case bc for 'seconds' of line time; return the
    result.  Data starts in the two directions when the two modems are
    online and continues to the end */
@@ -196,6 +344,7 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 	int frames = seconds * 50, online = -1;
 	uint64_t h = FNV_START;
 	double t0;
+	LineNoise noise(bc.noise_dbm0);
 
 	dmd::stream_pair(sa);
 	dmd::stream_pair(sb);
@@ -204,11 +353,11 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 	c.law = DMODEM_LAW_ULAW;
 	c.name = "caller";
 	c.dte_fd = sa[0];
-	c.init = bc.init_a;
+	c.init = bc.init_a.c_str();
 	a = dmodem_create(&c);
 	c.name = "answerer";
 	c.dte_fd = sb[0];
-	c.init = bc.init_b;
+	c.init = bc.init_b.c_str();
 	b = dmodem_create(&c);
 	memset(ga, 0xff, sizeof(ga));
 	memset(gb, 0xff, sizeof(gb));
@@ -223,6 +372,11 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 			dmodem_process(b, la, ob, FRAME);
 			memcpy(la, oa, sizeof(la));
 			memcpy(lb, ob, sizeof(lb));
+			if (noise.rms > 0)
+				for (int k = 0; k < FRAME; k++) {
+					la[k] = noise.add(la[k]);
+					lb[k] = noise.add(lb[k]);
+				}
 			h = fnv(h, oa, sizeof(oa));
 			h = fnv(h, ob, sizeof(ob));
 		} else {
@@ -230,6 +384,15 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 			dmodem_process_g711(b, ga, gob, FRAME);
 			memcpy(ga, goa, sizeof(ga));
 			memcpy(gb, gob, sizeof(gb));
+			/* (the noise of the analogue lines at the two ends,
+			   mu-law) */
+			if (noise.rms > 0)
+				for (int k = 0; k < FRAME; k++) {
+					ga[k] = dsp::g711::encode(0, noise.add(
+						dsp::g711::decode(0, ga[k])));
+					gb[k] = dsp::g711::encode(0, noise.add(
+						dsp::g711::decode(0, gb[k])));
+				}
 			h = fnv(h, goa, sizeof(goa));
 			h = fnv(h, gob, sizeof(gob));
 		}
@@ -241,6 +404,10 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 			if (s1.link == DMODEM_ONLINE &&
 			    s2.link == DMODEM_ONLINE) {
 				online = i;
+				r.hs_s = (i + 1) / 50.0;
+				r.hs_cpu = cpu_now() - t0;
+				if (phase_dump)
+					CALLGRIND_DUMP_STATS_AT("handshake");
 				r.tx_rate = s1.tx_rate;
 				r.rx_rate = s1.rx_rate;
 				/* the result codes and the like */
@@ -287,8 +454,8 @@ static BenchResult run_fax(const BenchCase &bc, int seconds)
 	struct dmodem_fax *snd, *rcv;
 	struct dmodem_fax_status ss = {}, rs = {};
 	unsigned char ab[FRAME], ba[FRAME], oa[FRAME], ob[FRAME];
-	std::string in = std::string("bench_") + bc.name + "_in.tif";
-	std::string out = std::string("bench_") + bc.name + "_out.tif";
+	std::string in = "bench_" + bc.name + "_in.tif";
+	std::string out = "bench_" + bc.name + "_out.tif";
 	uint64_t h = FNV_START;
 	int i;
 	double t0;
@@ -304,7 +471,12 @@ static BenchResult run_fax(const BenchCase &bc, int seconds)
 	fc.file = in.c_str();
 	fc.ident = "+1 555 0100";
 	fc.modems = bc.fax_modems;
+	fc.max_bps = bc.fax_bps;
 	snd = dmodem_fax_create(&fc);
+	/* the receiver offers all (T.30 has no DIS code for V.17 alone at
+	   9600 bit/s): the sender's limits choose the modem and rate */
+	fc.modems = 0;
+	fc.max_bps = 0;
 	fc.dir = DMODEM_FAX_RECEIVE;
 	fc.file = out.c_str();
 	fc.ident = "+1 555 0199";
@@ -346,7 +518,7 @@ static BenchResult run_fax(const BenchCase &bc, int seconds)
 static void usage(void)
 {
 	fprintf(stderr, "usage: dmodem_bench [-s seconds] [-r repeats] "
-		"[-l] [case ...]\n");
+		"[-p] [-M] [-l] [case ...]\n");
 }
 
 /* parse the arguments, run the cases and print one line for each;
@@ -354,6 +526,9 @@ static void usage(void)
 int main(int argc, char **argv)
 {
 	int seconds = 0, repeats = 1;
+	bool list = false;
+	std::vector<BenchCase> set(std::begin(std_cases), std::end(std_cases));
+	std::vector<const char *> names;
 	std::vector<const BenchCase *> run;
 	double cpu_all = 0, line_all = 0;
 	bool fail = false;
@@ -363,29 +538,38 @@ int main(int argc, char **argv)
 			seconds = atoi(argv[++i]);
 		} else if (!strcmp(argv[i], "-r") && i + 1 < argc) {
 			repeats = atoi(argv[++i]);
+		} else if (!strcmp(argv[i], "-p")) {
+			phase_dump = true;
+		} else if (!strcmp(argv[i], "-M")) {
+			set = matrix_cases();
 		} else if (!strcmp(argv[i], "-l")) {
-			for (const BenchCase &bc : cases)
-				printf("%-8s %3d s  %s\n", bc.name, bc.seconds,
-				       bc.what);
-			return 0;
+			list = true;
 		} else if (argv[i][0] == '-') {
 			usage();
 			return 2;
 		} else {
-			const BenchCase *f = nullptr;
-			for (const BenchCase &bc : cases)
-				if (!strcmp(bc.name, argv[i]))
-					f = &bc;
-			if (!f) {
-				fprintf(stderr, "no case %s (-l lists them)\n",
-					argv[i]);
-				return 2;
-			}
-			run.push_back(f);
+			names.push_back(argv[i]);
 		}
 	}
+	if (list) {
+		for (const BenchCase &bc : set)
+			printf("%-14s %3d s  %s\n", bc.name.c_str(), bc.seconds,
+			       bc.what.c_str());
+		return 0;
+	}
+	for (const char *nm : names) {
+		const BenchCase *f = nullptr;
+		for (const BenchCase &bc : set)
+			if (bc.name == nm)
+				f = &bc;
+		if (!f) {
+			fprintf(stderr, "no case %s (-l lists them)\n", nm);
+			return 2;
+		}
+		run.push_back(f);
+	}
 	if (run.empty())
-		for (const BenchCase &bc : cases)
+		for (const BenchCase &bc : set)
 			run.push_back(&bc);
 	if (repeats < 1)
 		repeats = 1;
@@ -393,9 +577,9 @@ int main(int argc, char **argv)
 	dmodem_init();
 	if (getenv("DMODEM_DEBUG"))
 		dmodem_set_debug(atoi(getenv("DMODEM_DEBUG")));
-	printf("%-8s %7s %8s %8s %9s %13s %9s %9s  %-16s\n", "case", "line_s",
-	       "cpu_s", "x_real", "ms_per_s", "rate", "rx_a", "rx_b",
-	       "fingerprint");
+	printf("%-14s %7s %8s %8s %9s %5s %6s %6s %13s %9s %9s  %-16s\n",
+	       "case", "line_s", "cpu_s", "x_real", "ms_per_s", "hs_s",
+	       "hs_ms", "dat_ms", "rate", "rx_a", "rx_b", "fingerprint");
 	for (const BenchCase *bc : run) {
 		BenchResult best;
 		int s = seconds > 0 ? seconds : bc->seconds;
@@ -410,11 +594,18 @@ int main(int argc, char **argv)
 		char rate[32];
 		snprintf(rate, sizeof(rate), "%u/%u", best.tx_rate,
 			 best.rx_rate);
-		printf("%-8s %7.1f %8.3f %8.1f %9.2f %13s %9ld %9ld  "
-		       "%016llx%s%s\n", bc->name, best.line_s, best.cpu_s,
+		/* the handshake's and the data mode's ms of CPU for each
+		   second of their line time (data calls only) */
+		double ds = best.line_s - best.hs_s;
+		double hs_ms = best.hs_s > 0 ? best.hs_cpu * 1000 / best.hs_s : 0;
+		double dat_ms = !bc->fax && ds > 0 ?
+			(best.cpu_s - best.hs_cpu) * 1000 / ds : 0;
+		printf("%-14s %7.1f %8.3f %8.1f %9.2f %5.1f %6.2f %6.2f %13s %9ld "
+		       "%9ld  %016llx%s%s\n", bc->name.c_str(), best.line_s,
+		       best.cpu_s,
 		       best.cpu_s > 0 ? best.line_s / best.cpu_s : 0,
 		       best.line_s > 0 ? best.cpu_s * 1000 / best.line_s : 0,
-		       rate, best.rx_a, best.rx_b,
+		       best.hs_s, hs_ms, dat_ms, rate, best.rx_a, best.rx_b,
 		       (unsigned long long)best.fp,
 		       best.note.empty() ? "" : "  ", best.note.c_str());
 		fflush(stdout);
@@ -422,7 +613,7 @@ int main(int argc, char **argv)
 		line_all += best.line_s;
 		fail |= !best.ok;
 	}
-	printf("%-8s %7.1f %8.3f %8.1f %9.2f\n", "total", line_all, cpu_all,
+	printf("%-14s %7.1f %8.3f %8.1f %9.2f\n", "total", line_all, cpu_all,
 	       cpu_all > 0 ? line_all / cpu_all : 0,
 	       line_all > 0 ? cpu_all * 1000 / line_all : 0);
 	return fail;
