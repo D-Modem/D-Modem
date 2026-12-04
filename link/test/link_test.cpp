@@ -1597,6 +1597,24 @@ TEST(Link, Hst)
 	}
 }
 
+/* the table steps of the FCSs against their bit by bit definition, for
+   each octet value from several registers */
+TEST(Link, HdlcFcsTables)
+{
+	const u32 regs[] = { 0, 0xffffffffu, 0x12345678u, 0xdeadbeefu,
+			     0x0000ffffu };
+	for (u32 r : regs)
+		for (int c = 0; c < 256; c++) {
+			CHECK(fcs16_add(static_cast<u16>(r), static_cast<u8>(c)) ==
+				      fcs16_bits(static_cast<u16>(r),
+						 static_cast<u8>(c)),
+			      "fcs16 %04x %02x", r & 0xffff, c);
+			CHECK(fcs32_add(r, static_cast<u8>(c)) ==
+				      fcs32_bits(r, static_cast<u8>(c)),
+			      "fcs32 %08x %02x", r, c);
+		}
+}
+
 /* the FCS-32 (8.1.1.6.2/V.42): CRC-32's check value over "123456789",
    the register after a whole good frame; Hdlc's frames with it, past
    zero insertion (octets of 1s), to receivers that take FCS-32, FCS-16

@@ -240,6 +240,11 @@ struct V34DataTx {
    4D symbol from its two labels, and the next encoder state (16, 32 or 64
    states; its low bit is Y0) */
 s16 v34_subset_label(s16 x, s16 y);
+/* the nearest point of each 2D subset to (u, v) on the grid of odd
+   coordinates up to lim, from the subsets' residues; false when a point
+   it needs is past lim (the caller then searches) */
+bool v34_subset_nearest_grid(float u, float v, s16 lim, float dist[8],
+			     s32 pt[8]);
 s16 v34_conv_in(s16 s0, s16 s1);
 /* the non-linear encoder (9.7/V.34) on a point s in units of the
    training points (their mean energy 2), and its inverse */

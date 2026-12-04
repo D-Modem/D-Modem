@@ -1499,6 +1499,8 @@ static void subset_pts(float u, float v, s16 lim, float dist[8],
 	    y0 = 2 * static_cast<s32>(floorf(v / 2)) + 1;
 	s16 dx, dy, i;
 
+	if (v34_subset_nearest_grid(u, v, lim, dist, pt))
+		return;
 	if (x0 > lim) x0 = lim;
 	if (x0 < -lim) x0 = -lim;
 	if (y0 > lim) y0 = lim;
