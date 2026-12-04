@@ -85,6 +85,10 @@ dmodem_gtest(vfc_test LABELS quick)
 dmodem_test_exe(v34_b1_test v34_b1_test.cpp test_util.cpp)
 target_link_libraries(v34_b1_test PRIVATE dmodem_dsp)
 dmodem_gtest(v34_b1_test LABELS quick)
+# dsp_util.cpp's tables: atan2 and the oscillators against the C library
+dmodem_test_exe(dsp_math_test dsp_math_test.cpp)
+target_link_libraries(dsp_math_test PRIVATE dmodem GTest::gtest)
+dmodem_gtest(dsp_math_test LABELS quick)
 # bits.h: fields, the V.34 and frame CRCs, the HDLC FCS
 dmodem_test_exe(bits_test bits_test.cpp)
 dmodem_gtest(bits_test LABELS quick)

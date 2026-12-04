@@ -261,11 +261,14 @@ static inline float dsp_cosf(float x)
 {
 	return static_cast<float>(cos(static_cast<double>(x)));
 }
+/* atan2(y, x) in double from a table and a short series, without the C
+   library: the same on every platform (see dsp_util.cpp) */
+double dsp_atan2(double y, double x);
 /* (see dsp_sinf()) */
 static inline float dsp_atan2f(float y, float x)
 {
-	return static_cast<float>(atan2(static_cast<double>(y),
-					static_cast<double>(x)));
+	return static_cast<float>(dsp_atan2(static_cast<double>(y),
+					    static_cast<double>(x)));
 }
 
 /* dB helper: power of a sine of amplitude 'a' */

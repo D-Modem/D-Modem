@@ -31,7 +31,7 @@ void Osc::set_freq(float freq, s32 srate)
 
 /* sin(x) and cos(x) for |x| <= pi/4, as polynomials (Taylor series to
    x^15 and x^14: the error is below 1e-16, far below a float's step) */
-static inline void sincos_small(double x, double *s, double *c)
+static constexpr void sincos_small(double x, double *s, double *c)
 {
 	const double x2 = x * x;
 	*s = x * (1 + x2 * (-1.0 / 6 + x2 * (1.0 / 120 + x2 * (-1.0 / 5040 +
@@ -46,18 +46,18 @@ static inline void sincos_small(double x, double *s, double *c)
 #define OSC_TABLE 256
 
 /* sin(2 pi k / OSC_TABLE) and cos(2 pi k / OSC_TABLE) for k = 0 to
-   OSC_TABLE, from sincos_small() (thus the same on all platforms, with
-   no C library call) */
+   OSC_TABLE, from sincos_small() at compile time (thus the same on all
+   platforms, with no C library call) */
 struct OscTable {
-	double s[OSC_TABLE + 1], c[OSC_TABLE + 1];
+	double s[OSC_TABLE + 1]{}, c[OSC_TABLE + 1]{};
 
 	/* fills the table: the quadrant, then an angle of at most pi/4
 	   from its nearer edge */
-	OscTable()
+	constexpr OscTable()
 	{
 		for (s32 k = 0; k <= OSC_TABLE; k++) {
 			s32 q = k / (OSC_TABLE / 4), r = k % (OSC_TABLE / 4);
-			double s0, c0, cs, sn;
+			double s0 = 0, c0 = 0, cs = 0, sn = 0;
 			if (2 * r <= OSC_TABLE / 4)
 				sincos_small(r * (2 * M_PI / OSC_TABLE), &s0, &c0);
 			else
@@ -75,8 +75,8 @@ struct OscTable {
 	}
 };
 
-/* the table, filled before main() */
-static const OscTable osc_table;
+/* the table, made by the compiler */
+static constexpr OscTable osc_table;
 
 /* cos(2 pi ph) and sin(2 pi ph) for ph in cycles, 0 <= ph < 1, into *c
    and *s: the table's point k at or below ph, then the angle d from it
@@ -95,13 +95,82 @@ static inline void sincos_cycles(double ph, float *c, float *s)
 	*s = static_cast<float>(a * cd + b * sd);
 }
 
+/* points of the arctangent table over 0 to 1 */
+#define ATAN_TABLE 256
+
+/*
+ *    Returns atan(x) for 0 <= x <= 1 with no C library call, by Euler's
+ *    series: atan(x) = x / (1 + x^2) times the sum over n of the product
+ *    over k = 1 .. n of 2 k x^2 / ((2 k + 1) (1 + x^2)).  Each term is
+ *    less than half the one before, thus 64 terms reach far below a
+ *    double's step.  It is plain arithmetic: the compiler can run it.
+ */
+static constexpr double atan_series(double x)
+{
+	const double q = x * x / (1 + x * x);
+	double term = 1, sum = 1;
+	for (s32 k = 1; k <= 64; k++) {
+		term *= 2.0 * k / (2.0 * k + 1) * q;
+		sum += term;
+	}
+	return x / (1 + x * x) * sum;
+}
+
+/* atan(k / ATAN_TABLE) for k = 0 to ATAN_TABLE */
+struct AtanTable {
+	double a[ATAN_TABLE + 1]{};
+
+	/* fills the table from atan_series() */
+	constexpr AtanTable()
+	{
+		for (s32 k = 0; k <= ATAN_TABLE; k++)
+			a[k] = atan_series(static_cast<double>(k) / ATAN_TABLE);
+	}
+};
+
+/* the table, made by the compiler */
+static constexpr AtanTable atan_table;
+
+/*
+ *    Returns atan2(y, x).  With r the smaller of |x| and |y| over the
+ *    larger (0 to 1) and the table point k / ATAN_TABLE nearest to it,
+ *    atan(r) = atan(k / N) + atan(t), t = (r - k / N) / (1 + r k / N),
+ *    |t| <= 1 / (2 N); atan(t) to t^5 (the error is below 1e-16).  The
+ *    octant then gives the angle.
+ */
+double dsp_atan2(double y, double x)
+{
+	const double ax = fabs(x), ay = fabs(y);
+	double r, a, rk, t, t2;
+	s32 k;
+	bool swap = ay > ax;
+
+	if (ax == 0 && ay == 0) {
+		a = std::signbit(x) ? M_PI : 0.0;
+		return std::signbit(y) ? -a : a;
+	}
+	r = swap ? ax / ay : ay / ax;
+	k = static_cast<s32>(r * ATAN_TABLE + 0.5);
+	rk = static_cast<double>(k) / ATAN_TABLE;
+	t = (r - rk) / (1 + r * rk);
+	t2 = t * t;
+	a = atan_table.a[k] + t * (1 - t2 * (1.0 / 3 - t2 * (1.0 / 5)));
+	if (swap)
+		a = M_PI / 2 - a;
+	if (x < 0)
+		a = M_PI - a;
+	return std::signbit(y) ? -a : a;
+}
+
 /* sin(2 pi phase), then one sample on */
 float Osc::next()
 {
 	float c, v;
 	sincos_cycles(phase, &c, &v);
 	phase += inc;
-	phase -= floor(phase);
+	/* (floor() only when the phase leaves 0 .. 1: once a cycle) */
+	if (phase >= 1 || phase < 0)
+		phase -= floor(phase);
 	return v;
 }
 
@@ -111,7 +180,9 @@ cplx Osc::next_cplx()
 	cplx v;
 	sincos_cycles(phase, &v.re, &v.im);
 	phase += inc;
-	phase -= floor(phase);
+	/* (floor() only when the phase leaves 0 .. 1: once a cycle) */
+	if (phase >= 1 || phase < 0)
+		phase -= floor(phase);
 	return v;
 }
 
