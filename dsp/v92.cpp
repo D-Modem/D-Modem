@@ -2711,8 +2711,33 @@ double V92Up::pf_qslope(double v) const
 	s16 j;
 
 	/* the thresholds within 5 sigma on either side (and the one at
-	   zero, between -L0 and L0) */
+	   zero, between -L0 and L0).  pf_lev is ascending, so the
+	   thresholds are: only those near a (term 1) and those below
+	   5 sigma - a (term 2) can count; found by bisection, with a
+	   sigma's slack, and the terms still tested and added in order */
+	auto thr = [this](s16 i) {
+		return (static_cast<s32>(pf_lev[i]) + pf_lev[i + 1]) / 2.0;
+	};
+	auto first = [&thr](double t) {         /* first i: thr(i) >= t */
+		s16 lo = 0, hi = 127;
+		while (lo < hi) {
+			s16 mid = static_cast<s16>((lo + hi) / 2);
+			if (thr(mid) < t)
+				lo = static_cast<s16>(mid + 1);
+			else
+				hi = mid;
+		}
+		return lo;
+	};
+	const s16 j_lo = first(a - 6 * sg), j_hi = first(a + 6 * sg),
+		j_zero = first(6 * sg - a);
 	for (j = 0; j < 127; j++) {
+		if (j >= j_zero && j < j_lo) {
+			j = static_cast<s16>(j_lo - 1);
+			continue;
+		}
+		if (j >= j_zero && j >= j_hi)
+			break;
 		double b = (static_cast<s32>(pf_lev[j]) + pf_lev[j + 1]) /
 			2.0,
 			z = (b - a) / sg;
@@ -3118,6 +3143,24 @@ s16 V92Up::tx_step()
 			connected = 1;
 			connect_n = rn_last = n;
 			pf_margin();
+			/* test: DSP_V92_RENEG=<ms>[:<drn>], our own
+			   renegotiation that far into data (to that rate);
+			   DSP_V92_FPE=<ms>[:<drn>], our own fast parameter
+			   exchange.  (Read once here, not at every sample) */
+			const char *e = env("DSP_V92_RENEG");
+			if (!rn_test_at && e) {
+				int ms = 0, d_ = 0;
+				sscanf(e, "%d:%d", &ms, &d_);
+				rn_test_at = connect_n + 8L * ms;
+				rn_drn = d_;
+			}
+			e = env("DSP_V92_FPE");
+			if (!fpe_test_at && e) {
+				int ms = 0, d_ = 0;
+				sscanf(e, "%d:%d", &ms, &d_);
+				fpe_test_at = connect_n + 8L * ms;
+				fpe_drn = d_;
+			}
 			DSP_DBG("v92: connect %" PRId32 "/%" PRId32 "\n",
 				(cpu.drn + 20) * INT32_C(8000) / 6,
 				(cpd.drn + 17) * INT32_C(8000) / 6);
@@ -3125,27 +3168,14 @@ s16 V92Up::tx_step()
 		}
 		if (!connected)
 			break;
-		/* test: DSP_V92_RENEG=<ms>[:<drn>], our own renegotiation
-		   that far into data (to that rate) */
-		if (!rn_test_at && env("DSP_V92_RENEG")) {
-			int ms = 0, d_ = 0;
-			sscanf(env("DSP_V92_RENEG"), "%d:%d", &ms, &d_);
-			rn_test_at = connect_n + 8L * ms;
-			rn_drn = d_;
-		}
+		/* test: our own renegotiation (DSP_V92_RENEG, read at the
+		   connect above) */
 		if (rn_test_at > 0 && n >= rn_test_at && !renegs &&
 		    rx == V92R_DATA) {
 			rn_test_at = -1;
 			rn_req = 1;
 		}
-		/* test: DSP_V92_FPE=<ms>[:<drn>], our own fast parameter
-		   exchange that far into data (to that rate) */
-		if (!fpe_test_at && env("DSP_V92_FPE")) {
-			int ms = 0, d_ = 0;
-			sscanf(env("DSP_V92_FPE"), "%d:%d", &ms, &d_);
-			fpe_test_at = connect_n + 8L * ms;
-			fpe_drn = d_;
-		}
+		/* test: our own fast parameter exchange (DSP_V92_FPE) */
 		if (fpe_test_at > 0 && n >= fpe_test_at && !fpe &&
 		    !fpe_req && rx == V92R_DATA && !rn) {
 			fpe_test_at = -1;
