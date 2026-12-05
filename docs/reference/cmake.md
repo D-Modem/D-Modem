@@ -29,7 +29,7 @@ What `cmake -B build -D<NAME>=<value>` takes, from the `option()`s and cache set
 | `DMODEM_WINNT` | `0x0601` | string | _WIN32_WINNT: the oldest Windows to run on (0x0601: Windows 7) | `CMakeLists.txt` |
 | `DMODEM_DOWNLOAD_CACHE` | `(depends on the system)` | path | a directory that keeps downloaded tarballs (empty: none) | `cmake/download.cmake` |
 | `DMODEM_LIBRE_REPO` | `https://github.com/D-Modem/re.git` | string | libre repository to fetch | `cmake/libre.cmake` |
-| `DMODEM_LIBRE_TAG` | `dmodem` | string | libre release (tag or branch) to fetch | `cmake/libre.cmake` |
+| `DMODEM_LIBRE_TAG` | `dmodem-4.13` | string | libre release (tag or branch) to fetch | `cmake/libre.cmake` |
 | `DMODEM_MBEDTLS_REPO` | `https://github.com/Mbed-TLS/mbedtls.git` | string | Mbed TLS repository to fetch | `cmake/libre.cmake` |
 | `DMODEM_MBEDTLS_TAG` | `v3.6.7` | string | Mbed TLS release to fetch | `cmake/libre.cmake` |
 | `DMODEM_LIBUSB_VERSION` | `1.0.27` | string | libusb release to fetch | `cmake/libusb.cmake` |

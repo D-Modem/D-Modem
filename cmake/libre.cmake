@@ -13,18 +13,18 @@
 # Mbed TLS's crypto library, fetched and built the same way (the
 # default), or the system's OpenSSL.
 #
-# The fetched libre is D-Modem's fork of it (D-Modem/re): libre v4.12.0
+# The fetched libre is D-Modem's fork of it (D-Modem/re): libre v4.13.0
 # with our changes as commits (AES on Mbed TLS, Windows before 10, Mac
 # OS X 10.0 to 10.6, the classic Mac OS, Windows 95, Haiku).  Each
 # change is off unless its system or option asks for it.
 set(DMODEM_LIBRE_REPO "https://github.com/D-Modem/re.git"
 	CACHE STRING "libre repository to fetch")
-set(DMODEM_LIBRE_TAG "dmodem" CACHE STRING
+set(DMODEM_LIBRE_TAG "dmodem-4.13" CACHE STRING
 	"libre release (tag or branch) to fetch")
 set(DMODEM_MBEDTLS_REPO "https://github.com/Mbed-TLS/mbedtls.git"
 	CACHE STRING "Mbed TLS repository to fetch")
 set(DMODEM_MBEDTLS_TAG "v3.6.7" CACHE STRING "Mbed TLS release to fetch")
-set(_re_min 4.12.0)
+set(_re_min 4.13.0)
 
 set(_deps ${CMAKE_BINARY_DIR}/_deps)
 set(_re_prefix ${_deps}/libre-install)
