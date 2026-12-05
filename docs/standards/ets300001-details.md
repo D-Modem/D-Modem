@@ -63,7 +63,7 @@ Some national notes:
 | Clause | Item | Rule |
 |---|---|---|
 | 6.2 | Ring detector | The sensitivity and insensitivity of each country |
-| 6.3.1 | Time to off hook | From the start of the ring signal to off hook: more than t1, less than t2. Examples: Austria 7 s to 25 s, Belgium 4 s to 20 s, France 5 s to 15 s, Italy 6 s to 22 s, Luxembourg 5 s to 15 s. |
+| 6.3.1 | Time to off hook | From the start of the ring signal to off hook: more than t1, less than t2. Examples: Austria 7 s at most, Belgium 4 s to 20 s, Cyprus 6 s to 20 s, Denmark 1.5 s to 60 s, France 5 s to 15 s, Ireland 9 s at most, Italy 6 s to 22 s, Luxembourg 5 s to 15 s, Netherlands 1 s at least. |
 | 6.3.3 | Answering signal | The answer tone after off hook |
 | 6.4.1 | Time limit without control | A terminal that does not monitor the call goes on hook after t6. Examples: Belgium 300 s, Finland 90 s, France 180 s, Netherlands 120 s. |
 | 6.4.2 | Time limit with control | A terminal that monitors the data, the speech or the remote signals goes on hook when the signals stop |
@@ -90,7 +90,7 @@ The status values are the same as on the
 | 5.3 Loop disconnect dialling | The make and break times of each country (`PulseDial...`) | Obeys (refer to [ES 201 187](es201187-details.md#es-201-187-in-d-modem)) |
 | 5.4 DTMF | Refer to [ES 201 235](es201235-details.md#es-201-235-in-d-modem) | Partly |
 | 5.6.7 Repeated call attempts | No limits. `AT*B` keeps no list of delayed or blocked numbers. The modem does not repeat a call by itself, but the DTE can send `ATD` again at once. | Does not obey (Norway, Germany, Czech Republic and others require limits in the terminal also for DTE calls) |
-| 6.3.1 Time to off hook | `S0` sets the number of rings. With `S0=1`, the modem answers after the first ring, which is less than the minimum time of Austria, Belgium, France, Italy and others. | Does not obey (no minimum for each country) |
+| 6.3.1 Time to off hook | `S0` sets the number of rings. The first `RING` comes 2.5 s after the start of the ring signal. For Belgium, Cyprus, France, Italy and Luxembourg, the auto answer waits for t1: it answers at the first `RING` after t1 (`ANSWER_MIN` in `core/modem.cpp`, test `RingTones.AnswerNotTooSoon`). Added in this audit. The maximum t2 depends on `S0`, which the user sets. | Obeys (t1); the user must keep `S0` below t2 |
 | 6.4 Time limit of a call | The modem goes on hook when the carrier stops (`S10`). | Obeys (data calls) |
 | 9.1 Register recall | `AT!` with `S24`. `homolog_data.cpp` sets `S24` for each country. | Obeys |
 | 9.2 Meter pulses | The DAA and the receive filters | Not measured |

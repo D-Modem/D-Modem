@@ -335,6 +335,59 @@ TEST(RingTones, BusyEachCountry)
 		}
 }
 
+/* ETS 300 001 6.3.1 (t1) and PTC 200: with S0=1 in a country with a
+   least time from the start of the ring signal to the answer, the
+   modem answers at a later RING, not before that time; in the others
+   at the first RING */
+TEST(RingTones, AnswerNotTooSoon)
+{
+	static const struct {
+		const char *country;
+		double min_s;
+	} cases[] = {
+		{ "FRANCE", 5 }, { "ITALY", 6 }, { "BELGIUM", 4 },
+		{ "NEW_ZEALAND", 3 }, { "GERMANY", 0 }, { "USA", 0 },
+	};
+	for (const auto &k : cases) {
+		SCOPED_TRACE(k.country);
+		const tones::Country *c = tones::find(k.country);
+		ASSERT_NE(c, nullptr);
+		Line l;
+		dcore::Options o;
+		o.name = c->name;
+		o.rate = 8000;
+		o.country = k.country;
+		dcore::Modem m(l, o);
+		dsp::RingDetect d;
+		d.init(8000);
+		static const char cmd[] = "ATE0S0=1\r";
+		m.dte_input(cmd, sizeof(cmd) - 1);
+		l.out.clear();
+		double at = -1;
+		for (long i = 0; i < 30L * 8000 && at < 0; i++) {
+			double t = i / 8000.0;
+			float x = 0;
+			if (tones::on_at(c->ringing, t))
+				x = (float)(24000 * sin(2 * M_PI * c->ring_hz *
+							  t));
+			if (d.sample(x))
+				m.ring();
+			if (i % 80 == 79) {
+				now += 10;
+				m.poll();
+				if (l.answered)
+					at = t;
+			}
+		}
+		ASSERT_GE(at, 0) << l.out;
+		EXPECT_GE(at, k.min_s) << l.out;
+		if (k.min_s == 0)
+			EXPECT_EQ(rings(l.out), 1u);
+		else
+			EXPECT_GE(rings(l.out), 2u);
+	}
+}
+
 /* and not its ringing tone */
 TEST(RingTones, RingingIsNoBusy)
 {

@@ -34,6 +34,9 @@ namespace dsp {
    340 Hz to 500 Hz and TBR 21's 300 Hz to 500 Hz (each about 100 Hz
    wide on a 10 ms block) */
 #define DT_N 4
+/* the least wait before a blind dial (TBR 21 4.8.1.1, ES 203 021,
+   AS/CA S002 5.3.5.4.1: 2.7 s) */
+#define BLIND_MS 2700
 
 enum cp_state {
 	CP_DIALTONE,
@@ -98,6 +101,7 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 	   close for the blocks: 200 ms ones tell them apart */
 	Goertzel fine2225, fine2250;
 	s16 need_dialtone;
+	s32 blind_ms;           /* the wait before a blind dial */
 	s16 busy_detect;        /* X3, X4: BUSY on a busy tone */
 	s32 dialtone_blocks; /* of dial tone, with gaps of 1 s at most */
 	s32 dialtone_gap;       /* blocks since the dial tone's last */
@@ -251,6 +255,8 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 	v = modem_get_sreg(m, SREG_X_CODE);
 	need_dialtone = (v == 2 || v == 4);
 	busy_detect = v >= 3;
+	v = static_cast<s16>(modem_get_sreg(m, SREG_DIAL_TONE_WAIT_TIME));
+	blind_ms = v > 2 ? v * 1000 : BLIND_MS;
 	/* a leased line (AT&L1, AT&L2) has no exchange: no dial tone or
 	   busy tone, only the answerer's tone to listen for */
 	if (modem_get_sreg(m, SREG_LEASED) > 0) {
@@ -606,11 +612,15 @@ s16 CallProgPump::process(void *in, void *out, s32 cnt)
 
 		switch (state) {
 		case CP_DIALTONE:
+			/* (blind: 2.7 s at least after off hook, TBR 21
+			   4.8.1.1 and AS/CA S002 5.3.5.4.1; more with
+			   S6 above 2) */
 			if (dialtone_blocks * BLOCK_MS >= 1000 ||
 			    (!need_dialtone &&
-			     count >= ms2samples(2000, srate)))
+			     count >= ms2samples(blind_ms, srate)))
 				set_state(CP_DIAL);
-			else if (count >= static_cast<long>(modem_get_sreg(
+			else if (need_dialtone &&
+				 count >= static_cast<long>(modem_get_sreg(
 						  modem,
 						  SREG_DIAL_TONE_WAIT_TIME)) *
 						  srate &&

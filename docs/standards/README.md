@@ -170,6 +170,16 @@ of the compliance of D-Modem with each rule.
 | [V.14](v14.md) ([details](v14-details.md)) | Start-stop characters on a synchronous channel |
 | [V.43](v43.md) ([details](v43-details.md)) | Data flow control |
 
+## National rules outside Europe
+
+| Rules | Subject |
+|---|---|
+| [FCC Part 68 and TIA-968](part68.md) ([details](part68-details.md)) | Terminal equipment on the US network |
+| [CS-03](cs03.md) ([details](cs03-details.md)) | Terminal equipment on the Canadian network |
+| [AS/CA S002](s002.md) ([details](s002-details.md)) | Customer equipment on the Australian analogue network |
+| [PTC 200](ptc200.md) ([details](ptc200-details.md)) | Customer equipment on the New Zealand analogue network (Telepermit) |
+| [Japan](japan.md) ([details](japan-details.md)) | The Japanese technical conditions for terminal equipment |
+
 ## Related standards
 
 The pages above refer to these standards. D-Modem does not implement
