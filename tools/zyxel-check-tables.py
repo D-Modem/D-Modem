@@ -58,8 +58,19 @@ def pairs(body):
 def triples_by_baud(body):
     """Return the {b, m_min, m_exp} rows of a v34_rate array, one list for each symbol rate."""
     out = []
-    for row in re.findall(r'\{\s*((?:\{[^{}]*\}\s*,?\s*)+)\}', body):
-        out.append([tuple(int(v) for v in t) for t in re.findall(r'\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}', row)])
+    depth = 0
+    start = 0
+    for j, ch in enumerate(body):
+        if ch == '{':
+            depth += 1
+            if depth == 1:
+                start = j + 1
+        elif ch == '}':
+            depth -= 1
+            if depth == 0:
+                row = body[start:j]
+                out.append([tuple(int(v) for v in t)
+                            for t in re.findall(r'\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}', row)])
     return out
 
 
