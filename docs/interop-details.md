@@ -524,7 +524,7 @@ buffers.
 | V32B,0 / 132 | CONNECT 14400 | CONNECT 14400 |
 | V92 (its automode) / 122; V22B,0 / 122 | CONNECT 2400/LAPM | CONNECT 2400 |
 | V22,0 / 22, V21,0 / 21 | CONNECT 1200, 300 | the same |
-| V90 / 90 (ours as the digital modem), µ-law and A-law | CONNECT 50666/31200 | - |
+| V90 / 90 (ours as the digital modem), µ-law and A-law | CONNECT 45333/31200 to 50666/31200 (refer to [the rate of V.90 and the alignment](#the-rate-of-v90-and-the-alignment)) | - |
 
 **V.22bis.** Below V.34, its `+MS` needs automode off: `AT+MS=V22`
 alone is an error. When it is forced to V.22bis in that way
@@ -1162,7 +1162,7 @@ Two special habits of the driver:
 | V23C / 23, V21 / 21, B103 / 103 | CONNECT 1200/75, 300, 300 | the same |
 | V90 / 90 (ours as the digital modem), µ-law and A-law | CONNECT 50666/LAPM/V44 | - |
 | V92 / 92 | quick connect from the first call; short phase 2 on the second (`CALLS=2`) | - |
-| V92 with `+PIG=0` (PCM upstream) / 92 | phases 3 and 4, but no B1u: after a retrain, CONNECT 50666 (V.90) | - |
+| V92 with `+PIG=0` (PCM upstream) / 92 | phases 3 and 4, but no B1u: after a retrain, CONNECT 46666 to 50666 (V.90) | - |
 
 We receive its V.34 at 24000 bit/s because of our line probe on this
 µ-law line (the same as with the Agere and SM56 modems). It receives
@@ -1186,7 +1186,8 @@ selects PCM upstream in INFO1a (`broadcom_v92_pcmup`):
   (`DSP_V92_PREFILTER=0`), it becomes silent: exact zeros, which no V.92
   precoder can make, because the constellations do not include zero.
   Neither of the two decodes as ones. We retrain, and the call connects
-  at V.90 (50666/33600).
+  at V.90 (46666/33600 to 50666/33600: refer to
+  [the rate of V.90 and the alignment](#the-rate-of-v90-and-the-alignment)).
 
 PCM upstream is possibly not complete in this build, because it is off
 by default.
@@ -1266,7 +1267,7 @@ line (`ESS_RATE`, 8000 Hz), and adds the noise of the codec
 | V22B / 122, V22 / 22 | CONNECT 2400, 1200 | the same |
 | V23C / 23, V21 / 21 | CONNECT 1200/75, 300 | the same |
 | B103 / 103 | CONNECT 300 (answered after it dials: see below) | CONNECT 300 |
-| V90 / 90 (ours as the digital modem), µ-law and A-law | CONNECT 50666 (31200 upstream) | - |
+| V90 / 90 (ours as the digital modem), µ-law and A-law | CONNECT 48000 to 50666 (31200 upstream; refer to [the rate of V.90 and the alignment](#the-rate-of-v90-and-the-alignment)) | - |
 | V92 / 92, as it comes | CONNECT 49333 (V.90) | - |
 | V92 with `+PIG=0` (PCM upstream) / 92, µ-law and A-law | CONNECT 49333/41333 (our prefilter) | - |
 
@@ -1953,7 +1954,7 @@ The tests (`ctest -R _v80_syn`):
 
 | Modem | `+ESA=?` | Calls | What its DCE does |
 |---|---|---|---|
-| Agere, Broadcom | `(0-2),(0,1),(0,1),(0,1),(0-2),(0,1),(0-255),(0-255)` | both ways, both SYNs | It finds our SYN, and we find theirs. Its DTE gets DC1 and DC3 shielded, and it loses the first of two octets in a row that it shields: `13 13` and `99 13` arrive as `<EM><t4>` alone (`V80_PAIR_LOST`: the octets sent to it have no such pair). The Agere modem calling, with the 16-bit SYN, gives its DTE the idle from a `<syn2>` on (`V80_IDLE_FIRST`); with octets of ours that start with the SYN, it gives the SYN first |
+| Agere, Broadcom | `(0-2),(0,1),(0,1),(0,1),(0-2),(0,1),(0-255),(0-255)` | both ways, both SYNs | It finds our SYN, and we find theirs. Its DTE gets DC1 and DC3 shielded, and it loses the first of two octets in a row that it shields: `13 13` and `99 13` arrive as `<EM><t4>` alone (`V80_PAIR_LOST`: the octets sent to it have no such pair). With the 16-bit SYN, the Agere modem can give its DTE the idle from a `<syn2>` on (`V80_IDLE_FIRST`): always when it calls, and when it answers if its hunt starts on the second octet of our idle; with octets of ours that start with the SYN, it gives the SYN first |
 | SM56, Intel | `<trans_idle>` 0 only | none | |
 
 Two open modems run the same SYN hunt calls (`open_v80_syn1`,
@@ -2003,10 +2004,10 @@ escape after 6 s:
   Each peer answers, and all the data arrives.
 - V.32bis renegotiations by us against Agere, Broadcom and ESS as the
   caller (`<peer>_132_dte_reneg_<peer>_calls`) and against the Courier
-  (`courier_v32_dte_reneg`). None of these modems has the renegotiation
-  of V.32bis. Each modem answers our S with a retrain in about 200 ms.
-  Our modem then also retrains, and all the data arrives. Their own
-  `ATO3` in V.32bis also starts a retrain.
+  (`courier_v32_dte_reneg`). Each modem answers our preamble and R4
+  (clause 8 of V.32bis) with its R5. The two modems continue at
+  14400 bit/s without a retrain, and all the data arrives. Their own
+  `ATO3` in V.32bis starts a retrain.
 - Between two of our modems: V.90 as the analogue modem
   (`open_v90a_dte_retrain`, `open_v90a_dte_reneg`) and as the digital
   modem (`open_v90_dte_reneg`); and V.92 with PCM upstream, as the two
@@ -2081,3 +2082,35 @@ itself runs without pacing (refer to [testing-details.md](testing-details.md)).
 
 `AGERE_SYNC_PHASE` (the `<NAME>_SYNC_PHASE` of each peer) moves that
 side in the period, to try the alignments one at a time.
+
+### The rate of V.90 and the alignment
+
+In V.90, the analogue modem selects the downstream rate. The SM56, ESS
+and Broadcom modems select different rates at different alignments of
+the call:
+
+| Peer (test) | Downstream rates |
+|---|---|
+| SM56 (`sm56_v90_ulaw`, `sm56_v90_alaw`) | 45333 or 46666, and 50666 |
+| ESS (`ess_v90_ulaw`, `ess_v90_lose_info0`) | 48000, 49333 and 50666 |
+| Broadcom (`broadcom_v92_pcmup`) | 46666, 48000, 49333 and 50666 |
+
+These modems answer in blocks of their own. When our answer to a tone
+reversal of phase 2 moves by one sample, their subsequent signals can
+move by a full block (2 ms to 7 ms). Then the samples of their codec
+have a different position against the samples of the network, and the
+rate changes. Our signal is the same at each alignment. Thus, these
+tests accept 45000 to 59999 bit/s.
+
+The correction of the tone reversal time (40 ms, V.34 11.2.1) changed
+the alignment of these calls. Before the correction, each of them
+connected at 50000 bit/s or more.
+
+The other effects of the alignment in the tests are these:
+
+- The robbed bits of `NET_RBS` have a period of 6 samples. The receiver
+  finds the pattern at the position of its own frame. Thus,
+  `open_k56flex_pad6_rbs` accepts each rotation of the pattern `0x21`.
+- The speed of the clock slip of the Smart Link modem changes. Thus, in
+  `smartlink_v92_slip_fpe`, more than one fast parameter exchange for
+  the slip can occur before our own exchange.

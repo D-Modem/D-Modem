@@ -303,14 +303,16 @@ std::vector<Call> calls()
 	/* after the slip's exchange our own (DSP_V92_FPE) to a rate the
 	   design does not have (48000): it stays at the rate with the CPd
 	   as it is (not from the first design's gap with the slip's
-	   precoder) */
+	   precoder).  (How fast the Smart Link modem's clock slips changes
+	   with the call's alignment: more exchanges for the slip can come
+	   before ours) */
 	add("smartlink", "smartlink_v92_slip_fpe", "smartlink", "open8",
 	    "ATX3;AT+MS=92",
 	    { "NET=9600:8000:ulaw", "STREAM=40", "SMARTLINK_V92FULL=1",
 	      "DSP_V92_FPE=29000:19",
 	      "EXPECT_B=(?s)the prefilter for a slip.*fast parameter "
 	      "exchange 1 done.*FPE CPd: as it is.*fast parameter "
-	      "exchange 2 done" });
+	      "exchange [0-9]+ done" });
 	/* without the offer (DSP_V92_PCMUP=0): V.90, V.34 upstream */
 	add("smartlink", "smartlink_v92_nopcmup", "smartlink", "open8",
 	    "ATX3;AT+MS=92",
@@ -431,12 +433,16 @@ std::vector<Call> calls()
 	      "EXPECT_A=(?s)k56rx: TRN1B: pad 0 dB, robbed bits 0x12"
 	      ".*K56flex connect [0-9]+/5[0-9]000 \\(analogue modem\\)",
 	      "EXPECT_B=(?s)robbed bits 0x12\\).*K56flex connect 5[0-9]000/" });
+	/* (the pattern as the receiver's frame of 6 meets it: 0x21 turned
+	   by the call's alignment) */
 	add("open", "open_k56flex_pad6_rbs", "open", "open8", "ATX3;AT+MS=56",
 	    { "NET=9600:8000:ulaw", "NET_PAD=6", "NET_RBS=0x21",
 	      "BULK=100000",
-	      "EXPECT_A=(?s)k56rx: TRN1B: pad 6 dB, robbed bits 0x18"
+	      "EXPECT_A=(?s)k56rx: TRN1B: pad 6 dB, robbed bits "
+	      "0x(03|06|0c|18|30|21) "
 	      ".*K56flex connect [0-9]+/46000 \\(analogue modem\\)",
-	      "EXPECT_B=(?s)robbed bits 0x98\\).*K56flex connect 46000/" });
+	      "EXPECT_B=(?s)robbed bits 0x(83|86|8c|98|b0|a1)\\)"
+	      ".*K56flex connect 46000/" });
 	/* rate renegotiation in the data mode: ours, the analogue
 	   modem's S, to 50000 bit/s; and the digital modem's R, the
 	   analogue modem asking for what its error allows */
@@ -1300,11 +1306,15 @@ std::vector<Call> calls()
 	}
 	/* V.90: the SM56 modem as the analogue modem, the open one as the
 	   digital modem (both at 8000 Hz; the SM56 modem's codec runs at
-	   9600 Hz for it) */
+	   9600 Hz for it).  The rate is the analogue modem's choice, and
+	   changes with the call's alignment (45333 to 50666: one sample
+	   more before our tone reversal moves its answers by a block of
+	   its own, and its codec's samples against the network's) */
 	for (std::string law : { "ulaw", "alaw" })
 		add("sm56", "sm56_v90_" + law, "sm56", "open8", "ATX3;AT+MS=V90",
 		    { "NET_LOOP=0.45", "NET=8000:8000:" + law,
-		      "DSP_G711=" + law, "EXPECT_B=V.90 connect 5[0-9]{4}/",
+		      "DSP_G711=" + law,
+		      "EXPECT_B=V.90 connect (4[5-9]|5[0-9])[0-9]{3}/",
 		      "PROTO_B=ATX3;AT+MS=90" });
 	/* K56flex: the SM56 modem as the analogue modem, ours the digital
 	   modem (docs/dsp/k56flex.md) */
@@ -1394,12 +1404,13 @@ std::vector<Call> calls()
 	      "connect", "PROTO_B=ATX3;AT+MS=92" });
 	/* PCM upstream (+PIG=0; off by default): its Su is 96T before
 	   Su-bar, and phases 3 and 4 get through; it sends no B1u after
-	   E2u, and after a retrain the call is V.90 */
+	   E2u, and after a retrain the call is V.90 (its rate changes with
+	   the call's alignment, 46666 to 50666, as the SM56 modem's) */
 	add("broadcom", "broadcom_v92_pcmup", "broadcom", "open8",
 	    "ATX3;AT+PIG=0;AT+MS=V92",
 	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
 	      "EXPECT_B=(?s)Su-bar reversal.*E2u at symbol.*V.90 connect "
-	      "5[0-9]{4}/", "PROTO_B=ATX3;AT+MS=92" });
+	      "(4[5-9]|5[0-9])[0-9]{3}/", "PROTO_B=ATX3;AT+MS=92" });
 	/* class 1 fax both ways at 8000 Hz */
 	for (int m : { 24, 48, 72, 96, 73, 97, 121, 122, 145 }) {
 		std::string s = std::to_string(m);
@@ -1653,11 +1664,13 @@ std::vector<Call> calls()
 	    { "NET=9600:8000:ulaw", "PROTO_B=ATX3;AT+MS=V34", "BULK=60000",
 	      "EXPECT_A=negotiated: compression 3 \\(V.44\\)" });
 	/* V.90: the ESS modem as the analogue modem, the open one as the
-	   digital modem */
+	   digital modem (the rate changes with the call's alignment, 48000
+	   to 50666, as the SM56 modem's) */
 	for (std::string law : { "ulaw", "alaw" })
 		add("ess", "ess_v90_" + law, "ess", "open8", "ATX3;AT+MS=V90",
 		    { "NET_LOOP=0.45", "NET=8000:8000:" + law, "DSP_G711=" + law,
-		      "EXPECT_B=V.90 connect 5[0-9]{4}/", "PROTO_B=ATX3;AT+MS=90" });
+		      "EXPECT_B=V.90 connect (4[5-9]|5[0-9])[0-9]{3}/",
+		      "PROTO_B=ATX3;AT+MS=90" });
 	/* V.92 as it comes (V.90: it leaves PCM upstream out), and with PCM
 	   upstream (+PIG=0), both laws: on our prefilter (its INFO1a has p1
 	   and z2 alone, our CPd no z1 or p2; 2M points at least, for the
@@ -1691,7 +1704,8 @@ std::vector<Call> calls()
 	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
 	      "DSP_V34_LOSE_INFO0=1",
 	      "EXPECT_B=(?s)INFO0 again \\(the remote has not taken ours\\).*"
-	      "V.90 connect 5[0-9]{4}/", "PROTO_B=ATX3;AT+MS=90" });
+	      "V.90 connect (4[5-9]|5[0-9])[0-9]{3}/",
+	      "PROTO_B=ATX3;AT+MS=90" });
 	add("ess", "ess_v90_reneg_open", "ess", "open8", "ATX3;AT+MS=V90",
 	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
 	      "STREAM=15", "DSP_V34_RENEG=400:8",
@@ -2063,20 +2077,21 @@ std::vector<Call> calls()
 		      "EXPECT_B=(?s)retrain 1 \\(the DTE's\\).*retrained",
 		      i537 });
 	}
-	/* our V.32bis rate renegotiation (ATO3): none of these modems has
-	   it, each answers our S with a retrain, which ours follows */
+	/* our V.32bis rate renegotiation (ATO3): each of these modems
+	   answers our preamble and R4 (8/V.32bis) with its R5, and the
+	   data goes on without a retrain */
 	for (const char *p : { "agere", "broadcom", "ess" })
 		add(p, std::string(p) + "_132_dte_reneg_" + p + "_calls", p,
 		    "open", "ATX3;AT+MS=V32B",
 		    { "NET=8000:9600:ulaw", "PROTO_B=ATX3;AT+MS=132",
 		      "STREAM=25", "MIDCALL_B=6:WAIT 0", "MIDCALL_ATO_B=ATO3",
 		      "EXPECT_B=(?s)rate renegotiation 1 \\(ours\\).*"
-		      "retrain 1 .*retrained" });
+		      "renegotiated, 14400/14400" });
 	add("courier", "courier_v32_dte_reneg", "courier", "open8", usr_v32,
 	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=V32B", "STREAM=25",
 	      "COURIER_DEBUG=1", "MIDCALL_B=6:WAIT 0", "MIDCALL_ATO_B=ATO3",
 	      "EXPECT_B=(?s)rate renegotiation 1 \\(ours\\).*"
-	      "retrain 1 .*retrained" });
+	      "renegotiated, 14400/14400" });
 	for (const char *p : { "agere", "broadcom" })
 		add(p, std::string(p) + "_34_dte_reneg_open_calls", "open", p,
 		    "ATX3;AT+MS=34",
@@ -2129,9 +2144,11 @@ std::vector<Call> calls()
 	   octets each way (V80=2).  Their DCE loses the first of two
 	   octets in a row it shields for its DTE (19h, 99h, DC1, DC3: 13h
 	   13h comes as <EM><t4> alone), so the octets for them have no
-	   such pair (V80_PAIR_LOST).  The Agere modem calling, with the
-	   16 bit SYN, gives its DTE the idle from its <syn2> on
-	   (V80_IDLE_FIRST: it takes our SYN otherwise, the SYN first) */
+	   such pair (V80_PAIR_LOST).  The Agere modem, with the 16 bit
+	   SYN, can give its DTE the idle from its <syn2> on: always
+	   when it calls, and when it answers by where its hunt starts in
+	   our idle (V80_IDLE_FIRST: it takes our SYN otherwise, the SYN
+	   first) */
 	for (const char *p : { "agere", "broadcom" })
 		for (int t : { 1, 2 }) {
 			std::string n = p, ti = std::to_string(t);
@@ -2146,7 +2163,10 @@ std::vector<Call> calls()
 			    ours + ";" + esa, { "V80=2", syn, "V80_HUNT=1",
 					      "NET=9600:8000:ulaw",
 					      "PROTO_B=" + theirs,
-					      "V80_PAIR_LOST=B" });
+					      "V80_PAIR_LOST=B",
+					      n == "agere" && t == 2 ?
+					      "V80_IDLE_FIRST=B" :
+					      "V80_IDLE_FIRST=" });
 		}
 	for (int t : { 1, 2 }) {
 		std::string ti = std::to_string(t);
@@ -2328,7 +2348,7 @@ std::vector<Call> calls()
 	for (const char *peer : { "open8", "agere", "hsf" })
 		add("adaptive", std::string("adaptive_fax_96_") + peer +
 		    "_sends_voice_mode", peer, "open8", "ATX3",
-		    { faa, "ANSWER_VOICE=1", "ANSWER_B=\x10" "cFAX" })->fax =
+		    { faa, "ANSWER_VOICE=1", "ANSWER_B=\x10" "c\r\nFAX" })->fax =
 			96;
 	/* a fax sender without CNG (DSP_FAX_CNG=0), silent until the DIS,
 	   into fax and data mode: no answer to any stage of the automode

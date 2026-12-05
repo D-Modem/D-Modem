@@ -264,7 +264,7 @@ The slip comes from the original library itself, and it is steady: -0.00015 samp
 | Test (`smartlink_v92_slip_*`, 30 s of data) | Result |
 |---|---|
 | `ulaw`, `alaw` | a fast parameter exchange for the slip (or more), the same rate after it, the data through |
-| `smartlink_v92_slip_fpe` | after the slip's exchange, ours to a rate the design does not have (48000): the CPd stays as it is |
+| `smartlink_v92_slip_fpe` | after the slip's exchange (one or more), ours to a rate the design does not have (48000): the CPd stays as it is |
 
 In data mode, the tone A of the analogue modem starts a retrain.
 

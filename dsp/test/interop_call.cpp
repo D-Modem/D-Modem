@@ -2030,7 +2030,18 @@ bool fax_call(const std::string &exe_a, const std::string &exe_b, int mod,
 				"\x80\x18", 13);
 		std::string dcs("\xff\x13\x83\x00\xc6\x74", 6);
 		fax.send_frames(1, { csi, dis });
-		r = dte.wait_code(0, fax_result(), 30);
+		std::string before;
+		r = dte.wait_code(0, fax_result(), 30, &before);
+		/* +FCERROR (T.31 8.3.6): the dial's +FRH heard a carrier that
+		   is not V.21's flags (the signals of B's adaptive answer
+		   before its DIS).  A DTE gives +FRH=3 again */
+		for (int n = 0; n < 20 && r == "ERROR" && before.size() >= 3 &&
+			     before.compare(before.size() - 3, 3, "+FC") == 0;
+		     n++) {
+			say("A: ATD -> +FCERROR, AT+FRH=3 again\n");
+			dte.send(0, "AT+FRH=3\r");
+			r = dte.wait_code(0, fax_result(), 30, &before);
+		}
 		say("A: ATD -> %s\n", r.empty() ? "None" : r.c_str());
 		if (r != "CONNECT")
 			fail("dial");
