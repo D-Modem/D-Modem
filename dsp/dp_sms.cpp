@@ -8,15 +8,19 @@
  *
  *    The line is V.23's forward channel both ways, half duplex: 1200
  *    bit/s FSK, 1300 Hz mark, 2100 Hz space.  A message is a pause
- *    (300 ms before the first, 25 ms before a reply), 80 bits of mark,
+ *    (300 ms before the first, T10; 100 ms before each other, T11),
+ *    80 bits of mark,
  *    its octets (each a start bit, 8 bits from the lowest, a stop bit),
  *    and 10 bits of mark; then the carrier stops.  Its octets are its
- *    type, its length, that many octets of payload and a checksum that
- *    makes them all add up to 0 (mod 256).  The types:
+ *    type, its length (176 at most), that many octets of payload and a
+ *    checksum that makes them all add up to 0 (mod 256).  The types
+ *    (the top bit is the extension bit: 1, the payload complete; a
+ *    segment, 0, is refused with cause 4):
  *
  *    0x91 SMS_DATA   a TPDU (sms_pdu.cpp): SMS-SUBMIT or SMS-DELIVER
  *    0x92 SMS_ERROR  the last message was bad (1 checksum, 2 length, 3
- *                    type): it goes again
+ *                    type, 4 extension): it goes again, and after a
+ *                    second SMS_ERROR the call ends
  *    0x93 SMS_EST    the answerer's first: send yours
  *    0x94 SMS_REL    no more: hang up
  *    0x95 SMS_ACK    the data taken (0, 0)
@@ -33,10 +37,11 @@
  *    SMS-DELIVER from number, the service centre's to a telephone,
  *    stamped now) or :<hex> (a TPDU as it is).  Each gets OK back
  *    (SMS_ACK), +CMS ERROR: <cause> (SMS_NACK's cause), or ERROR (no
- *    message, or no answer to it three times).
+ *    message, one over 176 octets, no answer in 4 s, or two SMS_ERROR).
  *
- *    Either side sends its last message again when nothing comes back
- *    within 3 s (the answerer 5 s; three times in all), then hangs up.  Neither listens
+ *    Either side hangs up when nothing comes back to its message
+ *    within T12, 4 s (the answerer 5 s: the caller's DTE may still be
+ *    typing).  Neither listens
  *    while it sends.  The DTE's characters and the lines to it are the
  *    core's asynchronous link's (8N1, no error correction); the call
  *    is up (CONNECT 1200) from the answerer's start and the caller's
@@ -64,15 +69,16 @@ namespace dsp {
 /* a message's mark before and after its octets, the pause before it */
 #define SMS_SYNC_BITS    80
 #define SMS_TAIL_BITS    10
-#define SMS_EST_PAUSE_MS 300
-#define SMS_PAUSE_MS     25
+#define SMS_EST_PAUSE_MS 300      /* T10: n x 100 ms, n = 3 */
+#define SMS_PAUSE_MS     100       /* T11 at least */
 /* the receiver deaf after our carrier stops */
 #define SMS_DEAF_MS      20
-/* nothing heard after our message: it again, three times in all (the
-   answerer waits longer: the caller's DTE may still be typing) */
-#define SMS_REPLY_MS     3000
+/* nothing heard after our message: the call over (T12; the answerer
+   waits longer: the caller's DTE may still be typing) */
+#define SMS_REPLY_MS     4000
 #define SMS_WAIT_MS      5000
-#define SMS_TRIES        3
+/* a message refused this many times (SMS_ERROR): the call over */
+#define SMS_TRIES        2
 /* the caller: no line from the DTE, SMS_REL */
 #define SMS_REL_MS       3000
 /* after SMS_REL, the time for its end to reach the far side */
@@ -84,6 +90,10 @@ namespace dsp {
 #define SMS_LINE         512
 /* a message's octets at most (type, length, 255, checksum) */
 #define SMS_MSG          258
+/* a message's payload at most (ES 201 912 5.3.2.1) */
+#define SMS_PAYLOAD      176
+/* the extension bit of a message's type: 1, its payload complete */
+#define SMS_EXT          0x80
 
 /* the message types (protocol 1) */
 enum sms_type {
@@ -100,6 +110,7 @@ enum sms_cause {
 	SMS_BAD_CHECKSUM = 1,
 	SMS_BAD_LENGTH   = 2,
 	SMS_BAD_TYPE     = 3,
+	SMS_BAD_EXT      = 4,
 };
 
 enum sms_state {
@@ -226,7 +237,8 @@ void SmsPump::dte_line()
 	if (s.empty())
 		return;
 	if (s[0] == ':') {
-		ok = sms::from_hex(&pdu, s.substr(1)) && pdu.size() <= 255;
+		ok = sms::from_hex(&pdu, s.substr(1)) &&
+			pdu.size() <= SMS_PAYLOAD;
 	} else {
 		bool dlv = s[0] == '<';
 		size_t comma = s.find(',');
@@ -240,6 +252,8 @@ void SmsPump::dte_line()
 				mr++;
 		}
 	}
+	if (ok && pdu.size() > SMS_PAYLOAD)
+		ok = false;
 	if (!ok || queue.size() >= SMS_QUEUE) {
 		to_link("ERROR\r\n");
 		return;
@@ -321,11 +335,28 @@ s16 SmsPump::got_message()
 		return DPSTAT_OK;
 	}
 	DSP_DBG("sms: message 0x%02x, %d octets\n", type, imsg[1]);
+	if (imsg[1] > SMS_PAYLOAD) {
+		error(SMS_BAD_LENGTH);
+		return DPSTAT_OK;
+	}
+	if (!(type & SMS_EXT) && (type | SMS_EXT) >= SMS_DATA &&
+	    (type | SMS_EXT) <= SMS_NACK) {
+		error(SMS_BAD_EXT);
+		return DPSTAT_OK;
+	}
 	switch (type) {
 	case SMS_REL:
 		set_state(SMS_END);
 		return DPSTAT_ERROR;
 	case SMS_ERROR:
+		/* refused twice: the call over */
+		if (tries >= SMS_TRIES) {
+			DSP_DBG("sms: refused twice\n");
+			if (caller && waiting)
+				to_link("ERROR\r\n");
+			set_state(SMS_END);
+			return DPSTAT_ERROR;
+		}
 		again();
 		return DPSTAT_OK;
 	default:
@@ -457,20 +488,16 @@ s16 SmsPump::sample(float x, float *y)
 			if (!queue.empty())
 				next();
 			else if (quiet >= ms(SMS_REL_MS))
-				send(SMS_REL, nullptr, 0, 0);
+				send(SMS_REL, nullptr, 0, SMS_PAUSE_MS);
 			break;
 		}
 		if (caller && !est)
 			break;
 		if (quiet >= ms(caller ? SMS_REPLY_MS : SMS_WAIT_MS)) {
-			if (tries >= SMS_TRIES) {
-				DSP_DBG("sms: no reply\n");
-				if (caller)
-					to_link("ERROR\r\n");
-				return DPSTAT_ERROR;
-			}
-			DSP_DBG("sms: no reply (%d)\n", tries);
-			again();
+			DSP_DBG("sms: no reply\n");
+			if (caller)
+				to_link("ERROR\r\n");
+			return DPSTAT_ERROR;
 		}
 		break;
 	}

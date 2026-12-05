@@ -3603,7 +3603,9 @@ on, the modem sends back the backspace, a space and the backspace again.
 With \cmdl[X]{X2} or \cmdl[X]{X4}, the time that the modem waits for a
 dial tone before \rc{NO DIALTONE}.  The time is a minimum of 2 s, whatever
 the value.  The modem adds 2 s more while it hears a dial tone in a
-cadence.
+cadence.  With \cmdl[X]{X0}, \cmdl[X]{X1} or \cmdl[X]{X3}, the modem
+dials 2.7 s after it goes off hook (the minimum of \std{TBR 21} and of
+Australia), or after \sreg{6} seconds if \sreg{6} is more than 2.
 \facts{0--255}{2}{seconds}
 
 \sregdef{7}{Connection Completion Time-Out}

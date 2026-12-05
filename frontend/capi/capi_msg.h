@@ -3,7 +3,7 @@
  * Copyright (C) 2026 D-Modem Authors
  *
  *    capi_msg.h - COMMON-ISDN-API 2.0's messages (CAPI 2.0, ETSI's
- *                 ES 201 915): their header, their parameters (words and
+ *                 ETS 300 838): their header, their parameters (words and
  *                 dwords little endian; a struct its length, one octet,
  *                 or 0xFF and a word, then its octets), the commands and
  *                 the info values dmodem-capid uses

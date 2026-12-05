@@ -116,6 +116,7 @@ namespace libre {
 #include "line_recorder.h"
 #include "peer_filter.h"
 #include "portable.h"
+#include "rtcp.h"
 #include "rtp_events.h"
 #include "rtp_red.h"
 #include "sip.h"
@@ -390,19 +391,28 @@ void ctl_line(const char *s)
 }
 
 /* a UDP socket on a port of its own (into *port), both IPv6 and IPv4 if
-   it can (its family into *family); -1 if it can't be had */
-int open_udp(s32 *port, int *family)
+   it can (its family into *family); -1 if it can't be had.  With want
+   (not 0), on that port and in family *family only */
+int open_udp(s32 *port, int *family, s32 want = 0)
 {
 	for (int af : { AF_INET6, AF_INET }) {
 		struct sockaddr_storage a = {};
 		socklen_t len = af == AF_INET6 ? sizeof(struct sockaddr_in6) :
 			sizeof(struct sockaddr_in);
 		int off = 0;
-		int fd = dmd::socket_cloexec(af, SOCK_DGRAM, 0);
 
+		if (want && af != *family)
+			continue;
+		int fd = dmd::socket_cloexec(af, SOCK_DGRAM, 0);
 		if (fd < 0)
 			continue;
 		a.ss_family = static_cast<decltype(a.ss_family)>(af);
+		if (af == AF_INET6)
+			reinterpret_cast<struct sockaddr_in6 *>(&a)->sin6_port =
+				htons(static_cast<u16>(want));
+		else
+			reinterpret_cast<struct sockaddr_in *>(&a)->sin_port =
+				htons(static_cast<u16>(want));
 		if ((af == AF_INET6 &&
 		     setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY,
 				reinterpret_cast<const char *>(&off),
@@ -424,8 +434,32 @@ int open_udp(s32 *port, int *family)
 		*family = af;
 		return fd;
 	}
-	say(1, "a UDP socket: %s", strerror(errno));
+	if (!want)
+		say(1, "a UDP socket: %s", strerror(errno));
 	return -1;
+}
+
+/* RTP's and RTCP's UDP sockets (RFC 3550 11): RTP on an even port (into
+   *port), RTCP on the next (into *rtcp, -1 if no pair could be had:
+   RTP alone then), the family into *family; -1 if RTP can't be had */
+int open_rtp(s32 *port, int *family, int *rtcp)
+{
+	*rtcp = -1;
+	for (int i = 0; i < 64; i++) {
+		int fd = open_udp(port, family);
+		if (fd < 0)
+			return -1;
+		if (*port % 2 == 0 && *port < 65535) {
+			s32 p2;
+			*rtcp = open_udp(&p2, family, *port + 1);
+			if (*rtcp >= 0)
+				return fd;
+		}
+		dmd::fd_close(fd);
+	}
+	say(3, "no even UDP port with a free port after it: RTP with no "
+	    "RTCP");
+	return open_udp(port, family);
 }
 
 /* a TCP socket that listens on a port of its own (into *port), for one
@@ -708,8 +742,10 @@ bool is_savp(const SdpMedia &m)
 	return lower(m.proto) == "rtp/savp";
 }
 
-/* the first a=crypto of line m with a suite we have and its key (the
-   first inline: key, its lifetime and MKI left out), tag -1 if none */
+/* the first a=crypto of line m with a suite we have, one key with no
+   MKI, and no session parameter that we cannot obey (RFC 4568 6.1 and
+   6.3), and its key (its lifetime left out: no call of ours lasts
+   2^31 packets); tag -1 if none */
 Crypto crypto_of(const SdpMedia &m)
 {
 	for (const auto &a : m.attrs) {
@@ -735,8 +771,31 @@ Crypto crypto_of(const SdpMedia &m)
 				suite = &x;
 		if (!suite)
 			continue;
-		std::string b64 = w[2].substr(7);
-		b64 = b64.substr(0, b64.find_first_of("|;"));
+		/* (one key: no MKI, which each packet would carry, and
+		   no second key after a ";") */
+		std::string kp = w[2].substr(7);
+		if (kp.find(';') != std::string::npos)
+			continue;
+		size_t bar = kp.find('|');
+		if (bar != std::string::npos &&
+		    kp.find(':', bar) != std::string::npos)
+			continue;
+		/* (session parameters: the window size hint, the FEC
+		   order (we have no FEC) and those that begin with "-"
+		   are let go; any other, as KDR, UNENCRYPTED_SRTP and
+		   unknown ones, makes the attribute one we cannot take:
+		   6.3) */
+		bool ok = true;
+		for (size_t i = 3; i < w.size(); i++) {
+			std::string n = w[i].substr(0, w[i].find('='));
+			if (n.empty() || (n[0] != '-' &&
+					  !dcore::same_nocase(n, "WSH") &&
+					  !dcore::same_nocase(n, "FEC_ORDER")))
+				ok = false;
+		}
+		if (!ok)
+			continue;
+		std::string b64 = kp.substr(0, bar);
 		u8 key[64];
 		size_t n = sizeof(key);
 		if (base64_decode(b64.data(), b64.size(), key, &n) ||
@@ -1389,15 +1448,30 @@ public:
 	/* SRTP packet p of n octets checked and opened in place: the RTP
 	   packet's length, 0 if it is not good */
 	size_t open(u8 *p, size_t n) { return run(rx_, p, n, false); }
+	/* RTCP packet p of n octets protected in place (SRTCP, RFC 3711
+	   3.4): its new length, 0 if it can't be */
+	size_t protect_rtcp(u8 *p, size_t n)
+	{
+		return run(tx_, p, n, true, true);
+	}
+	/* SRTCP packet p of n octets checked and opened in place: the
+	   RTCP packet's length, 0 if it is not good */
+	size_t open_rtcp(u8 *p, size_t n)
+	{
+		return run(rx_, p, n, false, true);
+	}
 
+	/* (SRTCP: its index, 4 octets, and the tag) */
 	static const size_t TAG_MAX = 16;
 
 private:
 	Srtp() = default;
 	struct srtp *tx_ = nullptr, *rx_ = nullptr;
 
-	/* p (n octets) through ctx, encrypting or not: see protect() */
-	static size_t run(struct srtp *ctx, u8 *p, size_t n, bool encrypt)
+	/* p (n octets) through ctx, encrypting or not, RTP or RTCP: see
+	   protect() */
+	static size_t run(struct srtp *ctx, u8 *p, size_t n, bool encrypt,
+			  bool rtcp = false)
 	{
 		struct mbuf *mb = mbuf_alloc(n + TAG_MAX);
 		size_t out = 0;
@@ -1406,8 +1480,12 @@ private:
 			return 0;
 		if (!mbuf_write_mem(mb, p, n)) {
 			mbuf_set_pos(mb, 0);
-			if (!(encrypt ? srtp_encrypt(ctx, mb) :
-			      srtp_decrypt(ctx, mb)) &&
+			int err = rtcp ?
+				(encrypt ? srtcp_encrypt(ctx, mb) :
+				 srtcp_decrypt(ctx, mb)) :
+				(encrypt ? srtp_encrypt(ctx, mb) :
+				 srtp_decrypt(ctx, mb));
+			if (!err &&
 			    mb->end - mb->pos <= n + TAG_MAX) {
 				out = mb->end - mb->pos;
 				memcpy(p, mb->buf + mb->pos, out);
@@ -1576,13 +1654,20 @@ private:
 
 class Media {
 public:
-	/* audio for the modem's socket modem and RTP socket rtp
-	   (of family), call serial, told on mq; not yet started */
-	Media(int modem, int rtp, int family, u32 serial, struct mqueue *mq)
-		: modem_(modem), rtp_(rtp), family_(family), serial_(serial),
-		  mq_(mq), seq_(rand_u16()), ts_(rand_u32()), ssrc_(rand_u32())
+	/* audio for the modem's socket modem, RTP socket rtp and RTCP
+	   socket rtcp (-1: none), of family, call serial, told on mq; not
+	   yet started */
+	Media(int modem, int rtp, int rtcp, int family, u32 serial,
+	      struct mqueue *mq)
+		: modem_(modem), rtp_(rtp), rtcp_(rtcp), family_(family),
+		  serial_(serial), mq_(mq), seq_(rand_u16()), ts_(rand_u32()),
+		  ssrc_(rand_u32())
 	{
+		u8 r[12];
+
 		jb_.delay(cfg_.jitter_ms);
+		rand_bytes(r, sizeof(r));
+		cname_ = dmd::rtcp::cname(r);
 	}
 	/* the thread stopped */
 	~Media() { stop(); }
@@ -1652,18 +1737,21 @@ public:
 		modem_ = -1;
 	}
 
-	/* the far end's RTP at a (len), in payload type pt of law, its
-	   telephone-events in te (-1: none), RFC 2198's redundancy in red
-	   with level frames again (-1: none), each 20 ms of ours in parts
-	   packets (1, 2 or 4: ptime_parts()); send: whether it is to have
-	   ours */
-	void remote(const struct sockaddr_storage &a, socklen_t len, s16 pt,
+	/* the far end's RTP at a (len), its RTCP at ra (rlen), in payload
+	   type pt of law, its telephone-events in te (-1: none), RFC 2198's
+	   redundancy in red with level frames again (-1: none), each 20 ms
+	   of ours in parts packets (1, 2 or 4: ptime_parts()); send:
+	   whether it is to have ours */
+	void remote(const struct sockaddr_storage &a, socklen_t len,
+		    const struct sockaddr_storage &ra, socklen_t rlen, s16 pt,
 		    s16 law, s16 te, s16 red, s16 level, s16 parts, bool send)
 	{
 		std::lock_guard<std::mutex> lk(mu_);
 		parts_ = parts;
 		peer_ = a;
 		peer_len_ = len;
+		rtcp_peer_ = ra;
+		rtcp_len_ = rlen;
 		peer_gen_++;
 		pt_ = pt;
 		law_ = law;
@@ -1703,7 +1791,7 @@ public:
 	}
 
 private:
-	int modem_, rtp_, family_;
+	int modem_, rtp_, rtcp_, family_;
 	u32 serial_;
 	struct mqueue *mq_;
 	std::thread thread_;
@@ -1714,6 +1802,8 @@ private:
 	bool active_ = false, send_ = false;
 	struct sockaddr_storage peer_ = {};
 	socklen_t peer_len_ = 0;
+	struct sockaddr_storage rtcp_peer_ = {};
+	socklen_t rtcp_len_ = 0;
 	u32 peer_gen_ = 0;              /* remote() calls */
 	s16 pt_ = 0, law_ = 1, te_ = -1, red_ = -1, red_level_ = 0;
 	s16 parts_ = 1;                 /* packets for each 20 ms of ours */
@@ -1732,6 +1822,20 @@ private:
 	u16 seq_;
 	u32 ts_, ssrc_;
 	bool marker_ = true;
+
+	/* RTCP (RFC 3550 6): the far end's source's statistics, what we
+	   sent (all of it, and since the last report), our CNAME, the
+	   time of the next report (ms on tmr_jiffies()'s clock, 0: none
+	   yet), whether a report has gone (a BYE at the end then) */
+	dmd::rtcp::Receiver rtcp_rx_;
+	dmd::rtcp::Sender rtcp_tx_;
+	bool sent_since_report_ = false;
+	std::string cname_;
+	u64 rtcp_next_ = 0;
+	bool rtcp_sent_ = false;
+	/* the far end's RTCP address, this tick's (rtcp_peer_) */
+	struct sockaddr_storage rtcp_peer_tick_ = {};
+	socklen_t rtcp_len_tick_ = 0;
 
 	/* RFC 2198: the frames we sent last (oldest first), to go again;
 	   the packets sent with them */
@@ -1775,6 +1879,10 @@ private:
 	std::vector<SseTx> sse_tx_;
 	u32 ans_ts_ = 0, ans_dur_ = 0;
 	s16 ans_ends_ = 0;
+	/* the last segment of a long ANSam: its timestamp, the copies of
+	   its last packet still to go */
+	u32 ans_seg_ts_ = 0;
+	s16 ans_seg_left_ = 0;
 	bool ans_on_ = false;
 
 	/* the socket has failed (what): told once, the thread to end */
@@ -1847,6 +1955,9 @@ private:
 	void drain(bool on, s16 pt, s16 law, s16 te, s16 sse, s16 red)
 	{
 		u8 b[2048];
+		/* (now in RTP timestamp units, for the jitter) */
+		const u32 arrival = static_cast<u32>(tmr_jiffies_usec() *
+						     (RATE / 1000) / 1000);
 
 		for (;;) {
 			struct sockaddr_storage from = {};
@@ -1889,6 +2000,11 @@ private:
 				end -= b[n - 1];
 			if (h >= end)
 				continue;
+			/* (RTCP on the RTP port, RFC 5761 4: not ours to
+			   take, as we did not offer a=rtcp-mux) */
+			if (b[1] >= dmd::rtcp::FIRST_TYPE &&
+			    b[1] <= dmd::rtcp::LAST_TYPE)
+				continue;
 			/* (a valid packet: its address is the far end's
 			   if none is yet) */
 			latch_.take(src);
@@ -1897,6 +2013,9 @@ private:
 			     u32{b[6]} << 8 | b[7];
 			ssrc = static_cast<u32>(b[8]) << 24 |
 			       u32{b[9]} << 16 | u32{b[10]} << 8 | b[11];
+			rtcp_rx_.packet(ssrc,
+					static_cast<u16>(b[2] << 8 | b[3]),
+					ts, arrival);
 			if (p == sse && sse >= 0 && rl_) {
 				rl_->sse_in(b + h, end - h);
 				continue;
@@ -1953,6 +2072,9 @@ private:
 	void send_packet(u8 *p, size_t n, const struct sockaddr_storage &peer,
 			 socklen_t len)
 	{
+		rtcp_tx_.packets++;
+		rtcp_tx_.octets += static_cast<u32>(n - 12);
+		sent_since_report_ = true;
 		if (crypt_ && !(n = crypt_->protect(p, n)))
 			return;
 		(void)sendto(rtp_, reinterpret_cast<const char *>(p), n,
@@ -1985,6 +2107,9 @@ private:
 		u8 p[12 + 4 * RED_MAX + 1 + (RED_MAX + 1) * SAMPLES +
 		     Srtp::TAG_MAX];
 		Past now;
+		/* (the marker on the first packet after a start, RFC 3551
+		   4.1; never on a clear channel's, RFC 4040 3) */
+		const bool mark = marker_ && law != 3;
 
 		now.ts = ts;
 		now.pt = pt;
@@ -1995,7 +2120,7 @@ private:
 		if (marker_ || red < 0 || level <= 0)
 			past_.clear();
 		if (red < 0 || level <= 0) {
-			header(p, pt, marker_, ts);
+			header(p, pt, mark, ts);
 			memcpy(p + 12, now.d, n);
 			send_packet(p, 12 + n, peer, len);
 			marker_ = false;
@@ -2006,7 +2131,7 @@ private:
 		for (const Past &x : past_)
 			r[nr++] = { static_cast<u8>(x.pt), x.ts, x.d, x.n };
 		dmd::red::Block pri = { static_cast<u8>(pt), ts, now.d, n };
-		header(p, red, marker_, ts);
+		header(p, red, mark, ts);
 		size_t m = dmd::red::encode(r, nr, pri, p + 12,
 					    sizeof(p) - 12 - Srtp::TAG_MAX);
 		if (m) {
@@ -2084,6 +2209,21 @@ private:
 		return false;
 	}
 
+	/* ANSam's event packet (RFC 4734 event 34, -12 dBm0) into p, in
+	   payload type te to peer: the marker if first, at timestamp ts,
+	   duration dur, the E bit if end */
+	void ansam_packet(u8 *p, s16 te, bool first, u32 ts, u32 dur,
+			  bool end, const struct sockaddr_storage &peer,
+			  socklen_t len)
+	{
+		header(p, te, first, ts);
+		p[12] = EV_ANSAM;
+		p[13] = static_cast<u8>((end ? 0x80 : 0) | 12);
+		p[14] = static_cast<u8>(dur >> 8);
+		p[15] = static_cast<u8>(dur);
+		send_packet(p, 12 + 4, peer, len);
+	}
+
 	/* this frame's part of the modem relay: our SSEs (each three
 	   times, a frame apart), the answerer's ANSam as events while it
 	   lasts and the copies of its last after it (in te, the far end's
@@ -2120,6 +2260,7 @@ private:
 			ans_ts_ = ts_;
 			ans_dur_ = 0;
 			ans_ends_ = 0;
+			ans_seg_left_ = 0;
 			if (te < 0)
 				say(3, "call %" PRIu32 ": no telephone-event: "
 				    "the far end has no answer tone of ours",
@@ -2132,27 +2273,126 @@ private:
 			bool first = ans_dur_ == 0;
 			if (tone) {
 				ans_dur_ += SAMPLES;
-				/* (a new event before its 16 bit
-				   duration runs out) */
-				if (ans_dur_ > 60000) {
-					ans_ts_ = ts_;
-					ans_dur_ = SAMPLES;
-					first = true;
+				/* (past the 16 bit duration: the segment
+				   ends at 0xFFFF, no E bit, and the next
+				   begins at its end, no marker; RFC 4733
+				   2.5.1.3) */
+				if (ans_dur_ > EV_MAX) {
+					ans_seg_ts_ = ans_ts_;
+					ans_seg_left_ = EV_ENDS;
+					ans_ts_ += EV_MAX;
+					ans_dur_ -= EV_MAX;
 				}
 			} else {
 				ans_ends_++;
 			}
-			header(p, te, first, ans_ts_);
-			p[12] = EV_ANSAM;
-			p[13] = static_cast<u8>((tone ? 0 : 0x80) | 12);
-			p[14] = static_cast<u8>(ans_dur_ >> 8);
-			p[15] = static_cast<u8>(ans_dur_);
-			send_packet(p, 12 + 4, peer, len);
+			/* (the segment's last packet, 3 times in all at
+			   the update interval: 2.5.1.4) */
+			if (ans_seg_left_ > 0) {
+				ans_seg_left_--;
+				ansam_packet(p, te, false, ans_seg_ts_, EV_MAX,
+					     false, peer, len);
+			}
+			ansam_packet(p, te, first, ans_ts_, ans_dur_, !tone,
+				     peer, len);
 		}
 		if (ans_on_ && !tone && (ans_ends_ >= EV_ENDS || te < 0 ||
 					 !send))
 			ans_on_ = false;
 		return tone || ans_on_ || rl_->relaying();
+	}
+
+	/* the far end's RTCP packets taken in (from its RTP's host only;
+	   SRTCP if the call has SRTP): the time of its SRs, for our
+	   reports' LSR and DLSR */
+	void drain_rtcp()
+	{
+		u8 b[1500];
+
+		if (rtcp_ < 0)
+			return;
+		for (;;) {
+			struct sockaddr_storage from = {};
+			socklen_t from_len = sizeof(from);
+			ssize_t n = recvfrom(rtcp_, reinterpret_cast<char *>(b),
+					     sizeof(b), MSG_DONTWAIT,
+					     reinterpret_cast<struct sockaddr *>(
+						     &from), &from_len);
+			if (n < 0 && errno == EINTR)
+				continue;
+			if (n < 0)
+				return;
+			if (!rtcp_len_tick_ ||
+			    !dmd::same_host(
+				    reinterpret_cast<const struct sockaddr *>(
+					    &from),
+				    reinterpret_cast<const struct sockaddr *>(
+					    &rtcp_peer_tick_),
+				    false))
+				continue;
+			if (crypt_) {
+				n = static_cast<ssize_t>(crypt_->open_rtcp(
+					b, static_cast<size_t>(n)));
+				if (n <= 0)
+					continue;
+			}
+			(void)dmd::rtcp::parse(b, static_cast<size_t>(n),
+					       &rtcp_rx_, tmr_jiffies_usec());
+		}
+	}
+
+	/* packet p (n octets, room for Srtp::TAG_MAX more) to the far
+	   end's RTCP, in SRTCP if the call has SRTP */
+	void send_rtcp(u8 *p, size_t n)
+	{
+		if (crypt_ && !(n = crypt_->protect_rtcp(p, n)))
+			return;
+		(void)sendto(rtcp_, reinterpret_cast<const char *>(p), n,
+			     MSG_DONTWAIT,
+			     reinterpret_cast<const struct sockaddr *>(
+				     &rtcp_peer_tick_),
+			     rtcp_len_tick_);
+	}
+
+	/* our report, when it is time (RFC 3550 6.2, 6.4): an SR if we
+	   sent RTP since the last one, else an RR; the next in about 5 s
+	   (the first at once) */
+	void rtcp_tick()
+	{
+		u8 p[dmd::rtcp::MAX_PACKET + Srtp::TAG_MAX];
+		u64 now = tmr_jiffies();
+
+		if (rtcp_ < 0 || !rtcp_len_tick_ || (rtcp_next_ &&
+						     now < rtcp_next_))
+			return;
+		rtcp_next_ = now + dmd::rtcp::interval_ms(rand_u32());
+		size_t n = dmd::rtcp::report(
+			p, dmd::rtcp::MAX_PACKET, ssrc_,
+			sent_since_report_ ? &rtcp_tx_ : nullptr,
+			dmd::rtcp::ntp_now(), ts_, &rtcp_rx_,
+			tmr_jiffies_usec(), cname_);
+		sent_since_report_ = false;
+		if (!n)
+			return;
+		send_rtcp(p, n);
+		rtcp_sent_ = true;
+	}
+
+	/* our BYE (RFC 3550 6.6), if we sent a report */
+	void rtcp_bye()
+	{
+		u8 p[dmd::rtcp::MAX_PACKET + Srtp::TAG_MAX];
+
+		if (rtcp_ < 0 || !rtcp_sent_ || !rtcp_len_tick_)
+			return;
+		size_t n = dmd::rtcp::bye(p, dmd::rtcp::MAX_PACKET, ssrc_,
+					  cname_);
+		if (n)
+			send_rtcp(p, n);
+		say(4, "call %" PRIu32 ": RTCP: %" PRIu32 " packets in, %"
+		    PRId32 " lost, jitter %" PRIu32 " ms", serial_,
+		    rtcp_rx_.received(), rtcp_rx_.lost(),
+		    rtcp_rx_.jitter() / (RATE / 1000));
 	}
 
 	/* every 20 ms: the packets taken in; if active, a frame to the
@@ -2207,6 +2447,8 @@ private:
 				level = red_level_;
 				parts = parts_;
 				crypt_ = srtp_;
+				rtcp_peer_tick_ = rtcp_peer_;
+				rtcp_len_tick_ = send_ ? rtcp_len_ : 0;
 				rl_ = relay_;
 				sse = sse_;
 				if (latch_gen_ != peer_gen_) {
@@ -2218,6 +2460,7 @@ private:
 				}
 			}
 			drain(on, pt, law, te, sse, red);
+			drain_rtcp();
 			if (rl_)
 				rl_->tick(tmr_jiffies());
 			if (!on) {
@@ -2265,7 +2508,9 @@ private:
 				send_rtp(out, pt, law, red, level, parts,
 					 peer, len);
 			ts_ += SAMPLES;
+			rtcp_tick();
 		}
+		rtcp_bye();
 	}
 };
 
@@ -2290,6 +2535,7 @@ struct Call {
 
 	std::unique_ptr<Media> media;   /* from dial or answer on */
 	int rtp = -1;
+	int rtcp = -1;                  /* on rtp_port + 1 (-1: none) */
 	s32 rtp_port = 0;
 	std::string ip;                 /* our address, in our SDP */
 	bool audio_up = false;          /* its audio agreed, once */
@@ -2794,6 +3040,8 @@ void end_call()
 	c->media.reset();
 	if (c->rtp >= 0)
 		dmd::fd_close(c->rtp);
+	if (c->rtcp >= 0)
+		dmd::fd_close(c->rtcp);
 	if (c->udptl >= 0)
 		dmd::fd_close(c->udptl);
 	if (c->t38_tcp >= 0)
@@ -2842,12 +3090,13 @@ bool attach(Call *c, int fd)
 		dmd::fd_close(fd);
 		return false;
 	}
-	c->rtp = open_udp(&c->rtp_port, &family);
+	c->rtp = open_rtp(&c->rtp_port, &family, &c->rtcp);
 	if (c->rtp < 0) {
 		dmd::fd_close(fd);
 		return false;
 	}
-	c->media.reset(new Media(fd, c->rtp, family, c->serial, mq_));
+	c->media.reset(new Media(fd, c->rtp, c->rtcp, family, c->serial,
+				 mq_));
 	return c->media->start();
 }
 
@@ -2887,7 +3136,35 @@ bool take_audio(Call *c, const Sdp &s, const SdpMedia &m)
 			    k.suite->name);
 	}
 	c->media->keys(srtp);
-	c->media->remote(a, len, pt, law, te, red, level,
+	/* its RTCP: as its a=rtcp has it (RFC 3605), else on the port
+	   after its RTP's (RFC 3550 11) */
+	struct sockaddr_storage ra;
+	socklen_t rlen = 0;
+	{
+		s32 rport = m.port + 1;
+		std::string raddr = m.addr;
+		if (const std::string *v = m.attr("rtcp")) {
+			std::vector<std::string> w;
+			for (size_t i = 0; i < v->size();) {
+				size_t e = v->find(' ', i);
+				if (e == std::string::npos)
+					e = v->size();
+				if (e > i)
+					w.push_back(v->substr(i, e - i));
+				i = e + 1;
+			}
+			s32 x;
+			if (!w.empty() && dcore::parse_long(w[0], x) && x > 0 &&
+			    x < 65536)
+				rport = x;
+			if (w.size() >= 4)
+				raddr = w[3];
+		}
+		if (rport > 65535 ||
+		    !sockaddr_of(raddr, rport, c->media->family(), &ra, &rlen))
+			rlen = 0;
+	}
+	c->media->remote(a, len, ra, rlen, pt, law, te, red, level,
 			 ptime_parts(m, pt),
 			 d != "sendonly" && d != "inactive" &&
 			 m.addr != "0.0.0.0");
@@ -3285,9 +3562,23 @@ void tell_caller(const struct sip_msg *msg)
 	ctl_line(line.c_str());
 }
 
-/* an INVITE: 480 unless listening, 486 if the line is busy (a call
-   being dialled too), 488 if its offer has no G.711 audio; else the
-   call is current and rings (180) */
+/* a Require header's option tags into arg (a std::string, comma
+   separated): we have no extension that a request can require */
+bool on_require(const struct sip_hdr *hdr, const struct sip_msg *,
+		void *arg)
+{
+	auto *tags = static_cast<std::string *>(arg);
+
+	if (!tags->empty())
+		*tags += ", ";
+	*tags += str(hdr->val);
+	return false;
+}
+
+/* an INVITE: 420 if it requires an extension (RFC 3261 8.2.2.3), 415
+   if its body is not SDP (8.2.3), 480 unless listening, 486 if the line
+   is busy (a call being dialled too), 488 if its offer has no G.711
+   audio; else the call is current and rings (180) */
 void on_invite(const struct sip_msg *msg, void *)
 {
 	std::string from = str(msg->from.auri);
@@ -3302,6 +3593,26 @@ void on_invite(const struct sip_msg *msg, void *)
 		    "or in SIP_ACCEPT_FROM, 403", from.c_str(),
 		    ip_of(&msg->src).c_str());
 		sip_treply(nullptr, sip_, msg, 403, "Forbidden");
+		return;
+	}
+	std::string tags;
+	(void)sip_msg_hdr_apply(msg, true, SIP_HDR_REQUIRE, on_require,
+				&tags);
+	if (!tags.empty()) {
+		say(3, "call from %s: requires %s, 420", from.c_str(),
+		    tags.c_str());
+		sip_treplyf(nullptr, nullptr, sip_, msg, false, 420,
+			    "Bad Extension", "Unsupported: %s\r\n"
+			    "Content-Length: 0\r\n\r\n", tags.c_str());
+		return;
+	}
+	if (sdp && !msg_ctype_cmp(&msg->ctyp, "application", "sdp")) {
+		say(3, "call from %s: its body is not SDP, 415",
+		    from.c_str());
+		sip_treplyf(nullptr, nullptr, sip_, msg, false, 415,
+			    "Unsupported Media Type",
+			    "Accept: application/sdp\r\n"
+			    "Content-Length: 0\r\n\r\n");
 		return;
 	}
 	if (sdp && sdp_of(msg, &s))

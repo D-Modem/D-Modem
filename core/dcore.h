@@ -969,6 +969,11 @@ private:
 	/* rings */
 	u16 ring_count_ = 0;
 	u32 ring_first_ = 0, ring_last_ = 0;
+	/* the start of the call's first ring burst (S1 0 then) */
+	u32 call_ring_ms_ = 0;
+	/* the country's least time from the first ring to the auto
+	   answer, ms (0: none) */
+	u32 answer_min_ms() const;
 	u16 cid_requested_ = 0;
 	void *cid_ = nullptr;
 	/* idle_audio()'s receiver */

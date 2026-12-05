@@ -329,11 +329,13 @@ void dp_runtime_delete(void *runtime)
  *      (0x04) or MDMF (0x80, ETSI's Call Set-up) message, its checksum
  *      checked.  The parameters of both are the same: 0x01 date and
  *      time, 0x02 number, 0x04 its absence, 0x07 name, 0x08 its absence.
- *    - DTMF (ETSI TS 101 109's, Denmark, the Netherlands, Sweden,
- *      Finland, Brazil, India...): A then the number, or B (some send D)
+ *    - DTMF (ETSI EN 300 659-1 Annex B: Denmark, the Netherlands, Sweden,
+ *      Finland, Brazil, India...): segments, each a start code and its
+ *      digits, ended with C or # or by a pause; A or D then the number
+ *      (a D after a number is a redirecting number, not reported), B
  *      then a two digit reason the number is absent (00 not available,
- *      10 private), ended with C or # or by a pause; made an MDMF message
- *      as the FSK ones are.
+ *      01 private; some networks send 10 for private, and D with the two
+ *      digits); made an MDMF message as the FSK ones are.
  *
  *    cid_val 1 reports the formatted fields, other values the message in
  *    hex; in voice mode (packet) inside <DLE>X and <DLE>. (V.253 7.1.2,
@@ -365,12 +367,16 @@ struct CallerId {
 	u16 format;
 	s16 packet;
 	CidFsk bell, v23;
-	/* DTMF: the detector, what came so far ('A' or 'B' first, 0 before
-	   either), the samples since the last digit went */
+	/* DTMF: the detector, the segment so far (its start code first, 0
+	   before one), the samples since the last digit went; the number
+	   and the reason of the segments before it (0 for none) */
 	DtmfDetect dtmf;
 	char dtmf_got[40];
 	s16 dtmf_n;
 	s32 dtmf_quiet, dtmf_pause;
+	char dtmf_number[40];
+	s16 dtmf_number_n;
+	char dtmf_reason;
 	/* the message reported */
 	u8 msg[CID_MAX_MSG];
 	s16 len;
@@ -380,6 +386,7 @@ struct CallerId {
 	void report();
 	void report_fields();
 	s16 dtmf_digit(char d);
+	void dtmf_segment();
 	s16 dtmf_done();
 	s16 process(void *in, s32 count);
 };
@@ -561,12 +568,14 @@ s16 CidFsk::sample(float x)
 	return byte(static_cast<u8>(shift));
 }
 
-/* a DTMF digit of the caller ID: A or B (or D) starts it, C or # ends
-   it; 1 once it is reported, else 0 */
+/* a DTMF digit of the caller ID: A, B or D starts a segment (the one
+   before it kept, dtmf_segment()), C or # ends the information; 1 once
+   it is reported, else 0 */
 s16 CallerId::dtmf_digit(char d)
 {
 	if (d == 'A' || d == 'B' || d == 'D') {
-		dtmf_got[0] = d == 'A' ? 'A' : 'B';
+		dtmf_segment();
+		dtmf_got[0] = d;
 		dtmf_n = 1;
 		return 0;
 	}
@@ -580,33 +589,59 @@ s16 CallerId::dtmf_digit(char d)
 	return 0;
 }
 
-/* the DTMF digits so far as an MDMF message, reported: the number, or
-   for B the reason it is absent (10: 'P' private, else 'O'); 1 if there
-   was one, else 0 */
-s16 CallerId::dtmf_done()
+/* the segment so far kept (Annex B of EN 300 659-1), then none: A, or
+   D with more than two digits, the number unless there is one (a
+   second number is a redirecting one); B, or D with two digits or
+   fewer, the reason the number is absent ('P' private for 01 or 10,
+   else 'O' not available) */
+void CallerId::dtmf_segment()
 {
 	s16 n = dtmf_n - 1;
 	const char *what = dtmf_got + 1;
-	u8 sum = 0;
+	char code = dtmf_got[0];
 
-	DSP_DBG("cid: DTMF %.*s\n", dtmf_n, dtmf_got);
 	dtmf_n = 0;
 	if (n <= 0)
+		return;
+	if (code == 'A' || (code == 'D' && n > 2)) {
+		if (!dtmf_number_n) {
+			std::memcpy(dtmf_number, what, n);
+			dtmf_number_n = n;
+		}
+		return;
+	}
+	if (!dtmf_reason)
+		dtmf_reason = n >= 2 && ((what[0] == '0' && what[1] == '1') ||
+					 (what[0] == '1' && what[1] == '0')) ?
+				      'P' : 'O';
+}
+
+/* the DTMF segments so far as an MDMF message, reported: the number,
+   else the reason it is absent; 1 if there was either, else 0 */
+s16 CallerId::dtmf_done()
+{
+	u8 sum = 0;
+
+	dtmf_segment();
+	DSP_DBG("cid: DTMF number %.*s, reason %c\n", dtmf_number_n,
+		dtmf_number, dtmf_reason ? dtmf_reason : '-');
+	if (!dtmf_number_n && !dtmf_reason)
 		return 0;
 	len = 0;
 	msg[len++] = 0x80;
 	msg[len++] = 0;
-	if (dtmf_got[0] == 'A') {
+	if (dtmf_number_n) {
 		msg[len++] = 0x02;
-		msg[len++] = static_cast<u8>(n);
-		std::memcpy(msg + len, what, n);
-		len += n;
+		msg[len++] = static_cast<u8>(dtmf_number_n);
+		std::memcpy(msg + len, dtmf_number, dtmf_number_n);
+		len += dtmf_number_n;
 	} else {
 		msg[len++] = 0x04;
 		msg[len++] = 1;
-		msg[len++] = n >= 2 && what[0] == '1' && what[1] == '0' ?
-			'P' : 'O';
+		msg[len++] = static_cast<u8>(dtmf_reason);
 	}
+	dtmf_number_n = 0;
+	dtmf_reason = 0;
 	msg[1] = static_cast<u8>(len - 2);
 	for (s16 i = 0; i < len; i++)
 		sum += msg[i];

@@ -223,6 +223,9 @@ class ClearEnd:
                     d = self.unprotect.unprotect(d)
                     if d is None:
                         fail("an SRTP packet failed its tag")
+                # (RFC 4040 3: a clear channel's marker bit is 0)
+                if len(d) > 12 and d[1] & 0x80:
+                    fail("a CLEARMODE packet with the marker bit set")
                 if len(d) > 12 and d[1] & 0x7F == self.pt:
                     self.longest = max(self.longest, len(d) - 12)
                     for o in d[12:]:
@@ -280,9 +283,37 @@ def free_pair():
 
 sip, SIP_PORT = free_pair()
 DM_PORT = SIP_PORT + 1
-rtp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-rtp.bind(("127.0.0.1", 0))
-RTP_PORT = rtp.getsockname()[1]
+rtp, RTP_PORT = free_pair()
+rtcp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+rtcp.bind(("127.0.0.1", RTP_PORT + 1))
+
+# RFC 3550: dmodemd's RTP on an even port, and its RTCP report from the
+# port after it, an SR or RR then SDES (SRTCP with --srtp, in its master
+# key theirs: RFC 3711 3.4)
+def check_rtcp(dm_rtp, theirs):
+    dm_rtp = dm_rtp[1]
+    if dm_rtp % 2:
+        fail("dmodemd's RTP on an odd port, %d" % dm_rtp)
+    end = time.time() + 10
+    while time.time() < end:
+        rtcp.settimeout(max(end - time.time(), 0.01))
+        try:
+            d, a = rtcp.recvfrom(2048)
+        except socket.timeout:
+            break
+        if a[1] != dm_rtp + 1:
+            continue
+        if theirs:
+            d = srtp.Srtp(theirs).unprotect_rtcp(d)
+            if d is None:
+                fail("an SRTCP packet failed its tag")
+        if len(d) < 8 or d[0] >> 6 != 2 or d[1] not in (200, 201):
+            fail("an RTCP packet that is not an SR or RR: %r" % d[:16])
+        words = (d[2] << 8 | d[3]) + 1
+        if 4 * words + 8 > len(d) or d[4 * words + 1] != 202:
+            fail("no SDES after the report: %r" % d)
+        return
+    fail("no RTCP from dmodemd's port %d" % (dm_rtp + 1))
 
 # a SIP message from dmodemd (None after t s): its first line, its
 # headers (lower case names, first of each), its body, where it came from
@@ -318,8 +349,11 @@ def reply(req, code, text, a, body="", tag="far1"):
         m += "Content-Type: application/sdp\r\n"
     m += "Content-Length: %d\r\n\r\n%s" % (len(body), body)
     sip_send(m, a)
-# (in SRTP, with our key under crypto tag)
-def sdp(fmts, rtpmaps, tag=1, fmtps=(), maxmptime=None, ptime=20):
+# (in SRTP, with our key under crypto tag; with bad, first two a=crypto
+# lines that dmodemd must not take, RFC 4568 6.1 and 6.3: tag 1 has an
+# MKI, tag 2 a session parameter that it cannot obey)
+def sdp(fmts, rtpmaps, tag=1, fmtps=(), maxmptime=None, ptime=20, bad=False):
+    key = base64.b64encode(OUR_KEY).decode()
     return ("v=0\r\no=far 1 1 IN IP4 127.0.0.1\r\ns=far\r\nc=IN IP4 127.0.0.1\r\n"
             "t=0 0\r\nm=audio %d RTP/%s %s\r\n" % (
                 RTP_PORT, "SAVP" if SRTP else "AVP", fmts) +
@@ -327,8 +361,10 @@ def sdp(fmts, rtpmaps, tag=1, fmtps=(), maxmptime=None, ptime=20):
             "".join("a=fmtp:%s\r\n" % f for f in fmtps) +
             "a=ptime:%d\r\n" % ptime +
             ("a=maxmptime:%s\r\n" % maxmptime if maxmptime else "") +
-            ("a=crypto:%d %s inline:%s\r\n" % (
-                tag, SUITE, base64.b64encode(OUR_KEY).decode()) if SRTP else ""))
+            ("a=crypto:1 %s inline:%s|2^20|1:4\r\n"
+             "a=crypto:2 %s inline:%s UNENCRYPTED_SRTP\r\n" % (
+                 SUITE, key, SUITE, key) if SRTP and bad else "") +
+            ("a=crypto:%d %s inline:%s\r\n" % (tag, SUITE, key) if SRTP else ""))
 # the audio line of an SDP body: its address, port and formats, the
 # rtpmaps
 def audio_of(body):
@@ -550,6 +586,7 @@ def outgoing():
                        RED_PT if RED else None)
         data_both_ways(dte, far)
         check_ptime(far)
+        check_rtcp(dm_rtp, theirs)
         red = ""
         if RED:
             contact = re.search(r"<([^>]+)>", hdrs["contact"]).group(1)
@@ -557,7 +594,7 @@ def outgoing():
                 contact, hdrs["to"] + ";tag=far1", hdrs["from"],
                 hdrs["call-id"], 1, far)
         far.stop = True
-        print("out: CONNECT 64000 in CLEARMODE%s, data both ways%s" % (
+        print("out: CONNECT 64000 in CLEARMODE%s, data both ways, RTCP%s" % (
             " over SRTP" if SRTP else
             " over a lossy trunk with redundancy" if RED else
             " in packets of 10 ms" if PTIME10 else "", red),
@@ -566,6 +603,41 @@ def outgoing():
         p.kill()
         p.wait()
         os.close(fd)
+
+# RFC 3261 8.2.2.3 and 8.2.3: an INVITE that requires an extension gets
+# 420 with Unsupported, one with a body that is not SDP 415 with Accept
+def refusals():
+    dm = ("127.0.0.1", DM_PORT)
+    for extra, body, code, want in (
+            ("Require: foo, bar\r\nContent-Type: application/sdp\r\n",
+             "", 420, "unsupported"),
+            ("Content-Type: text/plain\r\n", "hello", 415, "accept")):
+        call_id = "refuse%d@127.0.0.1" % random.randrange(10**9)
+        via = "Via: SIP/2.0/UDP 127.0.0.1:%d;branch=z9hG4bK%d;rport" % (
+            SIP_PORT, random.randrange(10**9))
+        sip_send("INVITE sip:dm@127.0.0.1:%d SIP/2.0\r\n%s\r\n"
+                 "Max-Forwards: 70\r\nFrom: <sip:far@127.0.0.1:%d>;tag=r1\r\n"
+                 "To: <sip:dm@127.0.0.1:%d>\r\nCall-ID: %s\r\n"
+                 "CSeq: 1 INVITE\r\nContact: <sip:far@127.0.0.1:%d>\r\n%s"
+                 "Content-Length: %d\r\n\r\n%s" % (
+                     DM_PORT, via, SIP_PORT, DM_PORT, call_id, SIP_PORT,
+                     extra, len(body), body), dm)
+        end = time.time() + 5
+        while time.time() < end:
+            r = sip_recv(1)
+            if r and r[1].get("call-id") == call_id and \
+                    not r[0].startswith("SIP/2.0 1"):
+                break
+        else:
+            fail("no answer to an INVITE that must get %d" % code)
+        if not r[0].startswith("SIP/2.0 %d" % code) or want not in r[1]:
+            fail("not %d with %s: %r" % (code, want, r[0]))
+        if code == 420 and r[1]["unsupported"].replace(" ", "") != "foo,bar":
+            fail("Unsupported: %r" % r[1]["unsupported"])
+        sip_send("ACK sip:dm@127.0.0.1:%d SIP/2.0\r\n%s\r\nMax-Forwards: 70\r\n"
+                 "From: <sip:far@127.0.0.1:%d>;tag=r1\r\nTo: %s\r\n"
+                 "Call-ID: %s\r\nCSeq: 1 ACK\r\nContent-Length: 0\r\n\r\n" % (
+                     DM_PORT, via, SIP_PORT, r[1]["to"], call_id), dm)
 
 # in: dmodemd -L answers our CLEARMODE call
 def incoming():
@@ -577,6 +649,8 @@ def incoming():
         if not req or not req[0].startswith("REGISTER"):
             fail("no REGISTER: %r" % (req,))
         reply(req, 200, "OK", req[3])
+        if not (SRTP or RED or PTIME10):
+            refusals()
         dte.send(b"ATE0\\N0S0=1+B2=7\r")
         if not dte.expect(rb"OK", 3):
             fail("no OK: %r" % dte.buf)
@@ -589,7 +663,7 @@ def incoming():
                        fmtps=["%d 97/97/97/97" % RED_PT])
         else:
             body = sdp("97 8 0", ["97 CLEARMODE/8000", "8 PCMA/8000", "0 PCMU/8000"],
-                       maxmptime="10 10 10" if PTIME10 else None)
+                       maxmptime="10 10 10" if PTIME10 else None, tag=3, bad=True)
         via = "Via: SIP/2.0/UDP 127.0.0.1:%d;branch=z9hG4bK%d;rport" % (
             SIP_PORT, random.randrange(10**9))
         frm = "<sip:far@127.0.0.1:%d>;tag=far2" % SIP_PORT
@@ -615,7 +689,7 @@ def incoming():
             fail("telephone-event on a clear channel: %r" % ok[2])
         if RED:
             check_red(ok[2], False)
-        theirs = their_key(ok[2], 1)
+        theirs = their_key(ok[2], 1 if RED else 3)
         to_tagged = ok[1]["to"]
         sip_send("ACK sip:dm@127.0.0.1:%d SIP/2.0\r\n%s\r\nMax-Forwards: 70\r\n"
                  "From: %s\r\nTo: %s\r\nCall-ID: %s\r\nCSeq: 1 ACK\r\n"
@@ -626,12 +700,13 @@ def incoming():
                        RED_PT if RED else None)
         data_both_ways(dte, far)
         check_ptime(far)
+        check_rtcp(dm_rtp, theirs)
         red = ""
         if RED:
             red = "; " + bye_and_check(
                 "sip:dm@127.0.0.1:%d" % DM_PORT, frm, to_tagged, call_id, 2, far)
         far.stop = True
-        print("in: answered in CLEARMODE%s, CONNECT 64000, data both ways%s" % (
+        print("in: answered in CLEARMODE%s, CONNECT 64000, data both ways, RTCP%s" % (
             " over SRTP" if SRTP else
             " over a lossy trunk with redundancy" if RED else
             " in packets of 10 ms" if PTIME10 else "", red),

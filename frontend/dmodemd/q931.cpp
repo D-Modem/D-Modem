@@ -28,6 +28,7 @@ const u8 PD = 0x08;
 enum : u8 {
 	IE_BEARER = 0x04, IE_CAUSE = 0x08, IE_CALL_STATE = 0x14,
 	IE_CHANNEL = 0x18, IE_CALLING = 0x6C, IE_CALLED = 0x70,
+	IE_RESTART = 0x79,
 	IE_SENDING_COMPLETE = 0xA1,
 };
 
@@ -145,6 +146,10 @@ bool Q931::parse(const u8 *msg, s16 n, s16 off, Info &info)
 		case IE_CALLED:
 			number_of(p, len, info.called_number, nullptr);
 			break;
+		case IE_RESTART:
+			if (len >= 1)
+				info.restart = p[0] & 0x07;
+			break;
 		default:
 			break;
 		}
@@ -237,21 +242,32 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 	const bool flag = crlen && (msg[2] & 0x80);
 
 	if (cr == 0) {
-		/* the global call reference: a RESTART ends any call */
+		/* the global call reference: a RESTART ends our call
+		   (unless it names only channels that are not the
+		   call's) */
 		if (t == RESTART) {
-			if (state_ != U0) {
+			Info ri;
+			parse(msg, n, off, ri);
+			const bool ours = ri.restart != 0 || channel_ == 0 ||
+				ri.channel == channel_;
+			if (state_ != U0 && ours) {
 				ended(TEMPORARY_FAILURE);
 				null();
 			}
+			/* its acknowledgement on the global call reference
+			   too, the flag of the side that answers */
 			u8 out[64];
+			const s16 h = static_cast<s16>(2 + crlen + 1);
 			s16 k = static_cast<s16>(n - off);
-			if (k > static_cast<s16>(sizeof(out)) - 3)
-				k = static_cast<s16>(sizeof(out)) - 3;
+			if (k > static_cast<s16>(sizeof(out)) - h)
+				k = static_cast<s16>(sizeof(out)) - h;
 			out[0] = PD;
-			out[1] = 0;
-			out[2] = RESTART_ACK;
-			memcpy(out + 3, msg + off, static_cast<size_t>(k));
-			user_.q931_send(out, static_cast<s16>(k + 3));
+			out[1] = static_cast<u8>(crlen);
+			if (crlen)
+				out[2] = static_cast<u8>(flag ? 0 : 0x80);
+			out[2 + crlen] = RESTART_ACK;
+			memcpy(out + h, msg + off, static_cast<size_t>(k));
+			user_.q931_send(out, static_cast<s16>(k + h));
 		}
 		return;
 	}
@@ -260,6 +276,9 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 	if (!parse(msg, n, off, info))
 		return;
 	if (t == SETUP && !flag) {
+		/* (the same call's SETUP again: answered already) */
+		if (state_ != U0 && !ours_ && cr == cr_)
+			return;
 		setup(cr, info);
 		return;
 	}
@@ -269,12 +288,22 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 	}
 
 	const s16 cause = info.cause >= 0 ? info.cause : s16(NORMAL_CLEARING);
+	if (!known(t)) {
+		status(MESSAGE_TYPE_UNKNOWN);
+		return;
+	}
+	/* a message that our state does not expect: STATUS (101), but
+	   not while we clear the call */
+	bool expected = true;
+	const State before = state_;
 	switch (t) {
 	case SETUP_ACK:
 		if (state_ == U1) {
 			state_ = U2;
 			timer(Timer::None, 0, now);
 			channel(info);
+		} else {
+			expected = false;
 		}
 		break;
 	case CALL_PROCEEDING:
@@ -282,6 +311,8 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			state_ = U3;
 			timer(Timer::None, 0, now);
 			channel(info);
+		} else {
+			expected = false;
 		}
 		break;
 	case ALERTING:
@@ -289,6 +320,8 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			state_ = U4;
 			timer(Timer::None, 0, now);
 			channel(info);
+		} else {
+			expected = false;
 		}
 		break;
 	case PROGRESS:
@@ -302,6 +335,8 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			send(CONNECT_ACK);
 			state_ = U10;
 			user_.q931_connected();
+		} else {
+			expected = false;
 		}
 		break;
 	case CONNECT_ACK:
@@ -309,6 +344,8 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			timer(Timer::None, 0, now);
 			state_ = U10;
 			user_.q931_connected();
+		} else {
+			expected = false;
 		}
 		break;
 	case DISCONNECT:
@@ -326,15 +363,9 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 		ended(cause);
 		null();
 		break;
-	case STATUS_ENQUIRY: {
-		u8 ies[8];
-		s16 k = cause_ie(ies, STATUS_ENQUIRY_RESPONSE);
-		ies[k++] = IE_CALL_STATE;
-		ies[k++] = 1;
-		ies[k++] = state_;
-		send(STATUS, ies, k);
+	case STATUS_ENQUIRY:
+		status(STATUS_ENQUIRY_RESPONSE);
 		break;
-	}
 	case STATUS:
 		/* the network has no call: neither have we */
 		if (info.call_state == 0) {
@@ -342,8 +373,70 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			null();
 		}
 		break;
-	default:
+	case SETUP:
+	case RESTART:
+	case RESTART_ACK:
+		/* (not on a call's own reference) */
+		expected = false;
 		break;
+	default:
+		/* INFORMATION, NOTIFY, FACILITY, USER INFORMATION:
+		   nothing for us in them */
+		break;
+	}
+	if (!expected && before != U11 && before != U19)
+		status(WRONG_STATE);
+}
+
+/* see q931.h */
+bool Q931::link_down(u64 now)
+{
+	if (state_ == U0)
+		return false;
+	if (state_ != U10) {
+		/* (5.8.9 a: cleared internally) */
+		ended(TEMPORARY_FAILURE);
+		null();
+		return false;
+	}
+	if (timer_ != Timer::T309)
+		timer(Timer::T309, T309, now);
+	return true;
+}
+
+/* see q931.h */
+void Q931::link_up(u64 now)
+{
+	if (timer_ != Timer::T309)
+		return;
+	timer(Timer::None, 0, now);
+	status(NORMAL_UNSPECIFIED);
+}
+
+/* see q931.h */
+void Q931::status(u8 c)
+{
+	u8 ies[8];
+	s16 k = cause_ie(ies, c);
+	ies[k++] = IE_CALL_STATE;
+	ies[k++] = 1;
+	ies[k++] = state_;
+	send(STATUS, ies, k);
+}
+
+/* see q931.h */
+bool Q931::known(u8 t)
+{
+	switch (t) {
+	case ALERTING: case CALL_PROCEEDING: case PROGRESS: case SETUP:
+	case CONNECT: case SETUP_ACK: case CONNECT_ACK:
+	case USER_INFORMATION: case DISCONNECT: case RESTART:
+	case RESTART_ACK: case RELEASE: case RELEASE_COMPLETE:
+	case FACILITY: case NOTIFY: case STATUS_ENQUIRY: case INFORMATION:
+	case STATUS:
+		return true;
+	default:
+		return false;
 	}
 }
 
@@ -377,6 +470,11 @@ void Q931::poll(u64 now)
 		} else {
 			null();
 		}
+		break;
+	case Timer::T309:
+		/* layer 2 did not come back: the call is lost */
+		ended(DESTINATION_OUT_OF_ORDER);
+		null();
 		break;
 	case Timer::T313: {
 		ended(TIMER_EXPIRY);

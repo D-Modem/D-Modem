@@ -143,6 +143,19 @@ static const u32 RING_GAP_MS = 1500, RING_CHECK_MS = 2510;
 static const u32 CADENCE_GAP_MS = 100;
 static const u32 RING_MIN_MS = 150;
 static const u16 RING_PULSES = 4;
+
+/* the least time from the start of the ring signal to the auto answer
+   (off hook), ms, for the countries whose rules have one above the time
+   of the first RING (RING_CHECK_MS): ETS 300 001 table 6.3.1 (t1),
+   PTC 200 (New Zealand: 3 s to 30 s) */
+static const struct {
+	const char *name;
+	u32 ms;
+} ANSWER_MIN[] = {
+	{ "BELGIUM", 4000 }, { "CYPRUS", 6000 }, { "FRANCE", 5000 },
+	{ "ITALY", 6000 }, { "LUXEMBOURG", 5000 }, { "NEW_ZEALAND", 3000 },
+	{ nullptr, 0 },
+};
 static const u32 RING_GONE_MS = 8010, RING_AGAIN_MS = 6000;
 
 /* why a call ended (ATI11), by Modem::Cause */
@@ -490,6 +503,17 @@ void Modem::sregs_init()
 		sregs_[d.reg] = d.val;
 	if (wideband())
 		sregs_[SREG_DP] = DP_VWB;
+}
+
+/* see dcore.h: ANSWER_MIN's time for the country's record */
+u32 Modem::answer_min_ms() const
+{
+	if (!homolog_ || !homolog_->name)
+		return 0;
+	for (size_t i = 0; ANSWER_MIN[i].name; i++)
+		if (std::string_view(ANSWER_MIN[i].name) == homolog_->name)
+			return ANSWER_MIN[i].ms;
+	return 0;
 }
 
 /* the country: the first of the table whose T.35 code is id, or whose
@@ -4527,9 +4551,13 @@ void Modem::events(u16 ev)
 			ring_count_ = 0;
 			sregs_[SREG_RING_COUNTER]++;
 			report(Result::Ring);
+			/* (not before the country's least time from the
+			   first ring: a later RING answers) */
 			if (sregs_[SREG_RINGS_TO_AUTO_ANSWER] && !started_ &&
 			    sregs_[SREG_RING_COUNTER] >=
-			    sregs_[SREG_RINGS_TO_AUTO_ANSWER]) {
+			    sregs_[SREG_RINGS_TO_AUTO_ANSWER] &&
+			    static_cast<u32>(host_.now_ms()) - call_ring_ms_ >=
+				    answer_min_ms()) {
 				sregs_[SREG_RING_COUNTER] = 0;
 				answer();
 			} else {
@@ -4588,6 +4616,8 @@ void Modem::ring()
 			return;
 		}
 		ring_first_ = now;
+		if (!sregs_[SREG_RING_COUNTER])
+			call_ring_ms_ = now;
 		schedule_event(EV_RING_CHECK, RING_CHECK_MS);
 		if (!sregs_[SREG_RING_COUNTER] && cid_requested_)
 			cid_start(CID_MS);

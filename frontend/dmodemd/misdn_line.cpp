@@ -411,6 +411,8 @@ bool MisdnLine::d_receive()
 				send(d_, DL_DATA_REQ, msg.data(),
 				     static_cast<s32>(msg.size()));
 			queue_.clear();
+			/* (back in an active call: our state told) */
+			q931_.link_up(now_ms());
 			break;
 		case DL_RELEASE_IND:
 		case DL_RELEASE_CNF:
@@ -421,6 +423,12 @@ bool MisdnLine::d_receive()
 			if (l2_asked_)
 				queue_.clear();
 			l2_asked_ = false;
+			/* a call not active is lost; an active one waits
+			   T309 for layer 2 (EN 300 403-1, 5.8.9) */
+			if (q931_.link_down(now_ms())) {
+				l2_asked_ = true;
+				send(d_, DL_ESTABLISH_REQ, nullptr, 0);
+			}
 			break;
 		case DL_DATA_IND:
 		case DL_UNITDATA_IND:

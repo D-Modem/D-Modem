@@ -1029,8 +1029,8 @@ static std::vector<s16> dtmf(const char *s)
 
 /* caller ID before the first ring, on the samples of an idle line
    (idle_audio()), as +VCID=1 reports it: V.23 FSK (ETSI, the UK), Bell
-   202 FSK, DTMF (a number, a withheld one, one ended by a pause); none
-   with +VCID=0 */
+   202 FSK, DTMF (a number, a withheld one, one ended by a pause, the
+   segments of EN 300 659-1 Annex B); none with +VCID=0 */
 TEST(Core, CallerIdBeforeRing)
 {
 	using namespace cidline;
@@ -1055,6 +1055,12 @@ TEST(Core, CallerIdBeforeRing)
 	EXPECT_EQ(idle(dtmf("A4512345678C")), "\r\nNMBR = 4512345678\r\n");
 	EXPECT_EQ(idle(dtmf("B10C")), "\r\nNMBR = P\r\n");
 	EXPECT_EQ(idle(dtmf("D00#")), "\r\nNMBR = O\r\n");
+	/* EN 300 659-1 Annex B: D starts a number too, 01 is a private
+	   number, and a second number (D, a redirecting one) or a B
+	   segment after the number leaves the first number */
+	EXPECT_EQ(idle(dtmf("D0123456789C")), "\r\nNMBR = 0123456789\r\n");
+	EXPECT_EQ(idle(dtmf("B01C")), "\r\nNMBR = P\r\n");
+	EXPECT_EQ(idle(dtmf("A123D456B00C")), "\r\nNMBR = 123\r\n");
 	std::vector<s16> paused = dtmf("A123");
 	paused.insert(paused.end(), 4800, 0);
 	EXPECT_EQ(idle(paused), "\r\nNMBR = 123\r\n");
