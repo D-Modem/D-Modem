@@ -232,6 +232,17 @@ std::vector<Call> calls()
 	      "DSP_V92_PREFILTER=0", "DSP_V92_FPE=3000:6",
 	      "EXPECT_B=(?s)fast parameter exchange 1 done.*V.92 "
 	      "renegotiated 56000/30666" });
+	/* a fast parameter exchange that does not end (DSP_V92_LOSE_E2U:
+	   the analogue modem's E2u not seen): a retrain after 3 s, and the
+	   data goes on (while it waited the 25 s of a renegotiation, the
+	   link layer released the call after 5 polls with no answer) */
+	add("smartlink", "smartlink_v92_fpe_lose_e2u", "smartlink", "open8",
+	    "ATX3;AT+MS=92",
+	    { "NET=9600:8000:ulaw", "STREAM=25", "SMARTLINK_V92FULL=1",
+	      "DSP_V92_PREFILTER=0", "DSP_V92_FPE=3000:6",
+	      "DSP_V92_LOSE_E2U=1",
+	      "EXPECT_B=(?s)fast parameter exchange timeout.*retrain 1 "
+	      "\\(V.92 PCM upstream failed\\).*connect" });
 	/* modem-on-hold asked for by us (AT+PMHR, 9.10.2.1/V.92) in the
 	   middle of PCM upstream data: the original library answers our
 	   tone B with a retrain, which we follow, and the data goes on */

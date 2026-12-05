@@ -424,6 +424,9 @@ s16 V92Cpd::parse(const unsigned char *b, s16 nb)
 #define TRN_NT          1536    /* symbols of the least squares fit */
 #define TONE_MIN_E      6e4f    /* a block of 6 samples: -34 dBm0 */
 
+/* test (DSP_V92_LOSE_E2U): the E2u was lost one time already */
+static bool e2u_lost;
+
 static signed char trn_ref[TRN_NT];
 
 /* TRN1u: scrambled ones from a cleared scrambler, 0 positive */
@@ -1879,7 +1882,7 @@ void V92Up::decided(s16 eta)
 				frame_bits(bits[j]);
 				z += !bits[j];
 			}
-			if (z == nb && got_ack) {
+			if (z == nb && got_ack && !lose_e2u) {
 				fpe_rx = 4;
 				fpe_fb = 0;
 				derrs = 0;
@@ -3279,6 +3282,19 @@ s16 V92Up::tx_step()
 				pf_margin();
 			return V92_RENEG;
 		}
+		/* a fast parameter exchange takes half a second (a second
+		   more when it is ours): one that does not end in 3 s (the
+		   analogue modem's E2u not found) goes to a retrain.
+		   (Held for the 25 s of a renegotiation, the link layer
+		   got no answer to 5 polls and released the call) */
+		if (fpe && n - rn_at > 8000L * 3) {
+			DSP_DBG("v92: fast parameter exchange timeout (rx "
+				"%d, its part %d)\n", rx, fpe_rx);
+			if (lose_e2u)
+				e2u_lost = true;
+			lose_e2u = 0;
+			return V92_FAIL;
+		}
 		if (n - rn_at > 8000L * 25) {
 			DSP_DBG("v92: renegotiation timeout (rx %d)\n", rx);
 			return V92_FAIL;
@@ -3314,6 +3330,10 @@ void V92Up::init(s16 alaw_, const V92Info1a *ia_, const s32 *fclock,
 	ta_g.init(2400, 64, 8000);
 	pf_ok = env_on("DSP_V92_PREFILTER");
 	slip_ok = env_on("DSP_V92_SLIP");
+	/* test: DSP_V92_LOSE_E2U=1, the E2u of the first fast parameter
+	   exchange of the process is not seen (not again after the
+	   retrain that follows) */
+	lose_e2u = env("DSP_V92_LOSE_E2U") != nullptr && !e2u_lost;
 	DSP_DBG("v92: PCM upstream: filter sections %d, coefficients %d "
 		"(%d each), MD %d, UINFO %d\n", ia.sections, ia.ltot, ia.lmax,
 		ia.md, ia.uinfo);

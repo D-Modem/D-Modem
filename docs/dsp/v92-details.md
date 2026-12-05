@@ -132,6 +132,7 @@ INFO1d tells that the channel can carry PCM upstream (bit 70). An analogue modem
 | `DSP_V92_SLIP=0` | no fast parameter exchange for the timing slip of the analogue modem |
 | `DSP_V92_RENEG=<ms>[:<drn>]` | our own renegotiation at that time into data mode (to that rate), one time |
 | `DSP_V92_FPE=<ms>[:<drn>]` | our own fast parameter exchange at that time into data mode (to that rate), one time |
+| `DSP_V92_LOSE_E2U=1` | test: the receiver does not see the E2u of a fast parameter exchange, one time |
 
 ### The receiver in phase 3
 
@@ -356,6 +357,14 @@ The original library answers our exchange, but it does not start its own: its `V
 Its RM comes without RM' (as with our exchange, the receiver finds SUVu by the time). With the prefilter, it is one full point off in each frame, as RM after our Rf is. Thus, the receiver accepts RM with each class in one point of it, for our exchange or for the exchange of the library.
 
 `smartlink_v92_fpe_remote` (and `smartlink_v92_fpe_remote_noprefilter`) run its RM, our Rf, its SUVu, CPu, SUVu', E2u, FB1u and B1u, and the data continues, µ-law and A-law. Without the prefilter, it stays at its current rate (36000), because the margin for a step up is not available.
+
+### An exchange that does not end
+
+An exchange takes approximately 0.5 s. If it does not end in data in 3 s, the call retrains.
+
+The receiver takes E2u only from a frame of all zeros. With bit errors upstream (for example, in the timing slip of the original library), the receiver can miss E2u. Before this limit, the exchange then waited for the 25 s limit of a renegotiation. In that time no data passed, the link layer got no answer to 5 polls, and it released the call.
+
+`smartlink_v92_fpe_lose_e2u` makes the receiver miss the E2u of our exchange (`DSP_V92_LOSE_E2U=1`). The exchange stops after 3 s, the call retrains, and the data continues.
 
 ### Modems without the exchange
 
