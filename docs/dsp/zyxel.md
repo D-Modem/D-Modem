@@ -6,7 +6,7 @@
 best guesses for them. Two D-Modems connect with ZyX. A real ZyXEL modem
 probably does not connect to D-Modem. This page and
 [the technical details](zyxel-details.md) record what we found in the
-firmware of a ZyXEL U-1496S.
+firmware of a ZyXEL U-1496S, and then in the Elite 2864 and U-336 firmware.
 
 ## What it is
 
@@ -88,6 +88,27 @@ Two D-Modems back to back on a simulated telephone line (`pump_test`):
 ZyX 16800 to ZyX 7200 need about 3 dB less signal to noise than the
 speeds of V.32bis with the same number of bits in each symbol. This is
 the gain of the ring table (shell mapping).
+
+## Which ZyXEL modems have ZyX
+
+We checked 42 ZyXEL firmware images (68000 code) for the ZyX code.
+
+| Model line | Firmware | ZyX |
+|---|---|---|
+| U-1496S, U-1496 Plus | 5.06B | yes |
+| U-1496E | 6.15 M | no (the help text says "only available with Plus models") |
+| Elite 2864, 2864I, 2864L | all the images we have, including the V.90 server builds | yes |
+| U-336 | all the images we have | yes |
+| Omni 288S | 1.16 to 1.19 | yes |
+| Omni 288S | 2.00J to 3.02 | no (the help text and the rate names stay, but the code is not there) |
+
+The Korean build of the Elite 2864I (version 2.11) shows the names
+`NTK 7200` to `NTK 19200` for the ZyX rates.
+
+The ZyX point tables and the ring table of D-Modem are the same as the
+tables in the Elite and U-336 firmware, byte for byte. To do the check
+again, use `tools/zyxel-check-tables.py` (refer to
+[the technical details](zyxel-details.md#where-it-comes-from)).
 
 ## What is not known yet
 
