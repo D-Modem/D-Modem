@@ -11,11 +11,16 @@
 # static library, linked by its path (no pkg-config needed then).  Its
 # digests (SIP's authentication) and AES (SRTP) are DMODEM_CRYPTO's:
 # Mbed TLS's crypto library, fetched and built the same way (the
-# default), or the system's OpenSSL.  libre has no AES of its own on
-# Mbed TLS: cmake/libre-mbedtls-aes.patch adds it.
-set(DMODEM_LIBRE_REPO "https://github.com/baresip/re.git"
+# default), or the system's OpenSSL.
+#
+# The fetched libre is D-Modem's fork of it (D-Modem/re): libre v4.12.0
+# with our changes as commits (AES on Mbed TLS, Windows before 10, Mac
+# OS X 10.0 to 10.6, the classic Mac OS, Windows 95, Haiku).  Each
+# change is off unless its system or option asks for it.
+set(DMODEM_LIBRE_REPO "https://github.com/D-Modem/re.git"
 	CACHE STRING "libre repository to fetch")
-set(DMODEM_LIBRE_TAG "v4.12.0" CACHE STRING "libre release to fetch")
+set(DMODEM_LIBRE_TAG "claude/project-thread-1sph0c" CACHE STRING
+	"libre release (tag or branch) to fetch")
 set(DMODEM_MBEDTLS_REPO "https://github.com/Mbed-TLS/mbedtls.git"
 	CACHE STRING "Mbed TLS repository to fetch")
 set(DMODEM_MBEDTLS_TAG "v3.6.7" CACHE STRING "Mbed TLS release to fetch")
@@ -119,7 +124,13 @@ find_package(Git REQUIRED)
 # configured into <build> with <args>, built and installed
 function(dmodem_fetch_build name repo tag src build log)
 	message(STATUS "${name}: fetching ${tag} from ${repo} (once)")
-	if(NOT EXISTS ${src}/CMakeLists.txt)
+	# (another tag or repository than the source's: cloned again)
+	set(_want "${repo} ${tag}")
+	set(_have "")
+	if(EXISTS ${src}/.dmodem-fetched)
+		file(READ ${src}/.dmodem-fetched _have)
+	endif()
+	if(NOT EXISTS ${src}/CMakeLists.txt OR NOT _have STREQUAL _want)
 		file(REMOVE_RECURSE ${src})
 		execute_process(COMMAND ${GIT_EXECUTABLE} clone --depth 1
 			--branch ${tag} --recurse-submodules
@@ -128,22 +139,8 @@ function(dmodem_fetch_build name repo tag src build log)
 		if(_r)
 			message(FATAL_ERROR "${name}: git clone failed")
 		endif()
+		file(WRITE ${src}/.dmodem-fetched "${_want}")
 	endif()
-	# (<name>_PATCHES: patches for this build, each applied once)
-	foreach(_patch ${${name}_PATCHES})
-		execute_process(COMMAND ${GIT_EXECUTABLE} apply --reverse --check
-			${_patch} WORKING_DIRECTORY ${src}
-			RESULT_VARIABLE _applied OUTPUT_QUIET ERROR_QUIET)
-		if(_applied)
-			execute_process(COMMAND ${GIT_EXECUTABLE} apply
-				${_patch} WORKING_DIRECTORY ${src}
-				RESULT_VARIABLE _r)
-			if(_r)
-				message(FATAL_ERROR "${name}: ${_patch} "
-					"does not apply")
-			endif()
-		endif()
-	endforeach()
 	file(REMOVE_RECURSE ${build})
 	set(_configure ${CMAKE_COMMAND} -S ${src} -B ${build} ${ARGN})
 	# (--config: a multi-config generator's, Visual Studio's, Release)
@@ -205,8 +202,10 @@ if(MSVC)
 else()
 	set(_re_lib ${_re_prefix}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}re${CMAKE_STATIC_LIBRARY_SUFFIX})
 endif()
-# (built with other options or patches before: again)
-set(_re_stamp ${_re_prefix}/dmodem-${DMODEM_LIBRE_TAG}-${DMODEM_CRYPTO})
+# (built with other options or another tag before: again)
+# (a branch's "/" made a file name's "_")
+string(REGEX REPLACE "[^A-Za-z0-9._-]" "_" _re_tag_name "${DMODEM_LIBRE_TAG}")
+set(_re_stamp ${_re_prefix}/dmodem-${_re_tag_name}-${DMODEM_CRYPTO})
 # libre's C flags: this build's (a toolchain's system headers among
 # them), Mbed TLS's headers (libre doesn't add them to its own), and
 # with MSVC no typed re_printf() arguments (RE_ARG), whose count of the
@@ -241,58 +240,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "MacOS9")
 		set(_re_stamp ${_re_stamp}-${_sum})
 	endforeach()
 endif()
-# (Haiku: platforms/haiku/libre-haiku.patch, for its interface ioctls
-# and its lack of a routing table listing)
-# (Mbed TLS: cmake/libre-mbedtls-aes.patch, its AES for SRTP)
-set(libre_PATCHES)
-if(DMODEM_CRYPTO STREQUAL "mbedtls")
-	list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/libre-mbedtls-aes.patch)
-endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Haiku")
-	list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/../platforms/haiku/libre-haiku.patch)
-endif()
-# (Windows: cmake/libre-win32-legacy.patch, for the Windows versions
-# before 10 that DMODEM_WINNT asks for: no qWAVE before Vista, its own
-# inet_pton(), condition variables and call_once() before Vista,
-# getaddrinfo() from wspiapi.h before XP; Mbed TLS's digests, not
-# CryptoAPI's SHA-256, which 9x, NT 4 and 2000 lack)
+# (Windows: the oldest version to run on, DMODEM_WINNT, as libre's
+# RE_WIN32_WINNT)
 if(WIN32)
-	list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/libre-win32-legacy.patch)
 	set(_re_winnt -DRE_WIN32_WINNT=${DMODEM_WINNT})
 	set(_re_stamp ${_re_stamp}-${DMODEM_WINNT})
 endif()
-# (Mac OS X 10.4 to 10.6, cmake/macosx-legacy.cmake of D-Modem/gui:
-# cmake/libre-macosx-legacy.patch, Mbed TLS's digests, because
-# CommonCrypto starts in 10.5; no arc4random_buf() before 10.7 and no
-# pthread_setname_np() before 10.6)
+# (Mac OS X before 10.7: libre's digests and AES from Mbed TLS, because
+# CommonCrypto starts in 10.5)
 if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET
 		AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 10.7)
 	if(NOT DMODEM_CRYPTO STREQUAL "mbedtls")
 		message(FATAL_ERROR "Mac OS X before 10.7: DMODEM_CRYPTO=mbedtls")
 	endif()
-	list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/libre-macosx-legacy.patch)
-	# (Mac OS X 10.0: cmake/libre-macosx-10.0.patch, no
-	# SystemConfiguration framework)
-	if(CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 10.1)
-		list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/libre-macosx-10.0.patch)
-	endif()
 endif()
-# (the classic Mac OS: cmake/libre-macos9.patch, no routing table
-# listing)
-if(CMAKE_SYSTEM_NAME STREQUAL "MacOS9")
-	list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/libre-macos9.patch)
-endif()
-# (picolibc, the Windows 95 build: cmake/libre-picolibc.patch,
-# GetAdaptersInfo() found at run time, because Windows 95 has no
-# iphlpapi.dll)
-if(WIN32 AND CLANG_RETRO_CONFIG MATCHES "picolibc")
-	list(APPEND libre_PATCHES ${CMAKE_CURRENT_LIST_DIR}/libre-picolibc.patch)
-endif()
-foreach(_patch ${libre_PATCHES})
-	file(MD5 ${_patch} _sum)
-	string(SUBSTRING ${_sum} 0 8 _sum)
-	set(_re_stamp ${_re_stamp}-${_sum})
-endforeach()
 if(NOT EXISTS ${_re_lib} OR NOT EXISTS ${_re_stamp})
 	dmodem_fetch_build(libre ${DMODEM_LIBRE_REPO} ${DMODEM_LIBRE_TAG}
 		${_re_src} ${_re_build} ${_re_log} ${_cross} ${_re_crypto}
@@ -314,7 +275,7 @@ target_link_libraries(libre INTERFACE ${_re_lib} ${_crypto_libs}
 # (Apple's systems: its DNS servers from SystemConfiguration, as libre's
 # own .pc says, src/dns/darwin/srv.c, and resolv.conf's through libresolv's
 # res_ninit(), src/dns/res.c)
-# (Mac OS X 10.0: neither, cmake/libre-macosx-10.0.patch)
+# (Mac OS X 10.0: neither, libre's RE_NO_SYSCONF)
 if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET
 		AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 10.1)
 elseif(APPLE)

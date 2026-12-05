@@ -128,7 +128,7 @@ is plain UDP. Thus, SRTP keeps the media secret from persons who see only the RT
 from persons who see the SIP. SRTP operates in all builds. The AES of libre
 is one of these items:
 
-- The AES of Mbed TLS (the patch of D-Modem, `cmake/libre-mbedtls-aes.patch`).
+- The AES of Mbed TLS (a change in the fork of libre of D-Modem, `D-Modem/re`).
 - The AES of OpenSSL, with `-DDMODEM_CRYPTO=openssl`.
 - The AES of Apple, on the systems of Apple.
 
