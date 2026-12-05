@@ -177,6 +177,22 @@ nav:
       - "ETS 300 838: technical details": standards/ets300838-details.md
       - "I.460": standards/i460.md
       - "I.460: technical details": standards/i460-details.md
+      - "E.180": standards/e180.md
+      - "E.180: technical details": standards/e180-details.md
+      - "Q.23 and Q.24": standards/q24.md
+      - "Q.23 and Q.24: technical details": standards/q24-details.md
+      - "G.168": standards/g168.md
+      - "G.168: technical details": standards/g168-details.md
+      - "V.56 bis": standards/v56bis.md
+      - "V.56 bis: technical details": standards/v56bis-details.md
+      - "K.21": standards/k21.md
+      - "K.21: technical details": standards/k21-details.md
+      - "V.24 and V.28": standards/v24.md
+      - "V.24 and V.28: technical details": standards/v24-details.md
+      - "V.14": standards/v14.md
+      - "V.14: technical details": standards/v14-details.md
+      - "V.43": standards/v43.md
+      - "V.43: technical details": standards/v43-details.md
   - The modem:
     - The modem core: core.md
     - The data pumps: dsp/README.md

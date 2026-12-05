@@ -157,6 +157,19 @@ of the compliance of D-Modem with each rule.
 | [ETS 300 838](ets300838.md) ([details](ets300838-details.md)) | CAPI 2.0, the programming interface to ISDN |
 | [I.460](i460.md) ([details](i460-details.md)) | Rate adaption to 64 kbit/s |
 
+## ITU-T: the network and the DTE interface
+
+| Recommendation | Subject |
+|---|---|
+| [E.180](e180.md) ([details](e180-details.md)) | The tones of the network: dial, ringing, busy, congestion |
+| [Q.23 and Q.24](q24.md) ([details](q24-details.md)) | DTMF signals and their reception |
+| [G.168](g168.md) ([details](g168-details.md)) | Echo cancellers of the network (with G.164 and G.165), and how a modem disables them |
+| [V.56 bis](v56bis.md) ([details](v56bis-details.md)) | The network model to test modems |
+| [K.21](k21.md) ([details](k21-details.md)) | Overvoltages and overcurrents on the line |
+| [V.24 and V.28](v24.md) ([details](v24-details.md)) | The circuits between the DTE and the modem, and their levels |
+| [V.14](v14.md) ([details](v14-details.md)) | Start-stop characters on a synchronous channel |
+| [V.43](v43.md) ([details](v43-details.md)) | Data flow control |
+
 ## Related standards
 
 The pages above refer to these standards. D-Modem does not implement
@@ -167,13 +180,9 @@ the ITU-T website.
 | Recommendation | Subject | Referred to by |
 |---|---|---|
 | [V.2](https://www.itu.int/rec/T-REC-V.2) | The power levels for data transmission on telephone lines | V.21, V.25, V.26 bis, V.26 ter, V.27 ter, V.29, V.32, V.33, V.61 |
-| [V.14](https://www.itu.int/rec/T-REC-V.14) | Asynchronous characters on a synchronous channel | V.22, V.22 bis, V.26 ter, V.32, V.42, V.59, V.61, V.150.1, H.245 |
-| [V.24](https://www.itu.int/rec/T-REC-V.24) | The circuits between the DTE and the DCE | V.13, V.21, V.23, V.26 bis, V.58, V.61, V.110, V.120 |
 | [V.25 bis](https://www.itu.int/rec/T-REC-V.25bis) | Dialling with a synchronous or asynchronous DTE | V.25 |
 | [V.26](https://www.itu.int/rec/T-REC-V.26) | 2400 bit/s on 4-wire leased circuits | V.26 bis, V.27 ter, V.29 |
 | [V.27](https://www.itu.int/rec/T-REC-V.27) | 4800 bit/s on leased circuits | V.27 ter, V.29 |
-| [V.28](https://www.itu.int/rec/T-REC-V.28) | The electrical characteristics of the V.24 circuits | V.21, V.23, V.26 bis, V.27 ter, V.29, V.61 |
-| [G.164](https://www.itu.int/rec/T-REC-G.164), [G.165](https://www.itu.int/rec/T-REC-G.165), [G.168](https://www.itu.int/rec/T-REC-G.168) | Echo suppressors and echo cancellers | V.25, V.26 ter, V.32, V.61, V.152 |
 | [G.191](https://www.itu.int/rec/T-REC-G.191) | Software tools for speech and audio coding | G.711 |
 | [G.721](https://www.itu.int/rec/T-REC-G.721), [G.726](https://www.itu.int/rec/T-REC-G.726) | ADPCM speech coding | G.711, V.253 |
 | [H.223](https://www.itu.int/rec/T-REC-H.223), [H.324](https://www.itu.int/rec/T-REC-H.324) | Multimedia terminals on the telephone line | V.8, V.8 bis, V.80, V.251, H.245 |

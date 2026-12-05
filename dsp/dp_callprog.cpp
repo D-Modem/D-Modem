@@ -30,6 +30,10 @@
 namespace dsp {
 
 #define BLOCK_MS 10
+/* the dial tone's detectors: together they cover E.180's accepted
+   340 Hz to 500 Hz and TBR 21's 300 Hz to 500 Hz (each about 100 Hz
+   wide on a 10 ms block) */
+#define DT_N 4
 
 enum cp_state {
 	CP_DIALTONE,
@@ -80,7 +84,7 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 	/* tone detectors on BLOCK_MS blocks */
 	s16 block_len, block_n;
 	float block_energy;
-	struct cp_tone dialtone[3];     /* 350, 440, 425 Hz */
+	struct cp_tone dialtone[DT_N];  /* 330, 440, 425, 480 Hz */
 	struct cp_tone ans2100, ans2225, usb1;
 	/* K56flex (+MS=K56): V.8bis's MRe or CRe, 1375 + 2002 Hz, which a
 	   K56flex digital modem sends before its answer tone */
@@ -153,7 +157,7 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 {
 	const char *dial_;
 	s16 i, v;
-	static const float dt_freq[3] = { 350, 440, 425 };
+	static const float dt_freq[DT_N] = { 330, 440, 425, 480 };
 
 	pump_setup(m, srate_, caller);
 	if (rt) {
@@ -162,7 +166,7 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 	}
 
 	block_len = srate_ * BLOCK_MS / 1000;
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < DT_N; i++)
 		dialtone[i].g.init(dt_freq[i], block_len, srate_);
 	ans2100.g.init(2100, block_len, srate_);
 	ans2225.g.init(2225, block_len, srate_);
@@ -324,11 +328,12 @@ s16 CallProgPump::block()
 
 	block_energy = 0;
 
-	/* dial tone: any of the usual frequencies (or the 350+440 pair),
+	/* dial tone: any of the usual frequencies (or the 350+440 pair,
+	   or any one from 300 Hz to 500 Hz: E.180, TBR 21),
 	   steady or in a cadence whose gaps are 1 s at most (Italy's 0.2 s
 	   on, 0.2 off, 0.6 on, 1 off): its blocks added up across them */
 	dt = 0;
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < DT_N; i++)
 		dt += dialtone[i].g.power;
 	if (dt > 0.6f * bp && bp > min) {
 		dialtone_blocks++;
@@ -578,7 +583,7 @@ s16 CallProgPump::process(void *in, void *out, s32 cnt)
 		float x = src[i], y = 0, b;
 		s16 k;
 
-		for (k = 0; k < 3; k++)
+		for (k = 0; k < DT_N; k++)
 			dialtone[k].g.run(x);
 		ans2100.g.run(x);
 		ans2225.g.run(x);

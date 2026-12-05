@@ -55,7 +55,7 @@ The status values are the same as on the
 | 2/4.2.1 to 2/4.2.4 Transmit level and spectrum | The level in dBV depends on the gain of the DAA | Not measured |
 | 2/4.4 Repeated call attempts | The modem does not repeat a call by itself | Not applicable |
 | 3/4.8.1.1 Blind dialling | 2 s after off hook (`dsp/dp_callprog.cpp`) | Does not obey (2 s, not 2.7 s) |
-| 3/4.8.1.2 Dialling after a dial tone | 1 s of dial tone, filters at 350 Hz, 425 Hz and 440 Hz | Not measured (300 Hz and 500 Hz) |
+| 3/4.8.1.2 Dialling after a dial tone | 1 s of dial tone, filters at 330 Hz, 425 Hz, 440 Hz and 480 Hz. Tested from 300 Hz to 500 Hz. | Obeys (frequency) |
 | 3/4.8.2 DTMF | Refer to [ES 201 235](es201235-details.md#es-201-235-in-d-modem) | Obeys (levels not measured) |
 | 3/4.8.3 Loop disconnect dialling | `ATP`, with the make and break times of the country (`core/homolog_data.cpp`). Refer to [ES 201 187](es201187-details.md#es-201-187-in-d-modem). | Obeys (timing) |
 | 3/4.8.4 Register recall | `AT!` and the `!` of `+VTS` (a hook flash of `S24` × 10 ms). A `!` in the dial string has no effect. | Not measured |
