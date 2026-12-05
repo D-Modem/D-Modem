@@ -72,11 +72,26 @@ D-Modem supports MNP 5. The code is `Mnp5` in `link/mnp5.h` and
 - The interop tests examine MNP 5 in the two directions with the Agere,
   PCTel, SM56, HSF, Broadcom, Intel and ESS soft modems.
 
-## The Microcom QX/12K
+## The Microcom firmware
 
 The MNP 5 coder of the Microcom QX/12K (firmware rev 1.3, U18 0x8CC8
-to 0x8FD6) is almost the same code as the coder of the AX/9624c. We ran
-it in a Z80 emulator and compared it with D-Modem.
+to 0x8FD6) is almost the same code as the coder of these modems:
+
+| Modem | Firmware | Coder |
+|---|---|---|
+| AX/9624c | Rev 1.6 | From 0x7105 |
+| DeskPorte 28.8P | M042116P (rev 2.1) | From offset 0xB119 (run count) |
+| DeskPorte FAST+ | Rev 4.2 (U32) | From offset 0xB181 |
+
+We compared the instructions with the addresses removed. The
+differences do not change the output: a different value of a state
+variable and a short jump in place of a long jump. Thus these modems
+send the same octets as the QX/12K.
+
+The DeskPorte 33.6S (Rockwell firmware, 27-1563-1-A) does not have
+this coder.
+
+We ran the QX/12K coder in a Z80 emulator and compared it with D-Modem.
 
 - The ranks, the codes, the halving of the counts and the bit order
   are the same. For text, random data and short runs, the two encoders
