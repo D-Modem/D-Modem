@@ -171,6 +171,8 @@ The log line `the far echo's phase rolls at <Hz>` gives the result.
 
 **Search for the far echo.** The modem correlates the residual of the near part with our scrambled signal at all delays up to 1.7 s (`EC_HIST`). Over VoIP, the echo comes back after the network delay.
 
+**V.32bis.** The pump of V.32bis (`dsp/dp_v32.cpp`) uses the same canceller (`V34Echo`, declared in `dsp/v34_echo.h`) as a second stage after its own near echo canceller of 128 taps. The second stage trains during the TRN of V.32bis, while the remote modem is silent. It searches for the far echo, and it stays on only if it found a far echo and removed 3 dB or more. Without a far echo, the samples go through unchanged. If there is no memory for it (260 kB), V.32bis operates without it. `DSP_V32_FAR=0` removes it (for tests).
+
 **Phase 2.** The tone detectors of phase 2 listen exactly on a bin of the 64 sample probe period, where the echo of our own L1/L2 has nothing. The reversal detector does not use the symbol timing.
 
 ## Retrains

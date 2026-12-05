@@ -615,6 +615,7 @@ These calls between two open modems go through the impairments
 | `open_34_far_echo` | each far echo 15 dB down, 100 ms each way | each modem finds its far echo and cancels it. V.34 at 24000 to 26400 bit/s |
 | `open_34_far_echo_roll` | the same, and 0.1 Hz of offset each way: the phase of the far echo rolls at 0.2 Hz | the canceller measures the roll and follows it. V.34 at 24000 to 26400 bit/s |
 | `open_34_far_echo_offset` | the same with 1 Hz each way: a roll of 2 Hz | V.34 at 21600 bit/s (9600 bit/s before, with the canceller off) |
+| `open_132_far_echo` | each far echo 15 dB down, 100 ms each way | V.32bis finds its far echo and cancels it (12 dB). 14400 bit/s. Before, the call retrained continuously |
 
 ### European lines (ETS 300 114)
 
@@ -630,7 +631,7 @@ apply its values between two open modems:
 | `open_<m>_phase_hit` | a phase hit of 30 degrees | V.34 retrains one time and goes back to 33600 bit/s. V.32bis and V.22bis continue |
 | `open_<m>_break_5ms` | an interruption of 5 ms | all three continue |
 | `open_<m>_etsi_line1` | test line 1 (severe): loss 20 dB, noise 39 dB below our signal, offset 4 Hz, roll of the far echo 0.2 Hz, jitter 5 degrees at 100 Hz, echo at 50 ms. Then a phase hit, impulses and an interruption | V.34 at 12000 to 14400 bit/s, V.32bis at 7200 bit/s, V.22bis at 2400 bit/s |
-| `open_<m>_etsi_line2` | test line 2 (average): loss 12 dB, echo at 5 ms. Then impulses, an interruption, the tone that sweeps and the five single tones | V.34 at 24000 bit/s, with retrains during the tones. V.22bis at 2400 bit/s |
+| `open_<m>_etsi_line2` | test line 2 (average): loss 12 dB, echo at 5 ms. Then impulses, an interruption, the tone that sweeps and the five single tones | V.34 at 24000 bit/s, with retrains during the tones. V.32bis at 14400 bit/s with its far echo canceller. V.22bis at 2400 bit/s |
 
 `<m>` is `34`, `132` or `122`.
 
@@ -644,15 +645,15 @@ The modem has these functions for such lines:
   at -20 dBm0 gave 2400 bit/s on a line that is good for 33600 bit/s.
 - The primary channel receiver of V.34 has a high pass filter at 180 Hz.
   `DSP_RXHP=0` removes it (for tests).
+- V.32bis has a canceller for the far echo: the echo canceller of V.34
+  operates after the near echo canceller of V.32bis. `DSP_V32_FAR=0`
+  removes it (for tests).
 - If a retrain of V.34 does not complete before its timeout, the modem
   starts a retrain again (a maximum of two times) before it ends the
   call.
 
 These limits are not corrected:
 
-- V.32bis has no canceller for the far echo. On test line 2 (echo
-  18.8 dB down), V.32bis retrains continuously. Thus, there is no
-  `open_132_etsi_line2`.
 - A tone of 100 Hz or 150 Hz at -20 dBm0 that starts in data mode causes
   one retrain of V.34. With a loss of 12 dB, such a tone is stronger than
   the signal of the remote modem.

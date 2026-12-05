@@ -422,6 +422,16 @@ std::vector<Call> calls()
 	      ".*phase rolls at (1\\.9|2\\.0)[0-9] Hz",
 	      "EXPECT_B=(?s)echo canceller took 1[0-9]\\.[0-9] dB"
 	      ".*phase rolls at (1\\.9|2\\.0)[0-9] Hz" });
+	/* V.32bis's far echo: V.34's canceller after its own finds the
+	   echo and takes it away (without it the call retrained without
+	   end) */
+	add("open", "open_132_far_echo", "open", "open", "ATX3;AT+MS=132",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60",
+	      "EXPECT_A=(?s)v32: far echo at.*far echo canceller took "
+	      "1[0-9]\\.[0-9] dB away.*connect 14400/14400",
+	      "EXPECT_B=(?s)v32: far echo at.*far echo canceller took "
+	      "1[0-9]\\.[0-9] dB away.*connect 14400/14400" });
 	/* --- ETS 300 114's interference (its annex C), between two open
 	   modems.  A single tone at -20 dBm0 (1577 rms) all through the
 	   call, a railway's 16 2/3 Hz and 100 Hz of a 50 Hz supply: the
@@ -467,19 +477,18 @@ std::vector<Call> calls()
 		/* its test line 2 (the average one): 12 dB of loss, the echo
 		   5 ms away; impulses, an interruption, the tone that sweeps
 		   and the single tones.  V.34 retrains here; a retrain that
-		   times out in the sweep is done again (RT_TIMEOUTS).  Not
-		   V.32bis: it has no canceller for the far echo, and with
-		   the echo 18.8 dB down it retrains without end */
-		if (std::string(ms) != "132")
-			add("open", n + "_etsi_line2", "open", "open", at,
-			    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=60",
-			      "NET_LOSS=12", "NET_FLOOR=31", "NET_DELAY=3",
-			      "NET_ECHO=-18.8:60", "NET_ECHO_B=-18.8:60",
-			      "NET_IMPULSE=3:2000:2:10", "NET_DROP=6:5",
-			      "NET_TONE=89:300:3400:8:8,"
-			      "1577:16.6667:16.6667:17:2,1577:25:25:19:2,"
-			      "1577:50:50:21:2,1577:100:100:23:2,"
-			      "1577:150:150:25:2" });
+		   times out in the sweep is done again (RT_TIMEOUTS).
+		   V.32bis needs its far echo canceller here (without it,
+		   with the echo 18.8 dB down, it retrained without end) */
+		add("open", n + "_etsi_line2", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=60",
+		      "NET_LOSS=12", "NET_FLOOR=31", "NET_DELAY=3",
+		      "NET_ECHO=-18.8:60", "NET_ECHO_B=-18.8:60",
+		      "NET_IMPULSE=3:2000:2:10", "NET_DROP=6:5",
+		      "NET_TONE=89:300:3400:8:8,"
+		      "1577:16.6667:16.6667:17:2,1577:25:25:19:2,"
+		      "1577:50:50:21:2,1577:100:100:23:2,"
+		      "1577:150:150:25:2" });
 	}
 	/* --- the open modem as V.90's analogue modem (9600 Hz)
 	   and the open digital modem (8000 Hz), each calling: V.8 agrees

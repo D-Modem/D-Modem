@@ -39,6 +39,7 @@
 #include "lsq.h"
 #include "pump.h"
 #include "v34.h"
+#include "v34_echo.h"
 #include "k56flex.h"
 #include "k56flex_rx.h"
 #include "x2.h"
@@ -527,75 +528,6 @@ struct Infoh {
 	s16 high, preemph, baud, trn16;
 
 	void parse(const unsigned char *b);
-};
-
-#define EC_NEAR_LEN     256     /* 27 ms */
-#define EC_FAR_LEN      256     /* 27 ms around the round trip delay */
-#define EC_HIST         16384   /* up to 1.7 s of round trip delay */
-#define EC_SEARCH       1024    /* samples correlated for the far echo */
-#define EC_TRACK_MU     0.0f
-/* the far echo's phase roll: the taps of the Hilbert transformer that
-   gives our signal's quadrature (odd), and its delay */
-/* the least roll (rad a sample: 0.03 Hz) that counts as one, and the
-   samples of the loop after which that is decided (0.6 s) */
-#define EC_ROLL_MIN     2e-5f
-#define EC_ROLL_DECIDE  5760
-/* the samples that the far part trains before the loop starts: the taps
-   alone first (with the loop from the start, the two pull at each other
-   and a short training ends worse than without the loop) */
-#define EC_ROLL_WAIT    2400
-/* the least roll after a training of 4800 samples only (1.5 Hz) */
-#define EC_ROLL_SHORT   1e-3f
-#define EC_HILB         63
-#define EC_HILB_DELAY   (EC_HILB / 2)
-
-struct V34Echo {
-	float hist[EC_HIST], wn[EC_NEAR_LEN], wf[EC_FAR_LEN];
-	/* the far echo's phase roll.  The far echo crosses the network
-	   two times; when the network has carrier systems whose carriers
-	   differ (a frequency offset), the echo's spectrum is moved, and
-	   against our signal its phase turns all the time (ETS 300 114's
-	   test line: 0.2 Hz).  Taps that stand still cannot hold it: in
-	   the data, with no adaptation, the echo came back.  The far
-	   part's estimate is that of our signal's analytic form (hist and
-	   its quadrature hq, EC_HILB_DELAY samples late), turned by
-	   roll_th; a second order loop (roll_th, roll_dth: rad, rad a
-	   sample) follows the phase from the error and the estimate's
-	   quadrature.  roll_hold: it does not roll, the taps alone
-	   have it (roll_n: the loop's samples so far). */
-	float hq[EC_HIST], hilb[EC_HILB];
-	float roll_th, roll_dth;
-	s16 roll_hold;
-	s32 roll_n;
-	float rxh[EC_SEARCH];   /* received samples, for the delay search */
-	float corr[EC_HIST], win[EC_HIST];      /* scratch of the search */
-	s16 pos, rpos;
-	s16 on, far_on, far_delay, trained;
-	s16 judged, bypass;     /* the echo was measured; none: off */
-	/* the caller: the training held for the remote's J */
-	s16 waited;
-	s32 n, since, filled, far_since;
-	float mu, dbg_rx, dbg_err, dbg_tx, dbg_est;
-	float pw_rx, pw_err;    /* in and out while training */
-	float es;               /* the error's short term power */
-	float pw_est;           /* the echo taken away */
-	float pw_near, pw_far;  /* that of the near, the far part */
-	s32 dt;                 /* samples frozen for the remote's signal */
-	/* ls: the near part solved by least squares at the end of the
-	   training (V.90's analogue modem: its PCM receiver wants more of
-	   the echo away than NLMS takes in the time) on what it stored of
-	   it: our samples (EC_NEAR_LEN - 1 before its first too), the line */
-	s16 ls;
-	std::vector<float> ls_tx, ls_rx;
-	s32 ls_n;
-
-	void init();
-	void search();
-	float run(float tx, float rx);
-	/* the least squares solution in place of NLMS's when it leaves
-	   less: the dB it takes away, or 0 (none stored, or a far part) */
-	float ls_solve();
-	void ls_free();         /* what was stored */
 };
 
 #define EC_LS_MAX       (2 * 9600)      /* samples stored, at most */
@@ -3253,6 +3185,63 @@ void V34Echo::init()
 }
 
 /* see V34Echo */
+void V34Echo::start(s16 ls_)
+{
+	on = 1;
+	ls = ls_;
+	ls_free();
+	ls_n = 0;
+	n = since = filled = 0;
+	far_on = 0;
+	judged = bypass = trained = 0;
+	waited = 0;
+	pw_rx = pw_err = es = pw_est = 0;
+	dt = 0;
+}
+
+/* see V34Echo */
+void V34Echo::train_step(s32 srate)
+{
+	s32 t;
+	n++;
+	/* the far echo is found after some of our signal went out (and
+	   came back); on a long round trip (a second, as over VoIP and the
+	   USB modems' tests) only late in the training: looked for again
+	   each 250 ms after the first second, while the training lasts */
+	if (!far_on && (n == EC_SEARCH + ms2samples(50, srate) ||
+			n == ms2samples(250, srate) ||
+			n == ms2samples(500, srate) ||
+			(n >= ms2samples(1000, srate) &&
+			 n % ms2samples(250, srate) == 0)))
+		search();
+	/* fast at first, also for a far part found late */
+	far_since++;
+	t = n;
+	if (far_on && far_since < t)
+		t = far_since;
+	mu = t < ms2samples(300, srate) ? 0.5f :
+		t < ms2samples(600, srate) ? 0.2f : 0.05f;
+	trained = 1;
+}
+
+/* see V34Echo */
+float V34Echo::roll_decide(s32 srate)
+{
+	/* a short training leaves the loop off to one side: by 0.5 Hz
+	   after 4800 samples of the far part, by a tenth of that 4000
+	   later.  Only a roll of 3 times that counts */
+	float least = EC_ROLL_SHORT *
+		expf(-static_cast<float>(roll_n - 4800) / 1700);
+	if (least < EC_ROLL_MIN)
+		least = EC_ROLL_MIN;
+	if (fabsf(roll_dth) < least) {
+		roll_hold = 1;
+		roll_dth = 0;
+	}
+	return roll_dth * srate / (2 * static_cast<float>(M_PI));
+}
+
+/* see V34Echo */
 void V34Echo::ls_free()
 {
 	free_buffer(ls_tx);
@@ -3386,8 +3375,9 @@ void V34Echo::search()
 	floor = win_[n_ / 2] + 1e-9f;
 	if (best_d < 0 || best < 16 * floor) {
 		far_on = 0;
-		DSP_DBG("v34: no far echo (best at %d, %.1f dB above the "
-			"floor)\n", best_d, 10 * log10f(best / floor));
+		DSP_DBG("%s: no far echo (best at %d, %.1f dB above the "
+			"floor)\n", who ? who : "v34", best_d,
+			10 * log10f(best / floor));
 		return;
 	}
 	d = best_d - EC_FAR_LEN / 4;
@@ -3401,8 +3391,8 @@ void V34Echo::search()
 	roll_th = roll_dth = 0;
 	roll_hold = 0;
 	roll_n = 0;
-	DSP_DBG("v34: far echo at %d samples (%.1f dB above the floor)\n",
-		best_d, 10 * log10f(best / floor));
+	DSP_DBG("%s: far echo at %d samples (%.1f dB above the floor)\n",
+		who ? who : "v34", best_d, 10 * log10f(best / floor));
 }
 
 /* one sample: tx what went out on the line, rx what came in; returns
@@ -3603,16 +3593,7 @@ void V34Pump::ec_schedule()
 	s16 training;
 
 	if (ours && !e->on) {
-		e->on = 1;
-		e->ls = v90a_rx || k56_rx || x2_rx;
-		e->ls_free();
-		e->ls_n = 0;
-		e->n = e->since = e->filled = 0;
-		e->far_on = 0;
-		e->judged = e->bypass = e->trained = 0;
-		e->waited = 0;
-		e->pw_rx = e->pw_err = e->es = e->pw_est = 0;
-		e->dt = 0;
+		e->start(v90a_rx || k56_rx || x2_rx);
 		DSP_DBG("v34: echo canceller on\n");
 	}
 	if (ours)
@@ -3641,28 +3622,7 @@ void V34Pump::ec_schedule()
 			"%ld ms of ours\n",
 			static_cast<long>(e->since) * 1000 / srate);
 	if (training) {
-		e->n++;
-		/* the far echo is found after some of our signal went out
-		   (and came back); on a long round trip (a second, as over
-		   VoIP and the USB modems' tests) only late in the training:
-		   looked for again each 250 ms after the first second, while
-		   the training lasts */
-		if (!e->far_on && (e->n == EC_SEARCH + ms2samples(50, srate) ||
-				   e->n == ms2samples(250, srate) ||
-				   e->n == ms2samples(500, srate) ||
-				   (e->n >= ms2samples(1000, srate) &&
-				    e->n % ms2samples(250, srate) == 0)))
-			e->search();
-		/* fast at first, also for a far part found late */
-		e->far_since++;
-		{
-			s32 t = e->n;
-			if (e->far_on && e->far_since < t)
-				t = e->far_since;
-			e->mu = t < ms2samples(300, srate) ? 0.5f :
-				t < ms2samples(600, srate) ? 0.2f : 0.05f;
-		}
-		e->trained = 1;
+		e->train_step(srate);
 	} else if (e->trained) {
 		e->mu = EC_TRACK_MU;
 		/* what the training took away: with no echo to cancel
@@ -3691,23 +3651,8 @@ void V34Pump::ec_schedule()
 				e->roll_hold = 1;
 				e->roll_dth = 0;
 			} else if (e->far_on) {
-				/* (a short training leaves the loop off
-				   to one side: by 0.5 Hz after 4800
-				   samples of the far part, by a tenth
-				   of that 4000 later.  Only a roll of 3
-				   times that counts) */
-				float least = EC_ROLL_SHORT *
-					expf(-(float)(e->roll_n - 4800) /
-					     1700);
-				if (least < EC_ROLL_MIN)
-					least = EC_ROLL_MIN;
-				if (fabsf(e->roll_dth) < least) {
-					e->roll_hold = 1;
-					e->roll_dth = 0;
-				}
 				DSP_DBG("v34: the far echo's phase rolls at "
-					"%.2f Hz\n", e->roll_dth * srate /
-					(2 * static_cast<float>(M_PI)));
+					"%.2f Hz\n", e->roll_decide(srate));
 			}
 		}
 	}
