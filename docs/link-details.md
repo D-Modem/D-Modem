@@ -149,6 +149,10 @@ It is C++, in `namespace dlink`.
 - **MNP 5** (`Mnp5`, `mnp5.cpp`): run-length and adaptive frequency
   coding. It is the compression of MNP (it is not in V.42). We wrote it
   as the code of the peers has it.
+- **MNP 7** (`Mnp7`, `mnp7.cpp`): an adaptive Huffman tree for each
+  previous character, with run-length coding. We wrote it from the
+  firmware of the Microcom QX/12K. Refer to
+  [MNP 7](proprietary/mnp/mnp7.md).
 - **V.42bis** (`V42bis`, `v42bis.cpp`): we offer 2048 codewords and
   strings of 34 characters, or lower values when the remote asks. The
   encoder changes between transparent and compressed mode by the ratio
@@ -266,6 +270,7 @@ are in [x2-upgrade-details.md](proprietary/x2-upgrade-details.md).
 | Detection and async | `DetectHangup`, `AdpCellular`, `Async`, `V14`, `OdpUnanswered`, `LapmCallerAsyncRemote` | a hangup during T400; an originator against a cellular answerer's ADPs, "EM" then "EC" (LAPM) or "EM" alone (async after T400); async; an answerer or caller that uses async after T400; a LAPM answerer with an async caller |
 | MNP | `MnpLr`, `MnpResponder`, `MnpResponderNoLr`, `Mnp`, `MnpIdleStart`, `MnpAfterOdp`, `MnpOctets`, `MnpBitErrors`, `MnpSlowDte`, `MnpRequired`, `MnpN400` | our LR octet for octet as the Agere modem's, FCS and all, three of them unanswered, then async; our responder against the Agere modem's LR, then an LA, an LT, an LN (LNA) and an LD as HDLC frames; against SYN DLE STX with no LR after it (async after its wait, nothing sent); no data for 20 s, then the LR of the caller again on T404 and the data phase continues; MNP first, and after ODPs a V.42 answerer did not answer; framing mode 2 and no optimizations; bit errors in both modes; a slow DTE (no credit); MNP required against a modem without it; N400 with the line cut |
 | MNP 5 | `Mnp5`, `MnpMnp5` | round trips (text, noise, runs, every value, flushes); the Agere modem's MNP 5 octets decoded and coded again; MNP with MNP 5 both ways |
+| MNP 7 | `Mnp7`, `MnpMnp7` | the QX/12K firmware's octets (short vectors, and the length and hash of two long inputs that fill the node pool and rescale the trees); round trips; MNP with MNP 7 both ways, and MNP 5 when one side has only MNP 5 |
 | V.76 and H.245 | `H245Messages`, `H245Extensions`, `V76`, `V76Refused`, `V76Voice`, `V76VoiceResponderOpens`, `V76VoiceHeader`, `V76VoiceSilence` | H.245's messages against an ASN.1 compiler's octets, extension additions passed over, messages cut short; the data channel opened, the data both ways with and without bit errors, the DISC; the channels and frames a responder refuses; the voice channel beside the data (also opened by the responder), each side hears the tone of the other, the audio header's sequence numbers, lost frames concealed, silence sent as SID frames and heard as comfort noise ([v70-details.md](specs/v70-details.md#tests)) |
 | V.80 | `V80Transparent`, `V80Shielding`, `V80Framed`, `V80BadFcs`, `V80Abort`, `V80Underrun`, `V80Commands`, `V80SynHunt`, `V80ReceiveOverrun` | transparent octets both ways with the first underrun reported; all twenty shielding codes, and DC1/DC3 with and without flow control; frames with no FCS, FCS-16 and FCS-32, with flags or marks between them; a bad FCS; the DTE's abort; underruns in a frame (an abort, or a flag and `<EM><resume>`'s count); the commands for the core; `<EM><bnum>` reports; the SYN hunt; a receive overrun (`<EM><rover>`) |
 
@@ -537,7 +542,8 @@ Our LR is the same as the LR of the peers, octet for octet:
 - framing mode 3, k = 8, N401 = 64;
 - the two data phase optimizations: the first (256-octet information
   fields) and the second (fixed-field LT and LA);
-- parameter 9 = 1 (MNP 5) when we want MNP 5.
+- parameter 9 = 3 (MNP 5 and MNP 7) when we want MNP 5. The responder
+  uses MNP 7 if the initiator offers it.
 
 The PCTel modem does not accept an LR with N401 256 (it disconnects the
 call 2 s later). The other peers also offer 64 with the 256-octet

@@ -108,12 +108,12 @@
   14480 B: Carrier Frequency (Hz, Tx/Rx)       1800/1800\r\n
   14480 B: Protocol Negotiation Result         MNP\r\n
   14480 B: Data Compression Result             V42bis\r\n
-  14480 B: Estimated SNR (dB)                  44.0\r\n
-  14480 B: Estimated Noise Level (dBm0)        -61.8\r\n
+  14480 B: Estimated SNR (dB)                  42.2\r\n
+  14480 B: Estimated Noise Level (dBm0)        -60.0\r\n
   14480 B: Receive Signal Power Level (dBm0)   -17.8\r\n
   14480 B: Transmit Signal Power Level (dBm0)  -17.8\r\n
   14480 B: Carrier Frequency Offset (Hz)       0.0\r\n
-  14480 B: Timing Offset (ppm)                 3\r\n
+  14480 B: Timing Offset (ppm)                 -3\r\n
   14480 B: Characters Sent                     2003\r\n
   14480 B: Characters Received                 3000\r\n
   14480 B: Transmit Frame Count                15\r\n
