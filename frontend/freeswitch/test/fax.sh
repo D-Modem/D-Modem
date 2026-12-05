@@ -47,6 +47,13 @@ log=$run/log/freeswitch.log
 over_t38() {
 	grep -c "dmodem fax \(sent\|received\): OK.*over T.38" "$log"
 }
+# what the detection of a case logged (the log from line $1 on), for a
+# case that failed: the detection's lines and the T.38 requests
+detect_said() {
+	tail -n +$(($1 + 1)) "$log" |
+		grep -E "DETECT|dmodem fax detect|IVR playing|T\.?38|t38" |
+		sed 's/^[^ ]* [^ ]* //' | head -40
+}
 # one fax: the destination, the sender's application, the file that
 # should come (none: no document to compare), how many of dmodem's
 # faxes go over T.38 (with T38=yes),
@@ -113,12 +120,12 @@ for c in ${CASES:-1 2 3 4 5 6 7 8 9 10 11 12}; do case $c in
 	l=$(wc -l < "$log")
 	fax detect "txfax($run/doc.tif)" "$run/received.tif" 1
 	tail -n +$((l + 1)) "$log" | grep -q "DETECTED CNG on detect" ||
-		{ echo "FAIL: no CNG detected"; r=1; } ;;
+		{ echo "FAIL: no CNG detected"; detect_said $l; r=1; } ;;
 9)	echo "== 9: txfax -> IVR, dmodem_fax_detect in the background -> fax"
 	l=$(wc -l < "$log")
 	fax detect-bg "txfax($run/doc.tif)" "$run/received.tif" 1
 	tail -n +$((l + 1)) "$log" | grep -q "DETECTED CNG on detect-bg" ||
-		{ echo "FAIL: no CNG detected"; r=1; } ;;
+		{ echo "FAIL: no CNG detected"; detect_said $l; r=1; } ;;
 10)	[ "$T38" = yes ] || continue
 	echo "== 10: dmodem_send_fax (z) -> dmodem_fax_detect (t) -> fax"
 	l=$(wc -l < "$log")
