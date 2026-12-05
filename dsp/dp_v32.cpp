@@ -67,6 +67,8 @@
 #include "qam.h"
 #include "qam_rx_core.h"
 #include "rate_table.h"
+#include "reinit.h"
+#include "v34_echo.h"
 #include "zyx.h"
 
 namespace dsp {
@@ -327,6 +329,15 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	/* receiver */
 	EchoCanceller ec;
 	float ec_mu;
+	/* the far echo (the hybrid at the other end of the network, a
+	   round trip late): V.34's canceller after ours, on what ours
+	   leaves.  It trains with ours (ec_mu), finds the far echo's delay
+	   in our TRN and takes it away; when it takes less than 6 dB (no
+	   far echo), it is off.  Empty: out of memory, or DSP_V32_FAR=0
+	   (for tests).  fec_was: ec_mu was on at the last sample. */
+	std::vector<V34Echo> fec;
+	s16 fec_was;
+	float far_echo(float x);
 	ToneTrk aa, ac, usb1, ans2100;
 	/* ZyXEL's peer markers: their lines; we send ours (S115 1: the
 	   V.32bis and ZyX pumps); listening for the remote's, the symbols
@@ -966,9 +977,13 @@ void V32Pump::rx_symbol()
 	case RX_R:
 		k = nearest_abcd(z);
 		/* no training on noise while the remote is silent */
-		if (rx_mse < 0.15f)
+		if (rx_mse < 0.15f) {
+			/* (the line's phase jitter: the predictor from the
+			   scrambled training on, see the data's) */
+			if (!rx.jit_on)
+				rx.jitter(true);
 			rx.adapt(v32_abcd[k], 0.02f, 0.05f, 0.0005f);
-		else
+		} else
 			rx.adapt(v32_abcd[k], 0.002f, 0.05f, 0);
 		/* 4800 bit/s decoding for the R and E words */
 		q = abcd_to_4800[k];
@@ -1019,8 +1034,13 @@ void V32Pump::rx_symbol()
 				if (pre_run >= 4)
 					pre_mu = 0;
 			}
-			k = nearest_point(r->points, 1 << (uncoded ? n : n + 1),
-					  z);
+			/* (the trellis decoder finds the nearest point on
+			   its way) */
+			const bool by_vit = !uncoded && vit.points == r->points &&
+				vit.npoints == 1 << (n + 1);
+			k = by_vit ? vit.nearest(z) :
+				nearest_point(r->points,
+					      1 << (uncoded ? n : n + 1), z);
 			d = r->points[k];
 			/* B1: train on the points the remote sends */
 			bool b1 = !uncoded && b1_point(n, z, &d);
@@ -1045,6 +1065,11 @@ void V32Pump::rx_symbol()
 				DSP_TRACE("%s data mse %.4f t %.3f tadj %.5f th %.2f dth %.5f\n",
 					  caller ? "C" : "A", rx_mse, rx.t_next,
 					  rx.t_adj, rx.theta, rx.dtheta);
+			/* a line's phase jitter is for the predictor, not
+			   the loop: on the data's decisions (off again
+			   with rx.reset()) */
+			if (!rx.jit_on)
+				rx.jitter(true);
 			rx.adapt(d, pre_mu * (b1 ? 0.01f : 0.004f),
 				 pre_mu * 0.02f, pre_mu * 0.0002f);
 			if (uncoded) {
@@ -1058,7 +1083,8 @@ void V32Pump::rx_symbol()
 				if (n == 4)
 					q |= ((k >> 1) & 1) << 2 | (k & 1) << 3;
 			} else
-				q = vit.decode(z, nullptr);
+				q = by_vit ? vit.decode_nearest(nullptr) :
+					vit.decode(z, nullptr);
 			if (q >= 0 && r->frame) {
 				/* ZyX 16800 to 7200: the frame's 7N bits once
 				   its 8 symbols are in */
@@ -1099,19 +1125,66 @@ void V32Pump::rx_symbol()
 	last_z = z;
 }
 
+/* the far echo canceller's sample: x is what our canceller left of the
+   line's sample; returns it less the far echo.  Its training is our
+   canceller's (ec_mu on: our TRN, the remote silent) */
+float V32Pump::far_echo(float x)
+{
+	V34Echo *e = &fec[0];
+	const s16 training = ec_mu > 0;
+
+	if (training && !fec_was)
+		e->start(0);
+	if (training) {
+		e->train_step(srate);
+	} else if (fec_was) {
+		/* the end of the training: what it took away */
+		float erle = 10 * log10f((e->pw_rx + 1) / (e->pw_err + 1));
+		e->mu = 0;
+		e->judged = 1;
+		/* (3 dB: on a line with much loss the far echo is not far
+		   above the noise, and still too much for 14400 bit/s) */
+		e->bypass = erle < 3 || !e->far_on;
+		if (e->far_on)
+			DSP_DBG("v32: far echo canceller took %.1f dB away%s\n",
+				erle, e->bypass ? ": off" : "");
+		if (e->bypass) {
+			e->roll_hold = 1;
+			e->roll_dth = 0;
+		} else {
+			float hz = e->roll_decide(srate);
+			if (hz != 0)
+				DSP_DBG("v32: the far echo's phase rolls at "
+					"%.2f Hz\n", hz);
+		}
+	}
+	fec_was = training;
+	if (!e->on || e->bypass)
+		return x;
+	return e->run(last_tx, x);
+}
+
 /* one received sample x: echo canceller, the tone trackers (AA / AC
    and their reversals, V.22 unscrambled ones, 2100 Hz, FSK marks) as
    ev_* events, the QAM receiver and the carrier detector */
 void V32Pump::rx_sample(float x)
 {
 	x = ec.run(last_tx, x, ec_mu);
+	if (!fec.empty())
+		x = far_echo(x);
 
 	if (ac.run(x, rx.power, srate) && caller)
 		ev_rev = 1;
 	if (aa.run(x, rx.power, srate) && !caller)
 		ev_rev = 1;
-	usb1.run(x, rx.power, srate);
-	ans2100.run(x, rx.power, srate);
+	/* (only C_AA with automode reads these two, and no way leads
+	   back to it from the data with automode set: retrain() clears
+	   it) */
+	const bool fb_tones = automode && state != V32_DATA;
+	if (fb_tones) {
+		usb1.run(x, rx.power, srate);
+		ans2100.run(x, rx.power, srate);
+	}
 	if (zlisten)
 		for (ToneTrk *t : { &z1200, &z2400, &z1500, &z2100 })
 			t->run(x, rx.power, srate);
@@ -1122,7 +1195,7 @@ void V32Pump::rx_sample(float x)
 	ev_ac = ac.on;
 	ev_aa = aa.on;
 	/* V.22 unscrambled ones (2250 Hz), not the 2100 Hz answer tone */
-	ev_usb1 = usb1.on && !ac.on &&
+	ev_usb1 = fb_tones && usb1.on && !ac.on &&
 		cplx_pow(usb1.lp2) > 4 * cplx_pow(ans2100.lp2);
 
 	qam_rx(x);
@@ -1477,8 +1550,13 @@ s16 V32Pump::handshake()
 		/* S, S-bar, TRN; our echo canceller learns while the remote
 		   is silent.  The caller's S is NT long before the 256 of
 		   its conditioning signal (5.4.1): the answerer, the ESS
-		   modem's at least, needs it */
-		if (txm == TXM_S && sym >= 256 + (state == C_TRAIN ? nt_syms : 0))
+		   modem's at least, needs it.  NT to the next even number:
+		   S is AB again and again, and after an odd number of
+		   symbols it ends on A, not on the B that S-bar's C has
+		   to follow (the Broadcom and PCTEL modems then find no
+		   S-bar and send no R3) */
+		if (txm == TXM_S &&
+		    sym >= 256 + (state == C_TRAIN ? (nt_syms + 1) & ~1 : 0))
 			set_tx(TXM_SBAR);
 		else if (txm == TXM_SBAR && sym >= 16) {
 			set_tx(TXM_TRN2);
@@ -1896,6 +1974,12 @@ s16 V32Pump::start(struct modem *m, enum DP_ID id, s16 caller_,
 			V32_EQ_LEN, V32_POWER) ||
 	    ec.init(V32_EC_LEN))
 		return -1;
+	/* (without it when there is no memory for it: 260 kB) */
+	if (!env_off("DSP_V32_FAR") && resize_zeroed(fec, 1)) {
+		fec[0].init();
+		fec[0].who = "v32";
+	}
+	fec_was = 0;
 	aa.init(1800, srate_);
 	ac.init(600, srate_);
 	usb1.init(2250, srate_);
@@ -1947,6 +2031,7 @@ void V32Pump::cleanup()
 {
 	rx.release();
 	ec.release();
+	free_buffer(fec);
 }
 
 /* the V.8/V.34 pump (dp_v34.cpp) hands over to this one, with the

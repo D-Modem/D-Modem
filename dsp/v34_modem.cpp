@@ -31,6 +31,7 @@
 #include "dm_types.h"
 #include "bits.h"
 #include "v34.h"
+#include "cplx_vec.h"
 #include "x2.h"
 #include "v90.h"
 
@@ -474,6 +475,13 @@ void V34Rx::set_stage(enum v34_rxstage s)
 {
 	DSP_DBG("v34 rx: stage %d -> %d at symbol %" PRId32 "\n", stage, s,
 		sym);
+	/* a line's phase jitter is for the predictor, not the loop: from
+	   TRN on, where the decisions are the remote's points (before it,
+	   S and PP repeat, and a predictor follows that and not the line) */
+	const bool was = stage == V34_RX_TRN || stage == V34_RX_DATA;
+	const bool is = s == V34_RX_TRN || s == V34_RX_DATA;
+	if (is != was)
+		qam.jitter(is);
 	stage = s;
 	n = 0;
 	ls_n = 0;
@@ -1028,13 +1036,9 @@ void V34Rx::timing_dd(cplx d)
 {
 	cplx zd = { 0, 0 }, e;
 	float dt, p;
-	s16 i;
 	if (!timing_fixed || !have_ls)
 		return;
-	for (i = 1; i < qam.eq_len - 1; i++) {
-		cplx x = cplx_sub(qam.eq_buf[i - 1], qam.eq_buf[i + 1]);
-		zd = cplx_add(zd, cplx_mul(qam.eq[i], x));
-	}
+	zd = cplx_dot_diff(qam.eq + 1, qam.eq_buf + 1, qam.eq_len - 2);
 	/* per sample */
 	zd = cplx_scale(cplx_mul(zd, qam.rot), 1 / qam.sps);
 	p = cplx_pow(zd);
@@ -1055,10 +1059,7 @@ void V34Rx::timing_dd(cplx d)
    LMS steps grow without bounds on a fading signal */
 s16 V34Rx::level_ok()
 {
-	float e = 0;
-	s16 i;
-	for (i = 0; i < qam.eq_len; i++)
-		e += cplx_pow(qam.eq_buf[i]);
+	const float e = cplx_pow_sum(qam.eq_buf, qam.eq_len);
 	if (qam.power < 0.5f * ref_power)
 		return 0;
 	if (x_ref == 0)

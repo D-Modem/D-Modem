@@ -47,6 +47,20 @@ log=$run/log/freeswitch.log
 over_t38() {
 	grep -c "dmodem fax \(sent\|received\): OK.*over T.38" "$log"
 }
+# what the detection of a case logged (the log from line $1 on), for a
+# case that failed: the detection's lines and the T.38 requests
+detect_said() {
+	tail -n +$(($1 + 1)) "$log" |
+		grep -E "DETECT|dmodem fax detect|IVR playing|T\.?38|t38" |
+		sed 's/^[^ ]* [^ ]* //' | head -40
+}
+# what dmodem_fax_detect must hear from txfax: its CNG.  With T38=yes
+# the profile of the caller also asks for T.38 (enable-t38-request),
+# about 2 s into the call, and the detection ends with the first of the
+# two.  On a slow machine the request came before the CNG (three runs of
+# CI), thus both are correct there.  Without T.38 it must be the CNG.
+heard=CNG
+[ "$T38" = yes ] && heard="(CNG|T38)"
 # one fax: the destination, the sender's application, the file that
 # should come (none: no document to compare), how many of dmodem's
 # faxes go over T.38 (with T38=yes),
@@ -112,13 +126,13 @@ for c in ${CASES:-1 2 3 4 5 6 7 8 9 10 11 12}; do case $c in
 8)	echo "== 8: txfax -> dmodem_fax_detect -> fax"
 	l=$(wc -l < "$log")
 	fax detect "txfax($run/doc.tif)" "$run/received.tif" 1
-	tail -n +$((l + 1)) "$log" | grep -q "DETECTED CNG on detect" ||
-		{ echo "FAIL: no CNG detected"; r=1; } ;;
+	tail -n +$((l + 1)) "$log" | grep -qE "DETECTED $heard on detect" ||
+		{ echo "FAIL: no CNG detected"; detect_said $l; r=1; } ;;
 9)	echo "== 9: txfax -> IVR, dmodem_fax_detect in the background -> fax"
 	l=$(wc -l < "$log")
 	fax detect-bg "txfax($run/doc.tif)" "$run/received.tif" 1
-	tail -n +$((l + 1)) "$log" | grep -q "DETECTED CNG on detect-bg" ||
-		{ echo "FAIL: no CNG detected"; r=1; } ;;
+	tail -n +$((l + 1)) "$log" | grep -qE "DETECTED $heard on detect-bg" ||
+		{ echo "FAIL: no CNG detected"; detect_said $l; r=1; } ;;
 10)	[ "$T38" = yes ] || continue
 	echo "== 10: dmodem_send_fax (z) -> dmodem_fax_detect (t) -> fax"
 	l=$(wc -l < "$log")

@@ -12,12 +12,16 @@
  *    The environment sets what a call does, as the variables below say
  *    (and passes the rest on to the modems and netsim: DSP_*, NET_*, ...).
  *
- *    MODEM_REALTIME=1 runs the modems in real time.  Without it they run
- *    as fast as they can, a little nicer than the rest, keeping time by
- *    the line's samples; a call's seconds (STREAM, MIDCALL, WAIT,
+ *    The driver carries the line itself, 10 ms at a time, with flow
+ *    control (RTS and CTS on LINE_FLOW_FD: line_flow.h): the modems,
+ *    the peers and netsim get no more of the line before they have done
+ *    with what they have.  A call's seconds (STREAM, MIDCALL, WAIT,
  *    ANSWER_AFTER, HANGUP_WAIT, the fax's pauses, how long it waits for
- *    the modems) are then the line's, by netsim's clock (NET_CLOCK_FD)
- *    or for fax by the driver's relay of the line.
+ *    the modems) are the line's, and each command and octet of data
+ *    meets the same sample of the line in each run.  The modems run as
+ *    fast as they can, a little nicer than the rest.  MODEM_REALTIME=1
+ *    gives each step its time of the wall clock.  LINE_STALL=<s> (120)
+ *    is the wall clock's limit on a program's CTS.
  *
  */
 
@@ -110,10 +114,8 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
  *   ANSWER_B=<text>   modemB's answer has it before its CONNECT (FAX)
  *   ANSWER_AFTER=<s>  modemB's ATA that long after modemA's ATD (both at
  *                     once by default)
- *   LINE_RATE=<Hz>    unpaced, modemA's sample rate, for the line's clock
+ *   LINE_RATE=<Hz>    the modems' sample rate, for the line's time
  *                     (8000; the original library's: 9600)
- *   MODEM_SPEED=<x>   unpaced, no faster than x times real time (10: the
- *                     driver's answers in time for T.30's turnarounds)
  */
 bool fax_call(const std::string &exe_a, const std::string &exe_b, int mod,
 	      const std::string &setup = "ATX3");

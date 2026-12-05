@@ -69,7 +69,7 @@ struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
 	enum Stage stage;
 
 	V90Interp ip;
-	float x[X2RX_HIST];
+	float x[2 * X2RX_HIST];
 	s32 n;
 	float x8[X2RX_HIST8];
 	s32 n8;
@@ -201,6 +201,13 @@ private:
 	float xin(s32 kk, s16 i, s16 d = 0) const
 	{
 		return at(b + 2 * kk + X2RX_EQ_D + d - i);
+	}
+	/* the newest equaliser input for symbol kk, d samples later:
+	   xin(kk, i, d) is xrow(kk, d)[-i] (x holds each sample twice) */
+	const float *xrow(s32 kk, s16 d = 0) const
+	{
+		return &x[((b + 2 * kk + X2RX_EQ_D + d) & (X2RX_HIST - 1)) +
+			  X2RX_HIST];
 	}
 	void sample(float v);
 	void pre_detect(float v);
