@@ -80,6 +80,7 @@ struct Line {
 	std::deque<unsigned char> q;
 	s32 n = 0;
 
+	/* the delay full of the idle octet */
 	Line() { q.assign(static_cast<size_t>(delay), 0xff); }
 	/* an octet in, the octet that comes out */
 	unsigned char run(unsigned char c)
