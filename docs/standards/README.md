@@ -147,6 +147,16 @@ of the compliance of D-Modem with each rule.
 | [ES 200 778](es200778.md) ([details](es200778-details.md)) | Caller ID and display services: the terminal side, parts 1 to 3 |
 | [ES 201 912](es201912.md) ([details](es201912-details.md)) | Short messages (SMS) on the fixed network |
 
+## ISDN
+
+| Standard | Subject |
+|---|---|
+| [EN 300 403-1](en300403.md) ([details](en300403-details.md)) | Call control on the D-channel (Q.931 for Europe) |
+| [EN 300 402](en300402.md) ([details](en300402-details.md)) | The data link layer of the D-channel (LAPD, Q.921 for Europe) |
+| [Q.850](q850.md) ([details](q850-details.md)) | Cause values |
+| [ETS 300 838](ets300838.md) ([details](ets300838-details.md)) | CAPI 2.0, the programming interface to ISDN |
+| [I.460](i460.md) ([details](i460-details.md)) | Rate adaption to 64 kbit/s |
+
 ## Related standards
 
 The pages above refer to these standards. D-Modem does not implement
@@ -168,11 +178,9 @@ the ITU-T website.
 | [G.721](https://www.itu.int/rec/T-REC-G.721), [G.726](https://www.itu.int/rec/T-REC-G.726) | ADPCM speech coding | G.711, V.253 |
 | [H.223](https://www.itu.int/rec/T-REC-H.223), [H.324](https://www.itu.int/rec/T-REC-H.324) | Multimedia terminals on the telephone line | V.8, V.8 bis, V.80, V.251, H.245 |
 | [H.248](https://www.itu.int/rec/T-REC-H.248), [H.323](https://www.itu.int/rec/T-REC-H.323) | Media gateway control and multimedia over IP | V.152, H.245 |
-| [I.460](https://www.itu.int/rec/T-REC-I.460) | Rate adaption to 64 kbit/s | V.110 |
 | [M.1020](https://www.itu.int/rec/T-REC-M.1020), [M.1025](https://www.itu.int/rec/T-REC-M.1025) | The quality of leased circuits | V.26 ter, V.29 |
 | [M.3100](https://www.itu.int/rec/T-REC-M.3100), [X.722](https://www.itu.int/rec/T-REC-X.722) | The generic network information model, and GDMO | V.58 |
-| [Q.921](https://www.itu.int/rec/T-REC-Q.921), [Q.922](https://www.itu.int/rec/T-REC-Q.922) | LAPD and the frame relay data link | V.120 |
-| [Q.931](https://www.itu.int/rec/T-REC-Q.931) | ISDN call control | V.120 |
+| [Q.922](https://www.itu.int/rec/T-REC-Q.922) | The frame relay data link (Q.921 is on the [EN 300 402](en300402.md) page) | V.120 |
 | [T.35](https://www.itu.int/rec/T-REC-T.35) | Country codes and manufacturer codes | V.8 |
 | [T.66](https://www.itu.int/rec/T-REC-T.66), [T.101](https://www.itu.int/rec/T-REC-T.101) | Codes for the V.8 call functions: Videotex and others | V.8, V.8 bis |
 | [T.90](https://www.itu.int/rec/T-REC-T.90) | ISDN terminals for telematic services | X.75 |

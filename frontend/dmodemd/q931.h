@@ -15,9 +15,14 @@
  *
  *    The states are Q.931's (U0 .. U19).  Timers: T303 (SETUP
  *    unanswered, sent twice), T305 (our DISCONNECT unanswered), T308
- *    (RELEASE, sent twice) and T313 (our CONNECT unacknowledged).  A
- *    message for a call we don't have gets RELEASE COMPLETE (cause 81),
- *    a STATUS ENQUIRY its STATUS, a RESTART its RESTART ACKNOWLEDGE.
+ *    (RELEASE, sent twice), T309 (layer 2 lost in an active call) and
+ *    T313 (our CONNECT unacknowledged).  A message for a call we don't
+ *    have gets RELEASE COMPLETE (cause 81), a STATUS ENQUIRY its
+ *    STATUS, a RESTART its RESTART ACKNOWLEDGE.  A message type we
+ *    don't know gets STATUS (cause 97), one we know in the wrong state
+ *    STATUS (cause 101) (EN 300 403-1, 5.8.4).  Layer 2 lost: a call
+ *    not yet active is cleared at once; an active one waits T309 for
+ *    layer 2 to come back (5.8.9).
  *
  */
 
@@ -81,20 +86,26 @@ public:
 	enum : u8 {
 		ALERTING = 0x01, CALL_PROCEEDING = 0x02, PROGRESS = 0x03,
 		SETUP = 0x05, CONNECT = 0x07, SETUP_ACK = 0x0D,
-		CONNECT_ACK = 0x0F, DISCONNECT = 0x45, RESTART = 0x46,
+		CONNECT_ACK = 0x0F, USER_INFORMATION = 0x20,
+		DISCONNECT = 0x45, RESTART = 0x46,
 		RESTART_ACK = 0x4E, RELEASE = 0x4D, RELEASE_COMPLETE = 0x5A,
+		FACILITY = 0x62, NOTIFY = 0x6E,
 		STATUS_ENQUIRY = 0x75, INFORMATION = 0x7B, STATUS = 0x7D,
 	};
 	/* cause values */
 	enum : u8 {
 		NORMAL_CLEARING = 16, USER_BUSY = 17, NO_USER_RESPONDING = 18,
-		NO_ANSWER = 19, CALL_REJECTED = 21, TEMPORARY_FAILURE = 41,
+		NO_ANSWER = 19, CALL_REJECTED = 21,
+		DESTINATION_OUT_OF_ORDER = 27, TEMPORARY_FAILURE = 41,
 		INVALID_CALL_REF = 81, STATUS_ENQUIRY_RESPONSE = 30,
-		TIMER_EXPIRY = 102,
+		NORMAL_UNSPECIFIED = 31, MESSAGE_TYPE_UNKNOWN = 97,
+		WRONG_STATE = 101, TIMER_EXPIRY = 102,
 	};
-	/* the timers, ms */
+	/* the timers, ms (T309: (N200 + 1) x T200 + 2 s with layer 2's
+	   defaults, EN 300 403-1's 6 s to 12 s) */
 	enum : s32 {
-		T303 = 4000, T305 = 30000, T308 = 4000, T313 = 4000,
+		T303 = 4000, T305 = 30000, T308 = 4000, T309 = 6000,
+		T313 = 4000,
 	};
 
 	/* user's call control, idle */
@@ -124,6 +135,12 @@ public:
 
 	/* a message from layer 2 */
 	void receive(const u8 *msg, s16 n, u64 now);
+	/* layer 2 is down (DL-RELEASE-INDICATION): a call not active
+	   cleared, an active one kept for T309; true if layer 2 must be
+	   asked to come up again (DL-ESTABLISH-REQUEST) */
+	bool link_down(u64 now);
+	/* layer 2 is up again: T309 stopped, our state told (STATUS) */
+	void link_up(u64 now);
 	/* the timers due by now */
 	void poll(u64 now);
 	/* ms until the next timer, -1 for none */
@@ -140,12 +157,14 @@ public:
 		bool withheld = false;
 		std::string called_number;
 		s16 call_state = -1;    /* a STATUS's */
+		s16 restart = -1;       /* a RESTART's class: 0 the
+					   channels named, 7 all */
 	};
 	/* msg's elements (after its header at off); false if malformed */
 	static bool parse(const u8 *msg, s16 n, s16 off, Info &info);
 
 private:
-	enum class Timer : u8 { None, T303, T305, T308, T313 };
+	enum class Timer : u8 { None, T303, T305, T308, T309, T313 };
 
 	/* a message for our call: type t, then n octets of elements */
 	void send(u8 t, const u8 *ies = nullptr, s16 n = 0);
@@ -166,6 +185,10 @@ private:
 	void setup(u8 cr, const Info &info);
 	/* a message for a call reference that is not our call's */
 	void stray(u8 cr, bool flag, u8 t);
+	/* STATUS with cause c and our state */
+	void status(u8 c);
+	/* a message type of Q.931's basic call (known) */
+	static bool known(u8 t);
 
 	User &user_;
 	std::string msn_;

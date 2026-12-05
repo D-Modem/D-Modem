@@ -303,7 +303,7 @@ TEST(Q931, Housekeeping)
 	const Msg restart = { 0x08, 1, 0x00, Q931::RESTART,
 			      0x79, 1, 0x87 };
 	rx(q, restart);
-	EXPECT_EQ(u.sent.back(), (Msg{ 0x08, 0, Q931::RESTART_ACK,
+	EXPECT_EQ(u.sent.back(), (Msg{ 0x08, 1, 0x80, Q931::RESTART_ACK,
 				       0x79, 1, 0x87 }));
 	EXPECT_EQ(q.state(), Q931::U0);
 	EXPECT_EQ(u.ended, std::vector<s16>{ Q931::TEMPORARY_FAILURE });
@@ -313,6 +313,82 @@ TEST(Q931, Housekeeping)
 	rx(q, msg(0x82, Q931::STATUS, { 0x08, 2, 0x80, 0xE5, 0x14, 1, 0 }));
 	EXPECT_EQ(q.state(), Q931::U0);
 	EXPECT_EQ(u.ended.back(), 101);
+}
+
+/* EN 300 403-1 5.8.4: a message type unknown gets STATUS (97), a
+   known one in the wrong state STATUS (101); INFORMATION and NOTIFY
+   nothing; the same SETUP again nothing */
+TEST(Q931, UnexpectedMessages)
+{
+	User u;
+	Q931 q(u);
+	rx(q, setup(0x05, "1", 1, AUDIO));
+	size_t before = u.sent.size();
+	rx(q, setup(0x05, "1", 1, AUDIO));
+	EXPECT_EQ(u.sent.size(), before);
+	EXPECT_EQ(u.offered.size(), 1u);
+	rx(q, msg(0x05, 0x33));
+	EXPECT_EQ(u.sent.back(), msg(0x85, Q931::STATUS,
+				     { 0x08, 2, 0x80, 0xE1, 0x14, 1, 7 }));
+	rx(q, msg(0x05, Q931::ALERTING));
+	EXPECT_EQ(u.sent.back(), msg(0x85, Q931::STATUS,
+				     { 0x08, 2, 0x80, 0xE5, 0x14, 1, 7 }));
+	before = u.sent.size();
+	rx(q, msg(0x05, Q931::INFORMATION));
+	rx(q, msg(0x05, Q931::NOTIFY, { 0x27, 1, 0x80 }));
+	EXPECT_EQ(u.sent.size(), before);
+	EXPECT_EQ(q.state(), Q931::U7);
+
+	/* nothing said while we clear the call */
+	q.hangup(0);
+	before = u.sent.size();
+	rx(q, msg(0x05, Q931::ALERTING));
+	EXPECT_EQ(u.sent.size(), before);
+}
+
+/* EN 300 403-1 5.8.9: layer 2 lost: a call not active cleared at
+   once; an active one kept for T309, its state told when layer 2 is
+   back, or lost (cause 27) when T309 expires */
+TEST(Q931, LinkFailure)
+{
+	User u;
+	Q931 q(u);
+	EXPECT_FALSE(q.link_down(0));
+	ASSERT_EQ(q.dial("1", Q931::Bearer::Audio, 0), 0);
+	EXPECT_FALSE(q.link_down(0));
+	EXPECT_EQ(q.state(), Q931::U0);
+	EXPECT_EQ(u.ended, std::vector<s16>{ Q931::TEMPORARY_FAILURE });
+
+	ASSERT_EQ(q.dial("1", Q931::Bearer::Audio, 0), 0);
+	rx(q, msg(0x82, Q931::CONNECT, { 0x18, 1, 0x89 }));
+	ASSERT_EQ(q.state(), Q931::U10);
+	EXPECT_TRUE(q.link_down(1000));
+	EXPECT_EQ(q.next_timer_ms(1000), Q931::T309);
+	q.link_up(2000);
+	EXPECT_EQ(u.sent.back(), msg(0x02, Q931::STATUS,
+				     { 0x08, 2, 0x80, 0x9F, 0x14, 1, 10 }));
+	EXPECT_EQ(q.next_timer_ms(2000), -1);
+	EXPECT_EQ(q.state(), Q931::U10);
+
+	EXPECT_TRUE(q.link_down(3000));
+	q.poll(3000 + Q931::T309);
+	EXPECT_EQ(q.state(), Q931::U0);
+	EXPECT_EQ(u.ended.back(), Q931::DESTINATION_OUT_OF_ORDER);
+}
+
+/* a RESTART of the other B-channel leaves our call alone */
+TEST(Q931, RestartOtherChannel)
+{
+	User u;
+	Q931 q(u);
+	ASSERT_EQ(q.dial("1", Q931::Bearer::Audio, 0), 0);
+	rx(q, msg(0x81, Q931::CONNECT, { 0x18, 1, 0x89 }));
+	rx(q, Msg{ 0x08, 1, 0x00, Q931::RESTART, 0x18, 1, 0x8A,
+		   0x79, 1, 0x80 });
+	EXPECT_EQ(q.state(), Q931::U10);
+	rx(q, Msg{ 0x08, 1, 0x00, Q931::RESTART, 0x18, 1, 0x89,
+		   0x79, 1, 0x80 });
+	EXPECT_EQ(q.state(), Q931::U0);
 }
 
 /* the elements: codeset shifts, octet 3a, truncation */

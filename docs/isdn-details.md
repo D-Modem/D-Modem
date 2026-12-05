@@ -388,6 +388,12 @@ continues as `nobody`, as it does for its pty.
   identifier) comes from the kernel.
 - **Call control** (Q.931) on top of it is the code of dmodemd:
   `frontend/dmodemd/q931.cpp`, the user side of the Euro-ISDN of ETSI.
+- **Errors** follow clause 5.8 of EN 300 403-1. An unknown message type
+  gets `STATUS` with cause 97. A message in the wrong state gets `STATUS`
+  with cause 101. When layer 2 goes down, a call that is not active
+  ends. An active call waits 6 seconds (T309) for layer 2 to come back,
+  then ends. For the compliance, refer to
+  [EN 300 403-1](standards/en300403-details.md).
 
 ### Calls out
 
