@@ -556,6 +556,23 @@ static void line(Modem *m, int ms, double f = 0)
 	}
 }
 
+/* ZyXEL's secondary channel: AT*S1 asks the pump for V.34's auxiliary
+   channel (MDMPRM_V34_AUX), *S0 and AT&F do not; *S2 is an ERROR */
+TEST(Core, SecondaryChannel)
+{
+	Line l;
+	Modem *m = make(l, "sec");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	EXPECT_EQ(cmd(m, l, "ATE0*S1\r"), "ATE0*S1\r\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 1);
+	EXPECT_EQ(cmd(m, l, "AT*S0\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	EXPECT_EQ(cmd(m, l, "AT*S2\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT*S1&F\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	delete m;
+}
+
 /* adaptive answer (+FAA=1): answering, a T.38 offer makes the call a
    fax call (FAX, class 1); without +FAA no; from fax mode the data
    answer runs in data mode, fax mode back after the call; and the

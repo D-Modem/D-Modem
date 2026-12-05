@@ -102,6 +102,12 @@ We checked 42 ZyXEL firmware images (68000 code) for the ZyX code.
 | Omni 288S | 1.16 to 1.19 | yes |
 | Omni 288S | 2.00J to 3.02 | no (the help text and the rate names stay, but the code is not there) |
 
+The Elite 2864 also has a secondary channel (`AT*S1`). On V.34, it probably uses
+the auxiliary channel of V.34 (200 bit/s). Thus, the Elite shows connect
+rates such as `V.34 2600` and `V34b 33800`. D-Modem asks for the auxiliary
+channel when you set `AT*S1`. The data that ZyXEL sends on the channel is
+not known. D-Modem sends ones.
+
 The Korean build of the Elite 2864I (version 2.11) shows the names
 `NTK 7200` to `NTK 19200` for the ZyX rates.
 

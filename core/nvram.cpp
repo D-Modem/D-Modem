@@ -183,6 +183,7 @@ void Modem::factory()
 	moh_off_ = 0;
 	moh_timer_ = 5;
 	cid_requested_ = 0;
+	sec_channel_ = 0;
 }
 
 } // namespace dcore

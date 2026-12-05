@@ -116,6 +116,7 @@ struct Side {
 	struct dp_voice voice;
 	int voice_hz;
 	int max_rate;           /* LoopbackConfig::max_rate */
+	int v34_aux;            /* LoopbackConfig::v34_aux */
 	bool voice_on;
 	long mic_sent;
 	std::vector<s16> ear;
@@ -242,6 +243,8 @@ intptr_t modem_get_param(struct modem *m, unsigned name)
 		return 1;
 	case MDMPRM_MAX_RATE:
 		return side_of(m).max_rate > 0 ? side_of(m).max_rate : -1;
+	case MDMPRM_V34_AUX:
+		return side_of(m).v34_aux;
 	default:
 		return -1;
 	}
@@ -826,6 +829,7 @@ LoopbackResult loopback_run(const LoopbackConfig &cfg)
 		s.voice = { &s, voice_state, voice_mic, voice_ear };
 		s.voice_hz = cfg.voice_hz[k];
 		s.max_rate = cfg.max_rate;
+		s.v34_aux = cfg.v34_aux[k];
 		s.voice_on = false;
 		s.mic_sent = 0;
 		s.ear.clear();

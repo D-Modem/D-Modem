@@ -1056,8 +1056,10 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	   default) as nonlinear_rx() decides */
 	s16 nl_req;
 	s16 nonlinear_rx() const;
-	/* the auxiliary channel (8.3/V.34): DSP_V34_AUX=1 asks for it in
-	   MP (on only when both do; ones sent), 2 also sends a PRBS
+	/* the auxiliary channel (8.3/V.34): asked for in MP when the core
+	   says so (MDMPRM_V34_AUX, AT*S1) or with DSP_V34_AUX=1 (on only
+	   when both ends ask; ones sent); DSP_V34_AUX=0 never; 2 also
+	   sends a PRBS
 	   (x^15 + x^14 + 1) and counts the errors of the remote's */
 	s16 aux_req;
 	s16 aux_on;
@@ -8252,7 +8254,9 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	   cleardown */
 	clear_ok = env_int("DSP_V34_CLEARDOWN", 1) ? 1 : 0;
 	nl_req = static_cast<s16>(env_int("DSP_V34_NONLINEAR", -1));
-	aux_req = static_cast<s16>(env_int("DSP_V34_AUX", 0));
+	aux_req = static_cast<s16>(env_int("DSP_V34_AUX", -1));
+	if (aux_req < 0)
+		aux_req = modem_get_param(m, MDMPRM_V34_AUX) > 0 ? 1 : 0;
 	aux_on = 0;
 	aux_lfsr = 1;
 	aux_hist = 0;
