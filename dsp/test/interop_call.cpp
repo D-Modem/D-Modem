@@ -64,8 +64,8 @@ void sleep_s(double s)
    and how long it waits for the modems: with them unpaced (no
    MODEM_REALTIME) they keep time by the line's samples, faster or slower
    than the wall clock as the machine goes, and so does this, by
-   netsim's NET_CLOCK_FD (a data call) or by the driver's own relay of
-   the line (a fax call); while the line stands still for more than a
+   netsim's NET_CLOCK_FD (a data call with NET) or by the driver's own
+   relay of the line (a fax call, or a data call without NET); while the line stands still for more than a
    second (a modem gone, or not yet started), the wall clock's on top,
    so that the waits still end; with the modems paced (or no line), the
    wall clock's */
@@ -114,6 +114,11 @@ public:
 	int fd() const { return line_ && line_ != &own_ ? fd_ : -1; }
 	/* whether the line keeps the time */
 	bool line() const { return line_ != nullptr; }
+	/* whether the line keeps the time and has moved */
+	bool line_runs() const
+	{
+		return line_ && __atomic_load_n(line_, __ATOMIC_RELAXED) > 0;
+	}
 	/* seconds since the call's start */
 	double operator()() const
 	{
@@ -978,6 +983,61 @@ bool v80_exchange(Dte &dte, long rate)
 
 } // namespace
 
+namespace {
+
+/* The line's rate for a data call without NET, which has no netsim to
+   keep the call's time: LINE_RATE, else 9600 Hz for our modem at its
+   own rate (half_open) or a peer set to it (<NAME>_RATE=9600), else
+   8000 Hz */
+int plain_line_rate(const std::string &exe_a)
+{
+	if (getenv("LINE_RATE"))
+		return atoi(getenv("LINE_RATE"));
+	size_t sl = exe_a.rfind('/');
+	if (exe_a.substr(sl == std::string::npos ? 0 : sl + 1) == "half_open")
+		return 9600;
+	for (char **e = environ; *e; e++) {
+		std::string v = *e;
+		size_t q = v.find("_RATE=9600");
+		if (q != std::string::npos && q + 10 == v.size() &&
+		    v.compare(0, 5, "DATA_") && v.compare(0, 6, "CODEC_"))
+			return 9600;
+	}
+	return 8000;
+}
+
+/* src to dst until src ends or dst is gone; the samples (16 bit) counted
+   into *us (if any) as the line's microseconds at rate.  Both fds are
+   the relay's own, closed at the end */
+void count_relay(int src, int dst, long long *us, int rate)
+{
+	char b[4096];
+	ssize_t n;
+	long long bytes = 0;
+
+	while ((n = read(src, b, sizeof(b))) > 0) {
+		ssize_t i = 0;
+		while (i < n) {
+			ssize_t w = write(dst, b + i, n - i);
+			if (w < 0 && errno == EINTR)
+				continue;
+			if (w <= 0)
+				break;
+			i += w;
+		}
+		if (i < n)
+			break;
+		bytes += n;
+		if (us)
+			__atomic_store_n(us, bytes / 2 * 1000000 / rate,
+					 __ATOMIC_RELAXED);
+	}
+	close(src);
+	close(dst);
+}
+
+} // namespace
+
 /* (interop_call.h) the modems (through netsim with NET) set up with
    ATZ and proto, CALLS calls of B answering and A dialing, then the
    data (two lines, STREAM, or BULK) both ways and checked, EXPECT_A
@@ -1086,6 +1146,26 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		a_out = an.w;
 		b_in = nb.r;
 		b_out = bn.w;
+	}
+
+	/* no NET: the two modems' pipes through our own relay, which counts
+	   A's samples for the call's time.  (By the wall clock, a machine
+	   under load ended the waits before the line had gone that far: a
+	   call at 4800 bit/s lost the end of its data) */
+	std::vector<std::thread> relays;
+	if (net.empty() && unpaced) {
+		Pipe ra, rb;
+		for (int f : { ra.r, ra.w, rb.r, rb.w })
+			fds.push_back(f);
+		relays.emplace_back(count_relay,
+				    fcntl(ab.r, F_DUPFD_CLOEXEC, 0),
+				    fcntl(rb.w, F_DUPFD_CLOEXEC, 0),
+				    clock.own_line(), plain_line_rate(exe_a));
+		relays.emplace_back(count_relay,
+				    fcntl(ba.r, F_DUPFD_CLOEXEC, 0),
+				    fcntl(ra.w, F_DUPFD_CLOEXEC, 0), nullptr, 0);
+		a_in = ra.r;
+		b_in = rb.r;
 	}
 
 	/* (polls short enough for the line's clock, which runs fast) */
@@ -1225,6 +1305,15 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 				dte.buf[k].clear();
 			}
 		};
+		/* the first command when the line runs: a modem with
+		   PIPE_SYNC takes a command at once while its line stands
+		   still, and at the next period when it runs.  (A machine
+		   under load gave ATZ before the line ran: all the
+		   commands, and the call, were one period earlier against
+		   netsim's noise) */
+		for (double end = now() + 5; clock.line() &&
+		     !clock.line_runs() && now() < end;)
+			sleep_s(0.002);
 		for (int k = 0; k < 2; k++)
 			dte.cmd(k, "ATZ");
 		for (int k = 0; k < 2; k++) {
@@ -1602,6 +1691,9 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		result = d.ok;
 	}
 	cleanup();
+	/* (the modems are gone and our ends closed: the relays end) */
+	for (auto &t : relays)
+		t.join();
 	return result;
 }
 

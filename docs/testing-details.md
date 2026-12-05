@@ -297,9 +297,18 @@ makes it slower.
 The seconds of the call itself (`STREAM`, `MIDCALL`, `WAIT`,
 `ANSWER_AFTER`, `HANGUP_WAIT`, and the time that the driver waits for the
 messages of the modems) are then the seconds of the line, from the clock
-of netsim (`NET_CLOCK_FD`). They run faster or slower than the wall
-clock, as the machine permits. The driver uses the wall clock only while
-the line does not move (a modem has stopped).
+of netsim (`NET_CLOCK_FD`). A data call without `NET` has no netsim.
+Then the driver passes the samples between the two modems itself, and
+counts the samples of modem A (at `LINE_RATE`, or 9600 Hz for
+`half_open` and for a peer with `<NAME>_RATE=9600`, or 8000 Hz). The
+seconds run faster or slower than the wall clock, as the machine
+permits. The driver uses the wall clock only while the line does not
+move (a modem has stopped).
+
+The driver gives the first command (`ATZ`) only when the line moves.
+While its line does not move, a modem with `PIPE_SYNC` accepts a command
+immediately, and all the commands and the call would be one period
+earlier.
 
 Three things keep such a call the same from run to run, also when the
 driver answers late:
