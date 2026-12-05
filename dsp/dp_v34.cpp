@@ -787,6 +787,10 @@ struct V34Probe {
 	float pcur[PROBE_PERIOD];
 	double pspec[2][PROBE_PERIOD / 2 + 1];
 	double pspec_e, prot[2], pdc, ppair_e, pturn[2], ptacc[2][26];
+	/* the noise of each bin (1 to 31): the sum over the pairs of periods
+	   of the bin's difference, the one before turned by the offset so
+	   far */
+	double pbin_n[PROBE_PERIOD / 2 + 1];
 	s32 pperiods;
 	float probe_offset_hz;
 	float snr_db;
@@ -2238,11 +2242,27 @@ void V34Probe<P>::probe_period()
 		/* this period against the first: one more of the turn as
 		   the pairs so far have it */
 		double m = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
+		double c = 1, sn = 0;
 		if (m > 0) {
-			double c = prot[0] / m, sn = prot[1] / m;
+			c = prot[0] / m;
+			sn = prot[1] / m;
 			double t = pturn[0] * c - pturn[1] * sn;
 			pturn[1] = pturn[0] * sn + pturn[1] * c;
 			pturn[0] = t;
+		}
+		/* each bin's difference through a Hann window over the
+		   period (a half of it less a quarter of each bin beside:
+		   3/8 of a white noise's power): a hum between two bins
+		   then stays in the bins near it */
+		double dr[H + 1], di[H + 1];
+		for (k = 0; k <= H; k++) {
+			dr[k] = sp[0][k] - (pspec[0][k] * c - pspec[1][k] * sn);
+			di[k] = sp[1][k] - (pspec[0][k] * sn + pspec[1][k] * c);
+		}
+		for (k = 1; k < H; k++) {
+			double wr = dr[k] / 2 - (dr[k - 1] + dr[k + 1]) / 4;
+			double wi = di[k] / 2 - (di[k - 1] + di[k + 1]) / 4;
+			pbin_n[k] += (wr * wr + wi * wi) * 8 / 3;
 		}
 	}
 	for (k = 1; k <= 25; k++) {
@@ -2274,6 +2294,9 @@ static s16 v34_min_rate(s16 baud)
 
 /* the least frequency offset (Hz) for which the probing counts with it */
 #define PROBE_OFFSET_MIN 0.05
+/* the noise in a symbol rate's band counts in place of the noise of the
+   whole line when its density is this part of the line's or less */
+#define PROBE_BAND_NOISE 0.7
 
 /* the remote's L2: the signal to noise ratio after equalization at
    each symbol rate, and the data rates (in 2400 bit/s steps) they
@@ -2281,7 +2304,10 @@ static s16 v34_min_rate(s16 baud)
    PROBE_OFFSET_MIN or more: probe_offset_hz) each period is turned back
    by the offset before it is compared with the one before and added to
    the tones' sums: the offset is the carrier loop's to follow, not
-   noise.  A phase jitter stays noise, as it does for the receiver. */
+   noise.  A phase jitter stays noise, as it does for the receiver.
+   Noise that is not white (the supply's hum, below the band): the
+   noise of the bins in the symbol rate's band counts (pbin_n), when it
+   is much less than the whole line's (PROBE_BAND_NOISE). */
 template <class P>
 s16 V34Probe<P>::probe_analyse()
 {
@@ -2333,6 +2359,33 @@ s16 V34Probe<P>::probe_analyse()
 		float rs = v34_symbol_rate(b), fc = v34_carrier(b, 0);
 		double snr = 0, snr0 = 0;
 		s16 cnt = 0, pe, pe_best = 0;
+		/* the noise in the band, as that of a white noise of the
+		   same density over the line: a bin's part of a sample's
+		   power is its sum / (pairs N^2), a bin 150 Hz wide */
+		double pn_b = pn;
+		if (pperiods >= 4) {
+			double nb = 0;
+			s16 bins = 0;
+			for (k = 1; k <= 25; k++)
+				if (fabsf(150.0f * k - fc) <= 0.45f * rs) {
+					nb += pbin_n[k];
+					bins++;
+				}
+			if (bins) {
+				nb = nb / bins / (static_cast<double>(pperiods - 1) *
+					PROBE_PERIOD * PROBE_PERIOD) *
+					noise_bw / 150;
+				if (nb < pt * 1e-6)
+					nb = pt * 1e-6;
+				if (nb <= PROBE_BAND_NOISE * pn) {
+					pn_b = nb;
+					DSP_DBG("v34: probe %d baud: the noise "
+						"in its band %.1f dB below the "
+						"line's\n", (s16)(rs + 0.5f),
+						10 * log10(pn / nb));
+				}
+			}
+		}
 		/* pre-emphasis (5.4/V.34): each filter shapes the signal's
 		   spectrum at the same power, the noise stays; the one that
 		   gives the best SNR after equalization (the tones' harmonic
@@ -2364,7 +2417,7 @@ s16 V34Probe<P>::probe_analyse()
 				   rate of the line: an 8000 Hz line has no
 				   noise above 4000 Hz) */
 				inv += 1 / (ptone[k] * g[k] / gm * 21 *
-					    noise_bw / (rs * pn) + 1e-9);
+					    noise_bw / (rs * pn_b) + 1e-9);
 			}
 			/* what the receiver itself achieves: about 40 dB */
 			x = 10 * log10(1 / (inv / cnt + 1e-4));
@@ -4832,6 +4885,7 @@ void V34Retrain<P>::retrain(const char *why, s16 by)
 	zero(self.pspec);
 	zero(self.prot);
 	zero(self.ptacc);
+	zero(self.pbin_n);
 	self.pspec_e = self.pdc = self.ppair_e = 0;
 	zero(self.pturn);
 	self.pperiods = 0;
