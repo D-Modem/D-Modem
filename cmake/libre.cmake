@@ -19,7 +19,7 @@
 # change is off unless its system or option asks for it.
 set(DMODEM_LIBRE_REPO "https://github.com/D-Modem/re.git"
 	CACHE STRING "libre repository to fetch")
-set(DMODEM_LIBRE_TAG "claude/project-thread-1sph0c" CACHE STRING
+set(DMODEM_LIBRE_TAG "dmodem" CACHE STRING
 	"libre release (tag or branch) to fetch")
 set(DMODEM_MBEDTLS_REPO "https://github.com/Mbed-TLS/mbedtls.git"
 	CACHE STRING "Mbed TLS repository to fetch")
