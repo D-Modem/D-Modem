@@ -172,6 +172,8 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	s16 adapt;
 	s16 eq_train;           /* remote sends scrambled data now */
 	s16 eq_freeze;          /* remote is changing to 16 points */
+	cplx facq;              /* the frequency acquisition: the mean of
+				   the 4 points' phase steps, times 4 */
 	float theta, dtheta;
 	s32 rx_rate;            /* 1200 or 2400: slicer and data path */
 	s16 rx_quad;
@@ -220,6 +222,7 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	s16 slice(cplx z, cplx *d, s16 *q34);
 	void rx_bits(s16 dquad, s16 q34_16, s16 dq_raw);
 	void eq_reset();
+	void freq_acquire(float step);
 	void rx_symbol(cplx y);
 	void rx_reset();
 	void rx_sample(float x);
@@ -609,6 +612,45 @@ void V22Pump::eq_reset()
 	eq[V22_EQ_LEN / 2].re = 1;
 }
 
+/* the least mean of the steps' unit vectors for which freq_acquire()
+   takes its offset, and the least difference from the loop's own (rad a
+   symbol: 2.9 Hz) */
+#define V22_FACQ_MIN 0.6f
+#define V22_FACQ_STEP 0.03f
+/* the loop's limit (rad a symbol: 9.5 Hz; the line may have 7 Hz) */
+#define V22_DTHETA_MAX 0.1f
+
+/* the carrier's frequency offset found without the loop, before the
+   data: the 4 points' phase steps are multiples of 90 degrees, so 4
+   times the raw step of a symbol (step, rad) is 4 times the offset's
+   turn in a symbol, whatever the dibit.  Its mean over some 100 symbols
+   gives the offset, with the unscrambled sequences too.  The loop
+   alone pulls in 3.8 Hz at most (its phase error is limited), and its
+   frequency term learns on scrambled signals only; with more offset it
+   locked late or not at all (no 2400 bit/s with -5 Hz).  When the mean
+   is sure (V22_FACQ_MIN) and the loop's frequency is V22_FACQ_STEP or
+   more from it, the loop takes it. */
+void V22Pump::freq_acquire(float step)
+{
+	if (state == V22_DATA || rx_rate != 1200 || !carrier.on()) {
+		facq = cplx_make(0, 0);
+		return;
+	}
+	facq.re += 0.01f * (cosf(4 * step) - facq.re);
+	facq.im += 0.01f * (sinf(4 * step) - facq.im);
+	if (cplx_pow(facq) < V22_FACQ_MIN * V22_FACQ_MIN)
+		return;
+	const float est = atan2f(facq.im, facq.re) / 4;
+	if (fabsf(est) <= V22_DTHETA_MAX &&
+	    fabsf(est - dtheta) >= V22_FACQ_STEP) {
+		DSP_DBG("%s: carrier offset %.1f Hz taken (the loop had "
+			"%.1f)\n", mode_name(),
+			est * V22_BAUD / (2 * static_cast<float>(M_PI)),
+			dtheta * V22_BAUD / (2 * static_cast<float>(M_PI)));
+		dtheta = est;
+	}
+}
+
 /* one symbol sample y (the T/2 delay line already has it): the raw
    phase step for the pattern detectors, equalizer, slicer, carrier PLL
    and LMS (only on scrambled signals), then the bits (rx_bits) */
@@ -624,6 +666,7 @@ void V22Pump::rx_symbol(cplx y)
 	last_y = y;
 	step = atan2f(d.im, d.re);
 	rot_avg += 0.1f * (step - rot_avg);
+	freq_acquire(step);
 	dq_raw = static_cast<s16>(
 			 lrintf(step / (static_cast<float>(M_PI) / 2))) &
 		 3;
@@ -673,11 +716,11 @@ void V22Pump::rx_symbol(cplx y)
 		   or tones before the handshake would only mislead it */
 		if (eq_train && run_periodic < 6)
 			dtheta += 0.0005f * perr;
-		/* +-8 Hz is plenty for any real channel */
-		if (dtheta > 0.08f)
-			dtheta = 0.08f;
-		else if (dtheta < -0.08f)
-			dtheta = -0.08f;
+		/* a real channel has 7 Hz at most */
+		if (dtheta > V22_DTHETA_MAX)
+			dtheta = V22_DTHETA_MAX;
+		else if (dtheta < -V22_DTHETA_MAX)
+			dtheta = -V22_DTHETA_MAX;
 		theta += 0.08f * perr;
 		/* normalized LMS with the error rotated back to the eq output;
 		   the unscrambled sequences are nearly pure tones and would
@@ -726,6 +769,7 @@ void V22Pump::rx_reset()
 	eq_reset();
 	zero(eq_buf);
 	theta = dtheta = 0;
+	facq = cplx_make(0, 0);
 	t_adj = 0;
 	agc_pwr = 0;
 }

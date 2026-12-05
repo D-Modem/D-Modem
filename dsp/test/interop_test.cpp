@@ -351,8 +351,9 @@ std::vector<Call> calls()
 	   between two open modems: the data must come through each.
 	   A carrier system's frequency offset, 7 Hz one way and -7 Hz the
 	   other: V.34's line probing finds it and does not count it as
-	   noise (the rate as without it); V.32bis.  V.22bis with 3 Hz: it
-	   takes no more both ways (docs/testing-details.md) */
+	   noise (the rate as without it); V.32bis; V.22bis, whose
+	   receiver finds the offset from the 4 points' phase steps
+	   before its loop could (freq_acquire()) */
 	add("open", "open_34_freq_offset", "open", "open", "ATX3;AT+MS=34",
 	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
 	      "EXPECT_A=(?s)probe frequency offset -7\\.0[0-9] Hz.*"
@@ -362,7 +363,9 @@ std::vector<Call> calls()
 	add("open", "open_132_freq_offset", "open", "open", "ATX3;AT+MS=132",
 	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7" });
 	add("open", "open_122_freq_offset", "open", "open", "ATX3;AT+MS=122",
-	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=3:-3" });
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
+	      "EXPECT_A=carrier offset -[67]\\.[0-9] Hz taken",
+	      "EXPECT_B=carrier offset [67]\\.[0-9] Hz taken" });
 	/* its phase jitter, 10 degrees peak to peak at 60 Hz */
 	for (const char *ms : { "34", "132", "122" })
 		add("open", std::string("open_") + ms + "_jitter", "open",
