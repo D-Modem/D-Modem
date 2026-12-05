@@ -1966,9 +1966,12 @@ TEST(Core, V80)
 	/* 8.3/V.80: +ER: NONE before CONNECT */
 	EXPECT_TRUE(p.got_a.find("+ER: NONE\r\n\r\nCONNECT") !=
 		    std::string::npos) << p.got_a.substr(0, 80);
-	/* transparent at first: the DTE's first underrun reported */
-	size_t c = p.got_a.find("CONNECT");
-	EXPECT_TRUE(p.got_a.find("\x19\xb4", c) != std::string::npos);
+	/* transparent at first: the DTE's first underrun reported (a
+	   moment after CONNECT: the two modems can go online in the same
+	   20 ms) */
+	EXPECT_TRUE(p.run_until([](Pair &q) {
+		return q.got_a.find("\x19\xb4", q.got_a.find("CONNECT")) !=
+			std::string::npos; }, 200));
 	/* both framed; the frames */
 	std::string fa = data('a', 200), fb = data('b', 120);
 	std::vector<std::string> to_b = { "hello", fa, std::string(1, 0x19) },

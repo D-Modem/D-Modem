@@ -1489,8 +1489,13 @@ s16 V32Pump::handshake()
 		/* S, S-bar, TRN; our echo canceller learns while the remote
 		   is silent.  The caller's S is NT long before the 256 of
 		   its conditioning signal (5.4.1): the answerer, the ESS
-		   modem's at least, needs it */
-		if (txm == TXM_S && sym >= 256 + (state == C_TRAIN ? nt_syms : 0))
+		   modem's at least, needs it.  NT to the next even number:
+		   S is AB again and again, and after an odd number of
+		   symbols it ends on A, not on the B that S-bar's C has
+		   to follow (the Broadcom and PCTEL modems then find no
+		   S-bar and send no R3) */
+		if (txm == TXM_S &&
+		    sym >= 256 + (state == C_TRAIN ? (nt_syms + 1) & ~1 : 0))
 			set_tx(TXM_SBAR);
 		else if (txm == TXM_SBAR && sym >= 16) {
 			set_tx(TXM_TRN2);
