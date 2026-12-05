@@ -13,6 +13,12 @@
  *    Impulse   impulse noise: short bursts (switching, a ring signal on
  *              the pair beside)
  *    Hum       the supply's hum: 50 or 60 Hz and its odd harmonics
+ *    Tones     single tones, each for a time, or one that sweeps (ETS 300
+ *              114's interference: 16 2/3, 25, 50, 100 and 150 Hz, and 300
+ *              to 3400 Hz)
+ *
+ *    A level of 0 dBm0 is a sine wave of 15770 rms here (G.711's): dbm0()
+ *    gives the rms of a level.
  *
  *    Their levels are in the units of a 16 bit sample, their times in
  *    seconds of the line.
@@ -29,6 +35,13 @@ namespace impair {
 
 /* pi (MSVC's math.h has no M_PI without a macro of its own) */
 const double PI = 3.14159265358979323846;
+
+/* the rms, in a 16 bit sample's units, of a sine wave of db dBm0 (0 dBm0
+   is 3.17 dB below G.711's largest sine wave) */
+inline double dbm0(double db)
+{
+	return 15770 * pow(10, db / 20);
+}
 
 /*
  *    A carrier system: the signal's spectrum moved by hz (a single
@@ -61,6 +74,14 @@ public:
 		phase_ = jit_phase_ = 0;
 		pos_ = 0;
 		on_ = hz != 0 || (jitter_deg != 0 && jitter_hz != 0);
+	}
+	/* on from now, with nothing set too (for a phase hit to come: the
+	   delay is there from the start) */
+	void keep_on() { on_ = true; }
+	/* a phase hit: the phase deg degrees further from now on */
+	void hit(double deg)
+	{
+		phase_ += deg * PI / 180;
 	}
 	/* on: an offset or a jitter set */
 	bool on() const { return on_; }
@@ -170,6 +191,70 @@ public:
 private:
 	double rms_ = 0, hz_ = 60, a_ = 0;
 	bool on_ = false;
+};
+
+/*
+ *    Single tones: each a sine wave at its level from its time for its
+ *    length, at one frequency or sweeping (linear) to another over that
+ *    length.
+ */
+class Tones {
+public:
+	enum { MAX = 8 };
+
+	/* "<rms>:<Hz>[:<to Hz>[:<at s>[:<for s>]]]", more after commas
+	   (to its own frequency, from 0 s, for ever; a sweep needs its
+	   length); false if one is not so */
+	bool init(const char *e)
+	{
+		n_ = 0;
+		while (*e) {
+			if (n_ == MAX)
+				return false;
+			One &o = t_[n_];
+			o.at = 0;
+			o.len = -1;
+			int k = sscanf(e, "%lf:%lf:%lf:%lf:%lf", &o.rms, &o.hz,
+				       &o.to, &o.at, &o.len);
+			if (k < 2 || o.rms < 0 || o.hz <= 0)
+				return false;
+			if (k < 3)
+				o.to = o.hz;
+			if (o.to != o.hz && o.len <= 0)
+				return false;
+			n_++;
+			e = strchr(e, ',');
+			if (!e)
+				break;
+			e++;
+		}
+		return n_ > 0;
+	}
+	/* on: one or more set */
+	bool on() const { return n_ > 0; }
+	/* their sum at t s of the line */
+	float at(double t) const
+	{
+		double x = 0;
+		for (int i = 0; i < n_; i++) {
+			const One &o = t_[i];
+			double u = t - o.at;
+			if (u < 0 || (o.len > 0 && u >= o.len))
+				continue;
+			/* the phase: the frequency's integral */
+			double c = o.hz * u;
+			if (o.to != o.hz)
+				c += (o.to - o.hz) * u * u / (2 * o.len);
+			x += o.rms * 1.4142135623730951 * sin(2 * PI * c);
+		}
+		return (float)x;
+	}
+
+private:
+	struct One {
+		double rms, hz, to, at, len;
+	} t_[MAX];
+	int n_ = 0;
 };
 
 }

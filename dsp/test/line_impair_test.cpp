@@ -147,6 +147,86 @@ TEST(Carrier, OffsetWithJitter)
 	EXPECT_NEAR(a, 436, 40);
 }
 
+/* a phase hit turns the signal by its degrees from then on, at the same
+   level */
+TEST(Carrier, PhaseHit)
+{
+	impair::Carrier c;
+	c.init(0, 0, 0, RATE);
+	c.keep_on();
+	ASSERT_TRUE(c.on());
+	std::vector<float> y(2 * RATE);
+	for (int k = 0; k < 2 * RATE; k++) {
+		if (k == RATE)
+			c.hit(30);
+		y[k] = c.run((float)(10000 * sin(2 * PI * 1000 * k / RATE)));
+	}
+	double a0, p0, a1, p1;
+	part(y, RATE / 2, RATE, 1000, &a0, &p0);
+	part(y, RATE + RATE / 2, 2 * RATE, 1000, &a1, &p1);
+	EXPECT_NEAR(a0, 10000, 30);
+	EXPECT_NEAR(a1, 10000, 30);
+	EXPECT_NEAR(remainder(p1 - p0, 2 * PI) * 180 / PI, 30, 0.5);
+}
+
+/* a level in dBm0: G.711's 0 dBm0 sine wave, and 20 dB a tenth */
+TEST(Level, Dbm0)
+{
+	EXPECT_NEAR(impair::dbm0(0), 15770, 1);
+	EXPECT_NEAR(impair::dbm0(-20), 1577, 1);
+	/* the largest sine wave of the mu-law, 3.17 dBm0, has its peak at
+	   the law's largest value */
+	EXPECT_NEAR(impair::dbm0(3.17) * sqrt(2.0), 32124, 150);
+}
+
+/* each tone at its level, its frequency and its time; a sweep goes
+   through its frequencies at an even rate */
+TEST(Tones, LevelsTimesAndSweep)
+{
+	impair::Tones t;
+	EXPECT_FALSE(t.init("100"));
+	EXPECT_FALSE(t.init("100:0"));
+	/* a sweep without its length */
+	EXPECT_FALSE(t.init("100:300:3400"));
+	/* ETS 300 114's tones, 1 s each here */
+	ASSERT_TRUE(t.init("1577:16.6667:16.6667:0:1,1577:25:25:1:1,"
+			   "1577:50:50:2:1,1577:100:100:3:1,1577:150:150:4:1"));
+	const double hz[5] = { 16.6667, 25, 50, 100, 150 };
+	std::vector<float> x(6 * RATE);
+	for (int n = 0; n < 6 * RATE; n++)
+		x[n] = t.at((double)n / RATE);
+	for (int k = 0; k < 5; k++) {
+		double p2 = 0, a, p;
+		for (int n = k * RATE; n < (k + 1) * RATE; n++)
+			p2 += x[n] * x[n];
+		EXPECT_NEAR(sqrt(p2 / RATE), 1577, 16) << hz[k];
+		part(x, k * RATE, (k + 1) * RATE, hz[k], &a, &p);
+		EXPECT_NEAR(a, 1577 * sqrt(2.0), 60) << hz[k];
+	}
+	/* none after the last */
+	for (int n = 5 * RATE; n < 6 * RATE; n++)
+		ASSERT_EQ(x[n], 0);
+
+	/* one tone for ever */
+	ASSERT_TRUE(t.init("100:50"));
+	EXPECT_NE(t.at(1000.003), 0);
+
+	/* 300 to 3400 Hz in 10 s from 2 s: at 7 s it is at 1850 Hz */
+	ASSERT_TRUE(t.init("89:300:3400:2:10"));
+	EXPECT_EQ(t.at(1.9), 0);
+	EXPECT_EQ(t.at(12.1), 0);
+	const int R = 48000;
+	std::vector<float> w(R / 10);
+	int zc = 0;
+	for (int n = 0; n < R / 10; n++) {
+		w[n] = t.at(6.95 + (double)n / R);
+		if (n && (w[n] > 0) != (w[n - 1] > 0))
+			zc++;
+	}
+	/* 0.1 s round 7 s: 185 cycles */
+	EXPECT_NEAR(zc / 2.0, 185, 1.5);
+}
+
 /* a burst at its time and no other: its peak first, a twentieth of it at
    its end, nothing after; with a period, again each period */
 TEST(Impulse, TimesAndShape)

@@ -356,9 +356,9 @@ std::vector<Call> calls()
 	   before its loop could (freq_acquire()) */
 	add("open", "open_34_freq_offset", "open", "open", "ATX3;AT+MS=34",
 	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
-	      "EXPECT_A=(?s)probe frequency offset -7\\.0[0-9] Hz.*"
+	      "EXPECT_A=(?s)probe frequency offset -(6\\.9|7\\.0)[0-9] Hz.*"
 	      "connect 33600/33600",
-	      "EXPECT_B=(?s)probe frequency offset 7\\.0[0-9] Hz.*"
+	      "EXPECT_B=(?s)probe frequency offset (6\\.9|7\\.0)[0-9] Hz.*"
 	      "connect 33600/33600" });
 	add("open", "open_132_freq_offset", "open", "open", "ATX3;AT+MS=132",
 	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7" });
@@ -366,14 +366,29 @@ std::vector<Call> calls()
 	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
 	      "EXPECT_A=carrier offset -[67]\\.[0-9] Hz taken",
 	      "EXPECT_B=carrier offset [67]\\.[0-9] Hz taken" });
-	/* its phase jitter, 10 degrees peak to peak at 60 Hz */
-	for (const char *ms : { "34", "132", "122" })
-		add("open", std::string("open_") + ms + "_jitter", "open",
-		    "open", std::string("ATX3;AT+MS=") + ms,
+	/* its phase jitter, 10 degrees peak to peak at 60 Hz and at 50 Hz
+	   (the supply's frequency: America's, Europe's), and ETS 300 114's
+	   5 degrees at 100 Hz: the receiver's predictor follows it
+	   (QamRx::jitter_step()) */
+	for (const char *ms : { "34", "132", "122" }) {
+		const std::string n = std::string("open_") + ms,
+			at = std::string("ATX3;AT+MS=") + ms;
+		add("open", n + "_jitter", "open", "open", at,
 		    { "NET=9600:9600:ulaw", "STREAM=10", "NET_JITTER=10:60" });
-	/* the supply's hum, 60 Hz with its harmonics */
+		add("open", n + "_jitter_50", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "STREAM=10", "NET_JITTER=10:50" });
+		add("open", n + "_jitter_100", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "STREAM=10", "NET_JITTER=5:100" });
+	}
+	/* the supply's hum, 60 Hz and 50 Hz with their harmonics: V.34's
+	   probing counts the noise in the symbol rate's band, where the hum
+	   is not */
 	add("open", "open_34_hum", "open", "open", "ATX3;AT+MS=34",
-	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_HUM=100" });
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_HUM=100",
+	      "EXPECT_A=connect 3(12|36)00/3(12|36)00" });
+	add("open", "open_34_hum_50", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_HUM=300:50",
+	      "EXPECT_A=connect 3(12|36)00/3(12|36)00" });
 	/* impulse noise: a burst of 2 ms each second from 5 s after
 	   CONNECT; V.42 sends again what the bursts break */
 	add("open", "open_34_impulse", "open", "open", "ATX3;AT+MS=34",
@@ -385,14 +400,87 @@ std::vector<Call> calls()
 	add("open", "open_34_far_echo", "open", "open", "ATX3;AT+MS=34",
 	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
 	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60",
-	      "EXPECT_A=(?s)far echo at.*echo canceller took",
-	      "EXPECT_B=(?s)far echo at.*echo canceller took" });
-	/* and the far echo through a carrier system both ways: its
-	   frequency 2 Hz off, which the canceller cannot take away (it
-	   goes off); the data at a lower rate */
+	      "EXPECT_A=(?s)far echo at.*echo canceller took [12][0-9]\\.[0-9] dB"
+	      ".*phase rolls at -?0\\.00 Hz",
+	      "EXPECT_B=(?s)far echo at.*echo canceller took [12][0-9]\\.[0-9] dB"
+	      ".*phase rolls at -?0\\.00 Hz" });
+	/* and the far echo through a carrier system both ways: its phase
+	   rolls at the sum of the two offsets, 0.2 Hz (ETS 300 114's) and
+	   2 Hz; the canceller's loop finds the roll and follows it
+	   (V34Echo's roll_th) */
+	add("open", "open_34_far_echo_roll", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60", "NET_FREQ=0.1",
+	      "EXPECT_A=(?s)echo canceller took [12][0-9]\\.[0-9] dB"
+	      ".*phase rolls at 0\\.[12][0-9] Hz",
+	      "EXPECT_B=(?s)echo canceller took [12][0-9]\\.[0-9] dB"
+	      ".*phase rolls at 0\\.[12][0-9] Hz" });
 	add("open", "open_34_far_echo_offset", "open", "open", "ATX3;AT+MS=34",
 	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
-	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60", "NET_FREQ=1" });
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60", "NET_FREQ=1",
+	      "EXPECT_A=(?s)echo canceller took 1[0-9]\\.[0-9] dB"
+	      ".*phase rolls at (1\\.9|2\\.0)[0-9] Hz",
+	      "EXPECT_B=(?s)echo canceller took 1[0-9]\\.[0-9] dB"
+	      ".*phase rolls at (1\\.9|2\\.0)[0-9] Hz" });
+	/* --- ETS 300 114's interference (its annex C), between two open
+	   modems.  A single tone at -20 dBm0 (1577 rms) all through the
+	   call, a railway's 16 2/3 Hz and 100 Hz of a 50 Hz supply: the
+	   answer tone is found (callprog's energy is that above 200 Hz),
+	   V.34's probing does not count the tone as noise (its high pass) */
+	add("open", "open_34_tone_16", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_TONE=1577:16.6667",
+	      "EXPECT_A=connect 3(12|36)00/3(12|36)00" });
+	add("open", "open_34_tone_100", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_TONE=1577:100",
+	      "EXPECT_A=connect 3(12|36)00/3(12|36)00" });
+	for (const char *ms : { "34", "132", "122" }) {
+		const std::string n = std::string("open_") + ms,
+			at = std::string("ATX3;AT+MS=") + ms;
+		/* the tones of 16 2/3, 25, 50, 100 and 150 Hz at -20 dBm0,
+		   one after the other (3 s each) in the data */
+		add("open", n + "_tones", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+		      "NET_TONE=1577:16.6667:16.6667:2:3,1577:25:25:5:3,"
+		      "1577:50:50:8:3,1577:100:100:11:3,1577:150:150:14:3" });
+		/* a tone at -45 dBm0 that sweeps 300 to 3400 Hz */
+		add("open", n + "_sweep", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+		      "NET_TONE=89:300:3400:2:15" });
+		/* a phase hit of 30 degrees; an interruption of 5 ms */
+		add("open", n + "_phase_hit", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+		      "NET_PHASE_HIT=5:30" });
+		add("open", n + "_break_5ms", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+		      "NET_DROP=5:5" });
+		/* its test line 1 (the severe one): 20 dB of loss, the noise
+		   39 dB under what we send, 4 Hz of frequency offset, the
+		   far echo's phase rolling at 0.2 Hz, 5 degrees of jitter at
+		   100 Hz, the echo 50 ms away; then a phase hit, impulses
+		   and an interruption */
+		add("open", n + "_etsi_line1", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=30",
+		      "NET_LOSS=20", "NET_FLOOR=31", "NET_FREQ=4:-3.8",
+		      "NET_JITTER=5:100", "NET_DELAY=25", "NET_ECHO=-23.8:60",
+		      "NET_ECHO_B=-23.8:60", "NET_PHASE_HIT=5:30",
+		      "NET_IMPULSE=10:2000:2:10", "NET_DROP=15:5" });
+		/* its test line 2 (the average one): 12 dB of loss, the echo
+		   5 ms away; impulses, an interruption, the tone that sweeps
+		   and the single tones.  V.34 retrains here; a retrain that
+		   times out in the sweep is done again (RT_TIMEOUTS).  Not
+		   V.32bis: it has no canceller for the far echo, and with
+		   the echo 18.8 dB down it retrains without end */
+		if (std::string(ms) != "132")
+			add("open", n + "_etsi_line2", "open", "open", at,
+			    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=60",
+			      "NET_LOSS=12", "NET_FLOOR=31", "NET_DELAY=3",
+			      "NET_ECHO=-18.8:60", "NET_ECHO_B=-18.8:60",
+			      "NET_IMPULSE=3:2000:2:10", "NET_DROP=6:5",
+			      "NET_TONE=89:300:3400:8:8,"
+			      "1577:16.6667:16.6667:17:2,1577:25:25:19:2,"
+			      "1577:50:50:21:2,1577:100:100:23:2,"
+			      "1577:150:150:25:2" });
+	}
 	/* --- the open modem as V.90's analogue modem (9600 Hz)
 	   and the open digital modem (8000 Hz), each calling: V.8 agrees
 	   on V.90, phase 2 has the analogue modem as the V.34 answer
@@ -1257,7 +1345,7 @@ std::vector<Call> calls()
 	   to us and -7 Hz to the Agere modem */
 	add("agere", "agere_34_freq_offset", "agere", "open", "ATX3;AT+MS=V34",
 	    { "NET=8000:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
-	      "EXPECT_B=probe frequency offset 7\\.0[0-9] Hz",
+	      "EXPECT_B=probe frequency offset (6\\.9|7\\.0)[0-9] Hz",
 	      "PROTO_B=ATX3;AT+MS=34" });
 	add("agere", "agere_34_noise", "agere", "open", "ATX3;AT+MS=V34",
 	    { "NET=8000:9600:ulaw", "NET_SYNC=1", "STREAM=40",

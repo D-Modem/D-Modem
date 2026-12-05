@@ -43,11 +43,17 @@
  *    carrier system, on the line's linear samples before its law (the
  *    direction 8 ms late: Carrier::DELAY); NET_IMPULSE=<at s>:<peak>
  *    [:<ms>[:<every s>]], impulse noise; NET_HUM=<rms>[:<Hz>], the
- *    supply's hum; the last two where NET_NOISE's noise comes, NET_SYNC's
- *    time for the impulses, and NET_IMPULSE_DIR and NET_HUM_DIR=ab (A's
- *    to B only) or ba.  NET_ECHO_B=<dB>:<ms> is NET_ECHO at B's line: the
- *    far echo of A, as NET_ECHO's is B's (through the network both ways,
- *    NET_DELAY and NET_FREQ with it).
+ *    supply's hum; NET_TONE=<rms>:<Hz>[:<to Hz>[:<at s>[:<for s>]]][,...],
+ *    single tones, one that sweeps too; these three where NET_NOISE's
+ *    noise comes, NET_SYNC's time for the impulses and the tones, and
+ *    NET_IMPULSE_DIR, NET_HUM_DIR and NET_TONE_DIR=ab (A's to B only) or
+ *    ba.  NET_PHASE_HIT=<at s>:<degrees>: the carrier system's phase
+ *    that much further from then on, both ways (NET_SYNC's time).
+ *    NET_LOSS=<dB>: the line's loss, each direction that much lower
+ *    before its noise (the noise's level as it was: the ratio falls).
+ *    NET_ECHO_B=<dB>:<ms> is NET_ECHO at B's line: the far echo of A, as
+ *    NET_ECHO's is B's (through the network both ways, NET_DELAY and
+ *    NET_FREQ with it).
  *
  *    NET_RING=<country> (tones.h's names: USA, UK, GERMANY, ...):
  *    the call is put through as that country's exchange puts it.  The
@@ -963,6 +969,8 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 			   resampler of dsp_util, not the raised cosine (the
 			   law still on the 8000 Hz samples) */
 	float gain = 1;
+	float loss = 1;         /* NET_LOSS: each direction's samples, before
+				   the noise and the rest */
 	float gain_up = 1;      /* NET_GAIN_UP: on the way up from a 9600 Hz
 				   modem */
 	long clipped;           /* samples at the far codec */
@@ -978,7 +986,11 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 	impair::Carrier carrier[2];
 	impair::Impulse impulse;
 	impair::Hum hum;
-	int impulse_dir = 0, hum_dir = 0;
+	impair::Tones tones;
+	int impulse_dir = 0, hum_dir = 0, tones_dir = 0;
+	/* NET_PHASE_HIT: its time (s, NET_SYNC's) and degrees, done */
+	double hit_at = -1, hit_deg = 0;
+	bool hit_done[2] = { false, false };
 
 	/* NET_..._DIR's value e: 1 ab, 2 ba, 0 both */
 	static int dir_of(const char *e)
@@ -1013,6 +1025,22 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 			fprintf(stderr, "netsim: NET_HUM=<rms>[:<Hz>]\n");
 			return false;
 		}
+		if (getenv("NET_TONE") && !tones.init(getenv("NET_TONE"))) {
+			fprintf(stderr, "netsim: NET_TONE=<rms>:<Hz>[:<to Hz>"
+				"[:<at s>[:<for s>]]][,...]\n");
+			return false;
+		}
+		tones_dir = dir_of(getenv("NET_TONE_DIR"));
+		if (getenv("NET_PHASE_HIT")) {
+			if (sscanf(getenv("NET_PHASE_HIT"), "%lf:%lf", &hit_at,
+				   &hit_deg) != 2) {
+				fprintf(stderr, "netsim: NET_PHASE_HIT=<at s>:"
+					"<degrees>\n");
+				return false;
+			}
+			for (int k = 0; k < 2; k++)
+				carrier[k].keep_on();
+		}
 		impulse_dir = dir_of(getenv("NET_IMPULSE_DIR"));
 		hum_dir = dir_of(getenv("NET_HUM_DIR"));
 		if (getenv("NET_ECHO_B")) {
@@ -1021,9 +1049,9 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 		}
 		return true;
 	}
-	/* NET_HUM and NET_IMPULSE on a direction (A's to B: a_out): their
-	   sum at abs s of the line (the hum) and at t s by NET_SYNC's time
-	   (the impulses) */
+	/* NET_HUM, NET_IMPULSE and NET_TONE on a direction (A's to B:
+	   a_out): their sum at abs s of the line (the hum) and at t s by
+	   NET_SYNC's time (the impulses, the tones) */
 	float analog_add(int a_out, double abs, double t) const
 	{
 		int dir = a_out ? 1 : 2;
@@ -1032,6 +1060,8 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 			x += hum.at(abs);
 		if (impulse.on() && (!impulse_dir || impulse_dir == dir))
 			x += impulse.at(t);
+		if (tones.on() && (!tones_dir || tones_dir == dir))
+			x += tones.at(t);
 		return x;
 	}
 	/* a linear sample of the line through its direction's carrier
@@ -1057,6 +1087,8 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 			gain = atof(getenv("NET_GAIN"));
 		if (getenv("NET_GAIN_UP"))
 			gain_up = atof(getenv("NET_GAIN_UP"));
+		if (getenv("NET_LOSS"))
+			loss = pow(10, -atof(getenv("NET_LOSS")) / 20);
 		if (getenv("NET_PAD"))
 			pad = pow(10, -atof(getenv("NET_PAD")) / 20);
 		if (getenv("NET_RBS"))
@@ -1134,6 +1166,8 @@ int Net::run(struct dir *d, int a_out, int a_in)
 		/* the noise of an analogue line: on a 8000 Hz G.711
 		   signal on its way to a 9600 Hz modem it comes after the
 		   codec (below), not on the codes */
+		if (loss != 1)
+			ibuf[i] = (short)lrintf(ibuf[i] * loss);
 		int is_noisy = noisy(t);
 		noise = noise_level(t, is_noisy, a_out);
 		if (noise && is_noisy && noise_quiet_ms > 0)
@@ -1144,7 +1178,12 @@ int Net::run(struct dir *d, int a_out, int a_in)
 					  -32768 : lrint(x));
 		}
 		/* NET_HUM and NET_IMPULSE come where the noise does */
-		bool extra = hum.on() || impulse.on();
+		bool extra = hum.on() || impulse.on() || tones.on();
+		/* NET_PHASE_HIT: once, each direction */
+		if (hit_at >= 0 && !hit_done[a_out] && t_sync >= hit_at) {
+			hit_done[a_out] = true;
+			carrier[a_out ? 0 : 1].hit(hit_deg);
+		}
 		if (extra && !d->to_codec) {
 			double x = ibuf[i] + analog_add(a_out, t_abs, t_sync);
 			ibuf[i] = (short)(x > 32767 ? 32767 : x < -32768 ?
