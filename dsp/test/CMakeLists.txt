@@ -125,6 +125,9 @@ if(NOT WIN32)
 	dmodem_test_exe(netsim netsim.cpp codec_sim.cpp test_util.cpp
 		${S}/tones.cpp
 		${S}/dsp_util.cpp ${S}/qam.cpp ${S}/v34_tables.cpp)
+	# (line_flow.h)
+	target_include_directories(netsim PRIVATE
+		${PROJECT_SOURCE_DIR}/frontend/dmodemd)
 	list(APPEND _amr_users netsim)
 endif()
 dmodem_test_exe(codec_probe codec_probe.cpp codec_sim.cpp)

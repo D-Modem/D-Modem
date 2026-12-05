@@ -66,6 +66,7 @@
 #include <string>
 
 #include "codec_sim.h"
+#include "line_flow.h"
 #include "dsp.h"
 #include "g711.h"
 #include "qam.h"
@@ -492,6 +493,8 @@ struct dir {
 	int on;
 	long nin;               /* input samples so far */
 	long t0;                /* NET_SYNC: nin at the SIGUSR1, -1 before */
+	unsigned long long flow_rx, flow_tx;    /* LINE_FLOW_FD: samples
+						   read and written */
 };
 
 /* NET_WAV=<file>: the line as it crosses the network (8000 Hz, after
@@ -1016,6 +1019,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 	if (n <= 0)
 		return n == 0 || errno != EINTR ? -1 : 0;
 	n /= 2;
+	d->flow_rx += (unsigned long long)n;
 	if (ring_c && a_out)
 		ring_listen(ibuf, n);
 	for (i = 0; i < n; i++) {
@@ -1133,6 +1137,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			return -1;
 		i += k;
 	}
+	d->flow_tx += (unsigned long long)o;
 	return 0;
 }
 
@@ -1149,7 +1154,7 @@ static void on_sync(int sig)
 int main(int argc, char **argv)
 {
 	struct dir d[2];
-	struct pollfd p[2];
+	struct pollfd p[3];
 	int ra, rb, k;
 
 	if (argc == 2 && !strcmp(argv[1], "test")) {
@@ -1292,11 +1297,19 @@ int main(int argc, char **argv)
 				int w = n < 4096 ? n : 4096;
 				if (write(d[k].out, d[k].obuf, w * 2) != w * 2)
 					return 1;
+				d[k].flow_tx += (unsigned long long)w;
 				n -= w;
 			}
 		}
+	/* LINE_FLOW_FD (line_flow.h): the flow control of the test's driver:
+	   CTS for its RTS when all that it wrote is through */
+	dmd::LineFlow flow;
+	flow.open();
+	p[2].fd = flow.fd();
+	p[2].events = POLLIN;
+	p[2].revents = 0;
 	for (;;) {
-		if (poll(p, 2, -1) < 0) {
+		if (poll(p, flow.on() ? 3 : 2, -1) < 0) {
 			if (errno == EINTR)
 				continue;
 			return 1;
@@ -1305,5 +1318,16 @@ int main(int argc, char **argv)
 			if (p[k].revents & (POLLIN | POLLHUP))
 				if (net.run(&d[k], k == 0, k == 1))
 					return 0;
+		if (flow.on() && (p[2].revents & (POLLIN | POLLHUP)) &&
+		    !flow.take())
+			return 0;
+		if (flow.pending() &&
+		    d[0].flow_rx >= flow.rts().line_rx[0] &&
+		    d[1].flow_rx >= flow.rts().line_rx[1]) {
+			dmd::LineFlow::Cts t = {};
+			t.line_tx[0] = d[0].flow_tx;
+			t.line_tx[1] = d[1].flow_tx;
+			flow.cts(t);
+		}
 	}
 }
