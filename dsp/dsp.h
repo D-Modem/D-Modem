@@ -631,6 +631,8 @@ s16  dp_v34_init(void);
 void dp_v34_exit(void);
 s16  dp_vcvm_init(void);
 void dp_vcvm_exit(void);
+s16  dp_varc_init(void);
+void dp_varc_exit(void);
 s16  dp_vwb_init(void);
 void dp_vwb_exit(void);
 s16  dp_pep_init(void);

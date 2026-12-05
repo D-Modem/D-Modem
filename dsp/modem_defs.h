@@ -278,6 +278,10 @@ enum DP_ID {
 				   Telebit's S50=255 */
 	DP_VWB      = 200,      /* V.wb: wideband DMT on a bare pair, at
 				   48000 Hz or more (dsp/vwb.h) */
+	DP_VARC     = 152,      /* V.ARC, BinModem's wideband mode, after
+				   V.8 (docs/varc-spec.md): V.ARC/G.711
+				   only (dp_varc.cpp); not in V.250, the
+				   number is D-Modem's */
 	DP_RELAY    = 151,      /* the call's data relayed by the host, not
 				   modulated (V.150.1's modem relay over
 				   SIP): dp_relay.cpp, struct dp_relay */

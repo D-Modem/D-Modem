@@ -2261,6 +2261,9 @@ directions (the modem sends it in its \std{MP} sequences).
   with x2. \\ \hline
 150 & VCVM & \std{V.cvm} & Data on mobile speech paths, \std{175} to \std{3500}
   bit/s, after \std{V.8} (\cmdl[plusCVM]{+CVM}). \\ \hline
+152 & VARC & \std{V.ARC} & BinModem's wideband mode on a \std{G.711} call,
+  after \std{V.8}: \std{48640} to \std{60928} bit/s in each direction
+  (\std{V.ARC/G.711}).  Only with a modem that has V.ARC. \\ \hline
 200 & VWB & \std{V.wb} & Wideband \std{DMT} on a dry pair, at 48000 Hz or more,
   up to \std{148656} bit/s in each direction. \\ \hline
 255 & PEP & Telebit \std{PEP} & Up to 511 carriers, half duplex with turns, up to about
@@ -2394,6 +2397,18 @@ codec (\std{AMR}, AMR-WB).  These calls cannot carry \std{V.34} or
 mode for it.  The start takes 15 to 21~s.  Make sure that \sreg{7} is
 sufficiently long for it.  The connection uses \std{LAPM}.  The modem
 also accepts \cmd{V\_CVM}, its old name.
+
+\paragraph{V.ARC.}  \cmd{VARC} is the wideband mode of BinModem, a
+softmodem of another project (\cmd{docs/varc-spec.md}).  The modem puts
+the V.ARC block in its \std{V.8} menu, together with its usual
+modulations.  If the far modem also has the block, the two modems do the
+V.ARC handshake and then \std{V.ARC/G.711}: the codewords of the call are
+the data.  If the far modem does not have the block, the call continues as
+a usual \std{V.8} call.  The modem must be on a \std{G.711} line at 8000
+Hz, with no transcoding.  The connection starts at \std{48640} bit/s.
+After 5~s with no lost packets it goes to \std{56832} bit/s (mu-law) or
+\std{60928} bit/s (A-law).  The link layer of V.ARC corrects the errors, so
+the modem does not use \std{LAPM}.
 
 \paragraph{V.wb.}  \cmd{VWB} is the mode of D-Modem for a dry copper pair
 between two D-Modem modems (the WB stick of pico-serial, a codec at 96

@@ -1,0 +1,259 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Copyright (C) 2026 D-Modem Authors
+ *
+ *    dp_varc.cpp - the V.ARC pump (DP_VARC): what V.8's pump hands the
+ *                  call to when CM and JM both carry the V.ARC block
+ *                  (docs/varc-spec-details.md).  It keeps the line quiet
+ *                  to 0.4 s after V.8, does the handshake, then
+ *                  V.ARC/G.711: the codewords of the call are the data.
+ *                  The stream goes to and from the core as start-stop
+ *                  characters (8N1), as the relay pump's does: V.ARC's
+ *                  link layer corrects the errors itself.
+ *
+ *    The pump runs only on a G.711 line at 8000 Hz.  When the handshake
+ *    selects a different mode, or the path changes the codewords (no
+ *    sync word in 4 s, or the channel not loaded in 10 s), the call
+ *    fails: D-Modem does not have V.ARC/DMT yet (7.5).
+ *
+ */
+
+#include <algorithm>
+#include <cinttypes>
+#include <vector>
+
+#include "dm_types.h"
+#include "dsp.h"
+#include "g711.h"
+#include "pump.h"
+#include "varc.h"
+#include "varc_hello.h"
+
+namespace dsp {
+
+enum class VarcSt { QUIET, HELLO, RUN };
+
+class VarcPump : public PumpBase<VarcPump, VarcSt> {
+public:
+	static constexpr const char *name = "VARC";
+	/* its name in the log */
+	const char *tag() const { return "varc"; }
+
+	/* a character's bits: start, 8 data, stop */
+	static constexpr s32 CHAR_BITS = 10;
+
+	~VarcPump() override
+	{
+		if (rt)
+			rt->pcm = 0;
+	}
+	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
+		  s32 max_frag);
+	s16 process(void *in, void *out, s32 cnt) override;
+
+private:
+	s16 run_block(const s16 *in, s16 *out, s32 cnt);
+	s32 dte_char();
+	void to_link(const std::vector<u8> &b);
+
+	bool alaw_ = false;
+	varc::Caps own_;
+	varc::Hello hello_;
+	varc::G711Station st_;
+	bool up_ = false;               /* CONNECT reported */
+	bool moving_ = false;           /* the data moves (a block after
+					   CONNECT) */
+	s32 tx_bps_ = 0, rx_bps_ = 0;
+	u64 logged_resets_ = 0;
+};
+
+/* the pump at 8000 Hz on a G.711 line, after V.8 agreed on V.ARC: 0,
+   or -1 */
+s16 VarcPump::start(struct modem *m, enum DP_ID, s16 caller_, s32 srate_,
+		    s32)
+{
+	if (srate_ != 8000) {
+		DSP_DBG("varc: sample rate %" PRId32 " not supported\n",
+			srate_);
+		return -1;
+	}
+	pump_setup(m, srate_, caller_);
+	alaw_ = rt && rt->law ? rt->law == 2 : env_is("DSP_G711", "alaw");
+	own_.line = alaw_ ? varc::L_ALAW : varc::L_ULAW;
+	own_.mod = varc::MOD_DMT;
+	own_.channels = 1;
+	own_.rx_rate = own_.tx_rate = 8000;
+	set_state(VarcSt::QUIET);
+	stat_dp(DP_VARC);
+	DSP_DBG("varc: start, %s, %s\n", caller_ ? "caller" : "answerer",
+		alaw_ ? "A-law" : "mu-law");
+	return 0;
+}
+
+/* the DTE's next character off the link's 8N1 bit stream (its idle
+   marks one at a time), -1 for none */
+s32 VarcPump::dte_char()
+{
+	u8 b = 1, bits[9];
+	s32 c = 0;
+
+	modem_get_bits(modem, 1, &b, 1);
+	if (b & 1)
+		return -1;
+	modem_get_bits(modem, 1, bits, 9);
+	for (s16 i = 0; i < 8; i++)
+		c |= (bits[i] & 1) << i;
+	return c;
+}
+
+/* octets to the DTE, each in 8N1 */
+void VarcPump::to_link(const std::vector<u8> &b)
+{
+	for (u8 o : b) {
+		u8 bits[CHAR_BITS];
+		bits[0] = 0;
+		for (s16 i = 0; i < 8; i++)
+			bits[1 + i] = (o >> i) & 1;
+		bits[9] = 1;
+		modem_put_bits(modem, 1, bits, CHAR_BITS);
+	}
+}
+
+/* cnt samples of V.ARC/G.711: CONNECT once the channel is loaded, then
+   the stream each way; DPSTAT_ERROR when the mode cannot start */
+s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
+{
+	s16 ret = DPSTAT_OK;
+	if (moving_) {
+		/* the DTE's characters while the link has room: two
+		   seconds of the stream at most wait */
+		size_t cap = static_cast<size_t>(std::max(tx_bps_, 8000) / 4);
+		while (st_.arq.pending() < cap) {
+			s32 c = dte_char();
+			if (c < 0)
+				break;
+			u8 o = static_cast<u8>(c);
+			st_.arq.write(&o, 1);
+		}
+	}
+	for (s32 i = 0; i < cnt; i++) {
+		u8 cw = g711::encode(alaw_, in[i]);
+		out[i] = g711::decode(alaw_, st_.step(cw));
+	}
+	if (moving_) {
+		std::vector<u8> got;
+		st_.arq.read(&got);
+		to_link(got);
+	}
+	if (st_.resets != logged_resets_) {
+		logged_resets_ = st_.resets;
+		DSP_DBG("varc: the link starts again from mark 0\n");
+		stat_retrain(false);
+	}
+	if (up_) {
+		moving_ = true;
+		if (st_.tx_bps() != tx_bps_ || st_.rx_bps() != rx_bps_) {
+			if (st_.loaded() && st_.rx_bps() > 0) {
+				tx_bps_ = st_.tx_bps();
+				rx_bps_ = st_.rx_bps();
+				DSP_DBG("varc: rates %" PRId32 "/%" PRId32 "\n",
+					tx_bps_, rx_bps_);
+				stat_reneg(false);
+				set_rates(tx_bps_, rx_bps_);
+			}
+		}
+		return ret;
+	}
+	if (st_.loaded()) {
+		up_ = true;
+		tx_bps_ = st_.tx_bps();
+		rx_bps_ = st_.rx_bps();
+		stat_line(8000, 0, 8000, 0);
+		DSP_DBG("varc: V.ARC/G.711 loaded: transmitting %" PRId32
+			", receiving %" PRId32 "\n", tx_bps_, rx_bps_);
+		return connect_at(tx_bps_, rx_bps_);
+	}
+	/* 7.5: no sync word in 4 s, or not loaded in 10 s */
+	if ((!st_.first_sync() && count >= 4 * 8000) || count >= 10 * 8000) {
+		DSP_DBG("varc: %s: V.ARC/DMT is not supported\n",
+			st_.first_sync() ? "the channel is not loaded in 10 s" :
+					   "no sync word in 4 s");
+		return DPSTAT_ERROR;
+	}
+	return ret;
+}
+
+/* cnt of the line's samples in, cnt out: the quiet time, the handshake,
+   then V.ARC/G.711 */
+s16 VarcPump::process(void *in, void *out, s32 cnt)
+{
+	const s16 *src = static_cast<s16 *>(in);
+	s16 *dst = static_cast<s16 *>(out);
+	s16 ret = DPSTAT_OK;
+	s32 i = 0;
+
+	std::fill_n(dst, cnt, 0);
+	/* the 0.4 s after V.8, of which V.8's pump kept 75 ms (3.3) */
+	while (i < cnt && state == VarcSt::QUIET) {
+		if (count >= ms2samples(325, srate)) {
+			hello_.init(caller, static_cast<float>(srate), own_);
+			set_state(VarcSt::HELLO);
+			DSP_DBG("varc: handshake\n");
+			break;
+		}
+		dst[i++] = 0;
+		count++;
+		total++;
+	}
+	while (i < cnt && state == VarcSt::HELLO) {
+		float y = hello_.sample(src[i] / 32768.0f);
+		dst[i++] = dsp_clip16(y * 32767);
+		count++;
+		total++;
+		if (hello_.state() == varc::Hello::FAILED) {
+			DSP_DBG("varc: handshake failed: %s\n", hello_.why());
+			return DPSTAT_ERROR;
+		}
+		if (hello_.state() == varc::Hello::DONE) {
+			u8 sel = hello_.selected();
+			DSP_DBG("varc: %s; mode %02x\n", hello_.why(), sel);
+			if ((sel & 3) != varc::MOD_DMT ||
+			    !(sel & varc::SEL_DIRECT)) {
+				DSP_DBG("varc: the selected mode is not "
+					"V.ARC/G.711: not supported\n");
+				return DPSTAT_ERROR;
+			}
+			st_.init(alaw_);
+			/* the codewords as they come (no DC removal) */
+			if (rt)
+				rt->pcm = 1;
+			set_state(VarcSt::RUN);
+			DSP_DBG("varc: V.ARC/G.711\n");
+		}
+		if (total >= timeout) {
+			DSP_DBG("varc: handshake timeout\n");
+			return DPSTAT_ERROR;
+		}
+	}
+	if (i < cnt && state == VarcSt::RUN) {
+		s32 n = cnt - i;
+		ret = run_block(src + i, dst + i, n);
+		count += n;
+		total += n;
+	}
+	return ret;
+}
+
+/* registers the pump as DP_VARC */
+s16 dp_varc_init(void)
+{
+	return modem_dp_register(DP_VARC, &PumpOps<VarcPump>::ops);
+}
+
+/* and no more */
+void dp_varc_exit(void)
+{
+	modem_dp_deregister(DP_VARC, &PumpOps<VarcPump>::ops);
+}
+
+} // namespace dsp

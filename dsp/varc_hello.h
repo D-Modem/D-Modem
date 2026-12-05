@@ -1,0 +1,143 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Copyright (C) 2026 D-Modem Authors
+ *
+ *    varc_hello.h - the V.ARC handshake (4 of docs/varc-spec-details.md):
+ *                   300 bit/s DBPSK with a root raised cosine pulse,
+ *                   the caller's carrier at 1200 Hz and the answerer's at
+ *                   2400 Hz, HDLC frames, and the CL, MS and ACK
+ *                   transaction
+ *
+ *    The receiver turns the line down by the carrier, filters it with
+ *    the pulse, and compares each symbol with the one before.  It does
+ *    not recover the symbol clock: it reads the bits at eight phases of
+ *    the symbol at the same time, each with its own HDLC receiver, and
+ *    takes each frame whose FCS is correct.  The handshake repeats its
+ *    messages, so a frame that one phase reads is enough.
+ *
+ */
+
+#ifndef DSP_VARC_HELLO_H
+#define DSP_VARC_HELLO_H
+
+#include <deque>
+#include <vector>
+
+#include "dm_types.h"
+#include "varc.h"
+
+namespace dsp {
+namespace varc {
+
+const float HELLO_BAUD = 300;
+const float CALLER_HZ = 1200;
+const float ANSWERER_HZ = 2400;
+
+/* The transmitter: bits to the shaped carrier. */
+class HelloVoice {
+public:
+	/* A transmitter at fs samples/s on the carrier fc Hz. */
+	void init(float fs, float fc);
+	/* Bits to send, after the others. */
+	void bits(const std::vector<u8> &b);
+	/* n flags to send, after the others. */
+	void flags(s16 n);
+	/* A frame (its FCS added and its bits stuffed), after the others. */
+	void frame(const std::vector<u8> &octets);
+	/* The bits that wait. */
+	size_t waiting() const { return bits_.size(); }
+	/* Send no more bits: the last pulses end. */
+	void clear() { bits_.clear(); }
+	/* True when no bits wait and the last pulse has ended. */
+	bool silent() const { return bits_.empty() && live_ == 0; }
+	/* The next sample (full scale 1). */
+	float sample();
+
+private:
+	static const s16 SPAN = 10;     /* symbols in a pulse */
+	float step_ = 0, turn_ = 0, pace_ = 0, into_ = 1;
+	float past_[SPAN] = {};         /* the newest first */
+	s16 live_ = 0;
+	float sign_ = 1;
+	std::deque<u8> bits_;
+};
+
+/* The receiver: the frames of the far carrier. */
+class HelloEar {
+public:
+	/* A receiver at fs samples/s for the carrier fc Hz. */
+	void init(float fs, float fc);
+	/* One sample (full scale 1): true when a frame with a correct FCS
+	   ends at it, and its octets without the FCS in *f. */
+	bool sample(float x, std::vector<u8> *f);
+	/* The flags received (any phase). */
+	u32 flags = 0;
+
+private:
+	/* One phase's HDLC receiver. */
+	struct Hdlc {
+		s16 ones = 0;
+		bool synced = false;
+		std::vector<u8> bits;
+		/* one bit: true and the frame's octets when a frame
+		   ends */
+		bool bit(u8 b, std::vector<u8> *f, u32 *flags);
+	};
+	static const s16 PHASES = 8;
+
+	float fs_ = 8000, sps_ = 0;
+	float cs_ = 1, sn_ = 0, dc_ = 1, ds_ = 0;       /* the carrier */
+	std::vector<float> h_;          /* the pulse's filter */
+	std::vector<float> zr_, zi_;    /* turned down, a ring */
+	std::vector<float> yr_, yi_;    /* filtered, a ring */
+	size_t at_ = 0, yat_ = 0;
+	u64 n_ = 0;
+	double next_[PHASES] = {};
+	Hdlc hdlc_[PHASES];
+	std::vector<u8> last_;
+	u64 last_at_ = 0;
+};
+
+/* The transaction of one end (4.6). */
+class Hello {
+public:
+	enum State { RUNNING, DONE, FAILED };
+
+	/* The handshake of the caller (caller) or the answerer at fs
+	   samples/s, with the capabilities own. */
+	void init(bool caller, float fs, const Caps &own);
+	/* One sample in (full scale 1), one out. */
+	float sample(float x);
+	/* (see State) */
+	State state() const { return state_; }
+	/* The selected mode (when DONE), and the far capabilities. */
+	u8 selected() const { return sel_; }
+	/* (see selected()) */
+	const Caps &far() const { return far_; }
+	/* A line for the log when something occurs (empty: none). */
+	const char *why() const { return why_; }
+
+private:
+	enum Stage { ZEROS, FLAGS, CL, MS, REPLY, CLOSING };
+	void received(const std::vector<u8> &m);
+
+	bool caller_ = false;
+	float fs_ = 8000;
+	Caps own_, far_;
+	bool have_far_ = false;
+	u8 sel_ = NO_MODE;
+	bool refused_ = false;
+	Stage stage_ = ZEROS;
+	State state_ = RUNNING;
+	HelloVoice voice_;
+	HelloEar ear_;
+	u64 n_ = 0, since_ = 0;
+	float probe_[7] = {};
+	bool probe_on_ = true;
+	const char *why_ = "";
+};
+
+} // namespace varc
+} // namespace dsp
+
+#endif /* DSP_VARC_HELLO_H */

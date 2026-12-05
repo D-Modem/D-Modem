@@ -26,12 +26,16 @@ BinModem code.
 
 ## Status
 
+`AT+MS=VARC` selects V.ARC in D-Modem. Refer to
+[V.ARC in D-Modem](dsp/varc.md).
+
 | Part | Specified | In D-Modem |
 |---|---|---|
-| The V.ARC block in V.8 | Yes | Not yet |
-| The V.ARC handshake | Yes | Not yet |
-| The framing layer and the link layer | Yes | Not yet |
-| V.ARC/G.711 and V.ARC/L16 | Yes | Not yet |
+| The V.ARC block in V.8 | Yes | Yes |
+| The V.ARC handshake | Yes | Yes |
+| The framing layer and the link layer | Yes | Yes |
+| V.ARC/G.711 | Yes | Yes |
+| V.ARC/L16 | Yes | Not yet |
 | V.ARC/PCM, V.ARC/QAM and V.ARC/DMT | Not yet | Not yet |
 | V.ARC LZ compression | Not yet | Not yet |
 | The V.ARC block in V.8 bis | Not yet | Not yet |

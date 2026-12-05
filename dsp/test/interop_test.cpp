@@ -1091,6 +1091,26 @@ std::vector<Call> calls()
 	    { "NET=8000:8000:ulaw", "NET_CODEC=amrwb:23.85", "STREAM=10",
 	      "EXPECT_A=vcvm: phase 4", "EXPECT_B=vcvm: phase 4" });
 #endif
+	/* V.ARC (+MS=VARC): V.8 finds the block in CM and JM, the
+	   handshake selects V.ARC/G.711, and the codewords of the call
+	   carry the stream (docs/varc-spec-details.md) */
+	add("open", "open_varc", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*varc: V.ARC/G.711 loaded",
+	      "EXPECT_B=(?s)V.8 agreed on V.ARC.*varc: V.ARC/G.711 loaded" });
+	/* a far modem without V.ARC: V.8 goes on to V.34 (each way) */
+	add("open", "open_varc_v34", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=34", "STREAM=5",
+	      "EXPECT_A=v34: V.8 JM received", "REJECT_A=varc: start",
+	      "REJECT_B=varc: start" });
+	add("open", "open_v34_varc", "open8", "open8", "ATX3;AT+MS=34",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=VARC", "STREAM=5",
+	      "EXPECT_B=v34: V.8 CM received", "REJECT_A=varc: start",
+	      "REJECT_B=varc: start" });
+	add("open", "open_varc_alaw", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:alaw", "DSP_G711=alaw", "STREAM=10",
+	      "EXPECT_A=varc: V.ARC/G.711 loaded",
+	      "EXPECT_B=varc: V.ARC/G.711 loaded" });
 	/* V.cvm on a line without a codec (G.711 alone): zstd from the
 	   dictionary (Annex F), offered in XID by both */
 	add("open", "open_vcvm", "open8", "open8", "ATX3;AT+MS=VCVM",

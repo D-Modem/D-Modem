@@ -247,8 +247,9 @@ modems. The rules are symmetrical.
    rate at which the far end sends.
 3. Modulation: if the two ends asked for the same modulation, use it. If
    not, use the multicarrier modulation.
-4. Two wires: set if both lines are 0 (sound card), and each end hears and
-   sends at one rate.
+4. Two wires: set if each end hears and sends at one rate, and at least
+   one of the two lines is 0 (sound card). Two SIP calls have a path in
+   each direction, and thus no echo.
 5. Direct: set if the two lines are the same, not 0, and the two
    directions run at one rate with no conversion.
 6. Locked: set if the modulation is PCM, both lines are G.711 (2 or 3),
