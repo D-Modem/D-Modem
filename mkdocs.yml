@@ -161,6 +161,12 @@ nav:
       - "ES 201 187: technical details": standards/es201187-details.md
       - "ES 201 235": standards/es201235.md
       - "ES 201 235: technical details": standards/es201235-details.md
+      - "EN 300 659": standards/en300659.md
+      - "EN 300 659: technical details": standards/en300659-details.md
+      - "ES 200 778": standards/es200778.md
+      - "ES 200 778: technical details": standards/es200778-details.md
+      - "ES 201 912": standards/es201912.md
+      - "ES 201 912: technical details": standards/es201912-details.md
   - The modem:
     - The modem core: core.md
     - The data pumps: dsp/README.md

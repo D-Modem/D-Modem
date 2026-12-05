@@ -139,6 +139,14 @@ of the compliance of D-Modem with each rule.
 | [ES 201 187](es201187.md) ([details](es201187-details.md)) | Loop disconnect (pulse) dialling |
 | [ES 201 235](es201235.md) ([details](es201235-details.md)) | DTMF transmitters and receivers, parts 1 to 4 |
 
+## ETSI: caller ID and short messages
+
+| Standard | Subject |
+|---|---|
+| [EN 300 659](en300659.md) ([details](en300659-details.md)) | Caller ID and display services: the network side, parts 1 to 3, with DTMF caller ID in Annex B |
+| [ES 200 778](es200778.md) ([details](es200778-details.md)) | Caller ID and display services: the terminal side, parts 1 to 3 |
+| [ES 201 912](es201912.md) ([details](es201912-details.md)) | Short messages (SMS) on the fixed network |
+
 ## Related standards
 
 The pages above refer to these standards. D-Modem does not implement
