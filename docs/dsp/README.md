@@ -66,6 +66,9 @@ modem as the server, and a Courier connects with error correction at up
 to 56000 bit/s down. D-Modem is also an x2 client. We tested the client
 only against the server of D-Modem. Refer to [its own page](x2.md).
 
+Between two digital modems, x2 has a symmetric mode: 64000 bit/s in the
+two directions. Refer to [Symmetric x2](x2-symmetric.md).
+
 ## The two ends of a 56k call
 
 V.90 and V.92 are not symmetrical. One end, the **digital modem**, is on a
