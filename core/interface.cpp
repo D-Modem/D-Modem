@@ -110,6 +110,7 @@ static DpDriver pump_table[] = {
 	{ DP_V92, "V92", "92", nullptr,
 	  "V.92", 0x0B, 0xC, 0xE, DPF_V59_OBJECT },
 	{ DP_VCVM, "VCVM", "150", nullptr },
+	{ DP_VARC, "VARC", "152", nullptr },
 	{ DP_VWB, "VWB", "200", nullptr, nullptr, 0, -1, -1, DPF_LEASED },
 	{ DP_PEP, "PEP", "255", nullptr, "PEP", 0, -1, -1, 0 },
 	{ DP_CLEAR, "CLEAR", "64", nullptr },

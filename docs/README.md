@@ -164,6 +164,9 @@ measurements, and test lists.
   [The V.cvm proposal](vcvm-spec.md) tells what the standard says in simple words.
   [Its technical details](vcvm-spec-details.md) give a guide to each
   clause.
+- [V.ARC](varc-spec.md): the wideband mode of BinModem, a softmodem of
+  another project. It is not an ITU-T Recommendation. [Its technical
+  details](varc-spec-details.md) give the wire format.
 - [Unimodem diagnostics](specs/umud10.rtf): the specification of Microsoft,
   which `AT#UD` obeys. [UMUD 1.0](proprietary/umud.md) gives it in
   Simplified Technical English

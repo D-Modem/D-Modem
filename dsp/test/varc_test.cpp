@@ -1,0 +1,294 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Copyright (C) 2026 D-Modem Authors
+ *
+ *    varc_test.cpp - V.ARC (dsp/varc.h, dsp/varc_hello.h): the examples of
+ *                    docs/varc-spec-details.md, the framing layer with
+ *                    frames that cross blocks and with erasures, the
+ *                    link layer with lost blocks, two V.ARC/G.711 ends
+ *                    back to back, and two handshakes back to back
+ *
+ */
+
+#include <cstring>
+#include <random>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "g711.h"
+#include "varc.h"
+#include "varc_hello.h"
+
+using namespace dsp;
+using namespace dsp::varc;
+
+namespace {
+
+/* n random octets from seed */
+std::vector<u8> stream(unsigned seed, size_t n)
+{
+	std::mt19937 g(seed);
+	std::vector<u8> v(n);
+	for (auto &o : v)
+		o = static_cast<u8>(g());
+	return v;
+}
+
+} // namespace
+
+/* 3.2: the block with flags 0 in a V.8 menu, and the receiver's find */
+TEST(Varc, V8Block)
+{
+	static const u8 want[V8_OCTETS] = { 0x0F, 0x51, 0xD0, 0xD7, 0xD7, 0x57,
+					    0x12, 0x50, 0x50, 0x51, 0x93, 0xD3,
+					    0xD2, 0x94, 0x10, 0x10, 0x10 };
+	u8 b[V8_OCTETS];
+	ASSERT_EQ(v8_block(0, b), V8_OCTETS);
+	EXPECT_EQ(0, std::memcmp(b, want, V8_OCTETS));
+	/* in a CM after the standard categories */
+	std::vector<u8> cm = { 0xE0, 0xC1, 0x05, 0x10, 0x10, 0x4A, 0x34 };
+	u8 f = 0xAA;
+	EXPECT_FALSE(v8_find(cm.data(), static_cast<s16>(cm.size()), &f));
+	v8_block(2, b);
+	cm.insert(cm.end(), b, b + V8_OCTETS);
+	EXPECT_TRUE(v8_find(cm.data(), static_cast<s16>(cm.size()), &f));
+	EXPECT_EQ(f, 2);
+}
+
+/* 4.4: the CL of a mu-law caller, its FCS; 4.5: the agreement */
+TEST(Varc, ClAndAgreement)
+{
+	Caps c;
+	c.line = L_ULAW;
+	std::vector<u8> m = message(M_CL, &c);
+	static const u8 want[] = { 0x12, 0x0C, 0x00, 0x01, 0x40, 0x1F, 0x00,
+				   0x40, 0x1F, 0x00, 0x00, 0x00, 0x00 };
+	ASSERT_EQ(m.size(), sizeof(want));
+	EXPECT_EQ(0, std::memcmp(m.data(), want, sizeof(want)));
+	u16 fcs = crc16(m.data(), m.size());
+	EXPECT_EQ(fcs & 0xFF, 0x18);
+	EXPECT_EQ(fcs >> 8, 0x6D);
+	Caps d;
+	ASSERT_TRUE(Caps::decode(&m[1], &d));
+	EXPECT_EQ(d.line, L_ULAW);
+	EXPECT_EQ(d.rx_rate, 8000u);
+	EXPECT_EQ(agree(c, d), SEL_DIRECT);
+	/* A-law against mu-law: not direct */
+	d.line = L_ALAW;
+	EXPECT_EQ(agree(c, d), 0);
+	/* 44100 against 48000: no agreement */
+	Caps w1, w2;
+	w1.rx_rate = w1.tx_rate = 44100;
+	w2.rx_rate = w2.tx_rate = 48000;
+	EXPECT_EQ(agree(w1, w2), NO_MODE);
+	/* two sound cards at one rate: two wires */
+	w2.rx_rate = w2.tx_rate = 44100;
+	EXPECT_EQ(agree(w1, w2), SEL_TWO_WIRE);
+}
+
+/* 5.1, 5.4, 5.5, 6.2: the layout, the scrambler, a frame, a table */
+TEST(Varc, FramingExamples)
+{
+	Layout l;
+	ASSERT_TRUE(l.init(G711_BLOCK, 48));
+	EXPECT_EQ(l.len.size(), 4u);
+	EXPECT_EQ(l.len[0], 238);
+	EXPECT_EQ(l.payload, 760);
+	EXPECT_FALSE(l.init(20, 10));
+	u8 z[16] = {};
+	scramble(z, 16);
+	static const u8 mask[16] = { 0xBF, 0x03, 0x82, 0x09, 0x0C, 0x36,
+				     0x28, 0xB4, 0xF3, 0xBA, 0x29, 0x9C,
+				     0xF5, 0x4A, 0x3F, 0xBC };
+	EXPECT_EQ(0, std::memcmp(z, mask, 16));
+	static const u8 ack[7] = { 4, 4, 0, 0, 0, 0, 0 };
+	EXPECT_EQ(crc32(ack, 7), 0xF2B2B97Bu);
+	Table t{ 48, { 8 } };
+	std::vector<u8> e = t.encode();
+	EXPECT_EQ(e, (std::vector<u8>{ 0x30, 0x01, 0x00, 0x01, 0x08 }));
+	Table u;
+	ASSERT_TRUE(Table::decode(e.data(), e.size(), &u));
+	EXPECT_EQ(u.check, 48);
+	EXPECT_EQ(u.entries, t.entries);
+}
+
+/* 7.1: the sync words' first and last octets */
+TEST(Varc, G711Sync)
+{
+	u8 s[G711_SYNC];
+	g711_sync(0, s);
+	EXPECT_EQ(s[0], 0xC7);
+	EXPECT_EQ(s[47], 0x9F);
+	g711_sync(1, s);
+	EXPECT_EQ(s[0], 0x81);
+	EXPECT_EQ(s[47], 0x7B);
+	g711_sync(2, s);
+	EXPECT_EQ(s[0], 0x4B);
+	EXPECT_EQ(s[47], 0xE0);
+	g711_sync(3, s);
+	EXPECT_EQ(s[0], 0x14);
+	EXPECT_EQ(s[47], 0x8D);
+}
+
+/* frames that cross blocks arrive whole and in order; erasures up to the
+   code's power are corrected; a lost block costs its frames only */
+TEST(Varc, PackerUnpacker)
+{
+	Layout l;
+	l.init(G711_BLOCK, 48);
+	Packer p;
+	Unpacker u;
+	std::vector<std::vector<u8>> sent;
+	for (unsigned i = 0; i < 40; i++) {
+		sent.push_back(stream(i, 50 + 37 * i));
+		p.push(K_DATA, sent.back().data(), sent.back().size());
+	}
+	std::vector<std::vector<u8>> got;
+	std::vector<u8> line(G711_BLOCK), er(G711_BLOCK);
+	std::mt19937 g(7);
+	for (int b = 0; b < 60; b++) {
+		p.fill(l, line.data());
+		/* 40 erasures and 10 errors, spread over the codewords */
+		std::fill(er.begin(), er.end(), 0);
+		for (int k = 0; k < 40; k++)
+			er[g() % G711_BLOCK] = 1;
+		for (size_t k = 0; k < er.size(); k++)
+			if (er[k])
+				line[k] ^= 0x5A;
+		Decoded d = u.take(line.data(), l, er.data());
+		EXPECT_EQ(d.failed, 0);
+		u8 kind;
+		std::vector<u8> body;
+		while (u.pop(&kind, &body)) {
+			EXPECT_EQ(kind, K_DATA);
+			got.push_back(body);
+		}
+	}
+	EXPECT_EQ(got, sent);
+}
+
+/* the link layer through a channel that loses blocks: the stream
+   arrives whole */
+TEST(Varc, ArqThroughLoss)
+{
+	Arq a, b;
+	a.set_rate(8000);
+	b.set_rate(8000);
+	std::vector<u8> data = stream(3, 200000), out;
+	a.write(data.data(), data.size());
+	std::mt19937 g(11);
+	u64 now = 0;
+	std::deque<std::pair<u64, std::pair<u8, std::vector<u8>>>> ab, ba;
+	for (int t = 0; t < 4000 && out.size() < data.size(); t++) {
+		now += 1000;
+		u8 kind;
+		std::vector<u8> body;
+		for (int k = 0; k < 4 && a.next_frame(now, 700, &kind, &body);
+		     k++)
+			if (g() % 10)
+				ab.push_back({ now + 2000, { kind, body } });
+		while (b.next_frame(now, 700, &kind, &body))
+			if (g() % 10)
+				ba.push_back({ now + 2000, { kind, body } });
+		while (!ab.empty() && ab.front().first <= now) {
+			b.on_data(ab.front().second.second);
+			ab.pop_front();
+		}
+		while (!ba.empty() && ba.front().first <= now) {
+			a.on_ack(now, ba.front().second.second);
+			ba.pop_front();
+		}
+		b.read(&out);
+	}
+	EXPECT_EQ(out, data);
+	EXPECT_GT(a.resent, 0u);
+}
+
+/* two V.ARC/G.711 ends back to back, mu-law: they load the line, go to
+   the light code, go back to the full code after lost packets, and carry a stream each way through lost packets */
+TEST(Varc, G711Stations)
+{
+	for (bool alaw : { false, true }) {
+		G711Station s[2];
+		s[0].init(alaw);
+		s[1].init(alaw);
+		std::vector<u8> d0 = stream(1, 60000), d1 = stream(2, 40000);
+		std::vector<u8> r0, r1;
+		u8 x[2] = { 0xFF, 0xFF };
+		std::mt19937 g(5);
+		const u8 quiet = alaw ? 0xD5 : 0xFF;
+		s32 drop[2] = { 0, 0 };
+		bool loaded = false;
+		u64 loaded_at = 0;
+		s32 light_tx = 0, light_rx = 0;
+		for (u64 n = 0; n < 8000 * 30; n++) {
+			if (n == 8000 * 2) {
+				s[0].arq.write(d0.data(), d0.size());
+				s[1].arq.write(d1.data(), d1.size());
+			}
+			u8 y0 = s[0].step(x[1]), y1 = s[1].step(x[0]);
+			/* a lost packet of 160 codewords now and then,
+			   after the light code */
+			for (int k = 0; k < 2; k++) {
+				if (n > 8000 * 12 && n % 160 == 0 &&
+				    g() % 200 == 0)
+					drop[k] = 160;
+			}
+			x[0] = drop[0] > 0 ? (drop[0]--, quiet) : y0;
+			x[1] = drop[1] > 0 ? (drop[1]--, quiet) : y1;
+			/* mu-law's other zero becomes the first */
+			if (!alaw && x[0] == 0x7F)
+				x[0] = 0xFF;
+			if (!alaw && x[1] == 0x7F)
+				x[1] = 0xFF;
+			if (!loaded && s[0].loaded() && s[1].loaded()) {
+				loaded = true;
+				loaded_at = n;
+			}
+			s[0].arq.read(&r1);
+			s[1].arq.read(&r0);
+			/* the light code, before the lost packets */
+			if (n == 8000 * 11) {
+				light_tx = s[0].tx_bps();
+				light_rx = s[1].rx_bps();
+			}
+		}
+		EXPECT_TRUE(loaded);
+		EXPECT_LT(loaded_at, 8000u);
+		EXPECT_EQ(light_tx, alaw ? 60928 : 56832);
+		EXPECT_EQ(light_rx, alaw ? 60928 : 56832);
+		/* the lost packets: back to the full code */
+		EXPECT_EQ(s[0].tx_bps(), 48640);
+		EXPECT_EQ(r0, d0);
+		EXPECT_EQ(r1, d1);
+	}
+}
+
+/* two handshakes back to back through mu-law: both select
+   V.ARC/G.711 */
+TEST(Varc, Hello)
+{
+	Caps c;
+	c.line = L_ULAW;
+	Hello h[2];
+	h[0].init(true, 8000, c);
+	h[1].init(false, 8000, c);
+	float x[2] = { 0, 0 };
+	int n;
+	for (n = 0; n < 8000 * 10; n++) {
+		float y0 = h[0].sample(x[1]), y1 = h[1].sample(x[0]);
+		x[0] = g711::ulaw2lin(g711::lin2ulaw(
+			static_cast<s32>(y0 * 32767))) / 32768.0f;
+		x[1] = g711::ulaw2lin(g711::lin2ulaw(
+			static_cast<s32>(y1 * 32767))) / 32768.0f;
+		if (h[0].state() != Hello::RUNNING &&
+		    h[1].state() != Hello::RUNNING)
+			break;
+	}
+	EXPECT_EQ(h[0].state(), Hello::DONE) << h[0].why();
+	EXPECT_EQ(h[1].state(), Hello::DONE) << h[1].why();
+	EXPECT_EQ(h[0].selected(), SEL_DIRECT);
+	EXPECT_EQ(h[1].selected(), SEL_DIRECT);
+	EXPECT_LT(n, 8000 * 2);
+}

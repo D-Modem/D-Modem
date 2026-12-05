@@ -157,6 +157,11 @@ target_link_libraries(x2_rx_test PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_gtest(x2_rx_test LABELS quick)
 dmodem_test_exe(rs_test rs_test.cpp ${S}/rs.cpp)
 dmodem_gtest(rs_test LABELS quick)
+# V.ARC: the examples of its specification, the framing and link layers,
+# V.ARC/G.711 and the handshake back to back
+dmodem_test_exe(varc_test varc_test.cpp ${S}/varc.cpp ${S}/varc_hello.cpp
+	${S}/rs.cpp)
+dmodem_gtest(varc_test LABELS quick)
 # jbig.h: T.82's coder test and artificial image (sequential and
 # progressive), its tables, T.85's markers
 dmodem_test_exe(jbig_test jbig_test.cpp ${S}/jbig.cpp ${S}/t4.cpp)
@@ -426,6 +431,34 @@ foreach(_n half_open half_open8 half_smartlink)
 	target_link_options(${_n} PRIVATE ${DMODEM_M32} ${_l})
 	target_link_libraries(${_n} PRIVATE ${DMODEM_LIBM} Threads::Threads)
 endforeach()
+
+# V.ARC against BinModem (docs/varc-spec.md): varc_binmodem.py puts
+# half_open8 and binmodem-pipe back to back on a G.711 line, each way and
+# in each law.  binmodem-pipe links BinModem (GPL-3.0) and is not part of
+# D-Modem: give its path in DMODEM_BINMODEM_PIPE; without it the tests are
+# skipped.
+set(DMODEM_BINMODEM_PIPE "" CACHE FILEPATH
+	"binmodem-pipe, for the V.ARC interop tests (optional)")
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
+	foreach(_law mu a)
+		foreach(_dir answer call)
+			set(_t varc_binmodem_${_law}law_${_dir})
+			set(_x "")
+			if(_dir STREQUAL "call")
+				set(_x --dmodem-calls)
+			endif()
+			dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+				${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+				--half $<TARGET_FILE:half_open8>
+				--binmodem "${DMODEM_BINMODEM_PIPE}"
+				--law ${_law} ${_x}
+				--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+			set_tests_properties(${_t} PROPERTIES LABELS binmodem
+				SKIP_RETURN_CODE 77 TIMEOUT 120)
+		endforeach()
+	endforeach()
+endif()
 
 # the open modem on an emulated HD-audio modem codec (half_hda.cpp): an
 # Intel HD Audio controller (hw/hda.hpp) and a Silicon Labs Si3054

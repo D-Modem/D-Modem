@@ -38,6 +38,7 @@ What `cmake -B build -D<NAME>=<value>` takes, from the `option()`s and cache set
 | `DMODEM_LIBUSB_DIR` | `` | path | a libusb source tree (else fetched) | `cmake/libusb.cmake` |
 | `DMODEM_TEST_LOG_ROOT` | `(depends on the system)` | path | where each ctest run's test logs go | `cmake/test_logs.cmake` |
 | `DMODEM_TEST_LOG_KEEP` | `20` | string | how many ctest runs' test logs are kept | `cmake/test_logs.cmake` |
+| `DMODEM_BINMODEM_PIPE` | `` | filepath | binmodem-pipe, for the V.ARC interop tests (optional) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_AGERE_LIB` | `(depends on the system)` | filepath | agrsm_core.o of the Agere soft modem (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_SM56_KO` | `(depends on the system)` | filepath | sm56.ko of the Motorola SM56 soft modem (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_PCTEL_DIR` | `(depends on the system)` | path | dsp.o and control.o of the PCTel HSP soft modem (interop tests) | `dsp/test/CMakeLists.txt` |

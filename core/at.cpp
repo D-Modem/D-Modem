@@ -336,7 +336,7 @@ const struct {
 	{ "V92", DP_V92 }, { "B103", DP_B103 }, { "BELL103", DP_B103 },
 	{ "B212", DP_B212 }, { "BELL212A", DP_B212 }, { "K56", DP_K56 },
 	{ "X2", DP_X2 },
-	{ "VCVM", DP_VCVM }, { "V_CVM", DP_VCVM }, { "VWB", DP_VWB },
+	{ "VCVM", DP_VCVM }, { "V_CVM", DP_VCVM }, { "VARC", DP_VARC }, { "VWB", DP_VWB },
 	{ "PEP", DP_PEP },
 	{ "V26", DP_V26 }, { "V26T", DP_V26TER }, { "V26TER", DP_V26TER },
 	{ "V26B", DP_V26BIS }, { "V26BIS", DP_V26BIS },

@@ -117,6 +117,9 @@ builds it from its LaTeX source in [docs/cellular](../cellular/v_cvm.tex).
 
 These standards do not come from the ITU:
 
+- V.ARC, the wideband mode of BinModem (`AT+MS=VARC`, `dsp/dp_varc.cpp`).
+  [V.ARC](../varc-spec.md) and [its technical details](../varc-spec-details.md)
+  describe it.
 - Bell 103 and Bell 212A (AT&T).
 - Bell 202 caller ID (Telcordia GR-30).
 - TIFF-F (RFC 3949).
