@@ -58,8 +58,10 @@ private:
 
 	static u16 addr(s16 i);
 	static s16 index(u16 a);
+	/* the node at the firmware address a */
 	Node &node(u16 a) { return node_[index(a)]; }
 	bool is_node(u16 a) const;
+	/* the entry of p that holds the value c (0 or 1) */
 	static s16 slot(const Node &p, u16 c) { return p.v[0] == c ? 0 : 1; }
 	void set_parent(u16 v, u16 parent);
 	void clear(Node &n);
