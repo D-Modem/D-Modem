@@ -538,6 +538,90 @@ sends ahead of what it has received (approximately 20 ms for the HSF
 modem). If not, netsim tells how many samples went without their echo.
 A canceller cannot learn an echo with gaps in it.
 
+`NET_ECHO` is the far echo of the modem at B: the signal of B goes
+through the network, comes back from the hybrid of A, and goes through
+the network again. `NET_ECHO_B=<dB>:<ms>` adds the same echo at the line
+of B, which is the far echo of the modem at A. The two can be set
+together. `NET_DELAY=<ms>` adds the delay of the network to each
+direction, and thus two times that delay to each far echo.
+
+### Impairments of an analogue network
+
+Old trunks use analogue carrier systems, and the local lines pick up
+interference. `line_impair.h` has these impairments, each as a class of
+its own. `line_impair_test` tests each class alone with a known signal.
+
+- `NET_FREQ=<Hz>[:<Hz>]` moves the spectrum of the signal by that
+  frequency offset, as a carrier system does when its two carriers are
+  not equal. The second value is the offset of the direction from B to
+  A. If it is not given, the two directions have the same offset.
+- `NET_JITTER=<degrees>:<Hz>` moves the phase of the signal as a sine
+  wave: `<degrees>` from peak to peak, at `<Hz>`. The hum of the power
+  supply in a carrier system causes this, thus 50 Hz or 60 Hz and their
+  harmonics are typical.
+- `NET_HUM=<rms>[:<Hz>]` adds the hum of the power supply: the frequency
+  (60 Hz if not given) with its third harmonic at half the amplitude and
+  its fifth harmonic at a quarter of the amplitude. `<rms>` is the level
+  of the sum.
+- `NET_IMPULSE=<at s>:<peak>[:<ms>[:<every s>]]` adds impulse noise. One
+  burst starts at `<at s>`. Its length is `<ms>` (1 ms if not given). If
+  `<every s>` is given, a burst comes again after each such interval. A
+  burst is an oscillation at 1000 Hz. It starts at `<peak>` and
+  decreases to one twentieth of `<peak>` at its end.
+- `NET_HUM_DIR` and `NET_IMPULSE_DIR` set the direction: `ab` for the
+  signal from A to B only, `ba` for the signal from B to A only.
+
+The levels are in units of a 16-bit sample. The times are in seconds of
+the line. With `NET_SYNC=1`, the time of `NET_IMPULSE` starts at
+CONNECT.
+
+The frequency offset and the phase jitter operate on the linear samples
+of the line, before the G.711 law of the network. They make that
+direction approximately 8 ms later (63 samples), because the filter that
+makes the analytic signal has this delay. The far echo of a modem goes
+through the two directions. Thus, its offset is the sum of the two
+offsets, and it is zero only when the two offsets are opposite.
+
+The hum and the impulse noise come at the same location as the noise of
+`NET_NOISE`.
+
+These calls between two open modems go through the impairments
+(`open_test`), and the data must come through each:
+
+| Call | Line | Result |
+|---|---|---|
+| `open_34_freq_offset` | 7 Hz from A to B, -7 Hz from B to A | V.34 at 33600 bit/s, as without the offset. Each modem tells the offset that it measured |
+| `open_132_freq_offset` | the same | V.32bis at 14400 bit/s |
+| `open_122_freq_offset` | 3 Hz and -3 Hz | V.22bis at 2400 bit/s |
+| `open_34_jitter` | 10 degrees at 60 Hz | V.34 at 16800 to 19200 bit/s |
+| `open_132_jitter` | the same | V.32bis at 12000 bit/s |
+| `open_122_jitter` | the same | V.22bis at 2400 bit/s |
+| `open_34_hum` | hum at 100 rms, 60 Hz | V.34 at 24000 bit/s |
+| `open_34_impulse` | a burst of 2 ms each second, peak 8000 | V.34 stays at 33600 bit/s. V.42 sends the broken frames again |
+| `open_34_far_echo` | each far echo 15 dB down, 100 ms each way | each modem finds its far echo and cancels it. V.34 at 24000 to 26400 bit/s |
+| `open_34_far_echo_offset` | the same, and 1 Hz of offset each way | V.34 at 9600 bit/s |
+
+`agere_34_freq_offset` is the call with 7 Hz and -7 Hz between the Agere
+modem and the open modem.
+
+These results show limits of the open modem that are not corrected:
+
+- V.22bis connects with an offset of 3 Hz in each direction. With -5 Hz
+  or less in one direction, the call fails. The Recommendation asks for
+  7 Hz.
+- The carrier loop of V.34 and V.32bis does not follow a phase jitter at
+  60 Hz. Thus, the jitter decreases the rate.
+- The far echo canceller cannot cancel an echo with a frequency offset.
+  It measures no decrease of the echo and goes off.
+- The line probing of V.34 counts the hum as noise in all the band.
+  Thus, it selects 24000 bit/s where the training of the receiver
+  permits 33600 bit/s.
+
+`INTEROP_ENV="<name>=<value> ..."` sets more environment for each call of
+a test run, after the environment of the call. Use it to try a call on a
+different line, for example
+`INTEROP_ENV="NET_FREQ=3" ./open_test --gtest_filter=open.open_34_hum`.
+
 ## The fax calls and the fax modulation tests
 
 The fax calls (`<label>_fax_*`) operate as the data calls, with

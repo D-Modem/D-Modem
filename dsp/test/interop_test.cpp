@@ -16,7 +16,9 @@
  *    cmake/test_logs.cmake), or run by hand to INTEROP_LOG_DIR/<test>.
  *    A call's environment (interop_call.h: NET, STREAM, EXPECT_B, ...;
  *    and the modems' and netsim's own: DSP_*, NET_*, ...) is set for it
- *    alone.
+ *    alone.  INTEROP_ENV="<name>=<value> ..." sets more of it for every
+ *    call of a run, after the call's own (an experiment: a call on
+ *    another line, NET_FREQ=3 for one).
  *
  *    The calls run as fast as the modems can: they keep time by the
  *    line's samples, and so does the call, by netsim's clock
@@ -345,6 +347,49 @@ std::vector<Call> calls()
 	add("open", "open_34_noise", "open", "open", "ATX3;AT+MS=34",
 	    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=30",
 	      "NET_FLOOR=250", "NET_NOISE=10:250" });
+	/* --- an analogue network's impairments (netsim's line_impair.h)
+	   between two open modems: the data must come through each.
+	   A carrier system's frequency offset, 7 Hz one way and -7 Hz the
+	   other: V.34's line probing finds it and does not count it as
+	   noise (the rate as without it); V.32bis.  V.22bis with 3 Hz: it
+	   takes no more both ways (docs/testing-details.md) */
+	add("open", "open_34_freq_offset", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
+	      "EXPECT_A=(?s)probe frequency offset -7\\.0[0-9] Hz.*"
+	      "connect 33600/33600",
+	      "EXPECT_B=(?s)probe frequency offset 7\\.0[0-9] Hz.*"
+	      "connect 33600/33600" });
+	add("open", "open_132_freq_offset", "open", "open", "ATX3;AT+MS=132",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7" });
+	add("open", "open_122_freq_offset", "open", "open", "ATX3;AT+MS=122",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=3:-3" });
+	/* its phase jitter, 10 degrees peak to peak at 60 Hz */
+	for (const char *ms : { "34", "132", "122" })
+		add("open", std::string("open_") + ms + "_jitter", "open",
+		    "open", std::string("ATX3;AT+MS=") + ms,
+		    { "NET=9600:9600:ulaw", "STREAM=10", "NET_JITTER=10:60" });
+	/* the supply's hum, 60 Hz with its harmonics */
+	add("open", "open_34_hum", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_HUM=100" });
+	/* impulse noise: a burst of 2 ms each second from 5 s after
+	   CONNECT; V.42 sends again what the bursts break */
+	add("open", "open_34_impulse", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+	      "NET_IMPULSE=5:8000:2:1" });
+	/* the far echo of each modem: the hybrid at the other's line 15 dB
+	   down, the network 100 ms each way; each finds its far echo and
+	   its canceller takes it away */
+	add("open", "open_34_far_echo", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60",
+	      "EXPECT_A=(?s)far echo at.*echo canceller took",
+	      "EXPECT_B=(?s)far echo at.*echo canceller took" });
+	/* and the far echo through a carrier system both ways: its
+	   frequency 2 Hz off, which the canceller cannot take away (it
+	   goes off); the data at a lower rate */
+	add("open", "open_34_far_echo_offset", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60", "NET_FREQ=1" });
 	/* --- the open modem as V.90's analogue modem (9600 Hz)
 	   and the open digital modem (8000 Hz), each calling: V.8 agrees
 	   on V.90, phase 2 has the analogue modem as the V.34 answer
@@ -1205,6 +1250,12 @@ std::vector<Call> calls()
 	    "ATX3;AT+MS=34",
 	    { "NET=9600:8000:ulaw", "NET_SYNC=1", "STREAM=30",
 	      "DSP_V34_RENEG=5000:8", "PROTO_B=ATX3;AT+MS=V34" });
+	/* a carrier system's frequency offset (netsim's NET_FREQ), 7 Hz
+	   to us and -7 Hz to the Agere modem */
+	add("agere", "agere_34_freq_offset", "agere", "open", "ATX3;AT+MS=V34",
+	    { "NET=8000:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
+	      "EXPECT_B=probe frequency offset 7\\.0[0-9] Hz",
+	      "PROTO_B=ATX3;AT+MS=34" });
 	add("agere", "agere_34_noise", "agere", "open", "ATX3;AT+MS=V34",
 	    { "NET=8000:9600:ulaw", "NET_SYNC=1", "STREAM=40",
 	      "NET_NOISE=10:300", "PROTO_B=ATX3;AT+MS=34" });
@@ -2436,6 +2487,18 @@ public:
 		env.set("LOG_DIR=" + logs);
 		for (auto &e : c_.env)
 			env.set(e);
+		/* INTEROP_ENV: more of it, after the call's own */
+		if (const char *x = getenv("INTEROP_ENV")) {
+			std::string more = x;
+			for (size_t i = 0; i < more.size(); ) {
+				size_t j = more.find(' ', i);
+				if (j == std::string::npos)
+					j = more.size();
+				if (j > i)
+					env.set(more.substr(i, j - i));
+				i = j + 1;
+			}
+		}
 		const char *a = programs().at(c_.a), *b = programs().at(c_.b);
 		if (c_.fax)
 			EXPECT_TRUE(interop::fax_call(a, b, c_.fax, c_.proto))

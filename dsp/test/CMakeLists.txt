@@ -119,6 +119,9 @@ dmodem_gtest(ring_tones_test LABELS quick)
 # the emulated hardware's mixins (hw/) on a host of the test's own
 dmodem_test_exe(hw_test hw_test.cpp)
 dmodem_gtest(hw_test LABELS quick)
+# netsim's analogue impairments (line_impair.h) alone
+dmodem_test_exe(line_impair_test line_impair_test.cpp)
+dmodem_gtest(line_impair_test LABELS quick)
 # (netsim: the interop calls' network, on POSIX's pipes and poll)
 set(_amr_users codec_probe)
 if(NOT WIN32)
