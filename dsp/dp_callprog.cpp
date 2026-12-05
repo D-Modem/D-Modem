@@ -107,6 +107,8 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 					   it has them (MDMPRM_TONES) */
 	s16 busy_need;
 	Biquad cpt_bp;
+	/* the high pass of the samples whose energy is the block's */
+	Biquad energy_hp[2];
 	float cpt_energy;
 	s16 cpt_on;
 	s32 cpt_run;            /* blocks in the current on/off run */
@@ -175,6 +177,9 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 	fine2225.init(2225, srate_ / 5, srate_);
 	fine2250.init(2250, srate_ / 5, srate_);
 	cpt_bp.bandpass(480, 1.2f, srate_);
+	/* (Butterworth, 4th order) */
+	energy_hp[0].highpass(200, 0.5412f, srate_);
+	energy_hp[1].highpass(200, 1.3066f, srate_);
 	{
 		long vb = modem_get_param(m, MDMPRM_V8BIS);
 		v8bis = vb > 0 && (vb & 1);
@@ -591,7 +596,12 @@ s16 CallProgPump::process(void *in, void *out, s32 cnt)
 		fine2250.run(x);
 		b = cpt_bp.run(x);
 		cpt_energy += b * b;
-		block_energy += x * x;
+		/* (under 200 Hz there is no tone of ours: the hum of the
+		   supply, a railway's 16 2/3 Hz or a ring signal beside,
+		   at -20 dBm0 as in ETS 300 114, kept the answer tone
+		   from being most of the block) */
+		b = energy_hp[1].run(energy_hp[0].run(x));
+		block_energy += b * b;
 		if (++block_n >= block_len) {
 			block_n = 0;
 			k = block();

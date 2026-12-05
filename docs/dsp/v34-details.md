@@ -60,7 +60,7 @@ Phase 2 exchanges the INFO0 and INFO1 frames, measures the round trip delay and 
 
 - **Control channel.** INFO0 and INFO1 go on the 600 baud DPSK control channel. The receiver looks for the frames, by their sync and CRC, at all sampling phases, not only at the timing that it follows. This is important because the INFO1 of the remote modem comes at a new phase after its probing signals, and the timing can slip at its start.
 - **Round trip delay.** Tones A and B and their phase reversals measure it.
-- **Line probing.** L1 and L2 are 21 tones at multiples of 150 Hz (Table 17/V.34: 150 to 3750 Hz, without 900, 1200, 1800 and 2400 Hz). The probe gives the SNR (signal-to-noise ratio) after equalization for each symbol rate. It uses the received level of each tone and the noise between successive periods. Thus, clock offsets have no effect on it. A frequency offset of the line (an analogue carrier system) turns all the tones by the same angle from one period to the next. The probe measures this angle from the spectra of successive periods, and it tells the offset (`probe frequency offset` in the log). If the offset is 0.05 Hz or more, the probe turns each period back by the offset before it compares the periods and before it adds the tones. Thus, the offset is not noise for the probe: with 7 Hz of offset, the probe gives the same rates as without (before, 3 Hz of offset gave 2400 bit/s on a line good for 33600 bit/s). A phase jitter stays noise for the probe, because the carrier loop of the receiver does not follow it.
+- **Line probing.** L1 and L2 are 21 tones at multiples of 150 Hz (Table 17/V.34: 150 to 3750 Hz, without 900, 1200, 1800 and 2400 Hz). The probe gives the SNR (signal-to-noise ratio) after equalization for each symbol rate. It uses the received level of each tone and the noise between successive periods. Thus, clock offsets have no effect on it. A frequency offset of the line (an analogue carrier system) turns all the tones by the same angle from one period to the next. The probe measures this angle from the spectra of successive periods, and it tells the offset (`probe frequency offset` in the log). If the offset is 0.05 Hz or more, the probe turns each period back by the offset before it compares the periods and before it adds the tones. Thus, the offset is not noise for the probe: with 7 Hz of offset, the probe gives the same rates as without (before, 3 Hz of offset gave 2400 bit/s on a line good for 33600 bit/s). The probe also removes a phase jitter of the line before it counts the noise. A slow phase change moves each tone of a period in proportion to the quadrature of that tone in the period before. The probe fits this movement by least squares (a constant, and a sine and a cosine of a half cycle and of one cycle in the period) and subtracts it. The receiver has a predictor that follows such a jitter (see "Phase jitter"), thus the jitter is not noise for the probe. The probe counts the noise in the band of each symbol rate only, when that noise is much less than the noise of all the line (`PROBE_BAND_NOISE`). Thus, the hum of the power supply (50 Hz or 60 Hz with harmonics, below the band) does not decrease the rate. The samples of phase 2 (the tone detectors, the control channel and the probe) go through a high pass filter at 200 Hz (`PROBE_HP_HZ`, Butterworth, 8th order), because no signal of phase 2 and no band of a symbol rate is below 240 Hz. A strong tone below the band that is not a multiple of 150 Hz (for example 100 Hz, or the 16 2/3 Hz of a railway supply) is different in each probe period. Without the filter, the probe counted it as noise in all the band.
 
 ### The selection of the symbol rate
 
@@ -99,6 +99,8 @@ Before we added this recovery, we sent INFO0d again only after the quick connect
 - **The equalizer.** The receiver solves it by least squares over 1500 TRN symbols (`LS_LEN` in `dsp/v34_modem.cpp`). LMS is much too slow for the accuracy that 33600 bit/s needs on a band limited line.
 - **The clock offset.** Two solutions in phase 3 and one in phase 4 measure the sample clock offset from the drift of the delay of the equalizer.
 - **Timing.** From then on, the timing is decision directed. The error is calculated against the slope of the equalizer output. This operates for all constellations.
+- **Tones below the band.** The primary channel receiver gets its samples through a high pass filter at 180 Hz (`RX_HP_HZ`, Butterworth, 4th order), after the echo canceller. The lowest band edge is 244 Hz (3429 baud). ETS 300 114 tests tones of 16 2/3, 25, 50, 100 and 150 Hz at -20 dBm, which can be stronger than the signal of the remote modem. The line transformer of a hardware modem removes most of them, but a soft modem has no transformer. `DSP_RXHP=0` removes the filter (for tests).
+- **Phase jitter.** An analogue carrier system moves the phase of the signal at the frequency of its power supply (50 Hz or 60 Hz) and at harmonics. The carrier loop is too slow for this. Thus, the receiver (`QamRx` in `dsp/qam.cpp`, also for V.32bis) has a linear predictor of the carrier phase: 32 taps (`QAM_JIT_LEN`), adapted by normalized LMS from the phase errors of the last symbols. The predictor gets the phase through a high pass filter at 15 Hz, because slow changes are for the carrier loop. The receiver turns each symbol by the predicted phase only while the predictor removes half or more of the power of the phase movement. Thus, without jitter the predictor changes nothing. V.34 starts the predictor at TRN and keeps it in data mode. The detection of S and PP operates without it.
 
 ## Data mode
 
@@ -158,6 +160,15 @@ The echo canceller (`V34Echo` in `dsp/dp_v34.cpp`) is a real pass band NLMS filt
 
 **Retrains.** After a retrain, it trains again from the start.
 
+**Phase roll of the far echo.** The far echo goes through the network two times. If the network has analogue carrier systems, the frequency offsets of the two directions add, and the phase of the far echo turns slowly (ETS 300 114 tests a roll of 0.2 Hz). A filter with fixed taps cannot cancel such an echo. Thus, the far part uses our signal and its quadrature (a Hilbert transformer of 63 taps, `EC_HILB`), turned by an angle. A second order loop moves the angle so that the error decreases. The loop operates only during the training:
+
+- For the first 250 ms of the far part's training (`EC_ROLL_WAIT`), only the taps train. If the loop starts at the same time as the taps, the two work against each other, and a short training gives a worse result than a canceller without the loop.
+- If the loop finds a roll below 0.03 Hz (`EC_ROLL_MIN`) after 600 ms, the angle stops, and the taps alone hold the echo.
+- At the end of the training, a roll counts only if it is larger than a limit. The limit is 1.5 Hz for a training of 4800 samples and decreases for a longer training. A short training leaves a false roll in the loop.
+- In data mode, the angle continues at the frequency that the training found. The largest roll is 2 Hz.
+
+The log line `the far echo's phase rolls at <Hz>` gives the result.
+
 **Search for the far echo.** The modem correlates the residual of the near part with our scrambled signal at all delays up to 1.7 s (`EC_HIST`). Over VoIP, the echo comes back after the network delay.
 
 **Phase 2.** The tone detectors of phase 2 listen exactly on a bin of the 64 sample probe period, where the echo of our own L1/L2 has nothing. The reversal detector does not use the symbol timing.
@@ -181,6 +192,8 @@ The caller of the retrain sends tone B and waits for tone A (2400 Hz) or INFO0a.
 ### Early reversals
 
 The caller does not accept a reversal that it sees before tone A, or in 20 ms after its start, as the reversal of the answerer (`rt_since`). The change of the data of the remote modem to tone A can look like a reversal. When the caller accepted it as the reversal of the answerer, it stopped tone B while the answerer still waited for it (our V.90 analogue modem waits 200 ms for it), until the two timed out. This occurred in about one call in five of `open_v90a_retrain`.
+
+If a retrain does not complete before its timeout (15 s), the modem starts a retrain again, a maximum of two times (`RT_TIMEOUTS`), before it ends the call. This is for interference that stays for some seconds, such as the tone of ETS 300 114 that goes through the band. The count starts again when the modem is in data mode. V.90, V.92 and K56flex do not use this.
 
 ## Retrains and renegotiations on request
 

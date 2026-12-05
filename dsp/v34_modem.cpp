@@ -475,6 +475,13 @@ void V34Rx::set_stage(enum v34_rxstage s)
 {
 	DSP_DBG("v34 rx: stage %d -> %d at symbol %" PRId32 "\n", stage, s,
 		sym);
+	/* a line's phase jitter is for the predictor, not the loop: from
+	   TRN on, where the decisions are the remote's points (before it,
+	   S and PP repeat, and a predictor follows that and not the line) */
+	const bool was = stage == V34_RX_TRN || stage == V34_RX_DATA;
+	const bool is = s == V34_RX_TRN || s == V34_RX_DATA;
+	if (is != was)
+		qam.jitter(is);
 	stage = s;
 	n = 0;
 	ls_n = 0;

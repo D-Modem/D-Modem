@@ -154,13 +154,15 @@ void QamRx::release()
 }
 
 /* equalizer back to a single (even, centre) tap, carrier phase and
-   frequency and the timing integrator to 0; AGC and buffers are kept */
+   frequency and the timing integrator to 0, the jitter predictor off;
+   AGC and buffers are kept */
 void QamRx::reset()
 {
 	zero(eq);
 	eq[eq_len / 2 & ~1].re = 1;
 	theta = dtheta = 0;
 	t_adj = 0;
+	jitter(false);
 }
 
 /*
@@ -261,7 +263,13 @@ s16 QamRx::sample(float x)
 			y = s;
 			out = cplx_dot(eq, eq_buf, eq_len);
 			eq_out = out;
-			rot = cplx_make(dsp_cosf(theta), -dsp_sinf(theta));
+			/* (the jitter's predicted phase with the loop's) */
+			jit_turned = jit_use ? jit_psi : 0;
+			if (jit_use)
+				rot = cplx_make(dsp_cosf(theta + jit_psi),
+						-dsp_sinf(theta + jit_psi));
+			else
+				rot = cplx_make(dsp_cosf(theta), -dsp_sinf(theta));
 			z = cplx_mul(out, rot);
 			theta += dtheta;
 			theta = remainderf(theta, 2 * static_cast<float>(M_PI));
@@ -288,6 +296,8 @@ void QamRx::adapt(cplx d, float mu, float k1, float k2)
 			perr = 0.5f;
 		else if (perr < -0.5f)
 			perr = -0.5f;
+		if (jit_on)
+			jitter_step(perr);
 		theta += k1 * perr;
 		dtheta += k2 * perr;
 		if (dtheta > 0.05f)
@@ -301,6 +311,64 @@ void QamRx::adapt(cplx d, float mu, float k1, float k2)
 		mu /= norm;
 		cplx_lms(eq, eq_buf, e, mu, eq_len);
 	}
+}
+
+/* the predictor of the line's phase jitter on (its weights and powers
+   from nothing) or off (nothing turned) */
+void QamRx::jitter(bool on)
+{
+	jit_on = on;
+	jit_use = 0;
+	jit_pos = 0;
+	zero(jit_w);
+	zero(jit_hist);
+	jit_psi = jit_turned = jit_p_in = jit_p_res = jit_hp = jit_raw = 0;
+}
+
+/* the predictor's share of the phase's power at which the symbols are
+   turned by it, and that at which they are no more */
+#define QAM_JIT_USE  0.5f
+#define QAM_JIT_DROP 0.8f
+
+/* a symbol's phase error perr (after the loop and what the predictor
+   turned): the phase the predictor had to give (perr and what was
+   turned), its weights toward it, the powers with and without it, and
+   its phase for the next symbol */
+void QamRx::jitter_step(float perr)
+{
+	/* the phase the line gave this symbol, less what is slow (below some
+	   15 Hz: a high pass of one pole): the carrier's own phase and its
+	   wander are the loop's, and a predictor that held them too worked
+	   against the loop */
+	const float raw = perr + jit_turned;
+	const float a = 1 - 2 * static_cast<float>(M_PI) * 15 / baud;
+	const float phase = a * (jit_hp + raw - jit_raw);
+	jit_hp = phase;
+	jit_raw = raw;
+	const float res = phase - jit_psi;
+	const float *h = &jit_hist[jit_pos];
+	float norm = 1e-6f, psi = 0;
+	s16 i;
+
+	for (i = 0; i < QAM_JIT_LEN; i++)
+		norm += h[i] * h[i];
+	const float g = 0.02f * res / norm;
+	for (i = 0; i < QAM_JIT_LEN; i++)
+		jit_w[i] += g * h[i];
+	jit_p_in += 0.002f * (phase * phase - jit_p_in);
+	jit_p_res += 0.002f * (res * res - jit_p_res);
+	if (jit_p_res <= QAM_JIT_USE * jit_p_in)
+		jit_use = 1;
+	else if (jit_p_res >= QAM_JIT_DROP * jit_p_in)
+		jit_use = 0;
+	if (--jit_pos < 0)
+		jit_pos = QAM_JIT_LEN - 1;
+	jit_hist[jit_pos] = jit_hist[jit_pos + QAM_JIT_LEN] = phase;
+	h = &jit_hist[jit_pos];
+	for (i = 0; i < QAM_JIT_LEN; i++)
+		psi += jit_w[i] * h[i];
+	/* (a phase of half a radian or more is no jitter) */
+	jit_psi = psi > 0.5f ? 0.5f : psi < -0.5f ? -0.5f : psi;
 }
 
 /* turns theta so that the last output z points the way d does */

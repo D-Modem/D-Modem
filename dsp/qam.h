@@ -23,6 +23,7 @@ namespace dsp {
 #define QAM_PULSE_RES 64        /* pulse table points per symbol */
 #define QAM_MF_RES 64           /* receive filter table points per sample */
 #define QAM_MAX_EQ 64           /* T/2 spaced equalizer taps */
+#define QAM_JIT_LEN 32          /* the phase jitter predictor's symbols */
 
 /*
  *    transmitter: pulse shaping and modulation of complex symbols, each
@@ -109,6 +110,21 @@ struct QamRx {
 	cplx eq[QAM_MAX_EQ];
 	cplx eq_buf[QAM_MAX_EQ];
 	float theta, dtheta;
+	/* the phase jitter of the line (a carrier system's, at the
+	   supply's frequency and its harmonics: too fast for the loop).
+	   With jit_on, a linear predictor (jit_w, normalized LMS) of the
+	   carrier phase from its last QAM_JIT_LEN values (jit_hist: each
+	   symbol's phase error and what was turned for it) gives the
+	   phase of the next symbol (jit_psi).  jit_p_in and jit_p_res are
+	   the powers of the phase and of what the predictor leaves of it;
+	   the symbols are turned by jit_psi too (jit_use) while the
+	   predictor leaves QAM_JIT_USE of the phase's power or less
+	   (until QAM_JIT_DROP).  Without jitter it turns nothing.  The
+	   predictor has the phase through a high pass (jit_hp, jit_raw):
+	   what is slow is the loop's. */
+	s16 jit_on, jit_use, jit_pos;
+	float jit_w[QAM_JIT_LEN], jit_hist[2 * QAM_JIT_LEN];
+	float jit_psi, jit_turned, jit_p_in, jit_p_res, jit_hp, jit_raw;
 	/* outputs of the last symbol */
 	cplx y;                 /* equalizer input (symbol sample) */
 	cplx eq_out;            /* equalizer output before rotation */
@@ -132,6 +148,10 @@ struct QamRx {
 	   decision d: k1 the phase gain, k2 the frequency gain (rad per
 	   symbol per radian of error), 0 leaves that part alone */
 	void  adapt(cplx d, float mu, float k1, float k2);
+	/* the phase jitter predictor on (from nothing) or off */
+	void  jitter(bool on);
+	/* the phase error perr of the symbol, to the predictor */
+	void  jitter_step(float perr);
 	/* recompute the current output after the equalizer was replaced */
 	void  recompute();
 	/* rotate the carrier phase so that the current output points at d */

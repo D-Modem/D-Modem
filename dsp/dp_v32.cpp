@@ -966,9 +966,13 @@ void V32Pump::rx_symbol()
 	case RX_R:
 		k = nearest_abcd(z);
 		/* no training on noise while the remote is silent */
-		if (rx_mse < 0.15f)
+		if (rx_mse < 0.15f) {
+			/* (the line's phase jitter: the predictor from the
+			   scrambled training on, see the data's) */
+			if (!rx.jit_on)
+				rx.jitter(true);
 			rx.adapt(v32_abcd[k], 0.02f, 0.05f, 0.0005f);
-		else
+		} else
 			rx.adapt(v32_abcd[k], 0.002f, 0.05f, 0);
 		/* 4800 bit/s decoding for the R and E words */
 		q = abcd_to_4800[k];
@@ -1050,6 +1054,11 @@ void V32Pump::rx_symbol()
 				DSP_TRACE("%s data mse %.4f t %.3f tadj %.5f th %.2f dth %.5f\n",
 					  caller ? "C" : "A", rx_mse, rx.t_next,
 					  rx.t_adj, rx.theta, rx.dtheta);
+			/* a line's phase jitter is for the predictor, not
+			   the loop: on the data's decisions (off again
+			   with rx.reset()) */
+			if (!rx.jit_on)
+				rx.jitter(true);
 			rx.adapt(d, pre_mu * (b1 ? 0.01f : 0.004f),
 				 pre_mu * 0.02f, pre_mu * 0.0002f);
 			if (uncoded) {
