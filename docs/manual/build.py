@@ -331,12 +331,17 @@ def url_note(m):
 def keep_table(m):
     """Return a heading and its table, with a need for space before them.
 
-    A short table starts on the same page as its heading: the table goes
-    to the next page with the heading, not across the page break. A long
-    table gets space for its heading and its first rows.
+    A short table (12 rows or fewer) starts on the same page as its
+    heading: the table goes to the next page with the heading, not
+    across the page break. A long table can break across pages, so it
+    needs only the space for its heading and its first rows.
     """
     rows = m.group(0).split("\\end{longtable}")[0].count("\\\\\n")
-    lines = min(int(rows * 1.6) + 6 + (3 if m.group(1) else 0), 30)
+    if rows <= 12:
+        lines = int(rows * 1.6) + 6
+    else:
+        lines = 14
+    lines += 3 if m.group(1) else 0
     return f"\\needspace{{{lines}\\baselineskip}}\n" + m.group(0)
 
 
