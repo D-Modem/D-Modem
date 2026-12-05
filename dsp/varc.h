@@ -403,6 +403,7 @@ public:
 	/* What went by. */
 	u64 blocks = 0, lost = 0, words = 0, failed = 0, corrected = 0,
 	    resets = 0, proposals = 0;
+	/* The receiver, for its counts. */
 	const G711Rx &rx() const { return rx_; }
 
 private:

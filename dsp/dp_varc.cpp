@@ -42,6 +42,7 @@ public:
 	/* a character's bits: start, 8 data, stop */
 	static constexpr s32 CHAR_BITS = 10;
 
+	/* the codewords no longer go to the pump as they come */
 	~VarcPump() override
 	{
 		if (rt)
