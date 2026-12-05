@@ -13,6 +13,7 @@
 
 #include <stdlib.h>
 
+#include <bitset>
 #include <deque>
 #include <random>
 #include <vector>
@@ -239,8 +240,8 @@ TEST(X2Sym, RobbedBits56000)
 	EXPECT_FALSE(o.x.scr || a.x.scr);
 	EXPECT_EQ(o.x.width, 7);
 	/* one phase in 6, the same bit at each end */
-	EXPECT_EQ(__builtin_popcount(o.x.own_map), 1);
-	EXPECT_EQ(__builtin_popcount(a.x.own_map), 1);
+	EXPECT_EQ(std::bitset<16>(o.x.own_map).count(), 1u);
+	EXPECT_EQ(std::bitset<16>(a.x.own_map).count(), 1u);
 	expect_data(o, a);
 	expect_data(a, o);
 }
