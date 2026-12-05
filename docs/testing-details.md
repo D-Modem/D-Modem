@@ -305,8 +305,8 @@ seconds run faster or slower than the wall clock, as the machine
 permits. The driver uses the wall clock only while the line does not
 move (a modem has stopped).
 
-The driver gives the first command (`ATZ`) only when the line moves.
-While its line does not move, a modem with `PIPE_SYNC` accepts a command
+The driver gives the first command (`ATZ`) only when the line has
+moved for 0.25 s. While its line does not move, a modem with `PIPE_SYNC` accepts a command
 immediately, and all the commands and the call would be one period
 earlier.
 

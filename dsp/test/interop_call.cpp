@@ -114,10 +114,12 @@ public:
 	int fd() const { return line_ && line_ != &own_ ? fd_ : -1; }
 	/* whether the line keeps the time */
 	bool line() const { return line_ != nullptr; }
-	/* whether the line keeps the time and has moved */
+	/* whether the line keeps the time and has run for 0.25 s (the two
+	   modems have read it by then) */
 	bool line_runs() const
 	{
-		return line_ && __atomic_load_n(line_, __ATOMIC_RELAXED) > 0;
+		return line_ &&
+		       __atomic_load_n(line_, __ATOMIC_RELAXED) >= 250000;
 	}
 	/* seconds since the call's start */
 	double operator()() const
@@ -1305,12 +1307,12 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 				dte.buf[k].clear();
 			}
 		};
-		/* the first command when the line runs: a modem with
-		   PIPE_SYNC takes a command at once while its line stands
-		   still, and at the next period when it runs.  (A machine
-		   under load gave ATZ before the line ran: all the
-		   commands, and the call, were one period earlier against
-		   netsim's noise) */
+		/* the first command when the line runs, half way into the
+		   first period (0.5 s): a modem with PIPE_SYNC takes a
+		   command at once while its line stands still, and at the
+		   next period when it runs.  (A machine under load gave ATZ
+		   before the line ran: all the commands, and the call, were
+		   one period earlier against netsim's noise) */
 		for (double end = now() + 5; clock.line() &&
 		     !clock.line_runs() && now() < end;)
 			sleep_s(0.002);
