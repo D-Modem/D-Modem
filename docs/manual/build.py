@@ -328,6 +328,18 @@ def url_note(m):
             f"\\footnote{{\\href{{{url}}}{{\\texttt{{{shown}}}}}}}")
 
 
+def keep_table(m):
+    """Return a heading and its table, with a need for space before them.
+
+    A short table starts on the same page as its heading: the table goes
+    to the next page with the heading, not across the page break. A long
+    table gets space for its heading and its first rows.
+    """
+    rows = m.group(0).split("\\end{longtable}")[0].count("\\\\\n")
+    lines = min(int(rows * 1.6) + 6 + (3 if m.group(1) else 0), 30)
+    return f"\\needspace{{{lines}\\baselineskip}}\n" + m.group(0)
+
+
 def style(tex):
     """Adjust the LaTeX of pandoc to the theme of the manual."""
     # tinted header rows in the tables
@@ -341,6 +353,13 @@ def style(tex):
     # links to the web: the full URL in a footnote, for the printed page
     tex = re.sub(r"\\href\{([^{}]*)\}\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}",
                  url_note, tex)
+    # a heading and the table after it: on the same page
+    tex = re.sub(r"\\hypertarget\{[^}\n]*\}\{%\n\\(?:sub)*section\{[^\n]*\n\n"
+                 r"([^\n\\][^\n]*\n\n)?\\begin\{longtable\}.*?\\end\{longtable\}",
+                 keep_table, tex, flags=re.S)
+    # any other heading: on the same page as its first lines of text
+    tex = re.sub(r"(?<!baselineskip\}\n)(\\hypertarget\{[^}\n]*\}\{%\n\\(?:sub)*section\{)",
+                 lambda m: "\\needspace{8\\baselineskip}\n" + m.group(1), tex)
     # code blocks: listings, which break the long lines
     tex = tex.replace("\\begin{verbatim}", "\\begin{lstlisting}")
     tex = tex.replace("\\end{verbatim}", "\\end{lstlisting}")

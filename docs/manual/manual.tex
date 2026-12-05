@@ -212,7 +212,7 @@
     \node[anchor=north west,text=dmnavy,align=left,inner sep=0pt,
       text width=11.5cm]
       at ([xshift=8cm,yshift=-4cm]current page.north west)
-      {{\fontsize{30}{36}\selectfont\bfseries #1}\par\vspace{14pt}
+      {{\raggedright\fontsize{30}{36}\selectfont\bfseries\hyphenpenalty=10000\exhyphenpenalty=10000 #1\par}\vspace{14pt}
        {\color{dmaccent}\rule{3cm}{2pt}}\par\vspace{14pt}
        {\large\color{dmgrey} #2}};
   \end{tikzpicture}%
