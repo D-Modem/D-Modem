@@ -610,7 +610,7 @@ def appendix_md(docs):
             "implement them as a whole, or they are only a part of a different "
             "standard.", "",
             "```{=latex}", related_table(std), "```"]
-    out += ["", "## EIA and TIA standards", "",
+    out += ["", "```{=latex}", "\\clearpage", "```", "", "## EIA and TIA standards", "",
             "The Electronic Industries Association (EIA) and the "
             "Telecommunications Industry Association (TIA) made these "
             "standards for the modems of North America. Most of them became "
@@ -622,7 +622,7 @@ def appendix_md(docs):
     for number, title, itu, page, use in EIA_STANDARDS:
         rec = f"[{itu}]({page})" if page else itu
         out.append(f"| {number} | {title} | {rec} | {use} |")
-    out += ["", "## ETSI standards", "",
+    out += ["", "```{=latex}", "\\clearpage", "```", "", "## ETSI standards", "",
             "The European Telecommunications Standards Institute (ETSI) makes "
             "the standards for the telephone networks of Europe. It also "
             "publishes the 3GPP specifications for mobile networks as ETSI "
