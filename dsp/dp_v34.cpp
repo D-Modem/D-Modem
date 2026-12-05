@@ -776,6 +776,19 @@ struct V34Probe {
 	float pprev[PROBE_PERIOD];
 	double ptotal, pdiff;
 	s32 pcount;
+	/* the same L2 a whole period at a time, for a line with a frequency
+	   offset (a carrier system's): every tone turns by the same angle
+	   from a period to the next.  The last period's spectrum (bins 0 to
+	   32 of its 64 samples) and energy; over the pairs of periods, the
+	   product of each bin and the conjugate of the one before (bins 1
+	   to 31: prot, its angle that turn; bins 0 and 32: pdc) and their
+	   energies (ppair_e); the tones' sums turned back (ptacc, by pturn:
+	   the turn so far); the offset found (Hz) */
+	float pcur[PROBE_PERIOD];
+	double pspec[2][PROBE_PERIOD / 2 + 1];
+	double pspec_e, prot[2], pdc, ppair_e, pturn[2], ptacc[2][26];
+	s32 pperiods;
+	float probe_offset_hz;
 	float snr_db;
 	float tone_db[26];      /* received level of each 150 Hz tone */
 	s16 rate_of_baud[V34_NBAUDS];   /* receivable rates (N), by probing */
@@ -786,6 +799,7 @@ struct V34Probe {
 	void probe_init();
 	s16 probe_rx_sample(float x);
 	void probe_collect(float x);
+	void probe_period();
 	s16 probe_analyse();
 	void start_probe();
 };
@@ -2176,7 +2190,68 @@ void V34Probe<P>::probe_collect(float x)
 	if (pcount >= PROBE_PERIOD)
 		pdiff += static_cast<double>(x - pprev[i]) * (x - pprev[i]);
 	pprev[i] = x;
+	pcur[i] = x;
 	pcount++;
+	if (i == PROBE_PERIOD - 1)
+		probe_period();
+}
+
+/* a whole period of the remote's L2 collected (pcur): its spectrum
+   against the last period's, for the frequency offset (see pspec) */
+template <class P>
+void V34Probe<P>::probe_period()
+{
+	enum { N = PROBE_PERIOD, H = PROBE_PERIOD / 2 };
+	static double cs[2][N];
+	static bool cs_set;
+	double sp[2][H + 1], e = 0;
+	s16 i, k;
+
+	if (!cs_set) {
+		for (i = 0; i < N; i++) {
+			cs[0][i] = cos(2 * M_PI * i / N);
+			cs[1][i] = sin(2 * M_PI * i / N);
+		}
+		cs_set = true;
+	}
+	for (i = 0; i < N; i++)
+		e += static_cast<double>(pcur[i]) * pcur[i];
+	for (k = 0; k <= H; k++) {
+		double re = 0, im = 0;
+		for (i = 0; i < N; i++) {
+			re += pcur[i] * cs[0][(k * i) & (N - 1)];
+			im -= pcur[i] * cs[1][(k * i) & (N - 1)];
+		}
+		sp[0][k] = re;
+		sp[1][k] = im;
+	}
+	if (!pperiods) {
+		pturn[0] = 1;
+		pturn[1] = 0;
+	} else {
+		for (k = 1; k < H; k++) {
+			prot[0] += sp[0][k] * pspec[0][k] + sp[1][k] * pspec[1][k];
+			prot[1] += sp[1][k] * pspec[0][k] - sp[0][k] * pspec[1][k];
+		}
+		pdc += sp[0][0] * pspec[0][0] + sp[0][H] * pspec[0][H];
+		ppair_e += e + pspec_e;
+		/* this period against the first: one more of the turn as
+		   the pairs so far have it */
+		double m = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
+		if (m > 0) {
+			double c = prot[0] / m, sn = prot[1] / m;
+			double t = pturn[0] * c - pturn[1] * sn;
+			pturn[1] = pturn[0] * sn + pturn[1] * c;
+			pturn[0] = t;
+		}
+	}
+	for (k = 1; k <= 25; k++) {
+		ptacc[0][k] += sp[0][k] * pturn[0] + sp[1][k] * pturn[1];
+		ptacc[1][k] += sp[1][k] * pturn[0] - sp[0][k] * pturn[1];
+	}
+	memcpy(pspec, sp, sizeof(pspec));
+	pspec_e = e;
+	pperiods++;
 }
 
 /* the most N (2400 bit/s steps) at each symbol rate (Table 10/V.34) */
@@ -2197,9 +2272,16 @@ static s16 v34_min_rate(s16 baud)
 /* the least gain for which we ask for pre-emphasis */
 #define PREEMPH_MIN 0.5	/* dB */
 
+/* the least frequency offset (Hz) for which the probing counts with it */
+#define PROBE_OFFSET_MIN 0.05
+
 /* the remote's L2: the signal to noise ratio after equalization at
    each symbol rate, and the data rates (in 2400 bit/s steps) they
-   allow; returns the best */
+   allow; returns the best.  On a line with a frequency offset (of
+   PROBE_OFFSET_MIN or more: probe_offset_hz) each period is turned back
+   by the offset before it is compared with the one before and added to
+   the tones' sums: the offset is the carrier loop's to follow, not
+   noise.  A phase jitter stays noise, as it does for the receiver. */
 template <class P>
 s16 V34Probe<P>::probe_analyse()
 {
@@ -2215,16 +2297,34 @@ s16 V34Probe<P>::probe_analyse()
 		return 1;
 	pt = ptotal / pcount;
 	pn = pdiff / (pcount - PROBE_PERIOD) / 2;
+	/* the turn of a period (150 Hz) as the offset */
+	const double turn = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
+	probe_offset_hz = pperiods >= 4 && turn > 0 ?
+		static_cast<float>(atan2(prot[1], prot[0]) / (2 * M_PI) *
+				   V34_SRATE / PROBE_PERIOD) : 0;
+	const bool turned = fabsf(probe_offset_hz) >= PROBE_OFFSET_MIN;
+	if (turned) {
+		/* the periods' differences with each turned back: the sum
+		   of the pairs' energies less two times their products */
+		pn = (ppair_e - 2.0 / PROBE_PERIOD * (pdc + 2 * turn)) /
+			(static_cast<double>(pperiods - 1) * PROBE_PERIOD) / 2;
+		DSP_DBG("v34: probe frequency offset %.2f Hz\n",
+			probe_offset_hz);
+	}
 	if (pn < pt * 1e-6)
 		pn = pt * 1e-6;
 	snr_db = 10 * log10((pt - pn) / pn);
 	for (k = 1; k <= 25; k++) {
 		double re = 0, im = 0;
-		for (i = 0; i < PROBE_PERIOD; i++) {
-			double m = pacc[i] / periods;
-			re += m * cos(2 * M_PI * k * i / PROBE_PERIOD);
-			im += m * sin(2 * M_PI * k * i / PROBE_PERIOD);
-		}
+		if (turned) {
+			re = ptacc[0][k] / pperiods;
+			im = ptacc[1][k] / pperiods;
+		} else
+			for (i = 0; i < PROBE_PERIOD; i++) {
+				double m = pacc[i] / periods;
+				re += m * cos(2 * M_PI * k * i / PROBE_PERIOD);
+				im += m * sin(2 * M_PI * k * i / PROBE_PERIOD);
+			}
 		ptone[k] = (re * re + im * im) * 2 / (PROBE_PERIOD * PROBE_PERIOD);
 		tone_db[k] = 10 * log10(ptone[k] + 1e-3);
 	}
@@ -4729,6 +4829,13 @@ void V34Retrain<P>::retrain(const char *why, s16 by)
 	zero(self.pprev);
 	self.ptotal = self.pdiff = 0;
 	self.pcount = 0;
+	zero(self.pspec);
+	zero(self.prot);
+	zero(self.ptacc);
+	self.pspec_e = self.pdc = self.ppair_e = 0;
+	zero(self.pturn);
+	self.pperiods = 0;
+	self.probe_offset_hz = 0;
 	rt_blocks = rt_heard = 0;
 	rt_since = 0;
 	self.lost = bad = 0;
