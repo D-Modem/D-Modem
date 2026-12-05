@@ -350,6 +350,38 @@ def page_tex(page, docs, pages, shift):
     return style(convert(md, shift))
 
 
+# The EIA and TIA standards of appendix A: the number, the title, the
+# ITU-T Recommendation that took its place or has the same contents (and
+# its page), and what D-Modem does with it.
+EIA_STANDARDS = [
+    ("EIA/TIA-232 (RS-232)",
+     "Interface between DTE and DCE employing serial binary data interchange",
+     "V.24, V.28", None,
+     "The serial port of a hardware modem; DTR, DSR, RTS, CTS, DCD and RI of the modem"),
+    ("EIA/TIA-578",
+     "Asynchronous facsimile DCE control standard, service class 1",
+     "T.31", "standards/t31.md", "Class 1 fax (`AT+FCLASS=1`)"),
+    ("SP-2388",
+     "The draft of EIA/TIA-592: service class 2",
+     "T.32", "standards/t32.md", "Class 2 fax (`AT+FCLASS=2`)"),
+    ("EIA/TIA-592",
+     "Asynchronous facsimile DCE control standard, service class 2",
+     "T.32", "standards/t32.md", "Class 2.0 fax (`AT+FCLASS=2.0`)"),
+    ("EIA/TIA-602",
+     "Serial asynchronous automatic dialing and control",
+     "V.25 ter (now V.250)", "standards/v250.md", "The basic AT commands"),
+    ("TIA IS-101",
+     "Voice control interim standard for asynchronous DCE",
+     "V.253", "standards/v253.md", "The voice commands (`AT+FCLASS=8`, `+VSM`, `+VTS`)"),
+    ("TIA-617",
+     "In-band DCE control and synchronous data modes for asynchronous DTE",
+     "V.80", "standards/v80.md", "The synchronous access mode (`AT+ES=6,,8`)"),
+    ("TIA-825-A",
+     "A 45.45 and 50 bit/s asynchronous FSK modem for the PSTN (Baudot text telephone)",
+     "V.18 (its 5-bit mode)", "standards/v18.md", "The 5-bit text telephone mode (`AT+MS=BAUDOT`)"),
+]
+
+
 def rec_rows(text, columns):
     """Return the rows of the first Markdown table that has these columns.
 
@@ -434,8 +466,8 @@ def appendix_md(docs):
     """Return the Markdown of the appendix: the Recommendations and links."""
     specs = open(os.path.join(docs, "specs/README.md"), encoding="utf-8").read()
     std = open(os.path.join(docs, "standards/README.md"), encoding="utf-8").read()
-    out = ["# ITU-T and CCITT Recommendations", "",
-           "This appendix lists the Recommendations that this manual refers to. "
+    out = ["# ITU-T, CCITT, EIA and TIA standards", "",
+           "This appendix lists the standards that this manual refers to. "
            "The URL under the subject of each Recommendation goes to its page "
            "on the ITU-T website. On that page, you can download each edition "
            "of the Recommendation "
@@ -451,6 +483,18 @@ def appendix_md(docs):
             "| Recommendation | Subject | Referred to by |", "|---|---|---|"]
     for cells in rec_rows(std, "Recommendation | Subject | Referred to by"):
         out.append("| " + " | ".join(cells) + " |")
+    out += ["", "## EIA and TIA standards", "",
+            "The Electronic Industries Association (EIA) and the "
+            "Telecommunications Industry Association (TIA) made these "
+            "standards for the modems of North America. Most of them became "
+            "the base of an ITU-T Recommendation. The chapter of that "
+            "Recommendation tells how D-Modem implements it. TIA sells the "
+            "current editions. It does not publish them free of charge.", "",
+            "| Standard | Title | ITU-T Recommendation | In D-Modem |",
+            "|---|---|---|---|"]
+    for number, title, itu, page, use in EIA_STANDARDS:
+        rec = f"[{itu}]({page})" if page else itu
+        out.append(f"| {number} | {title} | {rec} | {use} |")
     return "\n".join(out) + "\n"
 
 
