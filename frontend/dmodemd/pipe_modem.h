@@ -21,6 +21,7 @@
 #include "dm_types.h"
 #include "line_frames.h"
 #include "line_recorder.h"
+#include "line_flow.h"
 #include "pty.h"
 #include "run_loop.h"
 
@@ -120,6 +121,20 @@ private:
 	bool line_idle() const;
 	/* PIPE_SYNC: the DTE's input at a sync point */
 	void dte_input();
+	/* LINE_FLOW_FD (line_flow.h): the line under the flow control (RTS
+	   and CTS) of a test's driver.  The line's clock alone keeps the time (no pace, never
+	   idle), and the DTE's data goes in between half frames */
+	LineFlow flow_;
+	u64 line_rx_ = 0, line_tx_ = 0; /* samples read from in_, written to
+					   out_ */
+	/* the octets of the DTE's input there are: taken or waiting */
+	u64 dte_seen();
+	/* CTS sent for the driver's RTS, if the modem has done with all
+	   that it names; else whether the DTE's input was served for it
+	   (the caller looks again), and *wait the ms until the next look */
+	bool cts_answer(s32 *wait);
+	/* the DTE's data taken between half frames */
+	void dte_data();
 	const char *record_ = nullptr;
 	LineRecorder rec_;
 	bool rec_tried_ = false;        /* rec_ opened (or not) */

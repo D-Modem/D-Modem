@@ -77,6 +77,11 @@ public:
 
 	/* the modem's characters to the DTE */
 	s32 write(const char *buf, s32 n);
+	/* the DTE's octets taken off the pty so far, and the modem's written
+	   to it (a test's driver counts them: line_flow.h) */
+	u64 taken() const { return taken_; }
+	/* (the modem's octets written to it) */
+	u64 written() const { return written_; }
 
 private:
 	int fd_ = -1;
@@ -85,6 +90,7 @@ private:
 	struct termios termios_ = {};
 	bool have_termios_ = false;
 	bool closed_ = false;
+	u64 taken_ = 0, written_ = 0;   /* taken(), written() */
 	u16 close_count_ = 0;
 	/* the keeper (fork_keeper()): the socket to it, its pid */
 	int keeper_ = -1;

@@ -40,6 +40,7 @@
 #include "g711.h"
 #include "v90.h"
 #include "v90a.h"
+#include "vec4.h"
 
 namespace dsp {
 
@@ -106,23 +107,30 @@ void V90Interp::init(s16 rate)
 }
 
 /* see v90a.h: outputs step input samples apart, each from the inputs
-   either side of its time */
+   either side of its time (four partial sums: vec4.h) */
 s16 V90Interp::run(float x, float *out)
 {
 	const s16 L = 2 * V90_INTERP_T;
 	s16 m = 0;
+	static_assert(L % 4 == 0, "vec4 sums need a multiple of 4 taps");
 	hist[nin % L] = hist[nin % L + L] = x;
 	nin++;
 	while (t + V90_INTERP_T <= nin - 1 && m < 3) {
 		s32 n0 = static_cast<s32>(floor(t));
 		double fp = (t - n0) * V90_INTERP_P;
 		s16 p = static_cast<s16>(fp), j;
-		float w = static_cast<float>(fp - p), y = 0;
+		float w = static_cast<float>(fp - p);
 		const float *bp = hist + (n0 - V90_INTERP_T + 1) % L;
 		const float *g0 = g[p], *g1 = g[p + 1];
-		for (j = 0; j < L; j++)
-			y += (g0[j] + w * (g1[j] - g0[j])) * bp[j];
-		out[m++] = y;
+		const vec4 wv = vec4_splat(w);
+		vec4 y = vec4_splat(0);
+		/* four partial sums (vec4.h); L is a multiple of 4 */
+		for (j = 0; j < L; j += 4) {
+			vec4 a = vec4_load(g0 + j);
+			y = y + (a + wv * (vec4_load(g1 + j) - a)) *
+				    vec4_load(bp + j);
+		}
+		out[m++] = vec4_sum(y);
 		t += step;
 	}
 	return m;
@@ -525,7 +533,8 @@ void V90Rx::line(float v)
 /* see v90a.h */
 void V90Rx::sample(float v)
 {
-	x[n & (V90RX_HIST - 1)] = v;
+	/* twice, for xrow() */
+	x[n & (V90RX_HIST - 1)] = x[(n & (V90RX_HIST - 1)) + V90RX_HIST] = v;
 	n++;
 	if (stage == WAIT_SD || stage == SD) {
 		/* Sd at 8000 Hz: it repeats every 6 symbols at any phase */
@@ -575,8 +584,7 @@ void V90Rx::sample(float v)
 			rs[j] = y > 0;
 			if (ev_ri) {
 				float a4 = y > 0 ? tlev[j] : -tlev[j];
-				adapt(k, a4 - y);
-				timing(k, y, a4);
+				train(k, y, a4);
 			} else
 				timing_free();
 			if (j == 5)
@@ -657,8 +665,7 @@ void V90Rx::sample(float v)
 		}
 		{
 			float e = a - y;
-			adapt(k, e);
-			timing(k, y, a);
+			train(k, y, a);
 			err_sum += static_cast<double>(e) * e;
 			err_n++;
 			if (err_n == 512) {
@@ -1245,6 +1252,37 @@ void V90Rx::mp_bit(s16 bit)
 	}
 }
 
+/*
+ *    Returns the index of the level in lev[0 .. n - 1] nearest to m (the
+ *    first one of equal distance).  Four independent minima, each with
+ *    the index of its level, and no branches in the loop.
+ */
+static s16 nearest(const float *lev, s16 n, float m)
+{
+	float b[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
+	s32 bi[4] = { 0, 0, 0, 0 };
+	s32 l, k, best = 0;
+
+	for (l = 0; l + 4 <= n; l += 4)
+		for (k = 0; k < 4; k++) {
+			float dd = fabsf(lev[l + k] - m);
+			bool lt = dd < b[k];
+			b[k] = lt ? dd : b[k];
+			bi[k] = lt ? l + k : bi[k];
+		}
+	for (; l < n; l++) {
+		float dd = fabsf(lev[l] - m);
+		if (dd < b[0] || (dd == b[0] && l < bi[0])) {
+			b[0] = dd;
+			bi[0] = l;
+		}
+	}
+	for (k = 1; k < 4; k++)
+		if (b[k] < b[best] || (b[k] == b[best] && bi[k] < bi[best]))
+			best = k;
+	return static_cast<s16>(bi[best]);
+}
+
 /* a data frame's values fy[] decoded (5.4/V.90, Sr 0): each the
    nearest level, the labels the modulus encoder's R, the signs
    differentially, all D descrambled.  TRN2d's first 340 frames are
@@ -1281,15 +1319,8 @@ void V90Rx::frame()
 	}
 	s16 hold = cn == &con_data && gap_hold > 0;
 	for (j = 0; j < 6; j++) {
-		float m = fabsf(fy[j]), best = 1e30f, tg;
-		s16 l, bl = 0;
-		for (l = 0; l < cn->M[j]; l++) {
-			float dd = fabsf(cn->lev[j][l] - m);
-			if (dd < best) {
-				best = dd;
-				bl = l;
-			}
-		}
+		float m = fabsf(fy[j]), tg;
+		s16 bl = nearest(cn->lev[j], cn->M[j], m);
 		s[j] = fy[j] > 0;
 		lab[j] = bl;
 		R += static_cast<u64>(bl) * A;
@@ -1311,8 +1342,7 @@ void V90Rx::frame()
 			t2_n++;
 		}
 		if (!hold) {
-			adapt(k - 5 + j, tg - fy[j]);
-			timing(k - 5 + j, fy[j], tg);
+			train(k - 5 + j, fy[j], tg);
 		}
 		if (cn == &con_data && hold) {
 			dpow += 0.0002f * (fy[j] * fy[j] - dpow);
