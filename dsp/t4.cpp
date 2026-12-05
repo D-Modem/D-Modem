@@ -30,7 +30,7 @@ struct code {
 	const char *bits;
 };
 
-static const struct code white_codes[] = {
+static constexpr struct code white_codes[] = {
 	{0, "00110101"}, {1, "000111"}, {2, "0111"}, {3, "1000"},
 	{4, "1011"}, {5, "1100"}, {6, "1110"}, {7, "1111"},
 	{8, "10011"}, {9, "10100"}, {10, "00111"}, {11, "01000"},
@@ -59,7 +59,7 @@ static const struct code white_codes[] = {
 	{-1, nullptr}
 };
 
-static const struct code black_codes[] = {
+static constexpr struct code black_codes[] = {
 	{0, "0000110111"}, {1, "010"}, {2, "11"}, {3, "10"}, {4, "011"},
 	{5, "0011"}, {6, "0010"}, {7, "00011"}, {8, "000101"}, {9, "000100"},
 	{10, "0000100"}, {11, "0000101"}, {12, "0000111"}, {13, "00000100"},
@@ -95,7 +95,7 @@ static const struct code black_codes[] = {
 };
 
 /* make-up codes for both colours (Table 3) */
-static const struct code ext_codes[] = {
+static constexpr struct code ext_codes[] = {
 	{1792, "00000001000"}, {1856, "00000001100"}, {1920, "00000001101"},
 	{1984, "000000010010"}, {2048, "000000010011"}, {2112, "000000010100"},
 	{2176, "000000010101"}, {2240, "000000010110"}, {2304, "000000010111"},
@@ -126,6 +126,59 @@ static const struct code unc_1d_code[] = {
 };
 
 #define EOL_BITS        12      /* 000000000001 */
+
+/* a code as a number: its len lowest bits, the first one the highest */
+struct RunCode {
+	u16 code;
+	s16 len;
+};
+
+/* the code of run in table t as a number (len 0 if it has none) */
+static constexpr RunCode run_code_of(const struct code *t, s16 run)
+{
+	RunCode r = { 0, 0 };
+	for (; t->bits; t++)
+		if (t->run == run)
+			for (const char *b = t->bits; *b; b++) {
+				r.code = static_cast<u16>(r.code << 1 |
+							  (*b - '0'));
+				r.len++;
+			}
+	return r;
+}
+
+/* the MH codes by run, made at compile time: term[black][run], the
+   terminating codes (runs 0 to 63); makeup[black][m], the make-up code
+   of the run m * 64 (m 1 to 40; Table 3's from 1792, for the two
+   colours) */
+struct RunCodes {
+	RunCode term[2][64] = {};
+	RunCode makeup[2][41] = {};
+	bool ok = true;         /* each code is there, 16 bits at most */
+
+	/* fills the tables from white_codes, black_codes and ext_codes */
+	constexpr RunCodes()
+	{
+		for (s16 b = 0; b < 2; b++) {
+			const struct code *t = b ? black_codes : white_codes;
+			for (s16 r = 0; r < 64; r++)
+				term[b][r] = run_code_of(t, r);
+			for (s16 m = 1; m <= 40; m++)
+				makeup[b][m] = run_code_of(
+					m * 64 > 1728 ? ext_codes : t,
+					static_cast<s16>(m * 64));
+			for (s16 r = 0; r < 64; r++)
+				if (term[b][r].len < 1 || term[b][r].len > 16)
+					ok = false;
+			for (s16 m = 1; m <= 40; m++)
+				if (makeup[b][m].len < 1 ||
+				    makeup[b][m].len > 16)
+					ok = false;
+		}
+	}
+};
+static constexpr RunCodes run_codes;
+static_assert(run_codes.ok, "an MH code is not in the tables");
 
 
 /*
@@ -280,17 +333,41 @@ unsigned char *T4Page::add_row(const unsigned char *row)
    memory) */
 void T4Bits::put(u16 code, s16 len)
 {
-	while (len-- > 0) {
-		if (n == cap * 8) {
-			size_t cap_ = cap ? cap * 2 : 4096;
-			if (!resize_zeroed(buf, cap_))
-				return;
-			cap = cap_;
-		}
-		if ((code >> len) & 1)
-			buf[n >> 3] |= 0x80 >> (n & 7);
-		n++;
+	if (len <= 0)
+		return;
+	if (len > 16)
+		len = 16;
+	/* room for the bits (the buffer is zeros past the end) */
+	while (n + static_cast<size_t>(len) > cap * 8) {
+		size_t cap_ = cap ? cap * 2 : 4096;
+		if (!resize_zeroed(buf, cap_))
+			return;
+		cap = cap_;
 	}
+	/* the bits at the top of 24, moved down past the bits that the
+	   first octet holds: then an octet at a time */
+	u32 v = (static_cast<u32>(code) & ((1u << len) - 1)) << (24 - len);
+	v >>= n & 7;
+	unsigned char *b = buf.data() + (n >> 3);
+	const s16 used = static_cast<s16>((n & 7) + len);
+	b[0] |= static_cast<unsigned char>(v >> 16);
+	if (used > 8)
+		b[1] |= static_cast<unsigned char>(v >> 8);
+	if (used > 16)
+		b[2] |= static_cast<unsigned char>(v);
+	n += static_cast<size_t>(len);
+}
+
+/* count bits of 0 (dropped when out of memory) */
+void T4Bits::put_zeros(size_t count)
+{
+	while (n + count > cap * 8) {
+		size_t cap_ = cap ? cap * 2 : 4096;
+		if (!resize_zeroed(buf, cap_))
+			return;
+		cap = cap_;
+	}
+	n += count;
 }
 
 /* free the bits, empty again */
@@ -329,12 +406,20 @@ static s16 pel(const unsigned char *row, s16 x)
 /* where the colour changes (the first to black), then width twice */
 static s16 row_changes(const unsigned char *row, s16 width, s16 *ch)
 {
-	s16 n = 0, x, c = 0;
-	for (x = 0; x < width; x++)
+	s16 n = 0, x = 0, c = 0;
+	while (x < width) {
+		/* an octet all of the colour: no change in it */
+		if (!(x & 7) && x + 8 <= width &&
+		    row[x >> 3] == (c ? 0xFF : 0)) {
+			x += 8;
+			continue;
+		}
 		if (pel(row, x) != c) {
 			ch[n++] = x;
 			c ^= 1;
 		}
+		x++;
+	}
 	ch[n] = ch[n + 1] = width;
 	return n;
 }
@@ -362,17 +447,20 @@ static void row_from_changes(unsigned char *row, s16 width, const s16 *ch,
    then the terminating code */
 void T4Bits::put_run(s16 run, s16 black)
 {
-	const struct code *t = black ? black_codes : white_codes;
+	const RunCodes &rc = run_codes;
+	black = black ? 1 : 0;
+	if (run < 0)
+		run = 0;
 	while (run >= 2560) {
-		put_code(code_of(ext_codes, 2560));
+		put(rc.makeup[black][40].code, rc.makeup[black][40].len);
 		run -= 2560;
 	}
 	if (run >= 64) {
-		s16 m = run / 64 * 64;
-		put_code(m > 1728 ? code_of(ext_codes, m) : code_of(t, m));
-		run -= m;
+		const RunCode &c = rc.makeup[black][run / 64];
+		put(c.code, c.len);
+		run %= 64;
 	}
-	put_code(code_of(t, run));
+	put(rc.term[black][run].code, rc.term[black][run].len);
 }
 
 /* an EOL; align: fill zeros before it so that it ends on an octet
@@ -380,8 +468,7 @@ void T4Bits::put_run(s16 run, s16 black)
 void T4Bits::put_eol(s16 align)
 {
 	if (align)
-		while ((n + EOL_BITS) % 8)
-			put(0, 1);
+		put_zeros((8 - (n + EOL_BITS) % 8) % 8);
 	put(1, EOL_BITS);
 }
 
@@ -410,8 +497,10 @@ void T4Page::encode_mh(T4Bits *out, s16 min_bits, s16 align, s16 rtc) const
 			a0 = end;
 		}
 		/* fill up to the minimum line time (counted from the EOL) */
-		while (out->n - start < static_cast<size_t>(min_bits))
-			out->put(0, 1);
+		if (min_bits > 0 &&
+		    out->n - start < static_cast<size_t>(min_bits))
+			out->put_zeros(static_cast<size_t>(min_bits) -
+				       (out->n - start));
 	}
 	if (rtc)
 		for (k = 0; k < 6; k++)

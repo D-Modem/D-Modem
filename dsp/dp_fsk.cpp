@@ -117,7 +117,7 @@ s16 FskDemod::run(float x)
 	/* instantaneous frequency relative to the channel centre */
 	d = cplx_mulc(z, prev);
 	prev = z;
-	dev = atan2f(d.im, d.re) * srate / (2 * static_cast<float>(M_PI));
+	dev = dsp_atan2f(d.im, d.re) * srate / (2 * static_cast<float>(M_PI));
 
 	/* carrier detector: level plus a sane frequency deviation, so that
 	   e.g. a 2100 Hz answer tone is not taken for a V.21 carrier */

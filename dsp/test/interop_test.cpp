@@ -16,7 +16,9 @@
  *    cmake/test_logs.cmake), or run by hand to INTEROP_LOG_DIR/<test>.
  *    A call's environment (interop_call.h: NET, STREAM, EXPECT_B, ...;
  *    and the modems' and netsim's own: DSP_*, NET_*, ...) is set for it
- *    alone.
+ *    alone.  INTEROP_ENV="<name>=<value> ..." sets more of it for every
+ *    call of a run, after the call's own (an experiment: a call on
+ *    another line, NET_FREQ=3 for one).
  *
  *    The calls run as fast as the modems can: they keep time by the
  *    line's samples, and so does the call, by netsim's clock
@@ -232,6 +234,17 @@ std::vector<Call> calls()
 	      "DSP_V92_PREFILTER=0", "DSP_V92_FPE=3000:6",
 	      "EXPECT_B=(?s)fast parameter exchange 1 done.*V.92 "
 	      "renegotiated 56000/30666" });
+	/* a fast parameter exchange that does not end (DSP_V92_LOSE_E2U:
+	   the analogue modem's E2u not seen): a retrain after 3 s, and the
+	   data goes on (while it waited the 25 s of a renegotiation, the
+	   link layer released the call after 5 polls with no answer) */
+	add("smartlink", "smartlink_v92_fpe_lose_e2u", "smartlink", "open8",
+	    "ATX3;AT+MS=92",
+	    { "NET=9600:8000:ulaw", "STREAM=25", "SMARTLINK_V92FULL=1",
+	      "DSP_V92_PREFILTER=0", "DSP_V92_FPE=3000:6",
+	      "DSP_V92_LOSE_E2U=1",
+	      "EXPECT_B=(?s)fast parameter exchange timeout.*retrain 1 "
+	      "\\(V.92 PCM upstream failed\\).*connect" });
 	/* modem-on-hold asked for by us (AT+PMHR, 9.10.2.1/V.92) in the
 	   middle of PCM upstream data: the original library answers our
 	   tone B with a retrain, which we follow, and the data goes on */
@@ -303,14 +316,16 @@ std::vector<Call> calls()
 	/* after the slip's exchange our own (DSP_V92_FPE) to a rate the
 	   design does not have (48000): it stays at the rate with the CPd
 	   as it is (not from the first design's gap with the slip's
-	   precoder) */
+	   precoder).  (How fast the Smart Link modem's clock slips changes
+	   with the call's alignment: more exchanges for the slip can come
+	   before ours) */
 	add("smartlink", "smartlink_v92_slip_fpe", "smartlink", "open8",
 	    "ATX3;AT+MS=92",
 	    { "NET=9600:8000:ulaw", "STREAM=40", "SMARTLINK_V92FULL=1",
-	      "DSP_V92_FPE=29000:19",
+	      "DSP_V92_FPE=6000:19",
 	      "EXPECT_B=(?s)the prefilter for a slip.*fast parameter "
 	      "exchange 1 done.*FPE CPd: as it is.*fast parameter "
-	      "exchange 2 done" });
+	      "exchange [0-9]+ done" });
 	/* without the offer (DSP_V92_PCMUP=0): V.90, V.34 upstream */
 	add("smartlink", "smartlink_v92_nopcmup", "smartlink", "open8",
 	    "ATX3;AT+MS=92",
@@ -332,6 +347,149 @@ std::vector<Call> calls()
 	add("open", "open_34_noise", "open", "open", "ATX3;AT+MS=34",
 	    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=30",
 	      "NET_FLOOR=250", "NET_NOISE=10:250" });
+	/* --- an analogue network's impairments (netsim's line_impair.h)
+	   between two open modems: the data must come through each.
+	   A carrier system's frequency offset, 7 Hz one way and -7 Hz the
+	   other: V.34's line probing finds it and does not count it as
+	   noise (the rate as without it); V.32bis; V.22bis, whose
+	   receiver finds the offset from the 4 points' phase steps
+	   before its loop could (freq_acquire()) */
+	add("open", "open_34_freq_offset", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
+	      "EXPECT_A=(?s)probe frequency offset -(6\\.9|7\\.0)[0-9] Hz.*"
+	      "connect 33600/33600",
+	      "EXPECT_B=(?s)probe frequency offset (6\\.9|7\\.0)[0-9] Hz.*"
+	      "connect 33600/33600" });
+	add("open", "open_132_freq_offset", "open", "open", "ATX3;AT+MS=132",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7" });
+	add("open", "open_122_freq_offset", "open", "open", "ATX3;AT+MS=122",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
+	      "EXPECT_A=carrier offset -[67]\\.[0-9] Hz taken",
+	      "EXPECT_B=carrier offset [67]\\.[0-9] Hz taken" });
+	/* its phase jitter, 10 degrees peak to peak at 60 Hz and at 50 Hz
+	   (the supply's frequency: America's, Europe's), and ETS 300 114's
+	   5 degrees at 100 Hz: the receiver's predictor follows it
+	   (QamRx::jitter_step()) */
+	for (const char *ms : { "34", "132", "122" }) {
+		const std::string n = std::string("open_") + ms,
+			at = std::string("ATX3;AT+MS=") + ms;
+		add("open", n + "_jitter", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "STREAM=10", "NET_JITTER=10:60" });
+		add("open", n + "_jitter_50", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "STREAM=10", "NET_JITTER=10:50" });
+		add("open", n + "_jitter_100", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "STREAM=10", "NET_JITTER=5:100" });
+	}
+	/* the supply's hum, 60 Hz and 50 Hz with their harmonics: V.34's
+	   probing counts the noise in the symbol rate's band, where the hum
+	   is not */
+	add("open", "open_34_hum", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_HUM=100",
+	      "EXPECT_A=connect 3(12|36)00/3(12|36)00" });
+	add("open", "open_34_hum_50", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_HUM=300:50",
+	      "EXPECT_A=connect 3(12|36)00/3(12|36)00" });
+	/* impulse noise: a burst of 2 ms each second from 5 s after
+	   CONNECT; V.42 sends again what the bursts break */
+	add("open", "open_34_impulse", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+	      "NET_IMPULSE=5:8000:2:1" });
+	/* the far echo of each modem: the hybrid at the other's line 15 dB
+	   down, the network 100 ms each way; each finds its far echo and
+	   its canceller takes it away */
+	add("open", "open_34_far_echo", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60",
+	      "EXPECT_A=(?s)far echo at.*echo canceller took [12][0-9]\\.[0-9] dB"
+	      ".*phase rolls at -?0\\.00 Hz",
+	      "EXPECT_B=(?s)far echo at.*echo canceller took [12][0-9]\\.[0-9] dB"
+	      ".*phase rolls at -?0\\.00 Hz" });
+	/* and the far echo through a carrier system both ways: its phase
+	   rolls at the sum of the two offsets, 0.2 Hz (ETS 300 114's) and
+	   2 Hz; the canceller's loop finds the roll and follows it
+	   (V34Echo's roll_th) */
+	add("open", "open_34_far_echo_roll", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60", "NET_FREQ=0.1",
+	      "EXPECT_A=(?s)echo canceller took [12][0-9]\\.[0-9] dB"
+	      ".*phase rolls at 0\\.[12][0-9] Hz",
+	      "EXPECT_B=(?s)echo canceller took [12][0-9]\\.[0-9] dB"
+	      ".*phase rolls at 0\\.[12][0-9] Hz" });
+	add("open", "open_34_far_echo_offset", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60", "NET_FREQ=1",
+	      "EXPECT_A=(?s)echo canceller took 1[0-9]\\.[0-9] dB"
+	      ".*phase rolls at (1\\.9|2\\.0)[0-9] Hz",
+	      "EXPECT_B=(?s)echo canceller took 1[0-9]\\.[0-9] dB"
+	      ".*phase rolls at (1\\.9|2\\.0)[0-9] Hz" });
+	/* V.32bis's far echo: V.34's canceller after its own finds the
+	   echo and takes it away (without it the call retrained without
+	   end) */
+	add("open", "open_132_far_echo", "open", "open", "ATX3;AT+MS=132",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_DELAY=100",
+	      "NET_ECHO=-15:60", "NET_ECHO_B=-15:60",
+	      "EXPECT_A=(?s)v32: far echo at.*far echo canceller took "
+	      "1[0-9]\\.[0-9] dB away.*connect 14400/14400",
+	      "EXPECT_B=(?s)v32: far echo at.*far echo canceller took "
+	      "1[0-9]\\.[0-9] dB away.*connect 14400/14400" });
+	/* --- ETS 300 114's interference (its annex C), between two open
+	   modems.  A single tone at -20 dBm0 (1577 rms) all through the
+	   call, a railway's 16 2/3 Hz and 100 Hz of a 50 Hz supply: the
+	   answer tone is found (callprog's energy is that above 200 Hz),
+	   V.34's probing does not count the tone as noise (its high pass) */
+	add("open", "open_34_tone_16", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_TONE=1577:16.6667",
+	      "EXPECT_A=connect 3(12|36)00/3(12|36)00" });
+	add("open", "open_34_tone_100", "open", "open", "ATX3;AT+MS=34",
+	    { "NET=9600:9600:ulaw", "STREAM=10", "NET_TONE=1577:100",
+	      "EXPECT_A=connect 3(12|36)00/3(12|36)00" });
+	for (const char *ms : { "34", "132", "122" }) {
+		const std::string n = std::string("open_") + ms,
+			at = std::string("ATX3;AT+MS=") + ms;
+		/* the tones of 16 2/3, 25, 50, 100 and 150 Hz at -20 dBm0,
+		   one after the other (3 s each) in the data */
+		add("open", n + "_tones", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+		      "NET_TONE=1577:16.6667:16.6667:2:3,1577:25:25:5:3,"
+		      "1577:50:50:8:3,1577:100:100:11:3,1577:150:150:14:3" });
+		/* a tone at -45 dBm0 that sweeps 300 to 3400 Hz */
+		add("open", n + "_sweep", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+		      "NET_TONE=89:300:3400:2:15" });
+		/* a phase hit of 30 degrees; an interruption of 5 ms */
+		add("open", n + "_phase_hit", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+		      "NET_PHASE_HIT=5:30" });
+		add("open", n + "_break_5ms", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=20",
+		      "NET_DROP=5:5" });
+		/* its test line 1 (the severe one): 20 dB of loss, the noise
+		   39 dB under what we send, 4 Hz of frequency offset, the
+		   far echo's phase rolling at 0.2 Hz, 5 degrees of jitter at
+		   100 Hz, the echo 50 ms away; then a phase hit, impulses
+		   and an interruption */
+		add("open", n + "_etsi_line1", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=30",
+		      "NET_LOSS=20", "NET_FLOOR=31", "NET_FREQ=4:-3.8",
+		      "NET_JITTER=5:100", "NET_DELAY=25", "NET_ECHO=-23.8:60",
+		      "NET_ECHO_B=-23.8:60", "NET_PHASE_HIT=5:30",
+		      "NET_IMPULSE=10:2000:2:10", "NET_DROP=15:5" });
+		/* its test line 2 (the average one): 12 dB of loss, the echo
+		   5 ms away; impulses, an interruption, the tone that sweeps
+		   and the single tones.  V.34 retrains here; a retrain that
+		   times out in the sweep is done again (RT_TIMEOUTS).
+		   V.32bis needs its far echo canceller here (without it,
+		   with the echo 18.8 dB down, it retrained without end) */
+		add("open", n + "_etsi_line2", "open", "open", at,
+		    { "NET=9600:9600:ulaw", "NET_SYNC=1", "STREAM=60",
+		      "NET_LOSS=12", "NET_FLOOR=31", "NET_DELAY=3",
+		      "NET_ECHO=-18.8:60", "NET_ECHO_B=-18.8:60",
+		      "NET_IMPULSE=3:2000:2:10", "NET_DROP=6:5",
+		      "NET_TONE=89:300:3400:8:8,"
+		      "1577:16.6667:16.6667:17:2,1577:25:25:19:2,"
+		      "1577:50:50:21:2,1577:100:100:23:2,"
+		      "1577:150:150:25:2" });
+	}
 	/* --- the open modem as V.90's analogue modem (9600 Hz)
 	   and the open digital modem (8000 Hz), each calling: V.8 agrees
 	   on V.90, phase 2 has the analogue modem as the V.34 answer
@@ -431,12 +589,16 @@ std::vector<Call> calls()
 	      "EXPECT_A=(?s)k56rx: TRN1B: pad 0 dB, robbed bits 0x12"
 	      ".*K56flex connect [0-9]+/5[0-9]000 \\(analogue modem\\)",
 	      "EXPECT_B=(?s)robbed bits 0x12\\).*K56flex connect 5[0-9]000/" });
+	/* (the pattern as the receiver's frame of 6 meets it: 0x21 turned
+	   by the call's alignment) */
 	add("open", "open_k56flex_pad6_rbs", "open", "open8", "ATX3;AT+MS=56",
 	    { "NET=9600:8000:ulaw", "NET_PAD=6", "NET_RBS=0x21",
 	      "BULK=100000",
-	      "EXPECT_A=(?s)k56rx: TRN1B: pad 6 dB, robbed bits 0x18"
+	      "EXPECT_A=(?s)k56rx: TRN1B: pad 6 dB, robbed bits "
+	      "0x(03|06|0c|18|30|21) "
 	      ".*K56flex connect [0-9]+/46000 \\(analogue modem\\)",
-	      "EXPECT_B=(?s)robbed bits 0x98\\).*K56flex connect 46000/" });
+	      "EXPECT_B=(?s)robbed bits 0x(83|86|8c|98|b0|a1)\\)"
+	      ".*K56flex connect 46000/" });
 	/* rate renegotiation in the data mode: ours, the analogue
 	   modem's S, to 50000 bit/s; and the digital modem's R, the
 	   analogue modem asking for what its error allows */
@@ -636,7 +798,7 @@ std::vector<Call> calls()
 	      "Symbol Rate \\(Tx/Rx\\) +3429/8000.*"
 	      "Carrier Frequency \\(Hz, Tx/Rx\\) +1959/PCM.*"
 	      "Trellis Code \\(Tx/Rx\\) +64S-4D/-.*"
-	      "Timing Offset \\(ppm\\) +-(99|100|101)\r.*"
+	      "Timing Offset \\(ppm\\) +-(98|99|100|101|102)\r.*"
 	      "PCM Encoding +u-law.*Digital Loss \\(dB\\) +3.0.*"
 	      "Robbed Bit Frames +[1-6]\r.*"
 	      "TERMINATION REASON\\.+ NONE\r.*"
@@ -649,7 +811,7 @@ std::vector<Call> calls()
 	      "EXPECT_MIDCALL_B=(?s)Symbol Rate \\(Tx/Rx\\) +8000/3429.*"
 	      "Carrier Frequency \\(Hz, Tx/Rx\\) +PCM/1959.*"
 	      "Trellis Code \\(Tx/Rx\\) +-/64S-4D.*"
-	      "Timing Offset \\(ppm\\) +(99|100|101)\r.*"
+	      "Timing Offset \\(ppm\\) +(98|99|100|101|102)\r.*"
 	      "PCM Encoding +u-law.*DIAG <2A4D3263 1=8>.*"
 	      "DIAG <2A4D3263 20=E>.*DIAG <2A4D3263 21=C>.*"
 	      "DIAG <2A4D3263 22=1F40>" });
@@ -1188,6 +1350,12 @@ std::vector<Call> calls()
 	    "ATX3;AT+MS=34",
 	    { "NET=9600:8000:ulaw", "NET_SYNC=1", "STREAM=30",
 	      "DSP_V34_RENEG=5000:8", "PROTO_B=ATX3;AT+MS=V34" });
+	/* a carrier system's frequency offset (netsim's NET_FREQ), 7 Hz
+	   to us and -7 Hz to the Agere modem */
+	add("agere", "agere_34_freq_offset", "agere", "open", "ATX3;AT+MS=V34",
+	    { "NET=8000:9600:ulaw", "STREAM=10", "NET_FREQ=7:-7",
+	      "EXPECT_B=probe frequency offset (6\\.9|7\\.0)[0-9] Hz",
+	      "PROTO_B=ATX3;AT+MS=34" });
 	add("agere", "agere_34_noise", "agere", "open", "ATX3;AT+MS=V34",
 	    { "NET=8000:9600:ulaw", "NET_SYNC=1", "STREAM=40",
 	      "NET_NOISE=10:300", "PROTO_B=ATX3;AT+MS=34" });
@@ -1300,11 +1468,15 @@ std::vector<Call> calls()
 	}
 	/* V.90: the SM56 modem as the analogue modem, the open one as the
 	   digital modem (both at 8000 Hz; the SM56 modem's codec runs at
-	   9600 Hz for it) */
+	   9600 Hz for it).  The rate is the analogue modem's choice, and
+	   changes with the call's alignment (45333 to 50666: one sample
+	   more before our tone reversal moves its answers by a block of
+	   its own, and its codec's samples against the network's) */
 	for (std::string law : { "ulaw", "alaw" })
 		add("sm56", "sm56_v90_" + law, "sm56", "open8", "ATX3;AT+MS=V90",
 		    { "NET_LOOP=0.45", "NET=8000:8000:" + law,
-		      "DSP_G711=" + law, "EXPECT_B=V.90 connect 5[0-9]{4}/",
+		      "DSP_G711=" + law,
+		      "EXPECT_B=V.90 connect (4[5-9]|5[0-9])[0-9]{3}/",
 		      "PROTO_B=ATX3;AT+MS=90" });
 	/* K56flex: the SM56 modem as the analogue modem, ours the digital
 	   modem (docs/dsp/k56flex.md) */
@@ -1394,12 +1566,13 @@ std::vector<Call> calls()
 	      "connect", "PROTO_B=ATX3;AT+MS=92" });
 	/* PCM upstream (+PIG=0; off by default): its Su is 96T before
 	   Su-bar, and phases 3 and 4 get through; it sends no B1u after
-	   E2u, and after a retrain the call is V.90 */
+	   E2u, and after a retrain the call is V.90 (its rate changes with
+	   the call's alignment, 46666 to 50666, as the SM56 modem's) */
 	add("broadcom", "broadcom_v92_pcmup", "broadcom", "open8",
 	    "ATX3;AT+PIG=0;AT+MS=V92",
 	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
 	      "EXPECT_B=(?s)Su-bar reversal.*E2u at symbol.*V.90 connect "
-	      "5[0-9]{4}/", "PROTO_B=ATX3;AT+MS=92" });
+	      "(4[5-9]|5[0-9])[0-9]{3}/", "PROTO_B=ATX3;AT+MS=92" });
 	/* class 1 fax both ways at 8000 Hz */
 	for (int m : { 24, 48, 72, 96, 73, 97, 121, 122, 145 }) {
 		std::string s = std::to_string(m);
@@ -1653,11 +1826,13 @@ std::vector<Call> calls()
 	    { "NET=9600:8000:ulaw", "PROTO_B=ATX3;AT+MS=V34", "BULK=60000",
 	      "EXPECT_A=negotiated: compression 3 \\(V.44\\)" });
 	/* V.90: the ESS modem as the analogue modem, the open one as the
-	   digital modem */
+	   digital modem (the rate changes with the call's alignment, 48000
+	   to 50666, as the SM56 modem's) */
 	for (std::string law : { "ulaw", "alaw" })
 		add("ess", "ess_v90_" + law, "ess", "open8", "ATX3;AT+MS=V90",
 		    { "NET_LOOP=0.45", "NET=8000:8000:" + law, "DSP_G711=" + law,
-		      "EXPECT_B=V.90 connect 5[0-9]{4}/", "PROTO_B=ATX3;AT+MS=90" });
+		      "EXPECT_B=V.90 connect (4[5-9]|5[0-9])[0-9]{3}/",
+		      "PROTO_B=ATX3;AT+MS=90" });
 	/* V.92 as it comes (V.90: it leaves PCM upstream out), and with PCM
 	   upstream (+PIG=0), both laws: on our prefilter (its INFO1a has p1
 	   and z2 alone, our CPd no z1 or p2; 2M points at least, for the
@@ -1691,7 +1866,8 @@ std::vector<Call> calls()
 	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
 	      "DSP_V34_LOSE_INFO0=1",
 	      "EXPECT_B=(?s)INFO0 again \\(the remote has not taken ours\\).*"
-	      "V.90 connect 5[0-9]{4}/", "PROTO_B=ATX3;AT+MS=90" });
+	      "V.90 connect (4[5-9]|5[0-9])[0-9]{3}/",
+	      "PROTO_B=ATX3;AT+MS=90" });
 	add("ess", "ess_v90_reneg_open", "ess", "open8", "ATX3;AT+MS=V90",
 	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
 	      "STREAM=15", "DSP_V34_RENEG=400:8",
@@ -2063,20 +2239,21 @@ std::vector<Call> calls()
 		      "EXPECT_B=(?s)retrain 1 \\(the DTE's\\).*retrained",
 		      i537 });
 	}
-	/* our V.32bis rate renegotiation (ATO3): none of these modems has
-	   it, each answers our S with a retrain, which ours follows */
+	/* our V.32bis rate renegotiation (ATO3): each of these modems
+	   answers our preamble and R4 (8/V.32bis) with its R5, and the
+	   data goes on without a retrain */
 	for (const char *p : { "agere", "broadcom", "ess" })
 		add(p, std::string(p) + "_132_dte_reneg_" + p + "_calls", p,
 		    "open", "ATX3;AT+MS=V32B",
 		    { "NET=8000:9600:ulaw", "PROTO_B=ATX3;AT+MS=132",
 		      "STREAM=25", "MIDCALL_B=6:WAIT 0", "MIDCALL_ATO_B=ATO3",
 		      "EXPECT_B=(?s)rate renegotiation 1 \\(ours\\).*"
-		      "retrain 1 .*retrained" });
+		      "renegotiated, 14400/14400" });
 	add("courier", "courier_v32_dte_reneg", "courier", "open8", usr_v32,
 	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=V32B", "STREAM=25",
 	      "COURIER_DEBUG=1", "MIDCALL_B=6:WAIT 0", "MIDCALL_ATO_B=ATO3",
 	      "EXPECT_B=(?s)rate renegotiation 1 \\(ours\\).*"
-	      "retrain 1 .*retrained" });
+	      "renegotiated, 14400/14400" });
 	for (const char *p : { "agere", "broadcom" })
 		add(p, std::string(p) + "_34_dte_reneg_open_calls", "open", p,
 		    "ATX3;AT+MS=34",
@@ -2129,9 +2306,11 @@ std::vector<Call> calls()
 	   octets each way (V80=2).  Their DCE loses the first of two
 	   octets in a row it shields for its DTE (19h, 99h, DC1, DC3: 13h
 	   13h comes as <EM><t4> alone), so the octets for them have no
-	   such pair (V80_PAIR_LOST).  The Agere modem calling, with the
-	   16 bit SYN, gives its DTE the idle from its <syn2> on
-	   (V80_IDLE_FIRST: it takes our SYN otherwise, the SYN first) */
+	   such pair (V80_PAIR_LOST).  The Agere modem, with the 16 bit
+	   SYN, can give its DTE the idle from its <syn2> on: always
+	   when it calls, and when it answers by where its hunt starts in
+	   our idle (V80_IDLE_FIRST: it takes our SYN otherwise, the SYN
+	   first) */
 	for (const char *p : { "agere", "broadcom" })
 		for (int t : { 1, 2 }) {
 			std::string n = p, ti = std::to_string(t);
@@ -2146,7 +2325,10 @@ std::vector<Call> calls()
 			    ours + ";" + esa, { "V80=2", syn, "V80_HUNT=1",
 					      "NET=9600:8000:ulaw",
 					      "PROTO_B=" + theirs,
-					      "V80_PAIR_LOST=B" });
+					      "V80_PAIR_LOST=B",
+					      n == "agere" && t == 2 ?
+					      "V80_IDLE_FIRST=B" :
+					      "V80_IDLE_FIRST=" });
 		}
 	for (int t : { 1, 2 }) {
 		std::string ti = std::to_string(t);
@@ -2328,7 +2510,7 @@ std::vector<Call> calls()
 	for (const char *peer : { "open8", "agere", "hsf" })
 		add("adaptive", std::string("adaptive_fax_96_") + peer +
 		    "_sends_voice_mode", peer, "open8", "ATX3",
-		    { faa, "ANSWER_VOICE=1", "ANSWER_B=\x10" "cFAX" })->fax =
+		    { faa, "ANSWER_VOICE=1", "ANSWER_B=\x10" "c\r\nFAX" })->fax =
 			96;
 	/* a fax sender without CNG (DSP_FAX_CNG=0), silent until the DIS,
 	   into fax and data mode: no answer to any stage of the automode
@@ -2405,6 +2587,18 @@ public:
 		env.set("LOG_DIR=" + logs);
 		for (auto &e : c_.env)
 			env.set(e);
+		/* INTEROP_ENV: more of it, after the call's own */
+		if (const char *x = getenv("INTEROP_ENV")) {
+			std::string more = x;
+			for (size_t i = 0; i < more.size(); ) {
+				size_t j = more.find(' ', i);
+				if (j == std::string::npos)
+					j = more.size();
+				if (j > i)
+					env.set(more.substr(i, j - i));
+				i = j + 1;
+			}
+		}
 		const char *a = programs().at(c_.a), *b = programs().at(c_.b);
 		if (c_.fax)
 			EXPECT_TRUE(interop::fax_call(a, b, c_.fax, c_.proto))

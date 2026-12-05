@@ -37,6 +37,24 @@
  *    analogue line (no codec's filter): a PCM client, such as a K56flex
  *    one, that samples the codes as they are.
  *
+ *    An analogue network's impairments (line_impair.h), each direction
+ *    its own: NET_FREQ=<Hz>[:<Hz of B's to A>] and NET_JITTER=<degrees
+ *    peak to peak>:<Hz>, the frequency offset and the phase jitter of a
+ *    carrier system, on the line's linear samples before its law (the
+ *    direction 8 ms late: Carrier::DELAY); NET_IMPULSE=<at s>:<peak>
+ *    [:<ms>[:<every s>]], impulse noise; NET_HUM=<rms>[:<Hz>], the
+ *    supply's hum; NET_TONE=<rms>:<Hz>[:<to Hz>[:<at s>[:<for s>]]][,...],
+ *    single tones, one that sweeps too; these three where NET_NOISE's
+ *    noise comes, NET_SYNC's time for the impulses and the tones, and
+ *    NET_IMPULSE_DIR, NET_HUM_DIR and NET_TONE_DIR=ab (A's to B only) or
+ *    ba.  NET_PHASE_HIT=<at s>:<degrees>: the carrier system's phase
+ *    that much further from then on, both ways (NET_SYNC's time).
+ *    NET_LOSS=<dB>: the line's loss, each direction that much lower
+ *    before its noise (the noise's level as it was: the ratio falls).
+ *    NET_ECHO_B=<dB>:<ms> is NET_ECHO at B's line: the far echo of A, as
+ *    NET_ECHO's is B's (through the network both ways, NET_DELAY and
+ *    NET_FREQ with it).
+ *
  *    NET_RING=<country> (tones.h's names: USA, UK, GERMANY, ...):
  *    the call is put through as that country's exchange puts it.  The
  *    modems say their hook on NET_HOOK_A and NET_HOOK_B (fds: '1' off
@@ -66,6 +84,8 @@
 #include <string>
 
 #include "codec_sim.h"
+#include "line_flow.h"
+#include "line_impair.h"
 #include "dsp.h"
 #include "g711.h"
 #include "qam.h"
@@ -276,12 +296,14 @@ struct Loop {
    back towards B: what A received <ms> before, counted in A's samples
    (from the line, before A's codec clips it); with a soft modem as A,
    that has to be more than A sends ahead of what it receives (some
-   20 ms for the HSF), else some samples go without their echo */
+   20 ms for the HSF), else some samples go without their echo.
+   NET_ECHO_B: the same at B's line (Net's echo_b; "A" here is then B) */
 struct Echo {
 	enum { ECHO_MAX = 16384 };
 	float echo_g, echo_buf[ECHO_MAX];
 	long echo_d, echo_w, echo_r;    /* samples to A, from A */
 	long echo_early;                /* of A's without their echo */
+	char echo_who = 'A';            /* the modem at its line (A or B) */
 
 	/* the gain and delay; ra: A's rate */
 	void echo_init(const char *e, int ra)
@@ -303,9 +325,10 @@ struct Echo {
 		if (k >= echo_w && ++echo_early &&
 		    !(echo_early & (echo_early - 1)))
 			fprintf(stderr, "netsim: %ld samples without their "
-				"echo (A sends %ld samples ahead; NET_ECHO's "
-				"delay is too short)\n", echo_early,
-				k - echo_w + echo_d + 1);
+				"echo (%c sends %ld samples ahead; NET_ECHO%s's "
+				"delay is too short)\n", echo_early, echo_who,
+				k - echo_w + echo_d + 1,
+				echo_who == 'B' ? "_B" : "");
 		if (k >= 0 && k < echo_w && echo_w - k < ECHO_MAX) {
 			/* the codec clips the sum */
 			long y = lrintf(x + echo_g * echo_buf[k % ECHO_MAX]);
@@ -492,6 +515,8 @@ struct dir {
 	int on;
 	long nin;               /* input samples so far */
 	long t0;                /* NET_SYNC: nin at the SIGUSR1, -1 before */
+	unsigned long long flow_rx, flow_tx;    /* LINE_FLOW_FD: samples
+						   read and written */
 };
 
 /* NET_WAV=<file>: the line as it crosses the network (8000 Hz, after
@@ -944,6 +969,8 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 			   resampler of dsp_util, not the raised cosine (the
 			   law still on the 8000 Hz samples) */
 	float gain = 1;
+	float loss = 1;         /* NET_LOSS: each direction's samples, before
+				   the noise and the rest */
 	float gain_up = 1;      /* NET_GAIN_UP: on the way up from a 9600 Hz
 				   modem */
 	long clipped;           /* samples at the far codec */
@@ -952,7 +979,101 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 	unsigned codec_seed = 1;                /* NET_CODEC_SEED */
 	double pad = 1;         /* NET_PAD: the digital loss, a factor */
 	int rbs = 0;            /* NET_RBS: the robbed positions mod 6 */
+	Echo echo_b;            /* NET_ECHO_B: the hybrid at B's line */
+	/* (line_impair.h) NET_FREQ and NET_JITTER, A's to B and B's to A;
+	   NET_IMPULSE and NET_HUM, and their directions (0 both, 1 A's to B
+	   only, 2 B's to A) */
+	impair::Carrier carrier[2];
+	impair::Impulse impulse;
+	impair::Hum hum;
+	impair::Tones tones;
+	int impulse_dir = 0, hum_dir = 0, tones_dir = 0;
+	/* NET_PHASE_HIT: its time (s, NET_SYNC's) and degrees, done */
+	double hit_at = -1, hit_deg = 0;
+	bool hit_done[2] = { false, false };
 
+	/* NET_..._DIR's value e: 1 ab, 2 ba, 0 both */
+	static int dir_of(const char *e)
+	{
+		return !e ? 0 : !strcmp(e, "ab") ? 1 : !strcmp(e, "ba") ? 2 : 0;
+	}
+	/* the analogue impairments from the environment (NET_FREQ,
+	   NET_JITTER, NET_IMPULSE, NET_HUM, NET_ECHO_B); ra, rb: the modems'
+	   rates; false with a message if one is not as it must be */
+	bool analog_init(int ra, int rb)
+	{
+		/* the line's rate: 8000 Hz between a 9600 Hz modem's codec
+		   and the other modem */
+		int rate = ra < rb ? ra : rb;
+		double hz[2] = { 0, 0 }, deg = 0, jhz = 0;
+		if (getenv("NET_FREQ") &&
+		    sscanf(getenv("NET_FREQ"), "%lf:%lf", &hz[0], &hz[1]) == 1)
+			hz[1] = hz[0];
+		if (getenv("NET_JITTER") &&
+		    sscanf(getenv("NET_JITTER"), "%lf:%lf", &deg, &jhz) != 2) {
+			fprintf(stderr, "netsim: NET_JITTER=<degrees>:<Hz>\n");
+			return false;
+		}
+		for (int k = 0; k < 2; k++)
+			carrier[k].init(hz[k], deg, jhz, rate);
+		if (getenv("NET_IMPULSE") && !impulse.init(getenv("NET_IMPULSE"))) {
+			fprintf(stderr, "netsim: NET_IMPULSE=<at s>:<peak>"
+				"[:<ms>[:<every s>]]\n");
+			return false;
+		}
+		if (getenv("NET_HUM") && !hum.init(getenv("NET_HUM"))) {
+			fprintf(stderr, "netsim: NET_HUM=<rms>[:<Hz>]\n");
+			return false;
+		}
+		if (getenv("NET_TONE") && !tones.init(getenv("NET_TONE"))) {
+			fprintf(stderr, "netsim: NET_TONE=<rms>:<Hz>[:<to Hz>"
+				"[:<at s>[:<for s>]]][,...]\n");
+			return false;
+		}
+		tones_dir = dir_of(getenv("NET_TONE_DIR"));
+		if (getenv("NET_PHASE_HIT")) {
+			if (sscanf(getenv("NET_PHASE_HIT"), "%lf:%lf", &hit_at,
+				   &hit_deg) != 2) {
+				fprintf(stderr, "netsim: NET_PHASE_HIT=<at s>:"
+					"<degrees>\n");
+				return false;
+			}
+			for (int k = 0; k < 2; k++)
+				carrier[k].keep_on();
+		}
+		impulse_dir = dir_of(getenv("NET_IMPULSE_DIR"));
+		hum_dir = dir_of(getenv("NET_HUM_DIR"));
+		if (getenv("NET_ECHO_B")) {
+			echo_b.echo_init(getenv("NET_ECHO_B"), rb);
+			echo_b.echo_who = 'B';
+		}
+		return true;
+	}
+	/* NET_HUM, NET_IMPULSE and NET_TONE on a direction (A's to B:
+	   a_out): their sum at abs s of the line (the hum) and at t s by
+	   NET_SYNC's time (the impulses, the tones) */
+	float analog_add(int a_out, double abs, double t) const
+	{
+		int dir = a_out ? 1 : 2;
+		float x = 0;
+		if (hum.on() && (!hum_dir || hum_dir == dir))
+			x += hum.at(abs);
+		if (impulse.on() && (!impulse_dir || impulse_dir == dir))
+			x += impulse.at(t);
+		if (tones.on() && (!tones_dir || tones_dir == dir))
+			x += tones.at(t);
+		return x;
+	}
+	/* a linear sample of the line through its direction's carrier
+	   system (A's to B: a_out), in the 16 bits */
+	int carried(int a_out, int x)
+	{
+		impair::Carrier &c = carrier[a_out ? 0 : 1];
+		if (!c.on())
+			return x;
+		long y = lrintf(c.run((float)x));
+		return (int)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+	}
 	/* from the environment; ra: A's rate */
 	void init(int ra)
 	{
@@ -966,6 +1087,8 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 			gain = atof(getenv("NET_GAIN"));
 		if (getenv("NET_GAIN_UP"))
 			gain_up = atof(getenv("NET_GAIN_UP"));
+		if (getenv("NET_LOSS"))
+			loss = pow(10, -atof(getenv("NET_LOSS")) / 20);
 		if (getenv("NET_PAD"))
 			pad = pow(10, -atof(getenv("NET_PAD")) / 20);
 		if (getenv("NET_RBS"))
@@ -1016,14 +1139,20 @@ int Net::run(struct dir *d, int a_out, int a_in)
 	if (n <= 0)
 		return n == 0 || errno != EINTR ? -1 : 0;
 	n /= 2;
+	d->flow_rx += (unsigned long long)n;
 	if (ring_c && a_out)
 		ring_listen(ibuf, n);
 	for (i = 0; i < n; i++) {
 		float t = (float)d->nin++ / d->rate_in;
+		/* (the same times with all their digits, for the hum and the
+		   impulses) */
+		double t_abs = (double)(d->nin - 1) / d->rate_in, t_sync = t_abs;
 		if (sync_on) {
 			if (synced && d->t0 < 0)
 				d->t0 = d->nin;
 			t = d->t0 < 0 ? -1e9f : (float)(d->nin - d->t0) /
+				d->rate_in;
+			t_sync = d->t0 < 0 ? -1e9 : (double)(d->nin - d->t0) /
 				d->rate_in;
 		}
 		if (drop_on(t))
@@ -1037,6 +1166,8 @@ int Net::run(struct dir *d, int a_out, int a_in)
 		/* the noise of an analogue line: on a 8000 Hz G.711
 		   signal on its way to a 9600 Hz modem it comes after the
 		   codec (below), not on the codes */
+		if (loss != 1)
+			ibuf[i] = (short)lrintf(ibuf[i] * loss);
 		int is_noisy = noisy(t);
 		noise = noise_level(t, is_noisy, a_out);
 		if (noise && is_noisy && noise_quiet_ms > 0)
@@ -1046,12 +1177,29 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			ibuf[i] = (short)(x > 32767 ? 32767 : x < -32768 ?
 					  -32768 : lrint(x));
 		}
+		/* NET_HUM and NET_IMPULSE come where the noise does */
+		bool extra = hum.on() || impulse.on() || tones.on();
+		/* NET_PHASE_HIT: once, each direction */
+		if (hit_at >= 0 && !hit_done[a_out] && t_sync >= hit_at) {
+			hit_done[a_out] = true;
+			carrier[a_out ? 0 : 1].hit(hit_deg);
+		}
+		if (extra && !d->to_codec) {
+			double x = ibuf[i] + analog_add(a_out, t_abs, t_sync);
+			ibuf[i] = (short)(x > 32767 ? 32767 : x < -32768 ?
+					  -32768 : lrint(x));
+		}
 		/* A sends its sample k as it receives its sample k: the
 		   hybrid's echo comes in A's own sample clock */
 		if (a_out && echo_g)
 			ibuf[i] = echo_add(ibuf[i]);
 		if (a_out)
 			echo_r++;
+		/* (and B's, NET_ECHO_B) */
+		if (a_in && echo_b.echo_g)
+			ibuf[i] = echo_b.echo_add(ibuf[i]);
+		if (a_in)
+			echo_b.echo_r++;
 		if (!d->to_codec && !d->from_codec) {
 			/* NET_SLIP: silence put in, or this sample left
 			   out */
@@ -1064,7 +1212,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			}
 			if (skip)
 				continue;
-			int s = line_sample(d, ibuf[i]);
+			int s = line_sample(d, carried(a_out, ibuf[i]));
 			if (d->rbs_pad && !d->codec)
 				s = digital(s, d->nin - 1);
 			if (loop_on && a_in) {
@@ -1083,7 +1231,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			/* the network, then the far codec (with the
 			   analogue loss or gain NET_GAIN on the way): the
 			   raised cosine, or NET_PLAIN's short resampler */
-			int s = line_sample(d, ibuf[i]);
+			int s = line_sample(d, carried(a_out, ibuf[i]));
 			float x;
 			if (!d->codec)
 				s = digital(s, d->nin - 1);
@@ -1094,6 +1242,10 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			for (k = 0; k < m; k++) {
 				if (noise && noise_dir != 3)
 					y[k] += noise * (float)noise_gauss();
+				if (extra)
+					y[k] += analog_add(a_out, t_abs +
+						(double)k / d->rate_out, t_sync +
+						(double)k / d->rate_out);
 				if ((y[k] > 32767 || y[k] < -32768) &&
 				    ++clipped && !(clipped & (clipped - 1)))
 					fprintf(stderr, "netsim: %ld samples "
@@ -1109,7 +1261,8 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			m = d->frac ? frac_run(d->frac, ibuf[i] * gain_up, y) :
 				d->rs.run(ibuf[i] * gain_up, y);
 			for (k = 0; k < m; k++) {
-				d->obuf[o] = (short)line_sample(d, (int)lrintf(y[k]));
+				d->obuf[o] = (short)line_sample(d,
+					carried(a_out, (int)lrintf(y[k])));
 				d->lbuf[o] = d->obuf[o];
 				wav_put(!a_out, d->obuf[o]);
 				o++;
@@ -1118,6 +1271,8 @@ int Net::run(struct dir *d, int a_out, int a_in)
 	}
 	if (a_in)
 		echo_received(d->lbuf, o);
+	else
+		echo_b.echo_received(d->lbuf, o);
 	if (a_out && line_clock)
 		__atomic_store_n(line_clock, (long long)d->nin * 1000000 /
 				 d->rate_in, __ATOMIC_RELAXED);
@@ -1133,6 +1288,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			return -1;
 		i += k;
 	}
+	d->flow_tx += (unsigned long long)o;
 	return 0;
 }
 
@@ -1149,7 +1305,7 @@ static void on_sync(int sig)
 int main(int argc, char **argv)
 {
 	struct dir d[2];
-	struct pollfd p[2];
+	struct pollfd p[3];
 	int ra, rb, k;
 
 	if (argc == 2 && !strcmp(argv[1], "test")) {
@@ -1189,7 +1345,7 @@ int main(int argc, char **argv)
 		signal(SIGUSR1, on_sync);
 	}
 	net.init(ra);
-	if (!net.ring_init(ra))
+	if (!net.analog_init(ra, rb) || !net.ring_init(ra))
 		return 1;
 	if (getenv("NET_CLOCK_FD")) {
 		void *m = mmap(NULL, sizeof(*line_clock), PROT_READ |
@@ -1292,11 +1448,19 @@ int main(int argc, char **argv)
 				int w = n < 4096 ? n : 4096;
 				if (write(d[k].out, d[k].obuf, w * 2) != w * 2)
 					return 1;
+				d[k].flow_tx += (unsigned long long)w;
 				n -= w;
 			}
 		}
+	/* LINE_FLOW_FD (line_flow.h): the flow control of the test's driver:
+	   CTS for its RTS when all that it wrote is through */
+	dmd::LineFlow flow;
+	flow.open();
+	p[2].fd = flow.fd();
+	p[2].events = POLLIN;
+	p[2].revents = 0;
 	for (;;) {
-		if (poll(p, 2, -1) < 0) {
+		if (poll(p, flow.on() ? 3 : 2, -1) < 0) {
 			if (errno == EINTR)
 				continue;
 			return 1;
@@ -1305,5 +1469,16 @@ int main(int argc, char **argv)
 			if (p[k].revents & (POLLIN | POLLHUP))
 				if (net.run(&d[k], k == 0, k == 1))
 					return 0;
+		if (flow.on() && (p[2].revents & (POLLIN | POLLHUP)) &&
+		    !flow.take())
+			return 0;
+		if (flow.pending() &&
+		    d[0].flow_rx >= flow.rts().line_rx[0] &&
+		    d[1].flow_rx >= flow.rts().line_rx[1]) {
+			dmd::LineFlow::Cts t = {};
+			t.line_tx[0] = d[0].flow_tx;
+			t.line_tx[1] = d[1].flow_tx;
+			flow.cts(t);
+		}
 	}
 }

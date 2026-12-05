@@ -47,7 +47,7 @@ struct K56Rx : PcmEqualizer<K56Rx, K56RX_TAPS> {
 	enum Stage stage;
 
 	V90Interp ip;
-	float x[K56RX_HIST];
+	float x[2 * K56RX_HIST];
 	s32 n;
 	float x8[K56RX_HIST8];
 	s32 n8;
@@ -171,6 +171,13 @@ private:
 	float xin(s32 kk, s16 i, s16 d = 0) const
 	{
 		return at(b + 2 * kk + K56RX_EQ_D + d - i);
+	}
+	/* the newest equaliser input for symbol kk, d samples later:
+	   xin(kk, i, d) is xrow(kk, d)[-i] (x holds each sample twice) */
+	const float *xrow(s32 kk, s16 d = 0) const
+	{
+		return &x[((b + 2 * kk + K56RX_EQ_D + d) & (K56RX_HIST - 1)) +
+			  K56RX_HIST];
 	}
 	void sample(float v);
 	void r_detect(float v);

@@ -206,7 +206,7 @@ has the details of the procedure.
   renegotiations.
 - `<peer>_132_dte_reneg_<peer>_calls` (Agere, Broadcom, ESS) and
   `courier_v32_dte_reneg`: our `ATO3` in V.32bis against a modem that
-  answers with a retrain. All the data arrives.
+  answers with its R5. All the data arrives without a retrain.
 - `agere_232_agere_calls`, `agere_232_open_calls`: the Agere modem
   and D-Modem, both with `AT+MS=V32T`, call each other and connect at
   19200 bit/s in the two directions (`ctest -L agere`).

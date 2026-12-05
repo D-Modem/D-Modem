@@ -130,15 +130,21 @@ struct BitW {
 	std::vector<u8> b;
 	u64 acc = 0;
 	s16 n = 0;
-	/* the low nb bits of v */
+	/* the low nb bits of v, the lowest first: up to 32 bits join
+	   the bits kept (fewer than 8) in one step, then the full octets
+	   go out */
 	void put(u64 v, s16 nb)
 	{
-		for (s16 k = 0; k < nb; k++) {
-			acc |= ((v >> k) & 1) << n;
-			if (++n == 8) {
+		while (nb > 0) {
+			const s16 m = nb > 32 ? 32 : nb;
+			acc |= (v & ((u64{1} << m) - 1)) << n;
+			n = static_cast<s16>(n + m);
+			v >>= m;
+			nb = static_cast<s16>(nb - m);
+			while (n >= 8) {
 				b.push_back(static_cast<u8>(acc));
-				acc = 0;
-				n = 0;
+				acc >>= 8;
+				n = static_cast<s16>(n - 8);
 			}
 		}
 	}
