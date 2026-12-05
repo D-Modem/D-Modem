@@ -1,10 +1,8 @@
 # V.75: technical details
 
 This page gives the technical details for [V.75](v75.md). The clause
-numbers are the clause numbers of V.75 (08/96). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [DSVD: technical
-details](../specs/v70-details.md).
+numbers are the clause numbers of V.75 (08/96). The details of the D-Modem
+implementation are on [DSVD: technical details](../specs/v70-details.md).
 
 ## The primitives and the frames (6, 8)
 

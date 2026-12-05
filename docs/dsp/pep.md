@@ -9,11 +9,12 @@ only the carriers at those frequencies were lost. On a good local call,
 it got about 18000 bit/s on the line, years before V.32bis gave 14400.
 It also operated well on the bad long distance lines of that time.
 
-The modems used the line in turns ("Adaptive Duplex"). Each turn had a
-few packets with their own error check and retransmission. Thus, a modem
-with more data to send got more of the line. UUCP sites and Usenet
-preferred it in the late 1980s. Telebit gave a licence for it to almost
-no company, and never published it.
+The modems used the line in turns ("Adaptive Duplex"). Each turn had a few
+packets with their own error check and retransmission. Thus, a modem with
+more data to send got more of the line. UUCP sites and Usenet preferred it
+in the late 1980s. Telebit gave a licence for it to almost no company.
+There is no official specification for PEP. This document is the only
+complete specification.
 
 The PEP of D-Modem (`dsp/pep.cpp`, the pump `dsp/dp_pep.cpp`) comes from
 the data that Telebit published: its patents, the reference manual of the

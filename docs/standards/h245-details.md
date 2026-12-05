@@ -1,9 +1,8 @@
 # H.245: technical details
 
 This page gives the technical details for [H.245](h245.md). Only the
-messages that V.75 uses are on this page. This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [DSVD: technical
+messages that V.75 uses are on this page. The details of the D-Modem
+implementation are on [DSVD: technical
 details](../specs/v70-details.md#h245-in-aligned-per).
 
 ## The message types

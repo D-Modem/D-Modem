@@ -18,8 +18,9 @@ two ends permit them (`AT&N0`, or `AT&N34` to `AT&N39`).
 The result code and the link status report show `ZyX 19200`,
 `ZyX 16800` and the lower speeds.
 
-ZyXEL did not publish the protocol. The firmware of the U-1496S (version
-5.06B) gave these items:
+There is no official specification for the ZyX modes. This document is the
+only known publication. The firmware of the U-1496S (version 5.06B) gave
+these items:
 
 - The rate signals are the rate signals of V.32bis. Bits B13 and B14 give
   16800 and 19200, as in [V.32terbo](v32terbo.md). The E words are the

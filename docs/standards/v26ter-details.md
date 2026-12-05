@@ -1,8 +1,7 @@
 # V.26 ter: technical details
 
 This page gives the technical details for [V.26 ter](v26ter.md). The
-clause numbers are the clause numbers of V.26 ter (11/1988). This page is
-our own description, not a copy of the Recommendation.
+clause numbers are the clause numbers of V.26 ter (11/1988).
 
 ## The signal (2)
 

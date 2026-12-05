@@ -1,9 +1,8 @@
 # V.34: technical details
 
 This page gives the technical details for [V.34](v34.md). The clause
-numbers are the clause numbers of V.34 (02/98). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [V.8 and V.34: technical
+numbers are the clause numbers of V.34 (02/98). The details of the D-Modem
+implementation are on [V.8 and V.34: technical
 details](../dsp/v34-details.md).
 
 ## The signal (5)

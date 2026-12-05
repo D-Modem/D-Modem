@@ -2,8 +2,7 @@
 
 This page gives the technical details for [X.75](x75.md). The clause
 numbers are the clause numbers of X.75 (10/96). Only the single link
-procedure (SLP) is on this page. This page is our own description, not a
-copy of the Recommendation. The details of the D-Modem implementation
+procedure (SLP) is on this page. The details of the D-Modem implementation
 are on [ISDN: technical details](../isdn-details.md#x75).
 
 ## The frames (2.2, 2.3)

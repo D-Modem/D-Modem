@@ -1,8 +1,7 @@
 # V.152: technical details
 
 This page gives the technical details for [V.152](v152.md). The clause
-numbers are the clause numbers of V.152 (09/2010). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.152 (09/2010).
 
 ## The VBD mode (6, 6.1)
 

@@ -1,8 +1,7 @@
 # V.44: technical details
 
 This page gives the technical details for [V.44](v44.md). The clause
-numbers are the clause numbers of V.44 (11/2000). This page is our own
-description, not a copy of the Recommendation. The details of the
+numbers are the clause numbers of V.44 (11/2000). The details of the
 D-Modem implementation are on [the data link layer: technical
 details](../link-details.md).
 

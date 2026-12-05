@@ -1,8 +1,9 @@
 # K56flex
 
-K56flex was the 56k modem standard of Rockwell and Lucent from 1997. Then
-V.90 replaced it. Many modems of that time had it. Nobody published its
-specification.
+K56flex was an early 56000 bit/s modem standard from before V.90.
+Rockwell and Lucent developed it in about 1997. It was quickly phased out
+when ITU-T published the V.90 standard. There is no official
+specification for K56flex. This document is the only known publication.
 
 **D-Modem can be the two ends of a K56flex call.** With `AT+MS=56`:
 

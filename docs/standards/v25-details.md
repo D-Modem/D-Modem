@@ -1,8 +1,7 @@
 # V.25: technical details
 
 This page gives the technical details for [V.25](v25.md). The clause
-numbers are the clause numbers of V.25 (10/1996). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.25 (10/1996).
 
 ## The signals (2)
 

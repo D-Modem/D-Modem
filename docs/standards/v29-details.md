@@ -1,8 +1,7 @@
 # V.29: technical details
 
 This page gives the technical details for [V.29](v29.md). The clause
-numbers are the clause numbers of V.29 (11/1988). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.29 (11/1988).
 
 ## The signal (2, 3, 4)
 

@@ -1,12 +1,10 @@
 # V.42 bis: data compression
 
-This page describes ITU-T Recommendation V.42 bis (01/90), "Data
-compression procedures for data circuit-terminating equipment (DCE)
-using error correction procedures". It is our own description. It is not
-a copy of the Recommendation. For the normative text, refer to the
-Recommendation (`docs/specs/fetch.sh V.42bis`). For the codewords, the
-parameters and the procedures, refer to [the technical
-details](v42bis-details.md).
+This page describes [ITU-T Recommendation V.42 bis
+(01/90)](https://www.itu.int/rec/T-REC-V.42bis), "Data compression
+procedures for data circuit-terminating equipment (DCE) using error
+correction procedures". For the codewords, the parameters and the
+procedures, refer to [the technical details](v42bis-details.md).
 
 ## Summary
 

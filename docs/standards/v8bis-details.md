@@ -1,9 +1,8 @@
 # V.8 bis: technical details
 
-This page gives the technical details for [V.8 bis](v8bis.md). The
-clause numbers are the clause numbers of V.8 bis (11/2000). This page is
-our own description, not a copy of the Recommendation. The revision
-number of this edition is 2.
+This page gives the technical details for [V.8 bis](v8bis.md). The clause
+numbers are the clause numbers of V.8 bis (11/2000). The revision number
+of this edition is 2.
 
 ## Terms (3)
 

@@ -1,13 +1,11 @@
 # V.32 bis: 14400 bit/s duplex on the telephone network
 
-This page describes ITU-T Recommendation V.32 bis (02/91), "A duplex
-modem operating at data signalling rates of up to 14 400 bit/s for use
-on the general switched telephone network and on leased point-to-point
-2-wire telephone-type circuits". It is our own description. It is not a
-copy of the Recommendation. For the normative text, refer to the
-Recommendation (`docs/specs/fetch.sh V.32bis`). For the codes, the rate
-signals and the rate renegotiation, refer to [the technical
-details](v32bis-details.md).
+This page describes [ITU-T Recommendation V.32 bis
+(02/91)](https://www.itu.int/rec/T-REC-V.32bis), "A duplex modem operating
+at data signalling rates of up to 14 400 bit/s for use on the general
+switched telephone network and on leased point-to-point 2-wire
+telephone-type circuits". For the codes, the rate signals and the rate
+renegotiation, refer to [the technical details](v32bis-details.md).
 
 ## Summary
 

@@ -1,8 +1,7 @@
 # V.33: technical details
 
 This page gives the technical details for [V.33](v33.md). The clause
-numbers are the clause numbers of V.33 (11/88). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.33 (11/88).
 
 ## The signal (2, 3, 4)
 

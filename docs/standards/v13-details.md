@@ -1,8 +1,7 @@
 # V.13: technical details
 
 This page gives the technical details for [V.13](v13.md). The clause and
-note numbers are the numbers of V.13 (03/1993). This page is our own
-description, not a copy of the Recommendation.
+note numbers are the numbers of V.13 (03/1993).
 
 ## The scrambler (3)
 

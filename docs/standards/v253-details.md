@@ -1,8 +1,7 @@
 # V.253: technical details
 
 This page gives the technical details for [V.253](v253.md). The clause
-numbers are the clause numbers of V.253 (02/98). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.253 (02/98).
 
 ## The syntax (6.3)
 

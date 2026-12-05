@@ -1,8 +1,7 @@
 # V.8: technical details
 
-This page gives the technical details for [V.8](v8.md). The clause
-numbers are the clause numbers of V.8 (11/2000). This page is our own
-description, not a copy of the Recommendation.
+This page gives the technical details for [V.8](v8.md). The clause numbers
+are the clause numbers of V.8 (11/2000).
 
 ## Terms
 

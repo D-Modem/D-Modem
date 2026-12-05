@@ -1,8 +1,7 @@
 # V.92: technical details
 
 This page gives the technical details for [V.92](v92.md). The clause
-numbers are the clause numbers of V.92 (11/2000). This page is our own
-description, not a copy of the Recommendation. The details of the
+numbers are the clause numbers of V.92 (11/2000). The details of the
 D-Modem implementation are on [V.92: technical
 details](../dsp/v92-details.md) and [V.90 and V.92 analogue modem:
 technical details](../dsp/v90a-details.md).

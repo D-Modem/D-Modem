@@ -1,8 +1,7 @@
 # G.711: technical details
 
-This page gives the technical details for [G.711](g711.md). The clause
-and table numbers are the numbers of G.711 (11/88). This page is our own
-description, not a copy of the Recommendation.
+This page gives the technical details for [G.711](g711.md). The clause and
+table numbers are the numbers of G.711 (11/88).
 
 ## The sampling and the order of the bits (2, 4)
 
