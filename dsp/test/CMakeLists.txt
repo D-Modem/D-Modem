@@ -693,12 +693,14 @@ endif()
 # its environment, NET for netsim's G.711 network, STREAM, EXPECT_B, ...).
 # One test program a label; each call writes its modem logs to its
 # test's directory of the run's test logs (test-logs/<run>/<test>/), or
-# run by hand, logs/<test>/.  The calls run as fast as they can (fax: ten times real
-# time), on the line's clock, a little nicer (each takes a processor while
-# it runs, but for the moments on hook in real time).  So ctest -j can be
-# some four times the processors (-j16 on 4).  interop_call makes one by
-# hand.
+# run by hand, logs/<test>/.  The calls run as fast as they can, on the
+# line's time, which the driver carries with flow control (line_flow.h), a
+# little nicer.  The number of jobs of ctest does not change a result.
+# interop_call makes one by hand.
 add_library(interop_driver STATIC interop_call.cpp)
+# (line_flow.h)
+target_include_directories(interop_driver PRIVATE
+	${PROJECT_SOURCE_DIR}/frontend/dmodemd)
 dmodem_flags(interop_driver)
 target_link_libraries(interop_driver PUBLIC Threads::Threads)
 dmodem_test_exe(interop_call interop_call_main.cpp)

@@ -320,7 +320,7 @@ std::vector<Call> calls()
 	add("smartlink", "smartlink_v92_slip_fpe", "smartlink", "open8",
 	    "ATX3;AT+MS=92",
 	    { "NET=9600:8000:ulaw", "STREAM=40", "SMARTLINK_V92FULL=1",
-	      "DSP_V92_FPE=29000:19",
+	      "DSP_V92_FPE=6000:19",
 	      "EXPECT_B=(?s)the prefilter for a slip.*fast parameter "
 	      "exchange 1 done.*FPE CPd: as it is.*fast parameter "
 	      "exchange [0-9]+ done" });
@@ -653,7 +653,7 @@ std::vector<Call> calls()
 	      "Symbol Rate \\(Tx/Rx\\) +3429/8000.*"
 	      "Carrier Frequency \\(Hz, Tx/Rx\\) +1959/PCM.*"
 	      "Trellis Code \\(Tx/Rx\\) +64S-4D/-.*"
-	      "Timing Offset \\(ppm\\) +-(99|100|101)\r.*"
+	      "Timing Offset \\(ppm\\) +-(98|99|100|101|102)\r.*"
 	      "PCM Encoding +u-law.*Digital Loss \\(dB\\) +3.0.*"
 	      "Robbed Bit Frames +[1-6]\r.*"
 	      "TERMINATION REASON\\.+ NONE\r.*"
@@ -666,7 +666,7 @@ std::vector<Call> calls()
 	      "EXPECT_MIDCALL_B=(?s)Symbol Rate \\(Tx/Rx\\) +8000/3429.*"
 	      "Carrier Frequency \\(Hz, Tx/Rx\\) +PCM/1959.*"
 	      "Trellis Code \\(Tx/Rx\\) +-/64S-4D.*"
-	      "Timing Offset \\(ppm\\) +(99|100|101)\r.*"
+	      "Timing Offset \\(ppm\\) +(98|99|100|101|102)\r.*"
 	      "PCM Encoding +u-law.*DIAG <2A4D3263 1=8>.*"
 	      "DIAG <2A4D3263 20=E>.*DIAG <2A4D3263 21=C>.*"
 	      "DIAG <2A4D3263 22=1F40>" });

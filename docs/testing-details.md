@@ -287,40 +287,80 @@ for the test programs.
 
 ## How the calls keep time
 
-The interop calls run as fast as the modems can. Each modem keeps time
-by the samples of its line. The Agere, SM56, PCTel, HSF and Broadcom
-harnesses count jiffies and timers in samples. Our core, under the open
-pumps or the original library, does this with `PIPE_SYNC`. Thus, a call
-goes as it would in real time, only sooner, and a busy machine only
-makes it slower.
+The interop calls do not use the wall clock. The time of a call is the
+time of its line, and the driver (`interop_call.cpp`) carries the line.
 
-The seconds of the call itself (`STREAM`, `MIDCALL`, `WAIT`,
-`ANSWER_AFTER`, `HANGUP_WAIT`, and the time that the driver waits for the
-messages of the modems) are then the seconds of the line, from the clock
-of netsim (`NET_CLOCK_FD`). A data call without `NET` has no netsim.
-Then the driver passes the samples between the two modems itself, and
-counts the samples of modem A (at `LINE_RATE`, or 9600 Hz for
-`half_open` and for a peer with `<NAME>_RATE=9600`, or 8000 Hz). The
-seconds run faster or slower than the wall clock, as the machine
-permits. The driver uses the wall clock only while the line does not
-move (a modem has stopped).
+### Flow control of the line (RTS and CTS)
 
-The driver gives the first command (`ATZ`) only when the line has
-moved for 0.25 s. While its line does not move, a modem with `PIPE_SYNC` accepts a command
-immediately, and all the commands and the call would be one period
-earlier.
+The driver moves the samples itself: from the output of each modem to
+the input of the other modem, or through netsim with `NET`. It moves
+them in steps of 10 ms of line time. Between the driver and each
+program (our modem, a peer, netsim) there is flow control, as RTS and
+CTS do it for a serial port (`LINE_FLOW_FD`, a socket;
+`frontend/dmodemd/line_flow.h`):
 
-Three things keep such a call the same from run to run, also when the
-driver answers late:
+1. The driver writes the samples of one step to the inputs of the two
+   modems.
+2. The driver sends RTS to each modem. The RTS gives the number of
+   samples and the number of DTE octets that the driver has written.
+3. Each modem reads all of that and does its work. Then it waits, and
+   sends CTS. The CTS gives the number of samples and of DTE octets
+   that the modem has written, and the number of DTE octets that it
+   has taken.
+4. The driver reads exactly those samples and octets.
+5. With `NET`, the driver gives the samples of the two modems to
+   netsim (those of A first), sends RTS, and reads the output of netsim
+   after its CTS.
 
-- **On hook, our modem and the original library always run in real
-  time** (`PIPE_SYNC`). Thus, the commands of the driver meet the samples
-  that they would meet in real time. The call itself, from the dial or
-  the answer, runs as fast as it can. Their line also runs from the
-  start, as the lines of the other harnesses do: they write the lead
-  silence when they start, not at the first `ATD` or `ATA`. If the line
-  did not move until then, the call would start at the positions where
-  the scheduler had the two modems at that time.
+The driver sends no more of the line before the CTS. Thus:
+
+- **A program cannot run ahead of another program.** The two modems
+  and netsim are always at the same time of the line.
+- **A command or an octet of data meets the line at the same sample in
+  each run.** The driver writes to a DTE only between two steps. The
+  kernel passes the octets of a pty on a moment after the write. Thus,
+  a modem sends CTS only when it has all the octets that the RTS
+  names.
+- **A signal to netsim meets the line at the same sample in each run**
+  (`NET_SYNC`, `WAV`), and also the hook changes of the modems for
+  `NET_RING`.
+- **A load on the machine changes only how long a call takes**, not
+  what the call does.
+
+The seconds of the call (`STREAM`, `MIDCALL`, `WAIT`, `ANSWER_AFTER`,
+`HANGUP_WAIT`, the pauses of a fax call, and the time that the driver
+waits for the messages of the modems) are counted in steps of the line.
+
+The wall clock has two functions only:
+
+- A limit on each CTS (`LINE_STALL=<s>`, 120 s by default). If a
+  program does not send CTS in that time, or stops, the call fails with
+  "the line stopped".
+- `MODEM_REALTIME=1`, which gives each step its time of the wall clock
+  (this helps when you listen to a call or compare a failure).
+
+### What the modems do
+
+Each modem keeps time by the samples of its line. The Agere, SM56,
+PCTel, HSF and Broadcom harnesses count jiffies and timers in samples.
+Our core, under the open pumps or the original library, does this with
+`PIPE_SYNC`. With `LINE_FLOW_FD`, our modem (`pipe_modem.cpp`):
+
+- does not pace itself, and does not call a line idle after a time of
+  the wall clock;
+- accepts the commands of the DTE at the periods of `PIPE_SYNC` only
+  (each 0.5 s in a data call). The driver gives the first command
+  (`ATZ`) 0.25 s into the line;
+- accepts the data of the DTE between two half frames (48 samples), or
+  immediately while the line waits for the driver.
+
+The peers (`modem_half.cpp`) serve their DTE each 48 samples of the
+line, as before.
+
+Three more things keep a call the same from run to run:
+
+- **The line runs from the start.** The modems write the lead silence
+  when they start, not at the first `ATD` or `ATA`.
 - **The driver waits 100 ms of the line after a CONNECT before it sends
   data** (`DATA_WAIT`). The SM56 shows CONNECT a little before it accepts
   data, and echoes as a command line all data that comes sooner.
@@ -329,45 +369,28 @@ driver answers late:
 
 ### Fax calls
 
-The fax calls (`interop_call --fax`) keep time by the relay of the line
-by the driver (the samples of A at `LINE_RATE`: 8000, or 9600 with the
-original library). They go at a maximum of ten times as fast as real time
-(`MODEM_SPEED=10`, for `half_open` and `half_smartlink`):
+In a fax call (`interop_call --fax`) the driver does T.30 for the two
+machines. The line is at `LINE_RATE` (8000, or 9600 with the original
+library). The modems accept the commands of the DTE each 192 samples
+(`PIPE_SYNC=192`: 20 ms at 9600 Hz, the frame of the original library).
+The V.17 receiver of the original library accepts a short train or not
+because of the position of its frames. Thus, our training must start at
+the same point of those frames each time.
 
-- The fax modems use so little processor time that the line would
-  otherwise run some hundred times as fast. Then the milliseconds that
-  the driver takes to answer a modem (it does T.30 for the two machines) would be
-  most of a second of the line, more than the turnarounds of T.30.
-- The modems accept the commands of the DTE each 192 samples
-  (`PIPE_SYNC=192`: 20 ms at 9600 Hz, the frame of the original library).
-  The V.17 receiver of the original library accepts a short train or not
-  because of the position of its frames. Thus, our training must start at the same point of those
-  frames each time.
-
-Thus, the calls use the same turnarounds as the real-time calls, and give
-the same TCF and pages, in a tenth of the time.
-
-The relay also holds the line while the driver has not yet answered a
-message of a modem (from the output of the modem until the next poll or
-write of the driver). Also when the scheduler lets the driver run late,
-its answer meets the line at the position where an immediate answer
-would meet it. (Without this, the `+FTH` of the Agere modem can stop with
-ERROR, because its frame arrives some seconds of line time after its
-CONNECT.)
+The driver gives `AT+FRH=3` again immediately after each received frame,
+while the other modem still sends (CSI and DIS are two frames). A modem
+passes over a frame that comes while it has no `+FRH`. Before the flow
+control, the sending modem ran ahead of the receiving modem in the
+pipes, and the driver had the time to wait for the last result of the
+sender first.
 
 ### Parallel runs
 
 The calls run at a lower priority (`nice` 10) than the remaining
-processes of the machine. Each takes about one processor while it runs,
-but not during the moments on hook in real time. Thus, `-j` can be about
-four times the number of processors. On 4 processors, the full suite
-takes approximately 75 s at `-j16` (105 s at `-j8`; 13 minutes when all
-calls run in real time). With much more than that (`-j32` on 4), the
-calls on hook become slower than real time. None of the calls must run
-alone.
+processes of the machine. None of the calls must run alone, and the
+number of jobs (`-j`) does not change a result.
 
-`MODEM_REALTIME=1 ctest ...` runs all calls in real time (this helps
-when you compare a failure).
+`MODEM_REALTIME=1 ctest ...` runs all calls in real time.
 
 ## Tools to try a line by hand
 
