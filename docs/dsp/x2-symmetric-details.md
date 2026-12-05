@@ -501,18 +501,50 @@ The I-modem has no time limit in the startup. D-Modem uses these limits:
 
 | Condition | Result |
 |---|---|
-| no data mode 10 s after the start of the source (answering end) or of the run (originating end) | the call stops (`NO CARRIER`) |
-| no rate (section 7.3) | the call stops |
+| answering end: no run and zeros from the originating end 3 s after the start of the source | back to V.34 (section 10.4) |
+| no data mode 4 s after the start of the source (answering end) or of the run (originating end) | back to V.34 |
+| no rate (section 7.3) | back to V.34 |
 | at 64000 bit/s, the same octet received for 1 s | the call stops (the peer is not there) |
 
-After the startup starts, D-Modem does not go back to V.34. In
-courier-emu, an I-modem went back to V.34 when it could not receive the
-source. We do not know how it does this.
+The first condition occurs when the originating end sets bit 23 but does
+not have the symmetric mode. Such an end continues as a V.34 caller. It
+waits for the phase reversal of tone A, which does not come.
 
-D-Modem does not retrain or renegotiate in symmetric x2. The I-modem
+A normal startup takes less than 1 s, and the delay of the line adds to
+this time. The 4 s limit is approximately four times the time of a
+startup on a line with a delay of 0.5 s.
+
+### 10.4 Back to V.34
+
+When the startup fails before the data mode, D-Modem goes back to phase
+2 of V.34:
+
+1. It stops the startup and does not offer symmetric x2 again in this
+   call. Its INFO0 does not have bit 23.
+2. It sends its INFO0 again, then tone A (answering end) or tone B
+   (originating end). This is the recovery of phase 2 (11.2.2.1.1 and
+   11.2.2.2.1/V.34).
+3. The time limit of the handshake starts again, with the value of a
+   retrain (30 s).
+
+A peer in phase 2 of V.34 receives the INFO0 again and sends its own
+INFO0 again. A peer that is still in the startup also goes back to V.34
+at its own limit. Then the two ends do phase 2 again. The call continues
+as asymmetric x2 if one end is an x2 server and the other end is an x2
+client. Otherwise, the call continues as V.34.
+
+When one end has no rate, it sends no frame. Thus, the other end waits
+until its 4 s limit.
+
+In courier-emu, an I-modem went back to V.34 when it could not receive
+the source. We do not know how it does this. Thus, we do not know if an
+I-modem takes the INFO0 of step 2.
+
+D-Modem does not retrain or renegotiate in the data mode of symmetric
+x2. The I-modem
 code for it is not known.
 
-### 10.4 Code
+### 10.5 Code
 
 - `dsp/x2s.h`, `dsp/x2s.cpp`: the startup, the rate rule and the data
   mode (`X2Sym`), on octets.
@@ -520,7 +552,7 @@ code for it is not known.
   and the state `X2S_RUN`, in which `X2Sym` runs on the 8000 Hz samples.
 - `dsp/g711.h`: the µ-law −0 (section 9.2).
 
-### 10.5 Tests
+### 10.6 Tests
 
 - `x2s_test`: two `X2Sym` back to back. The startup, the two rates, the
   map and the merge, the check value, the rule of section 7.3 against a
@@ -533,12 +565,22 @@ code for it is not known.
     use 56000 bit/s.
   - `open_digital_x2s_off`: `DSP_X2S=0` at the answering end. The call
     is asymmetric x2.
+  - `open_digital_x2s_norate`: robbed bits to the caller, and no 56000
+    bit/s in the mask of the answering end (`DSP_X2S_MASK=0`). The two
+    ends have no rate. They go back to V.34, and the call is asymmetric
+    x2.
+  - `open_digital_x2s_nohunt`: the caller sets bit 23, but it does not
+    look for the source (`DSP_X2S_HUNT=0`). The answering end goes back
+    to V.34 after 3 s, and the call is asymmetric x2.
+
+`DSP_X2S_MASK` and `DSP_X2S_HUNT` are for tests only.
 
 ## 11. What is not known
 
 - The function of the tones A and B before the source, and the exact
   time at which the I-modem stops them.
-- How the I-modem goes back to V.34 when the startup fails.
+- How the I-modem goes back to V.34 when the startup fails, and if it
+  takes the recovery of section 10.4.
 - A retrain or a rate change in data mode.
 - Symmetric x2 on A-law lines.
 - The meaning of the V.8 octets `13` and `8d` in the CM and JM of the

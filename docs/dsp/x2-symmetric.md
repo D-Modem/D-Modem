@@ -8,6 +8,8 @@ rate: **64000 bit/s**, or 56000 bit/s on a line with robbed bits.
 **How to use it**: set `AT+MS=X2` on the two modems. Each modem must be on
 a digital line. When the two modems can do symmetric x2, they select it
 themselves. Otherwise the call is asymmetric x2 (56000 down) or V.34.
+If the symmetric startup fails, the two modems go back to V.34 and
+continue the call.
 `DSP_X2S=0` disables symmetric x2.
 
 The path between the two modems must carry each G.711 octet with no

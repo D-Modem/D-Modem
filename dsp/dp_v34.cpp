@@ -1135,6 +1135,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 info_expected();
 	void v91_start(s16 leased = 0);
 	void x2s_start();
+	s16 x2s_escape(const char *why);
 	void v92_start();
 	s16 v91_escape();
 	void ec_schedule();
@@ -2392,7 +2393,10 @@ void V34Cc<P>::info_frame(CcRx *r)
 				self.x2s_on = 1;
 				DSP_DBG("v34: INFO0c: symmetric x2\n");
 			} else if (self.caller && self.x2c &&
-				   !self.x2s_hunt) {
+				   !self.x2s_hunt &&
+				   /* (test: DSP_X2S_HUNT=0, bit 23 alone,
+				      as a caller without the mode) */
+				   env_on("DSP_X2S_HUNT")) {
 				self.x2s_hunt = 1;
 				self.xs.init(1);
 				DSP_DBG("v34: INFO0a: symmetric x2 possible, "
@@ -4869,11 +4873,38 @@ void V34Pump::x2s_start()
 		"answerer's source found" : "source");
 	if (!caller)
 		xs.init(0);
+	/* (test: DSP_X2S_MASK, our first mask; 0 gives no rate) */
+	xs.mask = static_cast<u16>(env_int("DSP_X2S_MASK", X2S_MASK0));
 	x2s_hunt = 0;
 	xs.link.modem = modem;
 	if (rt)
 		rt->pcm = 1;
 	set_state(X2S_RUN);
+}
+
+/* symmetric x2's start-up failed before the data mode
+   (x2-symmetric-details.md 10.3, 10.4): V.34 from phase 2 on, as
+   v91_escape(), our INFO0 again with no offer of symmetric x2.  A V.34
+   peer takes it as phase 2's recovery, and a peer in the start-up does
+   the same in its turn; why: for the log */
+s16 V34Pump::x2s_escape(const char *why)
+{
+	DSP_DBG("v34: symmetric x2: %s, V.34\n", why);
+	x2s = x2s_on = x2s_hunt = 0;
+	/* (the start-up of V.34 from here: the time of a retrain's) */
+	timeout = total + ms2samples(30000, srate);
+	if (rt)
+		rt->pcm = 0;
+	if (caller) {
+		set_state(P2C_INFO0);
+		cc.init(srate, 1200, CC_BAUD, 0.5f, 4, 1, V34_TONE_AMP);
+	} else {
+		set_state(P2A_INFO0);
+		cc.init(srate, 2400, CC_BAUD, 0.5f, 4, 1, V34_TONE_AMP);
+	}
+	make_info0(&cctx);
+	cc_send();
+	return 0;
 }
 
 /* 8.3/V.91: V.34 from phase 2 on instead */
@@ -7910,11 +7941,25 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 			unsigned char o = xs.tx(&ev);
 			dst[i] = g711::decode(alaw, o);
 			ev2 = xs.rx(g711::encode(alaw, src[i]));
-			if (ev == X2S_FAIL || ev2 == X2S_FAIL) {
-				DSP_DBG("v34: symmetric x2 %s\n", connected ?
-					"ends: the peer has gone" :
-					"failed");
+			if ((ev == X2S_FAIL || ev2 == X2S_FAIL) &&
+			    connected) {
+				DSP_DBG("v34: symmetric x2 ends: the peer "
+					"has gone\n");
 				return DPSTAT_ERROR;
+			}
+			/* before the data mode: V.34.  No rate, the
+			   start-up's limit, or (the answerer) no source
+			   from the caller in 3 s: a caller that sent bit
+			   23 without the symmetric mode */
+			if (ev == X2S_FAIL || ev2 == X2S_FAIL) {
+				x2s_escape(xs.merged && !xs.rate ?
+					   "no rate" : "no data mode in time");
+				continue;
+			}
+			if (!caller && !xs.synced() &&
+			    xs.sent >= X2S_NO_PEER) {
+				x2s_escape("no source from the caller");
+				continue;
 			}
 			if (ev == X2S_CONNECT || ev2 == X2S_CONNECT) {
 				rate_tx = rate_rx = xs.rate;

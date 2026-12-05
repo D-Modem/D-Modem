@@ -32,8 +32,12 @@ enum {
 #define X2S_SOURCE_N    (X2S_RUN_N + 7 + 256)
 /* the frame's octets (section 6.1) */
 #define X2S_FRAME_N     12
-/* the start-up's limit, in octets sent (10 s; section 10.3) */
-#define X2S_LIMIT       80000
+/* the start-up's limit, in octets sent (4 s; section 10.3): some
+   four times what a start-up takes on a line with 0.5 s of delay */
+#define X2S_LIMIT       32000
+/* the answering end: no source from the caller in this many octets
+   sent (3 s): V.34 (section 10.3) */
+#define X2S_NO_PEER     24000
 /* the same octet received this long at 64000 bit/s: the peer has gone
    (1 s) */
 #define X2S_SAME_MAX    8000

@@ -991,6 +991,27 @@ std::vector<Call> calls()
 	      "BULK=100000",
 	      "EXPECT_A=symmetric x2 connect 56000/56000",
 	      "EXPECT_B=symmetric x2 connect 56000/56000" });
+	/* the start-up fails (robbed bits to the caller, and
+	   DSP_X2S_MASK=0 at the answering end: no 56000 bit/s, no rate at
+	   either end): both go back to V.34's phase 2 */
+	add("open", "open_digital_x2s_norate", "open8", "open8",
+	    "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "NET_RBS=0x01", "NET_RBS_TO=a",
+	      "BULK=50000", "ENV_B=DSP_X2S_MASK=0",
+	      "EXPECT_A=(?s)symmetric x2: no rate, V.34.*"
+	      "x2 connect [0-9]+/32000 \\(client\\)",
+	      "EXPECT_B=(?s)symmetric x2: no data mode in time, V.34.*"
+	      "x2 connect 32000/",
+	      "REJECT_A=symmetric x2 connect" });
+	/* a caller with bit 23 but without the symmetric mode
+	   (DSP_X2S_HUNT=0): no source from it, the answerer goes back to
+	   V.34 */
+	add("open", "open_digital_x2s_nohunt", "open8", "open8",
+	    "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "BULK=50000", "ENV_A=DSP_X2S_HUNT=0",
+	      "EXPECT_B=(?s)symmetric x2: no source from the caller, "
+	      "V.34.*x2 connect 32000/",
+	      "REJECT_A=symmetric x2 connect" });
 	/* and DSP_X2S=0 at the answering end: no symmetric x2 */
 	add("open", "open_digital_x2s_off", "open8", "open8",
 	    "ATX3;AT+MS=X2",
