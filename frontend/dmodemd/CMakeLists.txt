@@ -46,7 +46,7 @@ if(DMODEM_DMODEMD)
 	# for dmodemd, and for a program that has the modem in a thread of
 	# its own (an Android app)
 	add_library(dmodem_sip STATIC sip_modem.cpp sip.cpp sip_dial.cpp
-		rtp_events.cpp rtp_red.cpp v150.cpp peer_filter.cpp
+		rtp_events.cpp rtp_red.cpp rtcp.cpp v150.cpp peer_filter.cpp
 		$<TARGET_OBJECTS:dmodem_front> $<TARGET_OBJECTS:dmodem_core>
 		$<TARGET_OBJECTS:dmodem_dsp> $<TARGET_OBJECTS:dmodem_t30>
 		$<TARGET_OBJECTS:dmodem_link>)
@@ -434,6 +434,13 @@ if(DMODEM_DMODEMD)
 			${CMAKE_CURRENT_SOURCE_DIR})
 		dmodem_flags(rtp_red_test EXTRA NOOPT)
 		dmodem_gtest(rtp_red_test LABELS quick)
+		# test/rtcp_test.cpp: RTP's control protocol, the reports
+		# (rtcp.h)
+		add_executable(rtcp_test test/rtcp_test.cpp rtcp.cpp)
+		target_include_directories(rtcp_test PRIVATE
+			${CMAKE_CURRENT_SOURCE_DIR})
+		dmodem_flags(rtcp_test EXTRA NOOPT)
+		dmodem_gtest(rtcp_test LABELS quick)
 		# test/nvram_file_test.cpp: the stored profile in a file
 		# (nvram_file.h): read-only, cannot be made, the default path
 		add_executable(nvram_file_test test/nvram_file_test.cpp)

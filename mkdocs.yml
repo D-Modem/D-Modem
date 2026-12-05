@@ -203,6 +203,20 @@ nav:
       - "PTC 200: technical details": standards/ptc200-details.md
       - "Japan": standards/japan.md
       - "Japan: technical details": standards/japan-details.md
+      - "RFC 3261: SIP": standards/rfc3261.md
+      - "RFC 3261: SIP: technical details": standards/rfc3261-details.md
+      - "RFC 3264: SDP offer and answer": standards/rfc3264.md
+      - "RFC 3264: SDP offer and answer: technical details": standards/rfc3264-details.md
+      - "RFC 3550: RTP and RTCP": standards/rfc3550.md
+      - "RFC 3550: RTP and RTCP: technical details": standards/rfc3550-details.md
+      - "RFC 4733: telephone events": standards/rfc4733.md
+      - "RFC 4733: telephone events: technical details": standards/rfc4733-details.md
+      - "RFC 4040: CLEARMODE": standards/rfc4040.md
+      - "RFC 4040: CLEARMODE: technical details": standards/rfc4040-details.md
+      - "RFC 2198: redundancy": standards/rfc2198.md
+      - "RFC 2198: redundancy: technical details": standards/rfc2198-details.md
+      - "RFC 3711: SRTP": standards/rfc3711.md
+      - "RFC 3711: SRTP: technical details": standards/rfc3711-details.md
   - The modem:
     - The modem core: core.md
     - The data pumps: dsp/README.md

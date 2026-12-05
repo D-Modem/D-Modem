@@ -180,6 +180,18 @@ of the compliance of D-Modem with each rule.
 | [PTC 200](ptc200.md) ([details](ptc200-details.md)) | Customer equipment on the New Zealand analogue network (Telepermit) |
 | [Japan](japan.md) ([details](japan-details.md)) | The Japanese technical conditions for terminal equipment |
 
+## IETF: SIP and RTP
+
+| RFC | Subject |
+|---|---|
+| [RFC 3261](rfc3261.md) ([details](rfc3261-details.md)) | SIP, with RFC 3263 (finding the server) and RFC 3323 (privacy) |
+| [RFC 3264](rfc3264.md) ([details](rfc3264-details.md)) | The SDP offer and answer, with RFC 8866 (SDP) |
+| [RFC 3550](rfc3550.md) ([details](rfc3550-details.md)) | RTP and RTCP, with RFC 3551 (the audio profile) |
+| [RFC 4733](rfc4733.md) ([details](rfc4733-details.md)) | Telephone events in RTP, with RFC 4734 (modem and fax tones) |
+| [RFC 4040](rfc4040.md) ([details](rfc4040-details.md)) | CLEARMODE: a 64 kbit/s clear channel in RTP |
+| [RFC 2198](rfc2198.md) ([details](rfc2198-details.md)) | Redundant audio in RTP, and RFC 5109 (FEC) |
+| [RFC 3711](rfc3711.md) ([details](rfc3711-details.md)) | SRTP, with RFC 4568 (the keys in SDP) |
+
 ## Related standards
 
 The pages above refer to these standards. D-Modem does not implement
