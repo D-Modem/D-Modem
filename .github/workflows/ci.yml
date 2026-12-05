@@ -150,7 +150,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/_deps/libre-install
-          key: libre-dmodem-4.13-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
+          key: libre-v4.13.0-dmodem.1-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
         uses: actions/cache/restore@v5
@@ -246,7 +246,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/_deps/libre-install
-          key: libre-dmodem-4.13-gcc-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
+          key: libre-v4.13.0-dmodem.1-gcc-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
         uses: actions/cache/restore@v5
@@ -389,7 +389,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build-win/_deps/libre-install
-          key: libre-dmodem-4.13-clang-retro-${{ matrix.target }}-${{ steps.clang-retro-key.outputs.hash }}-${{ hashFiles('cmake/libre.cmake', 'cmake/libre-picolibc/*', 'cmake/mbedtls-win32-legacy.h', 'platforms/windows/clang-retro.cmake') }}
+          key: libre-v4.13.0-dmodem.1-clang-retro-${{ matrix.target }}-${{ steps.clang-retro-key.outputs.hash }}-${{ hashFiles('cmake/libre.cmake', 'cmake/libre-picolibc/*', 'cmake/mbedtls-win32-legacy.h', 'platforms/windows/clang-retro.cmake') }}
 
       - name: ccache
         uses: actions/cache/restore@v5
@@ -518,7 +518,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build-msvc/_deps/libre-install
-          key: libre-dmodem-4.13-msvc-${{ hashFiles('cmake/libre.cmake') }}
+          key: libre-v4.13.0-dmodem.1-msvc-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: Configure
         run: >
@@ -590,7 +590,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build-mac/_deps/libre-install
-          key: libre-dmodem-4.13-macos-universal-${{ hashFiles('cmake/libre.cmake') }}
+          key: libre-v4.13.0-dmodem.1-macos-universal-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
         uses: actions/cache/restore@v5
@@ -675,7 +675,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build-haiku/_deps/libre-install
-          key: libre-dmodem-4.13-haiku-${{ hashFiles('cmake/libre.cmake', 'platforms/haiku/haiku.cmake', 'platforms/haiku/haiku_sysroot.py') }}
+          key: libre-v4.13.0-dmodem.1-haiku-${{ hashFiles('cmake/libre.cmake', 'platforms/haiku/haiku.cmake', 'platforms/haiku/haiku_sysroot.py') }}
 
       - name: ccache
         uses: actions/cache/restore@v5
@@ -857,7 +857,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/_deps/libre-install
-          key: libre-dmodem-4.13-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
+          key: libre-v4.13.0-dmodem.1-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
         uses: actions/cache/restore@v5
@@ -972,7 +972,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/_deps/libre-install
-          key: libre-dmodem-4.13-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
+          key: libre-v4.13.0-dmodem.1-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
         uses: actions/cache/restore@v5
