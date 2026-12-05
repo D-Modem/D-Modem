@@ -1638,6 +1638,11 @@ TC110 (`TC110_CABLE=200000`, the ID of a Motorola cable in the EEPROM of
 the cable). Then the TC110 shows "Motorola Cable" and goes into the
 cellular mode of ETC (V.32bis only, error correction necessary).
 
+The firmware reads the cable from 0.15 s to 0.4 s after its start. An
+`ATZ` in that time stops the read, and the TC110 stays in its landline
+mode (the call is then V.34). Thus, with `TC110_CABLE`, the peer gives
+no command to the firmware before "Motorola Cable" shows (1 s at most).
+
 - The TC110 with the cable calls D-Modem in `AT&F6` (the land side of
   ETC, `3com_etc_cell_3com_calls`).
 - D-Modem in `AT&F5` (the cellular side, with its 1500 Hz calling tone)
