@@ -1,8 +1,10 @@
-# The ITU-T standards in Simplified Technical English
+# The standards in Simplified Technical English
 
 This folder has a description of each ITU-T (formerly CCITT)
-Recommendation that D-Modem implements. Each page tells what the standard
-does and how it operates, in ASD-STE100 Simplified Technical English.
+Recommendation that D-Modem implements, and of the other standards
+that D-Modem must obey (ETSI and others). Each page tells what the
+standard does and how it operates, in ASD-STE100 Simplified Technical
+English.
 
 The pages are our own descriptions. They are not copies or translations of
 the Recommendations, because ITU-T does not let persons share copies. For
@@ -120,6 +122,22 @@ we have no page for a standard, the name has no link, and only the
 | [T.45](t45.md) ([details](t45-details.md)) | Run-length colour encoding |
 | [T.88](t88.md) ([details](t88-details.md)) | JBIG2 bi-level image coding, and its fax profiles (T.89) |
 | [T.434](t434.md) ([details](t434-details.md)) | Binary file transfer |
+
+## ETSI: terminals on the analogue PSTN
+
+ETSI publishes its standards free of charge. Each page gives the link
+to the PDF on etsi.org. The details page of each standard has a table
+of the compliance of D-Modem with each rule.
+
+| Standard | Subject |
+|---|---|
+| [TBR 21](tbr21.md) ([details](tbr21-details.md)) | Attachment of terminals (not voice telephones) to the analogue PSTN in Europe (CTR 21) |
+| [ES 203 021](es203021.md) ([details](es203021-details.md)) | The update of TBR 21: harmonized attachment requirements, parts 1 to 3 |
+| [ETS 300 001](ets300001.md) ([details](ets300001-details.md)) | The national requirements of each European country before TBR 21 |
+| [ETS 300 114](ets300114.md) ([details](ets300114-details.md)) | Basic requirements and tests for PSTN modems, with the test lines of Annex C |
+| [ES 201 970](es201970.md) ([details](es201970-details.md)) | The network side of the 2-wire analogue interface |
+| [ES 201 187](es201187.md) ([details](es201187-details.md)) | Loop disconnect (pulse) dialling |
+| [ES 201 235](es201235.md) ([details](es201235-details.md)) | DTMF transmitters and receivers, parts 1 to 4 |
 
 ## Related standards
 

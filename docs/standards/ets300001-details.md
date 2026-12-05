@@ -1,0 +1,103 @@
+# ETS 300 001: technical details
+
+This page gives the clauses of ETS 300 001 (January 1997) that apply to
+the software of a modem, and the compliance of D-Modem. For a summary,
+refer to [ETS 300 001](ets300001.md). The clauses for the line
+interface (chapters 2, 3, 4.1 to 4.3, 7 and 8) apply to the hardware.
+
+## Transmit levels (4.4.2.2)
+
+The mean power of data signals, over each 200 ms, into the load of the
+country, must not be more than Pd1 (one direction) or Pd2 (two
+directions). The national notes include:
+
+| Country | Rule |
+|---|---|
+| Austria | -6.0 dBm for code signals |
+| Czech Republic | Adjustable from -15 dBm to 0 dBm in steps of 3 dB at most. Default -10 dBm. The user cannot change it. |
+| France | Adjustable from 0 dBm to -15 dBm in steps of 4 dB at most. Factory value -10 dBm. -6 dBm for code signals. |
+| Italy | From -3 dBm to -15 dBm, 300 Hz to 3400 Hz. Steps of 2 dB at most if adjustable. |
+| Spain | -10 dBm at most for a fixed level. If adjustable to more than -10 dBm: -3 dBm at most, -10 dBm and -13 dBm available, and the user cannot change it. A single tone must not be at 2280 ± 25 Hz, 2500 ± 25 Hz or 2600 ± 50 Hz. |
+
+## The calling functions (5)
+
+| Clause | Item | Rule |
+|---|---|---|
+| 5.2 | Dial tone detector | The sensitivity and the insensitivity of each country |
+| 5.3 | Loop disconnect dialling | The pulse speed, the break ratio and the time between digits of each country. Refer to [ES 201 187](es201187-details.md). |
+| 5.4 | DTMF | The frequencies, the levels, the rise and fall times, and the tone and pause times of each country. Refer to [ES 201 235](es201235-details.md). |
+| 5.6.3 | Start of the dialling | The time after off hook, with or without a dial tone |
+| 5.6.6 | Time limit of a transmission | A limit for the time of an automatic call in some countries |
+| 5.6.7.1 | Repeated call attempts | The time t10 before the second attempt and t11 before each attempt after it (table below) |
+| 5.6.7.2 | Number of repeated attempts | The highest number of attempts to one number |
+| 5.7 | Identification tones | The calling tone of data terminals |
+
+Table 5.6.7.1 gives these values (a blank is "refer to the national
+notes"):
+
+| Country | t10 (s) | t11 (min) |
+|---|---|---|
+| Austria | 5 | 0.5 |
+| Belgium, Cyprus, Greece, Hungary, Iceland, Ireland, Italy, Luxembourg, Netherlands, Norway, Finland, Bulgaria, Switzerland | 5 | 1 |
+| Denmark | 2 | 1/30 |
+| Poland | 5 | 2 |
+| Portugal | 60 | 1 |
+| Sweden | 3 | 1 |
+| Czech Republic | 30 (or 5 to 30 with a limit of 12) | |
+| France, Germany, Malta, Spain, United Kingdom | | |
+
+Some national notes:
+
+| Country | Rule |
+|---|---|
+| Germany (D) 1 | 30 s at least between two unsuccessful automatic attempts. Or, with 5 s to 30 s between attempts, 12 attempts at most. A new series starts after a successful call, after a manual action, or after 120 min. |
+| Czech Republic (CZ) 1 | The same as Germany, with t10 = 30 s |
+| Bulgaria (BG) 1 | 12 attempts at most to one number. 5 s before the second and third attempts, 60 s before each attempt after them. |
+| France (F) 1 | 2 s after an outgoing call, 6 s after an incoming call, 1 min before a new attempt to the same number after an unsuccessful attempt |
+| Norway (N) 1 | The rule applies also when external software controls the repeated calls. The terminal must apply the limits itself. |
+| Switzerland (CH) 1 | Automatic redial only after an unsuccessful attempt (no dial tone, busy, more than 11 ring cycles, or 100 s without a signal). 5 repeated calls at most after a call to an incompatible destination. |
+| United Kingdom (GB) 1 | 5 s at least between attempts. 15 automatic repeat attempts at most to one number. |
+
+## The answering functions (6)
+
+| Clause | Item | Rule |
+|---|---|---|
+| 6.2 | Ring detector | The sensitivity and insensitivity of each country |
+| 6.3.1 | Time to off hook | From the start of the ring signal to off hook: more than t1, less than t2. Examples: Austria 7 s to 25 s, Belgium 4 s to 20 s, France 5 s to 15 s, Italy 6 s to 22 s, Luxembourg 5 s to 15 s. |
+| 6.3.3 | Answering signal | The answer tone after off hook |
+| 6.4.1 | Time limit without control | A terminal that does not monitor the call goes on hook after t6. Examples: Belgium 300 s, Finland 90 s, France 180 s, Netherlands 120 s. |
+| 6.4.2 | Time limit with control | A terminal that monitors the data, the speech or the remote signals goes on hook when the signals stop |
+
+## Special functions (9)
+
+| Clause | Item |
+|---|---|
+| 9.1 | Register recall (hook flash): the break time of each country |
+| 9.2 | Meter pulses (12 kHz or 16 kHz): the terminal must not malfunction |
+| 9.3 | Disabling of echo control devices: the 2100 Hz tone and its phase reversals |
+| 9.5 | Detection of the dial tone, the special dial tone, the busy tone, the congestion tone, the ringing tone and the special information tone |
+| 9.6 | Detection of the answer tone, speech and data from the remote party |
+
+## ETS 300 001 in D-Modem
+
+The status values are the same as on the
+[TBR 21 page](tbr21-details.md#tbr-21-in-d-modem).
+
+| Clause | D-Modem | Status |
+|---|---|---|
+| 4.4.2.2 Transmit level | No command sets the transmit level. `homolog_params` has a `TransmitLevel` member, but no data pump reads it (`core/modem_homolog.h`). | Does not obey (France, Czech Republic, Italy, Spain) |
+| 5.2, 9.5.1 Dial tone | Filters at 350 Hz, 425 Hz and 440 Hz. The values of each country (`DialTone...` in `homolog_data.cpp`) are not read by the open data pumps. | Not measured |
+| 5.3 Loop disconnect dialling | The make and break times of each country (`PulseDial...`) | Obeys (refer to [ES 201 187](es201187-details.md#es-201-187-in-d-modem)) |
+| 5.4 DTMF | Refer to [ES 201 235](es201235-details.md#es-201-235-in-d-modem) | Partly |
+| 5.6.7 Repeated call attempts | No limits. `AT*B` keeps no list of delayed or blocked numbers. The modem does not repeat a call by itself, but the DTE can send `ATD` again at once. | Does not obey (Norway, Germany, Czech Republic and others require limits in the terminal also for DTE calls) |
+| 6.3.1 Time to off hook | `S0` sets the number of rings. With `S0=1`, the modem answers after the first ring, which is less than the minimum time of Austria, Belgium, France, Italy and others. | Does not obey (no minimum for each country) |
+| 6.4 Time limit of a call | The modem goes on hook when the carrier stops (`S10`). | Obeys (data calls) |
+| 9.1 Register recall | `AT!` with `S24`. `homolog_data.cpp` sets `S24` for each country. | Obeys |
+| 9.2 Meter pulses | The DAA and the receive filters | Not measured |
+| 9.3 Echo control devices | 2100 Hz with phase reversals each 450 ms ([V.25](v25-details.md)) | Obeys |
+| 9.5 Network tones | Busy and congestion cadences from the country record, and the tones of E.180 (`dsp/tones.cpp`) | Not measured |
+| 9.6.1 Answer tone | 2100 Hz and 2225 Hz | Obeys |
+
+The values in `core/homolog_data.cpp` came from the Smart Link driver.
+A check of each record against the tables of ETS 300 001 is on the
+plan.
