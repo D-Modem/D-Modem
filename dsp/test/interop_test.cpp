@@ -426,17 +426,23 @@ std::vector<Call> calls()
 	      ".*K56flex connect [0-9]+/54000 \\(analogue modem\\)",
 	      "EXPECT_B=(?s)the caller's J \\(16 point, robbed bits 0x40\\)"
 	      ".*K56flex connect 54000/" });
+	/* (the robbed positions in the client's 6 symbols: those of
+	   NET_RBS at any phase, which the call's timing gives) */
 	add("open", "open_k56flex_rbs", "open", "open8", "ATX3;AT+MS=56",
 	    { "NET=9600:8000:ulaw", "NET_RBS=0x24", "BULK=100000",
-	      "EXPECT_A=(?s)k56rx: TRN1B: pad 0 dB, robbed bits 0x12"
-	      ".*K56flex connect [0-9]+/5[0-9]000 \\(analogue modem\\)",
-	      "EXPECT_B=(?s)robbed bits 0x12\\).*K56flex connect 5[0-9]000/" });
+	      "EXPECT_A=(?s)k56rx: TRN1B: pad 0 dB, robbed bits "
+	      "0x(09|12|24).*K56flex connect [0-9]+/5[0-9]000 "
+	      "\\(analogue modem\\)",
+	      "EXPECT_B=(?s)robbed bits 0x(09|12|24)\\).*"
+	      "K56flex connect 5[0-9]000/" });
 	add("open", "open_k56flex_pad6_rbs", "open", "open8", "ATX3;AT+MS=56",
 	    { "NET=9600:8000:ulaw", "NET_PAD=6", "NET_RBS=0x21",
 	      "BULK=100000",
-	      "EXPECT_A=(?s)k56rx: TRN1B: pad 6 dB, robbed bits 0x18"
-	      ".*K56flex connect [0-9]+/46000 \\(analogue modem\\)",
-	      "EXPECT_B=(?s)robbed bits 0x98\\).*K56flex connect 46000/" });
+	      "EXPECT_A=(?s)k56rx: TRN1B: pad 6 dB, robbed bits "
+	      "0x(03|06|0c|18|30|21).*K56flex connect [0-9]+/46000 "
+	      "\\(analogue modem\\)",
+	      "EXPECT_B=(?s)robbed bits 0x(83|86|8c|98|b0|a1)\\).*"
+	      "K56flex connect 46000/" });
 	/* rate renegotiation in the data mode: ours, the analogue
 	   modem's S, to 50000 bit/s; and the digital modem's R, the
 	   analogue modem asking for what its error allows */
@@ -971,6 +977,26 @@ std::vector<Call> calls()
 	add("open", "open_digital_v91", "open8", "open8", "ATX3;AT+MS=V91",
 	    { "NET=8000:8000:ulaw", "BULK=50000",
 	      "EXPECT_A=V.91 connect", "EXPECT_B=V.91 connect" });
+	/* symmetric x2 (docs/dsp/x2-symmetric-details.md): two digital
+	   modems with +MS=X2, 64000 bit/s both ways on a clean line */
+	add("open", "open_digital_x2s", "open8", "open8", "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "BULK=100000",
+	      "EXPECT_A=symmetric x2 connect 64000/64000",
+	      "EXPECT_B=symmetric x2 connect 64000/64000" });
+	/* robbed bits (one octet in 6) toward the caller only: the merged
+	   map, 56000 bit/s both ways */
+	add("open", "open_digital_x2s_rbs", "open8", "open8",
+	    "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "NET_RBS=0x01", "NET_RBS_TO=a",
+	      "BULK=100000",
+	      "EXPECT_A=symmetric x2 connect 56000/56000",
+	      "EXPECT_B=symmetric x2 connect 56000/56000" });
+	/* and DSP_X2S=0 at the answering end: no symmetric x2 */
+	add("open", "open_digital_x2s_off", "open8", "open8",
+	    "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "BULK=50000", "ENV_B=DSP_X2S=0",
+	      "REJECT_A=symmetric x2 connect",
+	      "REJECT_B=symmetric x2 connect" });
 	/* (#176) an answerer that offers V.91 and the two ends: the
 	   caller's CM has no V.91, so V.92 with the caller the analogue
 	   modem */
@@ -1036,8 +1062,10 @@ std::vector<Call> calls()
 	      "EXPECT_A=(?s)V.8bis ACK\\(1\\): K56flex.*"
 	      "K56flex connect [0-9]+/56000 \\(analogue modem\\)",
 	      "EXPECT_B=K56flex connect 56000/" });
+	/* (DSP_X2S=0 at the answering end: else symmetric x2,
+	   open_digital_x2s) */
 	add("open", "open_digital_x2", "open8", "open8", "ATX3;AT+MS=X2",
-	    { "NET=8000:8000:ulaw", "BULK=100000",
+	    { "NET=8000:8000:ulaw", "BULK=100000", "ENV_B=DSP_X2S=0",
 	      "EXPECT_A=(?s)INFO0a: an x2 server.*"
 	      "x2 connect [0-9]+/32000 \\(client\\)",
 	      "EXPECT_B=x2 connect 32000/" });
@@ -1064,7 +1092,7 @@ std::vector<Call> calls()
 	add("open", "open_digital_x2_gap", "open8", "open8",
 	    "ATX3;AT+MS=X2",
 	    { "NET=8000:8000:ulaw", "NET_DROP=20:20", "NET_SLIP=22:168:a",
-	      "STREAM=12",
+	      "STREAM=12", "ENV_B=DSP_X2S=0",
 	      "EXPECT_A=x2 connect [0-9]+/32000 \\(client\\)",
 	      "REJECT_A=retrain [0-9]|timed out" });
 #ifdef INTEROP_HAVE_AMR

@@ -35,12 +35,15 @@ inline s16 seg_search(s32 v, const s16 *t)
 	return 8;
 }
 
-/* 16 bit linear to mu-law (14 bits, clipped at 8159) */
+/* 16 bit linear to mu-law (14 bits, clipped at 8159); -1 is -0 (7F),
+   so that all 256 octets come back through ulaw2lin() */
 inline unsigned char lin2ulaw(s32 x)
 {
 	static const s16 seg_end[8] = { 0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF,
 					  0x7FF, 0xFFF, 0x1FFF };
 	s16 mask = 0xFF, seg;
+	if (x == -1)
+		return 0x7F;
 	x >>= 2;
 	if (x < 0) {
 		x = -x;
@@ -56,10 +59,13 @@ inline unsigned char lin2ulaw(s32 x)
 		((seg << 4) | ((x >> (seg + 1)) & 15)) ^ mask);
 }
 
-/* mu-law to 16 bit linear */
+/* mu-law to 16 bit linear; -0 (7F) to -1, not to the 0 of +0 (FF), so
+   that the octet survives the linear audio (symmetric x2's data) */
 inline s16 ulaw2lin(unsigned char u)
 {
 	s16 t;
+	if (u == 0x7F)
+		return -1;
 	u = static_cast<unsigned char>(~u);
 	t = ((u & 15) << 3) + 0x84;
 	t <<= (u & 0x70) >> 4;

@@ -155,6 +155,11 @@ dmodem_gtest(x2_test LABELS quick)
 dmodem_test_exe(x2_rx_test x2_rx_test.cpp)
 target_link_libraries(x2_rx_test PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_gtest(x2_rx_test LABELS quick)
+
+dmodem_test_exe(x2s_test x2s_test.cpp)
+target_link_libraries(x2s_test PRIVATE dmodem_loopback dmodem_dsp)
+dmodem_gtest(x2s_test LABELS quick)
+
 dmodem_test_exe(rs_test rs_test.cpp ${S}/rs.cpp)
 dmodem_gtest(rs_test LABELS quick)
 # jbig.h: T.82's coder test and artificial image (sequential and

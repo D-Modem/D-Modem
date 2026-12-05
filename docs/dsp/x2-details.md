@@ -532,6 +532,7 @@ sends B1 as ones before the bits of the link.
 - A-law (we do not know of an x2 client that used A-law; refer to
   [A-law](#a-law)).
 - Robbed bits: we do not know how the Courier measures them.
-- Symmetric x2 (two digital ends).
+- Symmetric x2 (two digital ends) is on its own page:
+  [x2-symmetric-details.md](x2-symmetric-details.md).
 - More than one renegotiation of our own, or a retrain. If the line of
   a call changes, the call stays at the rate that it selected.
