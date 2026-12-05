@@ -27,6 +27,7 @@
 #include "h245.h"
 #include "link.h"
 #include "mnp5.h"
+#include "mnp7.h"
 #include "v44.h"
 #include "v44_preset.h"
 #include "zstd_codec.h"
@@ -3427,6 +3428,166 @@ TEST(Link, MnpMnp5)
 	      "MNP 5 not agreed");
 }
 
+
+/*
+ *    MNP 7
+ *
+ */
+
+/* in through an MNP 7 encoder (a flush every flush_every characters,
+   and at the end) and its output through a decoder: the same
+   characters again; the encoder's octets */
+static std::vector<uint8_t> mnp7_code(const std::vector<uint8_t> &in,
+				      size_t flush_every = 0)
+{
+	static Mnp7 enc, dec;
+	enc.init();
+	dec.init();
+	std::vector<uint8_t> coded, out;
+	uint8_t buf[2100];
+	int n;
+	for (size_t i = 0; i < in.size(); i++) {
+		enc.encode(in[i]);
+		if (flush_every && (i + 1) % flush_every == 0)
+			enc.flush_encoder();
+		while ((n = enc.out(buf, sizeof(buf))) > 0)
+			coded.insert(coded.end(), buf, buf + n);
+	}
+	enc.flush_encoder();
+	/* a second flush with nothing coded since: nothing */
+	enc.flush_encoder();
+	while ((n = enc.out(buf, sizeof(buf))) > 0)
+		coded.insert(coded.end(), buf, buf + n);
+	for (uint8_t c : coded) {
+		CHECK(dec.decode(c) == 0, "decoder error");
+		while ((n = dec.out(buf, sizeof(buf))) > 0)
+			out.insert(out.end(), buf, buf + n);
+	}
+	CHECK(out == in, "MNP 7: %zu characters back of %zu", out.size(),
+	      in.size());
+	return coded;
+}
+
+/* the FNV-1a hash of v */
+static uint32_t fnv1a(const std::vector<uint8_t> &v)
+{
+	uint32_t h = 0x811C9DC5u;
+	for (uint8_t c : v)
+		h = (h ^ c) * 0x01000193u;
+	return h;
+}
+
+/* n octets of alpha (of len) by a 32-bit LCG from seed */
+static std::vector<uint8_t> lcg_octets(size_t n, uint32_t seed,
+				       const uint8_t *alpha, size_t len)
+{
+	std::vector<uint8_t> v;
+	for (size_t i = 0; i < n; i++) {
+		seed = seed * 1103515245u + 12345u;
+		v.push_back(alpha[(seed >> 16) % len]);
+	}
+	return v;
+}
+
+/* MNP 7 against the Microcom QX/12K's ROM (rev 1.3), run in a Z80
+   emulator (project files: firmware/microcom/qx12k-1.3/analysis/
+   vectors.md): short inputs octet for octet, then 70000 random octets
+   (trees removed when the 1000 nodes are used) and 200000 skewed ones
+   (the weights rescaled at 0x2000) by length and hash; round trips of
+   text, noise, runs and flushes */
+TEST(Link, Mnp7)
+{
+	struct Vec {
+		std::vector<std::vector<uint8_t>> in, out;
+	};
+	const Vec vecs[] = {
+		{ { { 0x41 } }, { { 0x41, 0xff, 0xff } } },
+		{ { { 0x41, 0x42 } }, { { 0x41, 0x42, 0xff, 0xff } } },
+		{ { { 0x41, 0x42, 0x41, 0x42, 0x41, 0x42, 0x41, 0x42 } },
+		  { { 0x41, 0x42, 0x41, 0xe0, 0xff } } },
+		{ { { 0x78, 0x78, 0x78, 0x79 } },
+		  { { 0x78, 0x78, 0x60, 0xde, 0xff } } },
+		{ { std::vector<uint8_t>(20, 0x7a) },
+		  { { 0x7a, 0x7a, 0x5e, 0xfe, 0xff } } },
+		{ { { 0xff, 0x00, 0xff, 0xff } },
+		  { { 0xff, 0x00, 0xfc, 0xf7, 0xff } } },
+		{ { { 'h', 'e', 'l', 'l', 'o', ' ' },
+		    { 'h', 'e', 'l', 'l', 'o', ' ', 'w', 'o', 'r', 'l', 'd' } },
+		  { { 0x68, 0x65, 0x6c, 0x6c, 0xdf, 0x40, 0xfe, 0xff },
+		    { 0x68, 0xc8, 0xbb, 0xb7, 0x72, 0x6c, 0x93, 0xfd,
+		      0xff } } },
+	};
+	uint8_t buf[2100];
+	int n;
+	for (const Vec &v : vecs) {
+		Mnp7 enc, dec;
+		enc.init();
+		dec.init();
+		for (size_t k = 0; k < v.in.size(); k++) {
+			std::vector<uint8_t> coded, back;
+			for (uint8_t c : v.in[k])
+				enc.encode(c);
+			enc.flush_encoder();
+			while ((n = enc.out(buf, sizeof(buf))) > 0)
+				coded.insert(coded.end(), buf, buf + n);
+			CHECK(coded == v.out[k], "the QX/12K's octets (%zu)",
+			      coded.size());
+			for (uint8_t c : coded)
+				dec.decode(c);
+			while ((n = dec.out(buf, sizeof(buf))) > 0)
+				back.insert(back.end(), buf, buf + n);
+			CHECK(back == v.in[k], "the QX/12K's octets decoded");
+		}
+	}
+	uint8_t all[256];
+	for (int c = 0; c < 256; c++)
+		all[c] = (uint8_t)c;
+	std::vector<uint8_t> coded = mnp7_code(lcg_octets(70000, 1, all, 256));
+	CHECK(coded.size() == 86938 && fnv1a(coded) == 0xE7C8E1B7u,
+	      "random: the QX/12K's %zu octets", coded.size());
+	static const uint8_t skew[] = "aaaaaaaabbbbccd ";
+	coded = mnp7_code(lcg_octets(200000, 2, skew, 16));
+	CHECK(coded.size() == 54261 && fnv1a(coded) == 0x5B7AE81Cu,
+	      "skewed: the QX/12K's %zu octets", coded.size());
+
+	rnd_state = 12345;
+	CHECK(mnp7_code(text(20000)).size() < 20000 * 3 / 4, "text compresses");
+	mnp7_code(noise(20000));
+	std::vector<uint8_t> runs;
+	for (int len = 1; len <= 600; len++)
+		runs.insert(runs.end(), (size_t)len, (uint8_t)(len * 7));
+	CHECK(mnp7_code(runs).size() < runs.size() / 10, "runs");
+	mnp7_code(runs, 37);
+	mnp7_code(text(5000), 1);
+}
+
+/* MNP with MNP 7 both ways, two Links back to back: text and noise;
+   MNP 5 when one side has only that; MNP 7 in place of MNP 5 */
+TEST(Link, MnpMnp7)
+{
+	rnd_state = 12345;
+	Config c = mnp_config(false, true), a = mnp_config(true, true);
+	c.mnp7 = a.mnp7 = true;
+	Pair p(c, a);
+	p.start(true, true);
+	p.run(9600 * 2);
+	CHECK(p.dc.up && p.da.up, "up");
+	CHECK(p.dc.agreed.mnp7 && p.da.agreed.mnp7 && !p.dc.agreed.mnp5 &&
+	      !p.da.agreed.mnp5, "MNP 7 agreed");
+	transfer("mnp7, text", p, 60000, 40000, 9600 * 120);
+	transfer("mnp7, noise", p, 10000, 10000, 9600 * 60, false);
+	Config a5 = mnp_config(true, true);
+	Pair q(c, a5);
+	q.start(true, true);
+	q.run(9600 * 2);
+	CHECK(q.dc.up && q.da.up && q.dc.agreed.mnp5 && q.da.agreed.mnp5 &&
+	      !q.dc.agreed.mnp7 && !q.da.agreed.mnp7, "MNP 5 agreed");
+	Pair r(mnp_config(false, true), a);
+	r.start(true, true);
+	r.run(9600 * 2);
+	CHECK(r.dc.up && r.da.up && r.dc.agreed.mnp5 && r.da.agreed.mnp5 &&
+	      !r.dc.agreed.mnp7 && !r.da.agreed.mnp7, "MNP 5 agreed (2)");
+}
 
 /* MNP alone (no LAPM) with V.42bis (comp: Config::comp's directions;
    offered as the initiator, S114) and MNP 5 */

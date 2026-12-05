@@ -9,7 +9,7 @@
  *    (ODP/ADP, or the HDLC flags of a modem that skips it), then either
  *    V.42 LAPM error correction over HDLC frames, with V.44 or V.42bis
  *    compression when both modems agree on it, or MNP 2 to 4 (V.42's
- *    alternative procedure, with MNP 5 compression) with a modem that
+ *    alternative procedure, with MNP 5 or 7 compression) with a modem that
  *    has no LAPM, or plain asynchronous characters (start bit, 8 data
  *    bits, stop bit); or, asked for instead of all that, V.80's
  *    Synchronous Access Mode (v80.h).
@@ -46,6 +46,7 @@
 #include "lapm.h"
 #include "mnp.h"
 #include "mnp5.h"
+#include "mnp7.h"
 #include "v42bis.h"
 #include "v44.h"
 #include "zstd_codec.h"
@@ -83,6 +84,9 @@ struct Config {
 	s16 mnp_info = MNP_MAX_INFO;
 	s16 mnp_opt = 3;
 	bool mnp5 = false;
+	/* MNP 7 (parameter 9's 0x02; after the LRs: whether the call has
+	   it, in place of MNP 5) */
+	bool mnp7 = false;
 	/* the initiator's LR offers V.42bis too (S114; the responder takes
 	   it whenever comp has it: docs/proprietary/mnp/mnp5.md) */
 	bool mnp_v42_offer = false;
@@ -578,6 +582,7 @@ private:
 	bool dec_ready() const;
 	bool start_zstd(s16 dir, const Config &remote);
 	Mnp5 enc5_, dec5_;
+	Mnp7 enc7_, dec7_;
 	HayesAdc enc_adc_, dec_adc_;
 	SyncAccess sync_;
 	/* decoded characters the DTE has not taken yet */
