@@ -3350,7 +3350,7 @@ static size_t mnp5_roundtrip(const char *name, const std::vector<uint8_t> &in,
    ranks of 128 and up take 10 bits), runs of every length up to 600
    (counted after three; 250 at most, then a new run), every value, the
    flush within runs; and what the Agere modem sent (MNP 5 as PCTel's
-   code has it) decoded */
+   code has it) and what the QX/12K firmware sends decoded */
 TEST(Link, Mnp5)
 {
 	rnd_state = 12345;
@@ -3407,6 +3407,40 @@ TEST(Link, Mnp5)
 	CHECK(coded.size() >= 60 &&
 	      !memcmp(coded.data(), agere, coded.size()),
 	      "our MNP 5 as the Agere modem's (%zu octets)", coded.size());
+
+	/* what the Microcom QX/12K firmware (rev 1.3) sends, from its code
+	   in a Z80 emulator: a count of 247 at most (250 characters with
+	   the first three), no count at a flush after only three equal
+	   characters, and no flush mark when a count ends on an octet
+	   boundary.  Our encoder sends 250, a count of 0 and the flush
+	   mark there; our decoder takes the two forms. */
+	static const uint8_t qx_run[] = {
+		0xdc, 0x00, 0x7e, 0xe0, 0x00, 0x1b, 0x9f, 0xff,
+	};
+	static const uint8_t qx_flushed[] = {
+		0xd0, 0x80, 0x17, 0xff, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02,
+		0xd1, 0x08, 0x97, 0xff, 0x11, 0xd1, 0x91, 0x7f, 0xff,
+	};
+	struct {
+		const uint8_t *in;
+		size_t n;
+		std::string want;
+	} qx[] = {
+		{qx_run, sizeof(qx_run), std::string(253, 'x') + "y"},
+		{qx_flushed, sizeof(qx_flushed),
+		 std::string(20, 'a') + std::string(7, 'b') + "ccc"},
+	};
+	for (auto &q : qx) {
+		dec.init();
+		got.clear();
+		for (size_t i = 0; i < q.n; i++) {
+			dec.decode(q.in[i]);
+			int n = dec.out(buf, sizeof(buf));
+			got.append((const char *)buf, n);
+		}
+		CHECK(got == q.want, "the QX/12K's MNP 5: %zu characters",
+		      got.size());
+	}
 }
 
 /* MNP with MNP 5 both ways, two Links back to back: text and noise */
