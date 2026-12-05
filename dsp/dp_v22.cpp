@@ -654,8 +654,15 @@ void V22Pump::rx_symbol(cplx y)
 		float norm = 1e-3f, mu;
 		cplx pt = d;
 		/* carrier PLL; while the remote changes from 4 to 16 points
-		   track the phase on the 16 point grid, which holds both */
-		if (remote_bis && rx_rate == 1200)
+		   track the phase on the 16 point grid, which holds both.
+		   Not before that: the 4 points also fit the grid 37
+		   degrees off (3 - j is 1 + 3j of the next quadrant), and
+		   a PLL that locked there worked against the equalizer,
+		   which trains on the 4 points: the 16 points then had too
+		   much error, and the scrambled ones at 2400 bit/s were
+		   not found (no connection with an HSF caller after V.8;
+		   a Courier's ODP got no answer, so no HST) */
+		if (eq_freeze)
 			pt = rot90(v22_points[q34_16], quad);
 		perr = (z.im * pt.re - z.re * pt.im) / cplx_pow(pt);
 		if (perr > 0.5f)
