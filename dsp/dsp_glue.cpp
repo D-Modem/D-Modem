@@ -329,7 +329,7 @@ void dp_runtime_delete(void *runtime)
  *      (0x04) or MDMF (0x80, ETSI's Call Set-up) message, its checksum
  *      checked.  The parameters of both are the same: 0x01 date and
  *      time, 0x02 number, 0x04 its absence, 0x07 name, 0x08 its absence.
- *    - DTMF (ETSI TS 101 109's, Denmark, the Netherlands, Sweden,
+ *    - DTMF (ETSI EN 300 659-1 Annex B, Denmark, the Netherlands, Sweden,
  *      Finland, Brazil, India...): A then the number, or B (some send D)
  *      then a two digit reason the number is absent (00 not available,
  *      10 private), ended with C or # or by a pause; made an MDMF message

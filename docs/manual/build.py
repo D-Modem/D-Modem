@@ -168,6 +168,7 @@ PARTS = [
 ]
 
 REPO = "https://github.com/D-Modem/D-Modem/blob/main/"
+ITU_URL = "https://www.itu.int/rec/"
 
 def slug(path):
     """Return the label prefix of a page, from its path in docs/."""
@@ -313,9 +314,14 @@ def fit_table(m):
 def url_note(m):
     """Return a web link with its full URL in a footnote.
 
-    The URL in the footnote can break after / . - _ and #.
+    A link to an ITU-T Recommendation gets no footnote: appendix A gives
+    the full URL of each Recommendation. The URL in the footnote can
+    break after / . - _ and #.
     """
     url, text = m.group(1), m.group(2)
+    if url.startswith(ITU_URL):
+        # appendix A gives the full URL of each Recommendation
+        return m.group(0)
     shown = url.replace("_", "\\_")
     shown = re.sub(r"(\\#|\\_|/|\.|-)", lambda n: n.group(1) + "\\allowbreak{}", shown)
     return (f"\\href{{{url}}}{{{text}}}"
@@ -380,6 +386,94 @@ EIA_STANDARDS = [
      "A 45.45 and 50 bit/s asynchronous FSK modem for the PSTN (Baudot text telephone)",
      "V.18 (its 5-bit mode)", "standards/v18.md", "The 5-bit text telephone mode (`AT+MS=BAUDOT`)"),
 ]
+
+
+# The ETSI standards of appendix A: the number, the edition, the title,
+# the URL of the document on etsi.org, and what D-Modem does with it.
+ETSI = "https://www.etsi.org/deliver/"
+ETSI_STANDARDS = [
+    ("ETS 300 001", "4th edition, 1997",
+     "General technical requirements for equipment connected to an analogue "
+     "subscriber interface in the PSTN",
+     ETSI + "etsi_i_ets/300001_300099/300001/04_60/ets_300001e04p.pdf",
+     "The limit of repeated call attempts (UMUD's CallAttemptsLimitExceeded)"),
+    ("TBR 21", "1998",
+     "Attachment requirements for pan-European approval for connection to "
+     "the analogue PSTNs of terminal equipment (not voice telephony)",
+     ETSI + "etsi_tbr/001_099/021/01_60/tbr_021e01p.pdf",
+     "The TBR21 setting of the line interface (DAA) of the Si3054 and "
+     "Si3056 modems"),
+    ("ETS 300 114", "2nd edition, 1996",
+     "Basic Category I and Category II specifications for modems "
+     "standardized for use on the PSTN",
+     ETSI + "etsi_i_ets/300100_300199/300114/02_60/ets_300114e02p.pdf",
+     "The test lines of Annex C in the tests (work in progress)"),
+    ("EN 300 659-1", "V1.3.1, 2001",
+     "Subscriber line protocol over the local loop for display (and related) "
+     "services; Part 1: On-hook data transmission",
+     ETSI + "etsi_en/300600_300699/30065901/01.03.01_60/en_30065901v010301p.pdf",
+     "Caller ID before the first ring, and DTMF caller ID (Annex B)"),
+    ("EN 300 403-1", "V1.3.2, 1999",
+     "ISDN; DSS1 protocol; signalling network layer for circuit-mode basic "
+     "call control (Q.931, modified)",
+     ETSI + "etsi_en/300400_300499/30040301/01.03.02_60/en_30040301v010302p.pdf",
+     "The user side of Euro-ISDN call control on a basic rate interface"),
+    ("ETS 300 838", "1998",
+     "ISDN; Harmonized Programmable Communication Interface (HPCI) for ISDN "
+     "(COMMON-ISDN-API 2.0)",
+     ETSI + "etsi_i_ets/300800_300899/300838/01_60/ets_300838e01p.pdf",
+     "The CAPI 2.0 messages of the CAPI interface"),
+    ("ES 201 912", "V1.2.1, 2004",
+     "Short Message Service (SMS) for PSTN/ISDN; short message communication "
+     "between a fixed network terminal and a service centre",
+     ETSI + "etsi_es/201900_201999/201912/01.02.01_60/es_201912v010201p.pdf",
+     "Fixed-line SMS, protocol 1 (`AT+MS=SMS`)"),
+    ("TS 123 040 (3GPP TS 23.040)", "V19.0.0, 2025",
+     "Technical realization of the Short Message Service (SMS)",
+     ETSI + "etsi_ts/123000_123099/123040/19.00.00_60/ts_123040v190000p.pdf",
+     "The SMS-SUBMIT and SMS-DELIVER messages of fixed-line SMS"),
+    ("TS 123 038 (3GPP TS 23.038)", "V19.0.0, 2025",
+     "Alphabets and language-specific information",
+     ETSI + "etsi_ts/123000_123099/123038/19.00.00_60/ts_123038v190000p.pdf",
+     "The alphabets of fixed-line SMS"),
+    ("TS 126 090 (3GPP TS 26.090)", "V19.0.0, 2025",
+     "Adaptive Multi-Rate (AMR) speech codec; transcoding functions",
+     ETSI + "etsi_ts/126000_126099/126090/19.00.00_60/ts_126090v190000p.pdf",
+     "The simulated AMR codec of the V.cvm tests"),
+    ("TS 126 190 (3GPP TS 26.190)", "V19.0.0, 2025",
+     "Adaptive Multi-Rate - Wideband (AMR-WB) speech codec; transcoding "
+     "functions",
+     ETSI + "etsi_ts/126100_126199/126190/19.00.00_60/ts_126190v190000p.pdf",
+     "The simulated AMR-WB codec of the V.cvm tests"),
+    ("TS 126 445 (3GPP TS 26.445)", "V19.1.0, 2026",
+     "Codec for Enhanced Voice Services (EVS); detailed algorithmic "
+     "description",
+     ETSI + "etsi_ts/126400_126499/126445/19.01.00_60/ts_126445v190100p.pdf",
+     "The EVS codec of the V.cvm proposal (not in the tests yet)"),
+]
+
+
+def etsi_table():
+    """Return the LaTeX table of the ETSI standards.
+
+    Each row has the number, the title with the full URL of the document
+    under it, the edition and what D-Modem does with the standard.
+    """
+    out = ["\\begin{longtable}[]{@{}"
+           ">{\\raggedright\\arraybackslash}p{2.3cm}"
+           ">{\\raggedright\\arraybackslash}p{\\dimexpr\\linewidth-9.2cm-6\\tabcolsep\\relax}"
+           ">{\\raggedright\\arraybackslash}p{2.4cm}"
+           ">{\\raggedright\\arraybackslash}p{4.5cm}@{}}",
+           "\\toprule\\noalign{}",
+           "Standard & Title and document & Edition & In D-Modem \\\\",
+           "\\midrule\\noalign{}", "\\endhead",
+           "\\bottomrule\\noalign{}", "\\endlastfoot"]
+    for number, edition, title, url, use in ETSI_STANDARDS:
+        out.append(f"{cell_tex(number)} & {cell_tex(title)}\\newline"
+                   f"{{\\footnotesize\\url{{{url}}}}} & {cell_tex(edition)} "
+                   f"& {cell_tex(use)} \\\\")
+    out.append("\\end{longtable}")
+    return "\n".join(out)
 
 
 def rec_rows(text, columns):
@@ -462,11 +556,46 @@ def rec_table(specs, docs):
     return "\n".join(out)
 
 
+# Recommendations that the chapters link to, but that the "Related
+# standards" table of docs/standards/README.md does not list
+RELATED_EXTRA = [
+    ["[V.25 ter](https://www.itu.int/rec/T-REC-V.25ter)",
+     "AT commands (now V.250)", "V.25"],
+    ["[T.140](https://www.itu.int/rec/T-REC-T.140)",
+     "The text protocol of text conversation", "V.18"],
+]
+
+
+def related_table(std):
+    """Return the LaTeX table of the related Recommendations.
+
+    Each row has the numbers, the subject with the full URL of each
+    original document under it, and the chapters that refer to them.
+    """
+    rows = rec_rows(std, "Recommendation | Subject | Referred to by") + RELATED_EXTRA
+    rows.sort(key=lambda r: rec_key(re.sub(r"\[([^\]]*)\].*", r"\1", r[0])))
+    out = ["\\begin{longtable}[]{@{}"
+           ">{\\raggedright\\arraybackslash}p{2.4cm}"
+           ">{\\raggedright\\arraybackslash}p{\\dimexpr\\linewidth-6.4cm-4\\tabcolsep\\relax}"
+           ">{\\raggedright\\arraybackslash}p{4cm}@{}}",
+           "\\toprule\\noalign{}",
+           "Number & Subject and original documents & Referred to by \\\\",
+           "\\midrule\\noalign{}", "\\endhead",
+           "\\bottomrule\\noalign{}", "\\endlastfoot"]
+    for cells in rows:
+        links = re.findall(r"\[([^\]]*)\]\(([^)]*)\)", cells[0])
+        names = ", ".join(n for n, _ in links)
+        urls = "".join(f"\\newline{{\\footnotesize\\url{{{u}}}}}" for _, u in links)
+        out.append(f"{names} & {cell_tex(cells[1])}{urls} & {cell_tex(cells[2])} \\\\")
+    out.append("\\end{longtable}")
+    return "\n".join(out)
+
+
 def appendix_md(docs):
     """Return the Markdown of the appendix: the Recommendations and links."""
     specs = open(os.path.join(docs, "specs/README.md"), encoding="utf-8").read()
     std = open(os.path.join(docs, "standards/README.md"), encoding="utf-8").read()
-    out = ["# ITU-T, CCITT, EIA and TIA standards", "",
+    out = ["# ITU-T, CCITT, EIA, TIA and ETSI standards", "",
            "This appendix lists the standards that this manual refers to. "
            "The URL under the subject of each Recommendation goes to its page "
            "on the ITU-T website. On that page, you can download each edition "
@@ -480,9 +609,7 @@ def appendix_md(docs):
             "The chapters refer to these Recommendations. D-Modem does not "
             "implement them as a whole, or they are only a part of a different "
             "standard.", "",
-            "| Recommendation | Subject | Referred to by |", "|---|---|---|"]
-    for cells in rec_rows(std, "Recommendation | Subject | Referred to by"):
-        out.append("| " + " | ".join(cells) + " |")
+            "```{=latex}", related_table(std), "```"]
     out += ["", "## EIA and TIA standards", "",
             "The Electronic Industries Association (EIA) and the "
             "Telecommunications Industry Association (TIA) made these "
@@ -495,6 +622,13 @@ def appendix_md(docs):
     for number, title, itu, page, use in EIA_STANDARDS:
         rec = f"[{itu}]({page})" if page else itu
         out.append(f"| {number} | {title} | {rec} | {use} |")
+    out += ["", "## ETSI standards", "",
+            "The European Telecommunications Standards Institute (ETSI) makes "
+            "the standards for the telephone networks of Europe. It also "
+            "publishes the 3GPP specifications for mobile networks as ETSI "
+            "TS 1xx xxx. ETSI publishes its standards free of charge. The URL "
+            "under each title goes to the PDF of the edition in the table.", "",
+            "```{=latex}", etsi_table(), "```"]
     return "\n".join(out) + "\n"
 
 
