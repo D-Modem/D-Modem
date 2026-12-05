@@ -291,20 +291,25 @@ def fit_table(m):
     """Give a table of l columns paragraph columns if it is too wide.
 
     Each column gets a width from the longest text in it, with a limit,
-    so that the table fills the line and the text wraps.
+    so that the table fills the line and the text wraps. A column with
+    a long mean text gets a width from that mean, with a higher limit.
     """
     spec, body = m.group(1), m.group(2)
     n = len(spec)
     rows = [r for r in re.split(r"\\\\\s*\n", body) if "&" in r or n == 1]
     lens = [0] * n
+    sums = [0] * n
     for r in rows:
         r = re.sub(r".*\\endlastfoot\n", "", r, flags=re.S)
         r = r.replace("\\rowcolor{dmhead}", "")
         for i, cell in enumerate(re.split(r"(?<!\\)&", r)[:n]):
             lens[i] = max(lens[i], visible(cell))
+            sums[i] += visible(cell)
     if sum(lens) + 2 * n <= 88:
         return m.group(0)
-    w = [max(min(x, 48), 6) for x in lens]
+    # a column with much text in each row gets more width
+    w = [max(min(x, 48), 6, min(t / max(len(rows), 1), 150))
+         for x, t in zip(lens, sums)]
     cols = "".join(
         ">{\\raggedright\\arraybackslash}p{(\\linewidth - %d\\tabcolsep) * \\real{%.4f}}"
         % (2 * n, x / sum(w)) for x in w)
@@ -328,21 +333,61 @@ def url_note(m):
             f"\\footnote{{\\href{{{url}}}{{\\texttt{{{shown}}}}}}}")
 
 
+def table_lines(table):
+    """Return the approximate height of each row of a table, in lines.
+
+    The first value is for the header row. A paragraph column wraps its
+    text: its number of lines is the length of the text divided by the
+    characters on a line of that width. A row has the height of its
+    highest cell, plus the space between the rows.
+    """
+    widths = [float(x) for x in re.findall(r"\\real\{([0-9.]+)\}", table)]
+    body = table.split("\\endlastfoot", 1)[-1]
+    head = re.search(r"\\rowcolor\{dmhead\}(.*?)\\\\\n", table, flags=re.S)
+    rows = ([head.group(1)] if head else []) + [
+        r for r in re.split(r"\\\\\s*\n", body) if "&" in r]
+    heights = []
+    for r in rows:
+        cells = re.split(r"(?<!\\)&", r)
+        h = 1
+        for i, cell in enumerate(cells):
+            if i < len(widths):
+                h = max(h, -(-visible(cell) // max(int(95 * widths[i]), 1)))
+        heights.append(h + 0.4)
+    return heights
+
+
 def keep_table(m):
     """Return a heading and its table, with a need for space before them.
 
-    A short table (12 rows or fewer) starts on the same page as its
+    A short table (30 lines or fewer) starts on the same page as its
     heading: the table goes to the next page with the heading, not
     across the page break. A long table can break across pages, so it
-    needs only the space for its heading and its first rows.
+    needs only the space for its heading, its header and its first row.
     """
-    rows = m.group(0).split("\\end{longtable}")[0].count("\\\\\n")
-    if rows <= 12:
-        lines = int(rows * 1.6) + 6
+    heights = table_lines(m.group(0).split("\\end{longtable}")[0])
+    if sum(heights) <= 30:
+        lines = int(sum(heights)) + 6
     else:
-        lines = 14
+        lines = int(sum(heights[:2])) + 7
     lines += 3 if m.group(1) else 0
-    return f"\\needspace{{{lines}\\baselineskip}}\n" + m.group(0)
+    return f"\\Needspace{{{lines}\\baselineskip}}\n" + m.group(0)
+
+
+def keep_short_table(m):
+    """Return a table, with a need for space before it.
+
+    A short table (30 lines or fewer) does not break across pages. If
+    there is not sufficient space for all of the table, the table
+    starts on the next page. A long table can break across pages, but
+    its header and its first row stay together.
+    """
+    heights = table_lines(m.group(0))
+    if sum(heights) <= 30:
+        lines = int(sum(heights)) + 3
+    else:
+        lines = int(sum(heights[:2])) + 3
+    return f"\\Needspace{{{lines}\\baselineskip}}\n" + m.group(0)
 
 
 def style(tex):
@@ -364,7 +409,10 @@ def style(tex):
                  keep_table, tex, flags=re.S)
     # any other heading: on the same page as its first lines of text
     tex = re.sub(r"(?<!baselineskip\}\n)(\\hypertarget\{[^}\n]*\}\{%\n\\(?:sub)*section\{)",
-                 lambda m: "\\needspace{8\\baselineskip}\n" + m.group(1), tex)
+                 lambda m: "\\Needspace{8\\baselineskip}\n" + m.group(1), tex)
+    # a short table after text: not across a page break
+    tex = re.sub(r"\\begin\{longtable\}.*?\\end\{longtable\}",
+                 keep_short_table, tex, flags=re.S)
     # code blocks: listings, which break the long lines
     tex = tex.replace("\\begin{verbatim}", "\\begin{lstlisting}")
     tex = tex.replace("\\end{verbatim}", "\\end{lstlisting}")
