@@ -1160,6 +1160,20 @@ std::vector<Call> calls()
 	    { "NET=8000:8000:alaw", "DSP_G711=alaw", "STREAM=10",
 	      "EXPECT_A=varc: V.ARC/G.711 loaded",
 	      "EXPECT_B=varc: V.ARC/G.711 loaded" });
+	/* a line of 16-bit linear samples (an L16 call): both ends say so
+	   in the handshake, and the samples are the data (7.6); a lost
+	   packet of 20 ms: the full code again */
+	add("open", "open_varc_l16", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:l16", "DSP_G711=l16", "STREAM=10",
+	      "NET_DROP=14:20",
+	      "EXPECT_A=(?s)varc: V.ARC/L16.*varc: V.ARC/L16 loaded",
+	      "EXPECT_B=varc: V.ARC/L16 loaded" });
+	/* L16 at one end only: the lines differ, so the handshake selects
+	   V.ARC/DMT */
+	add("open", "open_varc_l16_one", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "ENV_A=DSP_G711=l16", "STREAM=10",
+	      "EXPECT_A=varc: V.ARC/DMT loaded",
+	      "EXPECT_B=varc: V.ARC/DMT loaded" });
 	/* a digital pad changes the codewords to A: A finds no sync word,
 	   B's channel is not loaded, and the call goes on as V.ARC/DMT
 	   (7.5) */

@@ -21,11 +21,15 @@
  *    codewords, the call goes on as V.ARC/PCM, the waveform.  When it
  *    selects QAM, or PCM not locked, the call is V.ARC/QAM or V.ARC/PCM
  *    as a waveform (11), QAM with the fit that the far end measured.
+ *    On a line of 16-bit linear samples (rt->law 4, an L16 call) the
+ *    two ends say so, and the call is V.ARC/L16 (7.6): the samples are
+ *    the data.
  *
  */
 
 #include <algorithm>
 #include <cinttypes>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -67,6 +71,7 @@ private:
 	s16 run_block(const s16 *in, s16 *out, s32 cnt);
 	void to_dmt();
 	void to_locked();
+	void to_l16();
 	void to_wave(bool pcm);
 	std::unique_ptr<varc::Sender> make_tx(u8 speed) const;
 	std::unique_ptr<varc::Receiver> make_rx(u8 speed) const;
@@ -78,6 +83,8 @@ private:
 	void to_link(const std::vector<u8> &b);
 
 	bool alaw_ = false;
+	bool l16_ = false;              /* the line carries 16-bit linear
+					   samples exactly (rt->law 4) */
 	varc::Caps own_;
 	varc::Hello hello_;
 	varc::G711Station st_;
@@ -146,7 +153,9 @@ s16 VarcPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	}
 	pump_setup(m, srate_, caller_);
 	alaw_ = rt && rt->law ? rt->law == 2 : env_is("DSP_G711", "alaw");
-	own_.line = alaw_ ? varc::L_ALAW : varc::L_ULAW;
+	l16_ = rt && rt->law ? rt->law == 4 : env_is("DSP_G711", "l16");
+	own_.line = l16_ ? varc::L_L16 : alaw_ ? varc::L_ALAW :
+		varc::L_ULAW;
 	/* DSP_VARC_LINE=wave: tell the far end that the line carries a
 	   waveform (a test of the waveform modes on a G.711 call) */
 	if (env_is("DSP_VARC_LINE", "wave"))
@@ -158,7 +167,8 @@ s16 VarcPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	set_state(VarcSt::QUIET);
 	stat_dp(id);
 	DSP_DBG("varc: start, %s, %s, set to %s\n",
-		caller_ ? "caller" : "answerer", alaw_ ? "A-law" : "mu-law",
+		caller_ ? "caller" : "answerer",
+		l16_ ? "L16" : alaw_ ? "A-law" : "mu-law",
 		own_.mod == varc::MOD_QAM ? "QAM" :
 		own_.mod == varc::MOD_PCM ? "PCM" : "multicarrier");
 	return 0;
@@ -229,7 +239,12 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 			st_.arq.write(w.data(), w.size());
 	}
 	for (s32 i = 0; i < cnt; i++) {
-		if (direct_) {
+		if (direct_ && l16_) {
+			/* V.ARC/L16: the samples are the data (7.6) */
+			double y = st_.Station::step(in[i] / 32768.0);
+			out[i] = dsp_clip16(static_cast<float>(
+				std::round(y * 32768)));
+		} else if (direct_) {
 			u8 cw = g711::encode(alaw_, in[i]);
 			out[i] = g711::decode(alaw_, st_.step(cw));
 		} else {
@@ -601,6 +616,16 @@ void VarcPump::to_locked()
 	DSP_DBG("varc: V.ARC/PCM locked to G.711\n");
 }
 
+/* V.ARC/L16: the line's 16-bit samples are the data (7.6) */
+void VarcPump::to_l16()
+{
+	st_.change(std::make_unique<varc::L16Tx>(),
+		   std::make_unique<varc::L16Rx>(), varc::LineKind::WAVE);
+	direct_ = true;
+	mode_ = "V.ARC/L16";
+	DSP_DBG("varc: V.ARC/L16\n");
+}
+
 /* cnt of the line's samples in, cnt out: the quiet time, the handshake,
    then V.ARC/G.711 */
 s16 VarcPump::process(void *in, void *out, s32 cnt)
@@ -652,6 +677,8 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 				to_wave(false);
 			else if ((sel & 3) == varc::MOD_PCM)
 				to_wave(true);
+			else if ((sel & varc::SEL_DIRECT) && l16_)
+				to_l16();
 			else if (sel & varc::SEL_DIRECT)
 				DSP_DBG("varc: V.ARC/G.711\n");
 			else

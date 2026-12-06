@@ -606,6 +606,23 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 	set_tests_properties(varc_binmodem_v8bis_mulaw_call
 		varc_binmodem_varcbis_alaw_answer
 		PROPERTIES LABELS binmodem SKIP_RETURN_CODE 77 TIMEOUT 120)
+	# V.ARC/L16 (7.6): a line of 16-bit linear samples, each direction
+	foreach(_dir answer call)
+		set(_t varc_binmodem_l16_${_dir})
+		set(_x "")
+		if(_dir STREQUAL "call")
+			set(_x --dmodem-calls)
+		endif()
+		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+			--half $<TARGET_FILE:half_open8>
+			--binmodem "${DMODEM_BINMODEM_PIPE}"
+			--law l16 ${_x}
+			--expect-mode "V.ARC/L16 loaded"
+			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+		set_tests_properties(${_t} PROPERTIES LABELS binmodem
+			SKIP_RETURN_CODE 77 TIMEOUT 120)
+	endforeach()
 	# V.ARC/PCM locked to G.711 (+MS=VARCP at both ends)
 	foreach(_law mu a)
 		foreach(_dir answer call)

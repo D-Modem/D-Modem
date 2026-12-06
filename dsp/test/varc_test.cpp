@@ -281,6 +281,70 @@ TEST(Varc, G711Stations)
 	}
 }
 
+/* 7.6: the first 8 samples of the sync word of mark 0 */
+TEST(Varc, L16Sync)
+{
+	s16 s[L16_SYNC];
+	l16_sync(0, s);
+	const u16 first[8] = { 0x4BB2, 0x9D8A, 0xA446, 0x1EA1,
+			       0xCFB9, 0xCBEA, 0x481C, 0x6C8F };
+	for (int i = 0; i < 8; i++)
+		EXPECT_EQ(static_cast<u16>(s[i]), first[i]) << i;
+	for (u8 m = 0; m < 4; m++) {
+		l16_sync(m, s);
+		for (int i = 0; i < L16_SYNC; i++)
+			EXPECT_NE(s[i], 0);
+	}
+}
+
+/* two V.ARC/L16 ends back to back: the light code on a clean line, then
+   lost packets of 160 samples (silence): the full code again, and the
+   two streams whole */
+TEST(Varc, L16Stations)
+{
+	Station s[2];
+	for (Station &t : s)
+		t.init(std::make_unique<L16Tx>(), std::make_unique<L16Rx>(),
+		       8000, LineKind::WAVE);
+	std::vector<u8> d0 = stream(3, 120000), d1 = stream(4, 90000);
+	std::vector<u8> r0, r1;
+	double x[2] = { 0, 0 };
+	std::mt19937 g(7);
+	s32 drop[2] = { 0, 0 };
+	bool loaded = false;
+	s32 light_tx = 0, light_rx = 0, least = 1 << 30;
+	for (u64 n = 0; n < 8000 * 30; n++) {
+		if (n == 8000 * 2) {
+			s[0].arq.write(d0.data(), d0.size());
+			s[1].arq.write(d1.data(), d1.size());
+		}
+		if (n > 8000 * 12)
+			least = std::min(least, s[0].tx_bps());
+		double y0 = s[0].step(x[1]), y1 = s[1].step(x[0]);
+		for (int k = 0; k < 2; k++)
+			if (n > 8000 * 12 && n % 160 == 0 && g() % 200 == 0)
+				drop[k] = 160;
+		x[0] = drop[0] > 0 ? (drop[0]--, 0.0) : y0;
+		x[1] = drop[1] > 0 ? (drop[1]--, 0.0) : y1;
+		loaded = loaded || (s[0].loaded() && s[1].loaded());
+		s[0].arq.read(&r1);
+		s[1].arq.read(&r0);
+		if (n == 8000 * 11) {
+			light_tx = s[0].tx_bps();
+			light_rx = s[1].rx_bps();
+		}
+	}
+	EXPECT_TRUE(loaded);
+	/* 4000 octets a block, 3.876 blocks a second */
+	EXPECT_GT(light_tx, 120000);
+	EXPECT_EQ(light_tx, light_rx);
+	/* the lost packets: the full code for a while */
+	EXPECT_LT(least, light_tx);
+	EXPECT_EQ(r0, d0);
+	EXPECT_EQ(r1, d1);
+	printf("L16: light %d, full %d bit/s\n", light_tx, least);
+}
+
 /* V.ARC/PCM locked: the sync words, the sizes of the starting table,
    the rates and the tables (10.1 to 10.3) */
 TEST(Varc, LockedPlan)

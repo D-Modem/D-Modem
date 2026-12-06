@@ -17,6 +17,8 @@
 #                    [--expect-mode TEXT]... [--dm-at CMDS]
 #                    [--bm-at CMD]... [--ms NAME] [--dm-ms NAME]
 #
+# --law l16 makes the line 16-bit linear samples, as on an L16 call: the
+# two modems see the samples as they are sent (V.ARC/L16).
 # --line wave tells BinModem that its line is not a G.711 call, so the
 # handshake selects V.ARC/DMT. --pad DB puts a digital pad of DB dB on
 # the path in each direction: it changes the codewords, so V.ARC/G.711
@@ -153,10 +155,15 @@ def main():
             print(f"varc_binmodem: {p} is missing: skipped")
             return 77
     alaw = o.law == "a"
+    l16 = o.law == "l16"
+    # the octets of 160 samples on the line: one codeword each, or two
+    # octets of a linear sample (L16)
+    frame = 320 if l16 else 160
     dec = alaw2lin if alaw else ulaw2lin
     enc = nearest_table(dec)
     dec_t = [dec(c) for c in range(256)]
     quiet = 0xD5 if alaw else 0xFF
+    silence = b"\0" * 320 if l16 else bytes([quiet]) * 160
     # the pad: each codeword decoded, made lower and encoded again
     gain = 10 ** (-o.pad / 20)
     pad_t = bytes(enc(int(round(dec(c) * gain))) for c in range(256))
@@ -179,6 +186,8 @@ def main():
     env = dict(os.environ, MODEM_NAME="dmodem")
     if alaw:
         env["DSP_G711"] = "alaw"
+    if l16:
+        env["DSP_G711"] = "l16"
     if o.log:
         os.makedirs(os.path.dirname(os.path.abspath(o.log)), exist_ok=True)
     log = open(o.log, "wb") if o.log else None
@@ -214,9 +223,9 @@ def main():
     b_text = "BinModem to D-Modem over V.ARC/G.711\r\n" * 20
     d_text = "D-Modem to BinModem over V.ARC/G.711\r\n" * 20
     bm = subprocess.Popen(
-        [o.binmodem, "--law", o.law,
+        [o.binmodem, "--law", "mu" if l16 else o.law,
          "--answer" if o.dmodem_calls else "--call", "--ms", o.ms,
-         "--line", o.line, "--linger", "5",
+         "--line", "l16" if l16 else o.line, "--linger", "5",
          "--send", b_text, "--send-after", str(o.after),
          "--expect", d_text, "--seconds", str(o.seconds)] +
         [a for at in o.bm_at for a in ("--at", at)] +
@@ -245,16 +254,16 @@ def main():
              b"\r")
     time.sleep(0.3)
     os.write(pty, b"ATD1\r" if o.dmodem_calls else b"ATA\r")
-    to_bm = bytes([quiet]) * 160
-    to_dm = bytes([quiet]) * 160
+    to_bm = silence
+    to_dm = silence
     n = 0
     connected_at = None
     sent = False
     ok = False
     while n < o.seconds * 8000:
         # D-Modem: samples in, samples out
-        samples = b"".join(dec_t[c].to_bytes(2, "little", signed=True)
-                           for c in to_dm)
+        samples = to_dm if l16 else b"".join(
+            dec_t[c].to_bytes(2, "little", signed=True) for c in to_dm)
         os.write(to_d[1], samples)
         got = b""
         while len(got) < 320:
@@ -266,24 +275,24 @@ def main():
                 break
             got += part
         got += b"\0" * (320 - len(got))
-        d_out = bytes(enc(int.from_bytes(got[i:i + 2], "little",
-                                         signed=True))
-                      for i in range(0, 320, 2))
+        d_out = got if l16 else bytes(
+            enc(int.from_bytes(got[i:i + 2], "little", signed=True))
+            for i in range(0, 320, 2))
         # BinModem: codewords in, codewords out
-        b_out = bytes([quiet]) * 160
+        b_out = silence
         if bm.poll() is None:
             try:
                 bm.stdin.write(to_bm)
                 bm.stdin.flush()
                 b_out = b""
-                while len(b_out) < 160:
-                    part = os.read(bm.stdout.fileno(), 160 - len(b_out))
+                while len(b_out) < frame:
+                    part = os.read(bm.stdout.fileno(), frame - len(b_out))
                     if not part:
                         break
                     b_out += part
-                b_out += bytes([quiet]) * (160 - len(b_out))
+                b_out += silence[len(b_out):]
             except (BrokenPipeError, OSError):
-                b_out = bytes([quiet]) * 160
+                b_out = silence
         if o.pad:
             d_out, b_out = d_out.translate(pad_t), b_out.translate(pad_t)
         if lp_bm:

@@ -1348,5 +1348,290 @@ void G711Station::init(bool alaw)
 		      alaw ? LineKind::ALAW : LineKind::MU);
 }
 
+/*
+ *    V.ARC/L16
+ */
+
+/* See varc.h. */
+void l16_sync(u8 mark, s16 *out)
+{
+	u32 x = 0xA5C33C5Au ^ (mark * 0x9E3779B9u);
+	for (s32 n = 0; n < L16_SYNC; n++) {
+		x ^= x << 13;
+		x ^= x >> 17;
+		x ^= x << 5;
+		s16 v = static_cast<s16>(static_cast<u16>(x >> 8));
+		out[n] = v ? v : static_cast<s16>(0x5A5A);
+	}
+}
+
+/* the layout of V.ARC/L16 with p check octets (the full code if p does
+   not give one) */
+static Layout l16_layout(u8 p)
+{
+	Layout l;
+	if (!l.init(L16_OCTETS, p))
+		l.init(L16_OCTETS, L16_FULL);
+	return l;
+}
+
+/* the table of V.ARC/L16 with p check octets: 16 bits a sample */
+static Table l16_table(u8 p)
+{
+	return Table{ p, { 16 } };
+}
+
+/* See varc.h. */
+bool L16Tx::wants(Layout *l) const
+{
+	if (!wanting_)
+		return false;
+	*l = l16_layout(check_[id_ & 3]);
+	return true;
+}
+
+/* See varc.h. */
+void L16Tx::give(const u8 *line)
+{
+	std::memcpy(block_, line, L16_OCTETS);
+	wanting_ = false;
+}
+
+/* See varc.h. */
+s16 L16Tx::next_sample()
+{
+	static s16 sync[4][L16_SYNC];
+	static bool made = false;
+	if (!made) {
+		for (u8 m = 0; m < 4; m++)
+			l16_sync(m, sync[m]);
+		made = true;
+	}
+	s16 v;
+	if (at_ < L16_SYNC) {
+		v = sync[id_ & 3][at_];
+	} else if (wanting_) {
+		v = L16_FILL;
+	} else {
+		s32 i = 2 * (at_ - L16_SYNC);
+		v = static_cast<s16>(static_cast<u16>(block_[i] << 8 |
+						      block_[i + 1]));
+	}
+	if (++at_ == L16_SYNC + L16_BLOCK) {
+		at_ = 0;
+		if (next_ >= 0) {
+			id_ = static_cast<u8>(next_);
+			next_ = -1;
+		}
+		wanting_ = true;
+	}
+	return v;
+}
+
+/* See varc.h. */
+void L16Tx::adopt(u8 mark, const Table &t)
+{
+	mark &= 3;
+	if (mark)
+		check_[mark] = t.check;
+	next_ = mark;
+}
+
+/* the payload bit/s of V.ARC/L16 with p check octets: 4 superframes a
+   second at 8000 Hz */
+static s32 l16_bps(u8 p)
+{
+	return l16_layout(p).payload * 8 * 8000 / (L16_SYNC + L16_BLOCK);
+}
+
+/* See varc.h. */
+s32 L16Tx::bps() const
+{
+	return l16_bps(check_[id_ & 3]);
+}
+
+/* See varc.h. */
+L16Rx::L16Rx()
+{
+	for (u8 m = 0; m < 4; m++)
+		l16_sync(m, sync_[m]);
+}
+
+/* See varc.h: the mark of the sync word that the last samples are, -1
+   for none */
+s16 L16Rx::word() const
+{
+	s16 newest = recent_[(recent_at_ + L16_SYNC - 1) % L16_SYNC];
+	for (u8 m = 0; m < 4; m++) {
+		if (sync_[m][L16_SYNC - 1] != newest)
+			continue;
+		s32 i = 0;
+		while (i < L16_SYNC &&
+		       recent_[(recent_at_ + i) % L16_SYNC] == sync_[m][i])
+			i++;
+		if (i == L16_SYNC)
+			return m;
+	}
+	return -1;
+}
+
+/* ask for the full code, if that is not what was asked for last */
+void L16Rx::strong()
+{
+	clean_ = 0;
+	if (asked_ != L16_FULL) {
+		asked_ = L16_FULL;
+		proposal_ = l16_table(L16_FULL);
+		have_proposal_ = true;
+	}
+}
+
+/* a sync word of mark: a block follows */
+void L16Rx::found(u8 mark)
+{
+	id_ = mark;
+	missed_ = 0;
+	in_block_ = true;
+	block_.clear();
+	between_ = 0;
+	syncs++;
+	if (!proposed_) {
+		proposed_ = true;
+		proposal_ = l16_table(L16_FULL);
+		have_proposal_ = true;
+	}
+}
+
+/* a whole block: its octets, its holes as erasures, the table it asks
+   for, the block to take() */
+void L16Rx::finish()
+{
+	Arrived a;
+	a.erased.assign(L16_OCTETS, 0);
+	a.line.resize(L16_OCTETS);
+	s32 run = 0;
+	bool hole = false;
+	for (s32 i = 0; i < L16_BLOCK; i++) {
+		s16 v = block_[static_cast<size_t>(i)];
+		a.line[static_cast<size_t>(2 * i)] =
+			static_cast<u8>(static_cast<u16>(v) >> 8);
+		a.line[static_cast<size_t>(2 * i + 1)] = static_cast<u8>(v);
+		run = v == 0 ? run + 1 : 0;
+		s32 from = run == G711_HOLE ? i + 1 - G711_HOLE :
+			run > G711_HOLE ? i : L16_BLOCK;
+		for (s32 k = from; k <= i; k++) {
+			a.erased[static_cast<size_t>(2 * k)] = 1;
+			a.erased[static_cast<size_t>(2 * k + 1)] = 1;
+		}
+		hole = hole || run >= G711_HOLE;
+	}
+	blocks++;
+	for (u8 e : a.erased)
+		erased += e;
+	if (hole) {
+		strong();
+	} else if (++clean_ >= G711_CLEAN && asked_ != L16_LIGHT) {
+		asked_ = L16_LIGHT;
+		proposal_ = l16_table(L16_LIGHT);
+		have_proposal_ = true;
+	}
+	a.layout = l16_layout(check_[(id_ < 0 ? 0 : id_) & 3]);
+	block_.clear();
+	arrived_.push_back(std::move(a));
+}
+
+/* See varc.h. */
+void L16Rx::feed(double x)
+{
+	double v = std::round(x * 32768.0);
+	feed_sample(static_cast<s16>(std::min(32767.0,
+					      std::max(-32768.0, v))));
+}
+
+/* See varc.h. */
+void L16Rx::feed_sample(s16 v)
+{
+	recent_[recent_at_] = v;
+	recent_at_ = (recent_at_ + 1) % L16_SYNC;
+	if (in_block_) {
+		block_.push_back(v);
+		if (static_cast<s32>(block_.size()) == L16_BLOCK) {
+			in_block_ = false;
+			finish();
+			between_ = L16_SYNC;
+		}
+		return;
+	}
+	if (between_ > 0) {
+		if (--between_ > 0)
+			return;
+		s16 m = word();
+		if (m >= 0) {
+			found(static_cast<u8>(m));
+			return;
+		}
+		bool quiet = false;
+		for (s32 i = 0; i < L16_SYNC; i++)
+			quiet = quiet || recent_[i] == 0;
+		if (quiet && missed_ < G711_MISSED) {
+			missed_++;
+			in_block_ = true;
+			block_.clear();
+		} else {
+			losses++;
+			id_ = -1;
+			Arrived a;
+			a.lost = true;
+			arrived_.push_back(std::move(a));
+		}
+		return;
+	}
+	s16 m = word();
+	if (m >= 0)
+		found(static_cast<u8>(m));
+}
+
+/* See varc.h. */
+bool L16Rx::take(Arrived *a)
+{
+	if (arrived_.empty())
+		return false;
+	*a = std::move(arrived_.front());
+	arrived_.pop_front();
+	return true;
+}
+
+/* See varc.h. */
+bool L16Rx::proposal(Table *t)
+{
+	if (!have_proposal_)
+		return false;
+	have_proposal_ = false;
+	*t = proposal_;
+	return true;
+}
+
+/* See varc.h. */
+void L16Rx::expect(u8 mark, const Table &t)
+{
+	if (mark & 3)
+		check_[mark & 3] = t.check;
+}
+
+/* See varc.h. */
+Health L16Rx::health() const
+{
+	Health h;
+	h.locked = h.steady = id_ >= 0;
+	h.snr_db = h.locked ? 90 : 0;
+	return h;
+}
+
+/* See varc.h. */
+s32 L16Rx::bps() const
+{
+	return id_ < 0 ? 0 : l16_bps(check_[id_ & 3]);
+}
+
 } // namespace varc
 } // namespace dsp

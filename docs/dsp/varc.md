@@ -59,6 +59,15 @@ fit. D-Modem asks for fit 0: the far modem sends the carrier as built.
 If the two modems ask for different modulations, the handshake selects
 the multicarrier modulation.
 
+On a SIP call in L16 (16-bit linear samples, RFC 3551), the two modems
+say so in the handshake, and the call is V.ARC/L16: the samples are the
+data, about 100 000 bit/s each way, and about 124 000 bit/s with the
+light code after 5 s with no lost packets. To make dmodemd offer L16
+first, set `SIP_L16=yes` (refer to [Using dmodemd](../usage.md)). If the
+far modem is not on an L16 line, the handshake selects V.ARC/DMT. If the
+path changes the samples, V.ARC/L16 finds no sync word in 4 s, and the
+call continues as V.ARC/DMT.
+
 With V.8 bis (`AT+A8E=1,1,,1`), the CL of D-Modem has the V.ARC block
 (section 3.4 of the technical details). If the CL of the far modem has
 the block, the MS of the caller selects V.ARC, and V.8 follows. To offer
@@ -76,7 +85,7 @@ use LAPM or MNP on a V.ARC call.
 
 | File | Contents |
 |---|---|
-| `dsp/varc.h`, `dsp/varc.cpp` | The V.8 block, the capabilities and the agreement, the framing layer, the link layer (the `Station` of any mode) and V.ARC/G.711 |
+| `dsp/varc.h`, `dsp/varc.cpp` | The V.8 block, the capabilities and the agreement, the framing layer, the link layer (the `Station` of any mode), V.ARC/G.711 and V.ARC/L16 |
 | `dsp/varc_map.h` | The points: the Gray-coded ladders and the QAM grids, and the order of the bits |
 | `dsp/varc_dmt.h`, `dsp/varc_dmt.cpp` | V.ARC/DMT: the plan, the transmitter and D-Modem's receiver |
 | `dsp/varc_locked.h`, `dsp/varc_locked.cpp` | V.ARC/PCM locked to G.711: the sync word, the starting table, the transmitter, and the receiver that learns the codewords and selects the set |
@@ -183,6 +192,11 @@ While the carrier sends a message, the transmitter of the mode waits.
   `open_varc_bis_one` has `+VARCBIS` at one end only, so the call is
   V.34. `dsp/test/v8bis_test.cpp` checks the V.ARC block of a CL and of
   an MS against BinModem's octets.
+- `Varc.L16Sync` and `Varc.L16Stations` check the sync word of 7.6 and
+  two V.ARC/L16 ends back to back with lost packets. The interop test
+  `open_varc_l16` makes an L16 call through netsim (`NET=...:l16`), and
+  `open_varc_l16_one` has L16 at one end only (V.ARC/DMT). The dmodemd
+  test `dmodemd_l16` checks the SDP and the RTP of L16.
 - `dsp/test/varc_binmodem.py` makes a call between D-Modem (`half_open8`)
   and BinModem. The `varc_binmodem_*` tests run it in each law and in each
   direction. They need `binmodem-pipe`, a small program that runs
@@ -201,7 +215,8 @@ While the carrier sends a message, the transmitter of the mode waits.
   `varc_binmodem_v8bis_mulaw_call` starts with V.8 bis: BinModem's CL
   has the V.ARC block and D-Modem's MS selects V.ARC.
   `varc_binmodem_varcbis_alaw_answer` sets the two modems to V.34 with
-  `+VARCBIS=2`, so V.8 agrees on V.ARC.
+  `+VARCBIS=2`, so V.8 agrees on V.ARC. `varc_binmodem_l16_*` make
+  V.ARC/L16 calls on a line of linear samples (`--law l16`).
   `binmodem-pipe` links BinModem, which is GPL-3.0, so
   it is not part of D-Modem. Give its path in the CMake variable
   `DMODEM_BINMODEM_PIPE`. Without it, the tests are skipped.

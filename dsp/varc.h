@@ -588,6 +588,114 @@ public:
 	const G711Rx &g711_rx() { return static_cast<G711Rx &>(rx()); }
 };
 
+/*
+ *    V.ARC/L16 (7.6)
+ */
+
+const s32 L16_SYNC = 64;
+const s32 L16_BLOCK = 2000;
+const s32 L16_OCTETS = 2 * L16_BLOCK;
+const u8 L16_FULL = 48;
+const u8 L16_LIGHT = 0;
+/* the sample that the transmitter sends when it has no block: not 0,
+   which is a hole */
+const s16 L16_FILL = 0x0101;
+
+/* The sync word of mark m (0 to 3): L16_SYNC samples at out. */
+void l16_sync(u8 mark, s16 *out);
+
+/* The transmitter: sync words and blocks of samples, each sample two
+   octets of the block, the most significant first. */
+class L16Tx : public Sender {
+public:
+	/* See Sender. */
+	bool wants(Layout *l) const override;
+	/* See Sender: L16_OCTETS octets. */
+	void give(const u8 *line) override;
+	/* See Sender: the next sample (full scale 1.0). */
+	double next() override { return next_sample() / 32768.0; }
+	/* The next sample. */
+	s16 next_sample();
+	/* See Sender. */
+	void adopt(u8 mark, const Table &t) override;
+	/* See Sender. */
+	void reset() override { next_ = 0; }
+	/* See Sender. */
+	u8 id() const override
+	{
+		return next_ >= 0 ? static_cast<u8>(next_) : id_;
+	}
+	/* See Sender. */
+	s32 bps() const override;
+
+private:
+	u8 id_ = 0;
+	s16 next_ = -1;
+	s32 at_ = 0;
+	bool wanting_ = true;
+	u8 block_[L16_OCTETS] = {};
+	u8 check_[4] = { L16_FULL, L16_FULL, L16_FULL, L16_FULL };
+};
+
+/* The receiver: sync words, blocks, holes (8 samples of 0 in a row) and
+   its table. */
+class L16Rx : public Receiver {
+public:
+	/* A receiver at the start. */
+	L16Rx();
+	/* See Receiver: the sample (full scale 1.0). */
+	void feed(double x) override;
+	/* One sample off the line. */
+	void feed_sample(s16 v);
+	/* See Receiver. */
+	bool take(Arrived *a) override;
+	/* See Receiver. */
+	bool proposal(Table *t) override;
+	/* See Receiver. */
+	void expect(u8 mark, const Table &t) override;
+	/* See Receiver. */
+	s16 id() const override { return id_; }
+	/* See Receiver: ask for the full code again. */
+	void back_off(double) override { strong(); }
+	/* See Receiver: the light code is not asked for until the blocks
+	   are clean again. */
+	void remeasure(double) override
+	{
+		asked_ = L16_LIGHT;
+		strong();
+	}
+	/* See Receiver. */
+	Health health() const override;
+	/* See Receiver. */
+	s32 bps() const override;
+	/* See Receiver. */
+	bool direct() const override { return true; }
+
+	u64 blocks = 0, erased = 0, losses = 0, syncs = 0;
+
+private:
+	s16 word() const;
+	void strong();
+	void found(u8 mark);
+	void finish();
+
+	s16 sync_[4][L16_SYNC] = {};
+	s16 recent_[L16_SYNC] = {};
+	s32 recent_at_ = 0;             /* the oldest in recent_ */
+	bool in_block_ = false;
+	std::vector<s16> block_;
+	s32 between_ = 0;
+	s16 id_ = -1;
+	s32 missed_ = 0;
+	std::deque<Arrived> arrived_;
+	bool proposed_ = false;
+	bool have_proposal_ = false;
+	Table proposal_;
+	u8 check_[4] = { L16_FULL, L16_FULL, L16_FULL, L16_FULL };
+	u8 asked_ = L16_FULL;
+	s32 clean_ = 0;
+};
+
 } // namespace varc
 } // namespace dsp
 
