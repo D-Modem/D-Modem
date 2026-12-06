@@ -7,11 +7,15 @@
  *                    frames that cross blocks and with erasures, the
  *                    link layer with lost blocks, two V.ARC/G.711 ends
  *                    back to back, two V.ARC/DMT ends back to back,
- *                    and two handshakes back to back
+ *                    two V.ARC/PCM locked ends back to back on paths
+ *                    that change codewords, and two handshakes back to
+ *                    back
  *
  */
 
+#include <algorithm>
 #include <cstring>
+#include <functional>
 #include <random>
 #include <string>
 #include <vector>
@@ -22,6 +26,7 @@
 #include "varc.h"
 #include "varc_dmt.h"
 #include "varc_hello.h"
+#include "varc_locked.h"
 
 using namespace dsp;
 using namespace dsp::varc;
@@ -266,6 +271,133 @@ TEST(Varc, G711Stations)
 		EXPECT_EQ(r0, d0);
 		EXPECT_EQ(r1, d1);
 	}
+}
+
+/* V.ARC/PCM locked: the sync words, the sizes of the starting table,
+   the rates and the tables (10.1 to 10.3) */
+TEST(Varc, LockedPlan)
+{
+	EXPECT_EQ(locked_sync(0), 0x305F050C368Dull);
+	char signs[17] = {};
+	for (s32 i = 0; i < 16; i++)
+		signs[i] = (locked_sync(0) >> (47 - i)) & 1 ? '+' : '-';
+	printf("mark 0: %012llx %s\n",
+	       static_cast<unsigned long long>(locked_sync(0)), signs);
+	for (u8 m = 1; m < 4; m++)
+		EXPECT_NE(locked_sync(m), locked_sync(0));
+	/* each size once in 128 places, and again 127 places on */
+	EXPECT_EQ(locked_size(0), 0);
+	EXPECT_EQ(locked_size(1), 53);
+	EXPECT_EQ(locked_size(3), 31);
+	EXPECT_EQ(locked_size(128), locked_size(1));
+	std::vector<bool> got(128, false);
+	for (s32 p = 0; p < 128; p++)
+		got[locked_size(p)] = true;
+	EXPECT_EQ(std::count(got.begin(), got.end(), true), 128);
+	EXPECT_EQ(locked_bps(7, 0), 53312);
+	EXPECT_EQ(locked_bps(1, 48), 4544);
+	std::vector<u8> set;
+	for (u32 c = 0; c < 256; c += 2)
+		set.push_back(static_cast<u8>(c));
+	Table t = locked_table(16, set);
+	EXPECT_EQ(t.entries.size(), 32u);
+	EXPECT_EQ(t.entries[0], 0x55);
+	EXPECT_EQ(locked_set(t), set);
+	set.pop_back();
+	EXPECT_TRUE(locked_set(locked_table(16, set)).empty());
+}
+
+/* two V.ARC/PCM locked ends back to back: a in A-law (else mu-law)
+   at each end, the path of each direction, the bits a sample that each
+   asks for at least; true if the streams arrive */
+void locked_pair(const bool alaw[2],
+		 const std::function<u8(s32 dir, u64 n, u8 c)> &path,
+		 s32 bits, s32 bps)
+{
+	Station s[2];
+	for (int k = 0; k < 2; k++)
+		s[k].init(std::make_unique<LockedTx>(),
+			  std::make_unique<LockedRx>(alaw[k]), 8000,
+			  alaw[k] ? LineKind::ALAW : LineKind::MU);
+	std::vector<u8> d0 = stream(1, 120000), d1 = stream(2, 90000);
+	std::vector<u8> r0, r1;
+	u8 x[2] = { static_cast<u8>(alaw[0] ? 0xD5 : 0xFF),
+		    static_cast<u8>(alaw[1] ? 0xD5 : 0xFF) };
+	u64 loaded_at = 0;
+	for (u64 n = 0; n < 8000 * 40; n++) {
+		if (n == 8000 * 2) {
+			s[0].arq.write(d0.data(), d0.size());
+			s[1].arq.write(d1.data(), d1.size());
+		}
+		u8 y0 = static_cast<u8>(s[0].step(x[0]));
+		u8 y1 = static_cast<u8>(s[1].step(x[1]));
+		x[1] = path(0, n, y0);
+		x[0] = path(1, n, y1);
+		s[0].arq.read(&r1);
+		s[1].arq.read(&r0);
+		if (!loaded_at && s[0].loaded() && s[1].loaded())
+			loaded_at = n;
+		if (r0.size() == d0.size() && r1.size() == d1.size())
+			break;
+	}
+	const auto &rx0 = static_cast<const LockedRx &>(s[0].receiver());
+	const auto &rx1 = static_cast<const LockedRx &>(s[1].receiver());
+	printf("loaded at %.1f s; %d and %d bits a sample, %d and %d bit/s, "
+	       "%llu failed\n", loaded_at / 8000.0, rx1.asked_bits(),
+	       rx0.asked_bits(), s[0].tx_bps(), s[1].tx_bps(),
+	       static_cast<unsigned long long>(s[0].failed + s[1].failed));
+	EXPECT_GT(loaded_at, 0u);
+	EXPECT_LT(loaded_at, 8000u * 5);
+	EXPECT_GE(rx0.asked_bits(), bits);
+	EXPECT_GE(rx1.asked_bits(), bits);
+	EXPECT_GE(s[0].tx_bps(), bps);
+	EXPECT_GE(s[1].tx_bps(), bps);
+	EXPECT_EQ(r0, d0);
+	EXPECT_EQ(r1, d1);
+}
+
+/* a codeword of one law as the nearest of the other */
+u8 transcode(bool from_alaw, u8 c)
+{
+	s16 v = g711::decode(from_alaw, c);
+	return from_alaw ? g711::lin2ulaw(v) : g711::lin2alaw(v);
+}
+
+/* a clean path: seven bits a sample, and the light code */
+TEST(Varc, LockedClean)
+{
+	for (bool a : { false, true }) {
+		const bool alaw[2] = { a, a };
+		locked_pair(alaw, [](s32, u64, u8 c) { return c; }, 7, 53312);
+	}
+}
+
+/* one end in mu-law, the other in A-law: the network changes the law
+   each way */
+TEST(Varc, LockedTwoLaws)
+{
+	const bool alaw[2] = { false, true };
+	locked_pair(alaw, [](s32 dir, u64, u8 c) {
+		return transcode(dir == 1, c);
+	}, 7, 40000);
+}
+
+/* a robbed bit in every sixth codeword, and lost packets now and then:
+   a smaller set */
+TEST(Varc, LockedRobbedBit)
+{
+	const bool alaw[2] = { false, false };
+	std::mt19937 g(7);
+	s32 drop[2] = { 0, 0 };
+	locked_pair(alaw, [&](s32 dir, u64 n, u8 c) {
+		if (n > 8000 * 8 && n % 160 == 0 && g() % 300 == 0)
+			drop[dir] = 160;
+		if (drop[dir] > 0) {
+			drop[dir]--;
+			return static_cast<u8>(0xFF);
+		}
+		return n % 6 == 5 ? static_cast<u8>(c | 1) : c;
+	}, 6, 30000);
 }
 
 /* two handshakes back to back through mu-law: both select

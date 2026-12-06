@@ -938,7 +938,9 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	VcvmCaps vcvm_caps;
 	s16 varc;               /* offer V.ARC (BinModem's block in CM /
 				   JM's non-standard facilities), on a
-				   G.711 line at 8000 Hz */
+				   G.711 line at 8000 Hz: its pump id
+				   (DP_VARC, DP_VARCQ or DP_VARCP), 0 for
+				   no */
 	s16 v91_on;             /* V.91 agreed in V.8 */
 	s16 v90a;               /* offer V.90 as the analogue modem */
 	s16 v90a_on;            /* V.90 agreed in V.8, we the analogue
@@ -1610,7 +1612,9 @@ void V34V8<P>::v8_make_msg(BitQ *q)
 	   where the CM had it */
 	if (self.varc && (self.caller || v8_varc())) {
 		u8 b[varc::V8_OCTETS];
-		s16 n = varc::v8_block(varc::MOD_DMT, b);
+		u8 mod = self.varc == DP_VARCQ ? varc::MOD_QAM :
+			self.varc == DP_VARCP ? varc::MOD_PCM : varc::MOD_DMT;
+		s16 n = varc::v8_block(mod, b);
 		for (s16 j = 0; j < n; j++)
 			put(b[j]);
 	}
@@ -1698,6 +1702,7 @@ s16 V34V8<P>::v8_remote_mod(s16 k)
 template <class P>
 s16 V34V8<P>::v8_choice()
 {
+	P &self = static_cast<P &>(*this);
 	s16 m2 = v8_remote_mod(1), m3 = v8_remote_mod(2);
 	if (v8_low)
 		return (v8_low == DP_V21 ? m3 & V8_MOD3_V21 :
@@ -1706,7 +1711,7 @@ s16 V34V8<P>::v8_choice()
 	if (v8_vcvm())
 		return DP_VCVM;
 	if (v8_varc())
-		return DP_VARC;
+		return self.varc;
 	if (m2 & V8_MOD2_V32)
 		return DP_V32BIS;
 	if (m2 & V8_MOD2_V22)
@@ -1721,7 +1726,7 @@ s16 V34V8<P>::v8_choice()
 /* the name of a low speed modulation V.8 agreed on, for the log */
 static const char *v8_dp_name(s16 dp)
 {
-	return dp == DP_VCVM ? "V.cvm" : dp == DP_VARC ? "V.ARC" :
+	return dp == DP_VCVM ? "V.cvm" : DP_IS_VARC(dp) ? "V.ARC" :
 		dp == DP_V32BIS ? "V.32bis" : dp == DP_V22BIS ? "V.22bis" :
 		dp == DP_V22 ? "V.22" : dp == DP_V23 ? "V.23" : "V.21";
 }
@@ -8134,7 +8139,7 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	/* V.cvm (+MS=VCVM): its field after +CVM's mode set, the pump
 	   at 8000 Hz (a 9600 Hz line through converters) */
 	vcvm = id == DP_VCVM;
-	varc = id == DP_VARC;
+	varc = DP_IS_VARC(id) ? static_cast<s16>(id) : 0;
 	vfc = id == DP_VFC;
 	vfc_on = 0;
 	{

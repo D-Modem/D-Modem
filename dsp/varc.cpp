@@ -1187,7 +1187,7 @@ void Station::hear(double in)
 		wants_reset_ = true;
 		tx_->reset();
 		rx_->remeasure(3.0);
-	} else if (!rx_->direct() && trouble_ >= 12 && own &&
+	} else if (trouble_ >= 12 && own &&
 		   now_ - std::max(proposed_at_, weighed_at_) >
 		   static_cast<u64>(2 * fs_)) {
 		/* codewords fail now and then: a lower table when one in

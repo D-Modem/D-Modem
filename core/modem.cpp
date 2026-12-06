@@ -1709,7 +1709,7 @@ void Modem::update_status(Status s)
 					dp_->id == DP_CONTACTID ||
 					dp_->id == DP_SMS ||
 					dp_->id == DP_RELAY ||
-					dp_->id == DP_VARC))) {
+					DP_IS_VARC(dp_->id)))) {
 			cfg_.ec = false;
 			cfg_.mnp = false;
 		}
@@ -2940,7 +2940,7 @@ void Modem::change_dp()
 			id = DP_V34;
 		drv = id == DP_V34 || id == DP_V90 || id == DP_V91 ||
 				      id == DP_V92 || id == DP_VCVM ||
-				      id == DP_VARC ?
+				      DP_IS_VARC(id) ?
 			      static_cast<u32>(DP_V8) :
 			      id;
 		/* the answerer's V.8 bis first (+A8E), then this again */
@@ -3175,7 +3175,7 @@ bool Modem::v8bis_call() const
 		id = DP_V34;
 	return id == DP_V8 || id == DP_V34 || id == DP_V90 ||
 	       id == DP_V91 || id == DP_V92 || id == DP_VCVM ||
-	       id == DP_VARC || id == DP_K56 ||
+	       DP_IS_VARC(id) || id == DP_K56 ||
 	       id == DP_X2;
 }
 

@@ -28,7 +28,8 @@ BinModem code.
 
 ## Status
 
-`AT+MS=VARC` selects V.ARC in D-Modem. Refer to
+`AT+MS=VARC` selects V.ARC in D-Modem. `AT+MS=VARCP` selects V.ARC set
+to PCM. Refer to
 [V.ARC in D-Modem](dsp/varc.md).
 
 | Part | Specified | In D-Modem |
@@ -39,7 +40,8 @@ BinModem code.
 | V.ARC/G.711 | Yes | Yes |
 | V.ARC/L16 | Yes | Not yet |
 | V.ARC/DMT | Yes | Yes, at 8000 Hz |
-| V.ARC/PCM and V.ARC/QAM | Not yet | Not yet |
+| V.ARC/PCM locked to G.711 | Yes | Yes |
+| V.ARC/PCM and V.ARC/QAM as waveforms | Not yet | Not yet |
 | V.ARC LZ compression | Not yet | Not yet |
 | The V.ARC block in V.8 bis | Not yet | Not yet |
 

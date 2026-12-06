@@ -279,9 +279,13 @@ enum DP_ID {
 	DP_VWB      = 200,      /* V.wb: wideband DMT on a bare pair, at
 				   48000 Hz or more (dsp/vwb.h) */
 	DP_VARC     = 152,      /* V.ARC, BinModem's wideband mode, after
-				   V.8 (docs/varc-spec.md): V.ARC/G.711
-				   only (dp_varc.cpp); not in V.250, the
-				   number is D-Modem's */
+				   V.8 (docs/varc-spec.md), set to the
+				   multicarrier modulation: V.ARC/G.711 and
+				   V.ARC/DMT (dp_varc.cpp); not in V.250,
+				   the number is D-Modem's */
+	DP_VARCQ    = 153,      /* V.ARC set to QAM (+MS=VARCQ) */
+	DP_VARCP    = 154,      /* V.ARC set to PCM (+MS=VARCP): on a G.711
+				   call, V.ARC/PCM locked to the codec */
 	DP_RELAY    = 151,      /* the call's data relayed by the host, not
 				   modulated (V.150.1's modem relay over
 				   SIP): dp_relay.cpp, struct dp_relay */
@@ -290,6 +294,11 @@ enum DP_ID {
 	DP_B202     = 202,      /* Bell 202: 1200 bit/s FSK, 4-wire duplex */
 	DP_B208     = 208,      /* Bell 208: 4800 bit/s 8-phase, 4-wire */
 };
+
+/* True for the pump ids of V.ARC (each modulation that it can be set
+   to) */
+#define DP_IS_VARC(id) ((id) == DP_VARC || (id) == DP_VARCQ || \
+			(id) == DP_VARCP)
 
 /*
  *    What a pump's process() returns, numbered as V.250's numeric result

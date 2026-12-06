@@ -18,9 +18,10 @@ This edition specifies these parts:
 - The link layer (section 6).
 - The two direct modes: V.ARC/G.711 and V.ARC/L16 (section 7).
 - V.ARC/DMT, the multicarrier mode (section 9).
+- V.ARC/PCM locked to G.711 (section 10).
 
-A later edition will specify V.ARC/PCM, V.ARC/QAM, the LZ compression of
-V.ARC and the V.ARC block in V.8 bis.
+A later edition will specify V.ARC/PCM and V.ARC/QAM as waveforms, the LZ
+compression of V.ARC and the V.ARC block in V.8 bis.
 
 ## 1. Conventions
 
@@ -868,3 +869,119 @@ The level control of section 6.6 applies.
 | Mark 0 (starting table) | 912 bit/s |
 | Loaded, G.711 with no other impairment | about 25 000 bit/s |
 | Loaded, with a 6 dB digital pad | about 22 000 bit/s |
+
+## 10. V.ARC/PCM locked to G.711
+
+The handshake selects this mode when "locked" is set (rule 6 of section
+4.5): the two modems asked for PCM, the two lines are G.711, and the two
+directions run at 8000 Hz. In this mode each sample is one codeword of
+the law of the transmitter. The receiver learns what each codeword arrives
+as, and it selects the codewords that the far transmitter uses.
+
+The laws at the two ends can be different. The network then changes each
+codeword into the nearest codeword of the other law. The receiver learns
+the result.
+
+### 10.1 The superframe
+
+| Item | Value |
+|---|---|
+| Symbol | One codeword of the law of the transmitter |
+| Superframe | A sync word of 48 codewords, then a block of 952 codewords |
+| Superframes | 8 each second |
+| Bits a codeword | 1 (the starting table), or 1 to 7 (a loaded table) |
+| Block | `C = 119 × b` octets, with `b` the bits a codeword |
+| Starting table (mark 0) | `b = 1`, `P = 48` |
+
+The sign of a codeword is bit 7: 1 is positive, 0 is negative. This is
+true in the two laws, after the inversions of G.711. A network keeps the
+sign of a level, so the sync word is in the signs.
+
+### 10.2 The sync word
+
+The signs of the sync word of mark `m` come from a 64-bit xorshift
+generator:
+
+```
+x = 0x9E3779B97F4A7C15 XOR (m * 0xBF58476D1CE4E5B9)    (modulo 2^64)
+repeat 4 times:
+    x = x XOR (x << 13)
+    x = x XOR (x >> 7)
+    x = x XOR (x << 17)                                 (all modulo 2^64)
+s = bits 16 to 63 of x                                  (48 bits)
+```
+
+Sync codeword `i` (0 to 47) has the sign of bit `47 - i` of `s`, and
+bits 0 to 6 equal to `0x2A`. For mark 0, `s` is `0x305F050C368D`.
+
+### 10.3 The starting table
+
+Codeword `i` of the block (0 to 951) carries one bit in its sign. Bits 0
+to 6 of the codeword are its size:
+
+```
+size(i) = ((i + floor(i / 128)) * 53) modulo 128
+```
+
+Each size occurs once in 128 codewords. Thus, the receiver hears each of
+the 256 codewords of the transmitter about 7 times in each block. The
+places of one size are 127 codewords apart, so an impairment on each
+sixth codeword (a robbed bit) touches all the sizes.
+
+The bits of the block are in order: bit `i` of the block is bit `i mod 8`
+of octet `floor(i / 8)`. A transmitter that has no block sends the bits
+1, 0, 1, 0 and so on.
+
+### 10.4 A loaded table
+
+A loaded table is a set of `2^b` codewords, with `b` from 1 to 7. The
+table has 32 entries. Each entry is a map of 8 codewords: codeword `c` is
+in the set if bit `c mod 8` of entry `floor(c / 8)` is 1. A transmitter
+ignores a table that does not give a set of 2, 4, 8, 16, 32, 64 or 128
+codewords.
+
+Number the codewords of the set from 0, lowest octet first. Codeword `i`
+of the block carries bits `b × i` to `b × i + b - 1` of the block. The
+first bit is bit 0 of the number of the codeword in the set.
+
+The layout of the block is `C = 119 × b` with the `P` of the table. If
+that layout is not valid (section 5.1), the layout has `P = 16`.
+
+| Set | Payload with `P = 0` |
+|---|---|
+| 128 codewords (`b = 7`) | 53 312 bit/s |
+| 64 codewords (`b = 6`) | 45 696 bit/s |
+| 8 codewords (`b = 3`) | 22 848 bit/s |
+
+### 10.5 The receiver
+
+How the receiver operates is the choice of the implementer. BinModem
+6.3.1 does these tasks:
+
+1. Hunt for a sync word with all 48 signs correct. Where it expects a sync
+   word, it accepts 4 wrong signs. It can miss 4 sync words in a row
+   before it hunts again.
+2. In each block of the starting table, record what each codeword
+   (sign and size) arrives as. A codeword that arrives as more than 4
+   levels "moves": the receiver keeps its mean and its spread.
+3. After 8 blocks of the starting table, and after each 8 more, select
+   the set. Use only codewords heard 3 times or more, and not one that
+   can arrive as silence. From the lowest level up, keep each codeword
+   that arrives more than 3 times the sum of the two spreads above the
+   last codeword kept. Then remove one of the closest pair until the
+   count is a power of 2, at most 128.
+4. If the set has fewer than 8 codewords, ask for nothing.
+5. Mark as erasures a run of 8 or more silence codewords (a lost packet),
+   and a codeword that is too far from each codeword of the set.
+6. Ask for `P = 48` after a block with an erasure. Ask for `P = 0` after
+   40 blocks in a row without one.
+7. When codewords fail, ask for `P = 48`, then for a set with one bit
+   less.
+
+The level control of section 6.6 does not apply: the codewords are the
+data.
+
+### 10.6 Fallback
+
+The rules of section 7.5 apply, with the same times. When this mode
+stops, the call continues as V.ARC/PCM, the waveform, at 5333 baud.

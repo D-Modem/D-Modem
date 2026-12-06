@@ -98,6 +98,8 @@ def main():
     ap.add_argument("--line", default="codeword")
     ap.add_argument("--pad", type=float, default=0)
     ap.add_argument("--expect-mode", default=None)
+    ap.add_argument("--ms", default="VARC",
+                    help="the +MS name of both modems: VARC or VARCP")
     o = ap.parse_args()
     for p in (o.half, o.binmodem):
         if not os.access(p, os.X_OK):
@@ -163,7 +165,7 @@ def main():
     d_text = "D-Modem to BinModem over V.ARC/G.711\r\n" * 20
     bm = subprocess.Popen(
         [o.binmodem, "--law", o.law,
-         "--answer" if o.dmodem_calls else "--call", "--ms", "VARC",
+         "--answer" if o.dmodem_calls else "--call", "--ms", o.ms,
          "--line", o.line, "--linger", "5",
          "--send", b_text, "--send-after", str(o.after),
          "--expect", d_text, "--seconds", str(o.seconds)],
@@ -185,7 +187,7 @@ def main():
                 return
             dte += got
 
-    os.write(pty, b"ATE0X3+MS=VARC\r")
+    os.write(pty, b"ATE0X3+MS=" + o.ms.encode() + b"\r")
     time.sleep(0.3)
     os.write(pty, b"ATD1\r" if o.dmodem_calls else b"ATA\r")
     to_bm = bytes([quiet]) * 160

@@ -1120,6 +1120,22 @@ std::vector<Call> calls()
 	      "varc: V.ARC/DMT loaded",
 	      "EXPECT_B=(?s)not loaded in 10 s: on as V.ARC/DMT.*"
 	      "varc: V.ARC/DMT loaded" });
+	/* V.ARC/PCM locked to G.711 (+MS=VARCP at both ends, 10): seven
+	   bits a sample each way; a digital pad to A: a smaller set from B
+	   (10.4) */
+	add("open", "open_varcp", "open8", "open8", "ATX3;AT+MS=VARCP",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*varc: V.ARC/PCM locked "
+	      "loaded.*varc: rates 53312/53312",
+	      "EXPECT_B=varc: V.ARC/PCM locked loaded" });
+	add("open", "open_varcp_alaw", "open8", "open8", "ATX3;AT+MS=VARCP",
+	    { "NET=8000:8000:alaw", "DSP_G711=alaw", "STREAM=10",
+	      "EXPECT_A=varc: V.ARC/PCM locked loaded",
+	      "EXPECT_B=varc: V.ARC/PCM locked loaded" });
+	add("open", "open_varcp_pad", "open8", "open8", "ATX3;AT+MS=VARCP",
+	    { "NET=8000:8000:ulaw", "NET_PAD=6", "NET_RBS_TO=a", "STREAM=10",
+	      "EXPECT_A=varc: V.ARC/PCM locked loaded",
+	      "EXPECT_B=varc: V.ARC/PCM locked loaded" });
 	/* V.cvm on a line without a codec (G.711 alone): zstd from the
 	   dictionary (Annex F), offered in XID by both */
 	add("open", "open_vcvm", "open8", "open8", "ATX3;AT+MS=VCVM",
