@@ -39,6 +39,7 @@
 #include "lsq.h"
 #include "pump.h"
 #include "v34.h"
+#include "v34_echo.h"
 #include "k56flex.h"
 #include "k56flex_rx.h"
 #include "x2.h"
@@ -65,6 +66,11 @@ namespace dsp {
 #define V92A_LU         3000.0f
 #define ANSAM_AMP       3200.0f
 #define PROBE_PERIOD    64      /* L1/L2 repeat at 150 Hz */
+#define RT_TIMEOUTS     2       /* retrains after one that timed out */
+#define PROBE_HP_HZ     200     /* the high pass of the probe's samples */
+/* the high pass of the primary channel's receiver: the lowest band edge
+   is 244 Hz (3429 baud); with 220 Hz the calls on a noisy line failed */
+#define RX_HP_HZ        180
 #define TRN3_LEN        5120    /* TRN symbols in phase 3 */
 #define TRN4_LEN        5120    /* and in phase 4 (about 1.5 s, as the original) */
 /* a reversal reaches the line CC_TX_DELAY after we decide on it (the
@@ -528,45 +534,6 @@ struct Infoh {
 	void parse(const unsigned char *b);
 };
 
-#define EC_NEAR_LEN     256     /* 27 ms */
-#define EC_FAR_LEN      256     /* 27 ms around the round trip delay */
-#define EC_HIST         16384   /* up to 1.7 s of round trip delay */
-#define EC_SEARCH       1024    /* samples correlated for the far echo */
-#define EC_TRACK_MU     0.0f
-
-struct V34Echo {
-	float hist[EC_HIST], wn[EC_NEAR_LEN], wf[EC_FAR_LEN];
-	float rxh[EC_SEARCH];   /* received samples, for the delay search */
-	float corr[EC_HIST], win[EC_HIST];      /* scratch of the search */
-	s16 pos, rpos;
-	s16 on, far_on, far_delay, trained;
-	s16 judged, bypass;     /* the echo was measured; none: off */
-	/* the caller: the training held for the remote's J */
-	s16 waited;
-	s32 n, since, filled, far_since;
-	float mu, dbg_rx, dbg_err, dbg_tx, dbg_est;
-	float pw_rx, pw_err;    /* in and out while training */
-	float es;               /* the error's short term power */
-	float pw_est;           /* the echo taken away */
-	float pw_near, pw_far;  /* that of the near, the far part */
-	s32 dt;                 /* samples frozen for the remote's signal */
-	/* ls: the near part solved by least squares at the end of the
-	   training (V.90's analogue modem: its PCM receiver wants more of
-	   the echo away than NLMS takes in the time) on what it stored of
-	   it: our samples (EC_NEAR_LEN - 1 before its first too), the line */
-	s16 ls;
-	std::vector<float> ls_tx, ls_rx;
-	s32 ls_n;
-
-	void init();
-	void search();
-	float run(float tx, float rx);
-	/* the least squares solution in place of NLMS's when it leaves
-	   less: the dB it takes away, or 0 (none stored, or a far part) */
-	float ls_solve();
-	void ls_free();         /* what was stored */
-};
-
 #define EC_LS_MAX       (2 * 9600)      /* samples stored, at most */
 
 #define V34_FIFO        8
@@ -773,13 +740,38 @@ struct V34Probe {
 	   the 64 sample probe period, where the echo of L2 has nothing */
 	Goertzel tone_g;
 	s16 tone_blocks;
-	float pblock_e;
+	float pblock_e, pblock_eh;
 	s16 probe_blocks;
 	s32 l1_start;
+	/* the samples of L2 come through a high pass (Butterworth, 8th
+	   order, PROBE_HP_HZ): a tone under the band that is not on a
+	   multiple of 150 Hz (100 Hz of a 50 Hz supply, a railway's
+	   16 2/3 Hz, a ring signal: ETS 300 114 has them at -20 dBm) is
+	   different in each period, and what it leaks into every bin was
+	   noise there (a line good for 33600 bit/s got 2400).  No symbol
+	   rate's band goes under 240 Hz. */
+	Biquad probe_hp[4];
 	double pacc[PROBE_PERIOD];
 	float pprev[PROBE_PERIOD];
 	double ptotal, pdiff;
 	s32 pcount;
+	/* the same L2 a whole period at a time, for a line with a frequency
+	   offset (a carrier system's): every tone turns by the same angle
+	   from a period to the next.  The last period's spectrum (bins 0 to
+	   32 of its 64 samples) and energy; over the pairs of periods, the
+	   product of each bin and the conjugate of the one before (bins 1
+	   to 31: prot, its angle that turn; bins 0 and 32: pdc) and their
+	   energies (ppair_e); the tones' sums turned back (ptacc, by pturn:
+	   the turn so far); the offset found (Hz) */
+	float pcur[PROBE_PERIOD];
+	double pspec[2][PROBE_PERIOD / 2 + 1];
+	double pspec_e, prot[2], pdc, ppair_e, pturn[2], ptacc[2][26];
+	/* the noise of each bin (1 to 31): the sum over the pairs of periods
+	   of the bin's difference, the one before turned by the offset so
+	   far */
+	double pbin_n[PROBE_PERIOD / 2 + 1];
+	s32 pperiods;
+	float probe_offset_hz;
 	float snr_db;
 	float tone_db[26];      /* received level of each 150 Hz tone */
 	s16 rate_of_baud[V34_NBAUDS];   /* receivable rates (N), by probing */
@@ -788,8 +780,11 @@ struct V34Probe {
 	s16 preemph_force;      /* DSP_V34_PREEMPH: that index (0 none);
 				   -1 the probing's choice */
 	void probe_init();
-	s16 probe_rx_sample(float x);
+	void probe_hp_init(s32 srate);
+	float probe_hp_run(float x);
+	s16 probe_rx_sample(float x, float xh);
 	void probe_collect(float x);
+	void probe_period();
 	s16 probe_analyse();
 	void start_probe();
 };
@@ -833,6 +828,17 @@ enum { RT_OURS, RT_REMOTE, RT_HOLD };
 template <class P>
 struct V34Retrain {
 	Goertzel rt_g, own_g;    /* the remote's tone, the echo of ours */
+	/* the high pass ahead of the primary channel's receiver
+	   (Butterworth, 4th order, RX_HP_HZ; after the echo canceller).  A
+	   line has tones under the band: the supply's 50 or 60 Hz, a
+	   railway's 16 2/3 Hz, a ring signal's 25 Hz beside (ETS 300 114:
+	   each at -20 dBm, which can be more than the modem's signal).
+	   The receiver's filter leaves enough of them to break the data;
+	   a real modem's line transformer takes them away, and a soft
+	   modem has none. */
+	Biquad rx_hp[2];
+	s16 rx_hp_on;
+	Biquad rt_hp[2];        /* the high pass of rt_tone()'s samples */
 	Goertzel mate_g;         /* 1800 Hz: what the Agere, Broadcom and
 				    HSF modems send with their tone A */
 	float rt_e;
@@ -843,6 +849,7 @@ struct V34Retrain {
 	s32 bad;                /* data mode: samples with a poor mse */
 	s16 retraining;         /* back to data mode without a new CONNECT */
 	s16 retrains;
+	s16 rt_timeouts;        /* retrains on end that timed out */
 	s32 retrain_at;         /* test: our own retrain this far (samples) */
 	/* rate renegotiation */
 	s16 renegotiating;
@@ -1008,17 +1015,6 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 rn_sbar;            /* S-bar count at its S */
 	s16 sil_cp;             /* CP count when our silence began */
 	Resampler rs_up, rs_down;
-	/* rs_up on the rest of the block at once (Resampler::run_block()):
-	   rsb_n inputs from rsb_from (their values rsb_x), their outputs
-	   rsb_out (rsb_cnt each); rsb_in, rsb_o how many inputs and
-	   outputs taken; rsb_snap rs_up before, for rsb_flush() */
-#define V34_RSB 256
-	s16 rsb_on;
-	s32 rsb_from, rsb_n, rsb_in, rsb_o;
-	float rsb_x[V34_RSB];
-	float rsb_out[V34_RSB * 6 / 5 + 4];
-	s16 rsb_cnt[V34_RSB];
-	Resampler rsb_snap;
 	float fifo[V34_FIFO];   /* converted output, 8000 Hz */
 	s16 fifo_n;
 	s32 out_n;                 /* samples sent on the 8000 Hz line */
@@ -1142,8 +1138,6 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	bool remote_j() const;
 	bool ec_far_late() const;
 	void pump_rx_sample(float x);
-	s16 rs_up_take(const s16 *src, s32 i, s32 cnt, float up[2]);
-	void rsb_flush();
 	s16 fallback(const char *why);
 	void choose_bauds();
 	void v90a_choose();
@@ -1181,6 +1175,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 data_setup();
 	void stat_link();
 	void mp_start();
+	void mp_cap_by_training();
 	s16 rate_floor() const;
 	void v90_renegotiate(const char *why, s16 n, s16 remote);
 	void v90_rd_start();
@@ -2177,24 +2172,51 @@ s16 CcRx::sample(float x)
    block of one period whether two of the probe tones are clearly there
    (each carries 1/21 of the power; the one at 3000 Hz down to 7 dB
    less on a line whose loss rises with the frequency, the lines
-   pre-emphasis is for) */
+   pre-emphasis is for).  x is the sample, xh x through the probe's high
+   pass: the block's power is x's, or xh's when most of x's is under the
+   band. */
 template <class P>
-s16 V34Probe<P>::probe_rx_sample(float x)
+s16 V34Probe<P>::probe_rx_sample(float x, float xh)
 {
-	float e;
+	float e, eh;
 	s16 on;
 	pblock_e += x * x;
+	pblock_eh += xh * xh;
 	probe_g[0].run(x);
 	if (!probe_g[1].run(x))
 		return -1;
 	e = pblock_e / PROBE_PERIOD;
-	pblock_e = 0;
+	eh = pblock_eh / PROBE_PERIOD;
+	pblock_e = pblock_eh = 0;
 	on = e > tone_power(300) && probe_g[0].power > e / 60 &&
 		probe_g[1].power > e / 120;
+	/* (with a strong tone under the band: against what is above it) */
+	if (!on && eh < e / 2)
+		on = eh > tone_power(300) && probe_g[0].power > eh / 60 &&
+			probe_g[1].power > eh / 120;
 	return on;
 }
 
-/* collect one sample of the remote's L2 */
+/* the high pass of L2's samples, for samples at srate, cleared */
+template <class P>
+void V34Probe<P>::probe_hp_init(s32 srate)
+{
+	/* the sections' Q of an 8th order Butterworth filter */
+	static const float q[4] = { 0.50980f, 0.60134f, 0.89998f, 2.56292f };
+	for (s16 i = 0; i < 4; i++)
+		probe_hp[i].highpass(PROBE_HP_HZ, q[i], srate);
+}
+
+/* the sample x through the high pass */
+template <class P>
+float V34Probe<P>::probe_hp_run(float x)
+{
+	for (s16 i = 0; i < 4; i++)
+		x = probe_hp[i].run(x);
+	return x;
+}
+
+/* collect one sample of the remote's L2 (through the high pass) */
 template <class P>
 void V34Probe<P>::probe_collect(float x)
 {
@@ -2206,7 +2228,149 @@ void V34Probe<P>::probe_collect(float x)
 	if (pcount >= PROBE_PERIOD)
 		pdiff += static_cast<double>(x - pprev[i]) * (x - pprev[i]);
 	pprev[i] = x;
+	pcur[i] = x;
 	pcount++;
+	if (i == PROBE_PERIOD - 1)
+		probe_period();
+}
+
+/* a whole period of the remote's L2 collected (pcur): its spectrum
+   against the last period's, for the frequency offset (see pspec) */
+template <class P>
+void V34Probe<P>::probe_period()
+{
+	enum { N = PROBE_PERIOD, H = PROBE_PERIOD / 2 };
+	static double cs[2][N];
+	static bool cs_set;
+	double sp[2][H + 1], e = 0;
+	s16 i, k;
+
+	if (!cs_set) {
+		for (i = 0; i < N; i++) {
+			cs[0][i] = cos(2 * M_PI * i / N);
+			cs[1][i] = sin(2 * M_PI * i / N);
+		}
+		cs_set = true;
+	}
+	for (i = 0; i < N; i++)
+		e += static_cast<double>(pcur[i]) * pcur[i];
+	for (k = 0; k <= H; k++) {
+		double re = 0, im = 0;
+		for (i = 0; i < N; i++) {
+			re += pcur[i] * cs[0][(k * i) & (N - 1)];
+			im -= pcur[i] * cs[1][(k * i) & (N - 1)];
+		}
+		sp[0][k] = re;
+		sp[1][k] = im;
+	}
+	if (!pperiods) {
+		pturn[0] = 1;
+		pturn[1] = 0;
+	} else {
+		for (k = 1; k < H; k++) {
+			prot[0] += sp[0][k] * pspec[0][k] + sp[1][k] * pspec[1][k];
+			prot[1] += sp[1][k] * pspec[0][k] - sp[0][k] * pspec[1][k];
+		}
+		pdc += sp[0][0] * pspec[0][0] + sp[0][H] * pspec[0][H];
+		ppair_e += e + pspec_e;
+		/* this period against the first: one more of the turn as
+		   the pairs so far have it */
+		double m = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
+		double c = 1, sn = 0;
+		if (m > 0) {
+			c = prot[0] / m;
+			sn = prot[1] / m;
+			double t = pturn[0] * c - pturn[1] * sn;
+			pturn[1] = pturn[0] * sn + pturn[1] * c;
+			pturn[0] = t;
+		}
+		/* the period before, turned by the offset, as this period
+		   would be without noise (pi), and its quadrature (pq): a
+		   phase jitter of the line (small, slow against the period)
+		   moves this period by the jitter's change times pq.  The
+		   change over the period as a constant, and a half and a
+		   whole cycle of sine and cosine (J terms), by least
+		   squares: what is left of the difference is the noise.
+		   The receiver's predictor follows such a jitter (QamRx). */
+		enum { J = 5 };
+		double d[N], g[J][N], a[J][J + 1];
+		s16 j, l;
+		for (i = 0; i < N; i++) {
+			double pi = pspec[0][0] + ((i & 1) ? -1 : 1) * pspec[0][H];
+			double pq = 0;
+			for (k = 1; k < H; k++) {
+				double xr = pspec[0][k] * c - pspec[1][k] * sn;
+				double xi = pspec[0][k] * sn + pspec[1][k] * c;
+				double co = cs[0][(k * i) & (N - 1)];
+				double si = cs[1][(k * i) & (N - 1)];
+				pi += 2 * (xr * co - xi * si);
+				pq += 2 * (xr * si + xi * co);
+			}
+			d[i] = pcur[i] - pi / N;
+			pq /= N;
+			g[0][i] = -pq;
+			g[1][i] = -pq * cs[0][i >> 1];
+			g[2][i] = -pq * cs[1][i >> 1];
+			g[3][i] = -pq * cs[0][i];
+			g[4][i] = -pq * cs[1][i];
+		}
+		for (j = 0; j < J; j++) {
+			for (l = 0; l < J; l++) {
+				a[j][l] = 0;
+				for (i = 0; i < N; i++)
+					a[j][l] += g[j][i] * g[l][i];
+			}
+			a[j][J] = 0;
+			for (i = 0; i < N; i++)
+				a[j][J] += g[j][i] * d[i];
+		}
+		/* (Gauss; a term that the others have already: left out) */
+		double tr = 1e-30;
+		for (j = 0; j < J; j++)
+			tr += a[j][j];
+		for (j = 0; j < J; j++) {
+			if (a[j][j] < 1e-6 * tr) {
+				for (l = 0; l <= J; l++)
+					a[j][l] = 0;
+				a[j][j] = 1;
+			}
+			for (l = 0; l < J; l++) {
+				if (l == j)
+					continue;
+				double f = a[l][j] / a[j][j];
+				for (i = j; i <= J; i++)
+					a[l][i] -= f * a[j][i];
+			}
+		}
+		for (i = 0; i < N; i++)
+			for (j = 0; j < J; j++)
+				d[i] -= a[j][J] / a[j][j] * g[j][i];
+		/* each bin of what is left, through a Hann window over the
+		   period (a half of it less a quarter of each bin beside:
+		   3/8 of a white noise's power): a hum between two bins
+		   then stays in the bins near it.  The J terms took their
+		   share of a white noise with them: N / (N - J) */
+		double dr[H + 1], di[H + 1];
+		for (k = 0; k <= H; k++) {
+			dr[k] = di[k] = 0;
+			for (i = 0; i < N; i++) {
+				dr[k] += d[i] * cs[0][(k * i) & (N - 1)];
+				di[k] -= d[i] * cs[1][(k * i) & (N - 1)];
+			}
+		}
+		for (k = 1; k < H; k++) {
+			double wr = dr[k] / 2 - (dr[k - 1] + dr[k + 1]) / 4;
+			double wi = di[k] / 2 - (di[k - 1] + di[k + 1]) / 4;
+			pbin_n[k] += (wr * wr + wi * wi) * 8 / 3 * N / (N - J);
+		}
+	}
+	for (k = 1; k <= 25; k++) {
+		ptacc[0][k] += sp[0][k] * pturn[0] + sp[1][k] * pturn[1];
+		ptacc[1][k] += sp[1][k] * pturn[0] - sp[0][k] * pturn[1];
+	}
+	memcpy(pspec, sp, sizeof(pspec));
+	pspec_e = e;
+	pperiods++;
 }
 
 /* the most N (2400 bit/s steps) at each symbol rate (Table 10/V.34) */
@@ -2227,32 +2391,71 @@ static s16 v34_min_rate(s16 baud)
 /* the least gain for which we ask for pre-emphasis */
 #define PREEMPH_MIN 0.5	/* dB */
 
+/* the least frequency offset (Hz) for which the probing counts with it */
+#define PROBE_OFFSET_MIN 0.05
+/* the noise in a symbol rate's band counts in place of the noise of the
+   whole line when its density is this part of the line's or less */
+#define PROBE_BAND_NOISE 0.7
+
 /* the remote's L2: the signal to noise ratio after equalization at
    each symbol rate, and the data rates (in 2400 bit/s steps) they
-   allow; returns the best */
+   allow; returns the best.  On a line with a frequency offset (of
+   PROBE_OFFSET_MIN or more: probe_offset_hz) each period is turned back
+   by the offset before it is compared with the one before and added to
+   the tones' sums: the offset is the carrier loop's to follow, not
+   noise.
+   Noise that is not white (the supply's hum, below the band): the
+   noise of the bins in the symbol rate's band counts (pbin_n), when it
+   is much less than the whole line's (PROBE_BAND_NOISE).  pbin_n is
+   without the line's phase jitter (probe_period()), which the
+   receiver's predictor follows: a jitter is not noise then either. */
 template <class P>
 s16 V34Probe<P>::probe_analyse()
 {
 	double periods = static_cast<double>(pcount) / PROBE_PERIOD, pt, pn,
 	       ptone[26];
 	s16 i, k, n, b, best = 1;
+	const P &self = static_cast<const P &>(*this);
+	const double noise_bw = (self.line_rate < V34_SRATE ?
+				 self.line_rate : V34_SRATE) / 2.0;
 
 	zero(rate_of_baud);
 	if (periods < 4)
 		return 1;
 	pt = ptotal / pcount;
 	pn = pdiff / (pcount - PROBE_PERIOD) / 2;
+	/* the turn of a period (150 Hz) as the offset */
+	const double turn = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
+	probe_offset_hz = pperiods >= 4 && turn > 0 ?
+		static_cast<float>(atan2(prot[1], prot[0]) / (2 * M_PI) *
+				   V34_SRATE / PROBE_PERIOD) : 0;
+	const bool turned = fabsf(probe_offset_hz) >= PROBE_OFFSET_MIN;
+	if (turned) {
+		/* the periods' differences with each turned back: the sum
+		   of the pairs' energies less two times their products */
+		pn = (ppair_e - 2.0 / PROBE_PERIOD * (pdc + 2 * turn)) /
+			(static_cast<double>(pperiods - 1) * PROBE_PERIOD) / 2;
+		DSP_DBG("v34: probe frequency offset %.2f Hz\n",
+			probe_offset_hz);
+	}
 	if (pn < pt * 1e-6)
 		pn = pt * 1e-6;
 	snr_db = 10 * log10((pt - pn) / pn);
 	for (k = 1; k <= 25; k++) {
 		double re = 0, im = 0;
-		for (i = 0; i < PROBE_PERIOD; i++) {
-			double m = pacc[i] / periods;
-			re += m * cos(2 * M_PI * k * i / PROBE_PERIOD);
-			im += m * sin(2 * M_PI * k * i / PROBE_PERIOD);
-		}
+		if (turned) {
+			re = ptacc[0][k] / pperiods;
+			im = ptacc[1][k] / pperiods;
+		} else
+			for (i = 0; i < PROBE_PERIOD; i++) {
+				double m = pacc[i] / periods;
+				re += m * cos(2 * M_PI * k * i / PROBE_PERIOD);
+				im += m * sin(2 * M_PI * k * i / PROBE_PERIOD);
+			}
 		ptone[k] = (re * re + im * im) * 2 / (PROBE_PERIOD * PROBE_PERIOD);
+		/* (without the high pass's loss: at 150 Hz, 20 dB) */
+		ptone[k] *= 1 + pow(tan(M_PI * PROBE_HP_HZ / (double)V34_SRATE) /
+				    tan(M_PI * 150.0 * k / V34_SRATE), 16);
 		tone_db[k] = 10 * log10(ptone[k] + 1e-3);
 	}
 	zero(preemph_of_baud);
@@ -2260,6 +2463,33 @@ s16 V34Probe<P>::probe_analyse()
 		float rs = v34_symbol_rate(b), fc = v34_carrier(b, 0);
 		double snr = 0, snr0 = 0;
 		s16 cnt = 0, pe, pe_best = 0;
+		/* the noise in the band, as that of a white noise of the
+		   same density over the line: a bin's part of a sample's
+		   power is its sum / (pairs N^2), a bin 150 Hz wide */
+		double pn_b = pn;
+		if (pperiods >= 4) {
+			double nb = 0;
+			s16 bins = 0;
+			for (k = 1; k <= 25; k++)
+				if (fabsf(150.0f * k - fc) <= 0.45f * rs) {
+					nb += pbin_n[k];
+					bins++;
+				}
+			if (bins) {
+				nb = nb / bins / (static_cast<double>(pperiods - 1) *
+					PROBE_PERIOD * PROBE_PERIOD) *
+					noise_bw / 150;
+				if (nb < pt * 1e-6)
+					nb = pt * 1e-6;
+				if (nb <= PROBE_BAND_NOISE * pn) {
+					pn_b = nb;
+					DSP_DBG("v34: probe %d baud: the noise "
+						"in its band %.1f dB below the "
+						"line's\n", (s16)(rs + 0.5f),
+						10 * log10(pn / nb));
+				}
+			}
+		}
 		/* pre-emphasis (5.4/V.34): each filter shapes the signal's
 		   spectrum at the same power, the noise stays; the one that
 		   gives the best SNR after equalization (the tones' harmonic
@@ -2288,9 +2518,10 @@ s16 V34Probe<P>::probe_analyse()
 					continue;
 				/* the data signal's density over the noise
 				   density (white up to half the sample
-				   rate) */
+				   rate of the line: an 8000 Hz line has no
+				   noise above 4000 Hz) */
 				inv += 1 / (ptone[k] * g[k] / gm * 21 *
-					    (V34_SRATE / 2) / (rs * pn) + 1e-9);
+					    noise_bw / (rs * pn_b) + 1e-9);
 			}
 			/* what the receiver itself achieves: about 40 dB */
 			x = 10 * log10(1 / (inv / cnt + 1e-4));
@@ -2993,6 +3224,63 @@ void V34Echo::init()
 }
 
 /* see V34Echo */
+void V34Echo::start(s16 ls_)
+{
+	on = 1;
+	ls = ls_;
+	ls_free();
+	ls_n = 0;
+	n = since = filled = 0;
+	far_on = 0;
+	judged = bypass = trained = 0;
+	waited = 0;
+	pw_rx = pw_err = es = pw_est = 0;
+	dt = 0;
+}
+
+/* see V34Echo */
+void V34Echo::train_step(s32 srate)
+{
+	s32 t;
+	n++;
+	/* the far echo is found after some of our signal went out (and
+	   came back); on a long round trip (a second, as over VoIP and the
+	   USB modems' tests) only late in the training: looked for again
+	   each 250 ms after the first second, while the training lasts */
+	if (!far_on && (n == EC_SEARCH + ms2samples(50, srate) ||
+			n == ms2samples(250, srate) ||
+			n == ms2samples(500, srate) ||
+			(n >= ms2samples(1000, srate) &&
+			 n % ms2samples(250, srate) == 0)))
+		search();
+	/* fast at first, also for a far part found late */
+	far_since++;
+	t = n;
+	if (far_on && far_since < t)
+		t = far_since;
+	mu = t < ms2samples(300, srate) ? 0.5f :
+		t < ms2samples(600, srate) ? 0.2f : 0.05f;
+	trained = 1;
+}
+
+/* see V34Echo */
+float V34Echo::roll_decide(s32 srate)
+{
+	/* a short training leaves the loop off to one side: by 0.5 Hz
+	   after 4800 samples of the far part, by a tenth of that 4000
+	   later.  Only a roll of 3 times that counts */
+	float least = EC_ROLL_SHORT *
+		expf(-static_cast<float>(roll_n - 4800) / 1700);
+	if (least < EC_ROLL_MIN)
+		least = EC_ROLL_MIN;
+	if (fabsf(roll_dth) < least) {
+		roll_hold = 1;
+		roll_dth = 0;
+	}
+	return roll_dth * srate / (2 * static_cast<float>(M_PI));
+}
+
+/* see V34Echo */
 void V34Echo::ls_free()
 {
 	free_buffer(ls_tx);
@@ -3066,7 +3354,7 @@ out:
 void V34Echo::search()
 {
 	const s16 mask = EC_HIST - 1;
-	float best = 0, run = 0, c, floor;
+	float best = 0, run = 0, floor;
 	s16 d, k, best_d = -1;
 	/* only where our signal has been sent */
 	s32 n_ = filled - EC_SEARCH;
@@ -3079,12 +3367,36 @@ void V34Echo::search()
 	}
 	float *corr_ = corr, *win_ = win;
 
-	for (d = 0; d < n_; d++) {
-		c = 0;
+	/* the correlation at each delay d: the sum over k of
+	   rxh[rpos - k] * hist[pos - k - d].  The two rings are first
+	   copied in the order of k (rl) and of k + d (into win_, free
+	   until the windows below).  Then each block of delays takes the
+	   products of one k at a time: no index wraps in the inner loop,
+	   the delays of a block are independent (the compiler can
+	   vectorise them), and each delay adds its products in the same
+	   order of k as before (the same sums) */
+	{
+		float rl[EC_SEARCH];
+		float *hl = win_;
+		const s32 nh = n_ + EC_SEARCH - 1;
+		const s32 blk = 512;
 		for (k = 0; k < EC_SEARCH; k++)
-			c += rxh[(rpos - k) & (EC_SEARCH - 1)] *
-			     hist[(pos - k - d) & mask];
-		corr_[d] = c * c;
+			rl[k] = rxh[(rpos - k) & (EC_SEARCH - 1)];
+		for (s32 m = 0; m < nh; m++)
+			hl[m] = hist[(pos - m) & mask];
+		for (s32 d0 = 0; d0 < n_; d0 += blk) {
+			const s32 d1 = d0 + blk < n_ ? d0 + blk : n_;
+			for (s32 i = d0; i < d1; i++)
+				corr_[i] = 0;
+			for (k = 0; k < EC_SEARCH; k++) {
+				const float r = rl[k];
+				const float *h = hl + k;
+				for (s32 i = d0; i < d1; i++)
+					corr_[i] += r * h[i];
+			}
+			for (s32 i = d0; i < d1; i++)
+				corr_[i] = corr_[i] * corr_[i];
+		}
 	}
 	/* the echo energy in windows of 32 delays, beyond the near part */
 	for (d = 0; d < n_; d++) {
@@ -3102,8 +3414,9 @@ void V34Echo::search()
 	floor = win_[n_ / 2] + 1e-9f;
 	if (best_d < 0 || best < 16 * floor) {
 		far_on = 0;
-		DSP_DBG("v34: no far echo (best at %d, %.1f dB above the "
-			"floor)\n", best_d, 10 * log10f(best / floor));
+		DSP_DBG("%s: no far echo (best at %d, %.1f dB above the "
+			"floor)\n", who ? who : "v34", best_d,
+			10 * log10f(best / floor));
 		return;
 	}
 	d = best_d - EC_FAR_LEN / 4;
@@ -3114,8 +3427,11 @@ void V34Echo::search()
 	far_delay = d;
 	far_on = 1;
 	far_since = 0;
-	DSP_DBG("v34: far echo at %d samples (%.1f dB above the floor)\n",
-		best_d, 10 * log10f(best / floor));
+	roll_th = roll_dth = 0;
+	roll_hold = 0;
+	roll_n = 0;
+	DSP_DBG("%s: far echo at %d samples (%.1f dB above the floor)\n",
+		who ? who : "v34", best_d, 10 * log10f(best / floor));
 }
 
 /* one sample: tx what went out on the line, rx what came in; returns
@@ -3142,13 +3458,40 @@ float V34Echo::run(float tx, float rx)
 		en += h * h;
 	}
 	pw_near += 0.001f * (est * est - pw_near);
-	if (far_on)
+	/* our signal's quadrature (for the far part: EC_HILB_DELAY late) */
+	{
+		float q = 0;
+		if (hilb[0] == 0)
+			for (i = 0; i < EC_HILB; i++) {
+				s16 k = i - EC_HILB_DELAY;
+				/* 2 / (pi k) at odd k, in a Blackman window */
+				hilb[i] = k & 1 ? static_cast<float>(
+					2 / (M_PI * k) *
+					(0.42 - 0.5 * cos(2 * M_PI * i /
+							  (EC_HILB - 1)) +
+					 0.08 * cos(4 * M_PI * i /
+						    (EC_HILB - 1)))) : 0;
+			}
+		for (i = 0, p = pos; i < EC_HILB; i += 2, p = (p - 2) & mask)
+			q += hilb[i] * hist[p];
+		hq[(pos - EC_HILB_DELAY) & mask] = q;
+	}
+	float far_i = 0, far_q = 0, rc = 1, rs = 0;
+	if (far_on) {
 		for (i = 0, p = (pos - far_delay) & mask; i < EC_FAR_LEN;
 		     i++, p = (p - 1) & mask) {
 			h = hist[p];
-			est_far += wf[i] * h;
+			far_i += wf[i] * h;
+			far_q += wf[i] * hq[p];
 			en += h * h;
 		}
+		rc = dsp_cosf(roll_th);
+		rs = dsp_sinf(roll_th);
+		est_far = rc * far_i - rs * far_q;
+		/* the roll goes on, with or without the loop below */
+		roll_th = remainderf(roll_th + roll_dth,
+				     2 * static_cast<float>(M_PI));
+	}
 	pw_far += 0.001f * (est_far * est_far - pw_far);
 	est += est_far;
 	err = rx - est;
@@ -3188,7 +3531,31 @@ float V34Echo::run(float tx, float rx)
 		if (far_on)
 			for (i = 0, p = (pos - far_delay) & mask;
 			     i < EC_FAR_LEN; i++, p = (p - 1) & mask)
-				wf[i] += g * hist[p];
+				wf[i] += g * (rc * hist[p] - rs * hq[p]);
+	}
+	/* the roll's loop, while the canceller trains: the error against
+	   the estimate's change with the phase, over the far echo's power.
+	   The taps can hold any phase that stands still, so only the
+	   frequency matters.  After EC_ROLL_DECIDE samples of it: a far
+	   echo that does not roll (under EC_ROLL_MIN) is left to the taps
+	   alone (roll_hold), as a canceller without the loop has it.  In
+	   the data there is no loop (the remote's signal is in the error):
+	   the phase goes on at the frequency that the training found */
+	if (far_on && pw_far > 1 && !roll_hold && mu > 0) {
+		const float pe = ++roll_n <= EC_ROLL_WAIT ? 0 :
+			err * (-rs * far_i - rc * far_q) / (2 * pw_far + 1);
+		roll_th += 2e-3f * pe;
+		roll_dth += 1e-6f * pe;
+		/* (2 Hz at most) */
+		if (roll_dth > 1.4e-3f)
+			roll_dth = 1.4e-3f;
+		else if (roll_dth < -1.4e-3f)
+			roll_dth = -1.4e-3f;
+		if (roll_n == EC_ROLL_WAIT + EC_ROLL_DECIDE &&
+		    fabsf(roll_dth) < EC_ROLL_MIN) {
+			roll_hold = 1;
+			roll_dth = 0;
+		}
 	}
 	if (mu > 0) {
 		pw_rx += 0.001f * (rx * rx - pw_rx);
@@ -3265,16 +3632,7 @@ void V34Pump::ec_schedule()
 	s16 training;
 
 	if (ours && !e->on) {
-		e->on = 1;
-		e->ls = v90a_rx || k56_rx || x2_rx;
-		e->ls_free();
-		e->ls_n = 0;
-		e->n = e->since = e->filled = 0;
-		e->far_on = 0;
-		e->judged = e->bypass = e->trained = 0;
-		e->waited = 0;
-		e->pw_rx = e->pw_err = e->es = e->pw_est = 0;
-		e->dt = 0;
+		e->start(v90a_rx || k56_rx || x2_rx);
 		DSP_DBG("v34: echo canceller on\n");
 	}
 	if (ours)
@@ -3303,28 +3661,7 @@ void V34Pump::ec_schedule()
 			"%ld ms of ours\n",
 			static_cast<long>(e->since) * 1000 / srate);
 	if (training) {
-		e->n++;
-		/* the far echo is found after some of our signal went out
-		   (and came back); on a long round trip (a second, as over
-		   VoIP and the USB modems' tests) only late in the training:
-		   looked for again each 250 ms after the first second, while
-		   the training lasts */
-		if (!e->far_on && (e->n == EC_SEARCH + ms2samples(50, srate) ||
-				   e->n == ms2samples(250, srate) ||
-				   e->n == ms2samples(500, srate) ||
-				   (e->n >= ms2samples(1000, srate) &&
-				    e->n % ms2samples(250, srate) == 0)))
-			e->search();
-		/* fast at first, also for a far part found late */
-		e->far_since++;
-		{
-			s32 t = e->n;
-			if (e->far_on && e->far_since < t)
-				t = e->far_since;
-			e->mu = t < ms2samples(300, srate) ? 0.5f :
-				t < ms2samples(600, srate) ? 0.2f : 0.05f;
-		}
-		e->trained = 1;
+		e->train_step(srate);
 	} else if (e->trained) {
 		e->mu = EC_TRACK_MU;
 		/* what the training took away: with no echo to cancel
@@ -3349,6 +3686,13 @@ void V34Pump::ec_schedule()
 			e->bypass = erle < 6 || env_off("DSP_EC");
 			DSP_DBG("v34: echo canceller took %.1f dB away%s\n",
 				erle, e->bypass ? ": off" : "");
+			if (e->bypass) {
+				e->roll_hold = 1;
+				e->roll_dth = 0;
+			} else if (e->far_on) {
+				DSP_DBG("v34: the far echo's phase rolls at "
+					"%.2f Hz\n", e->roll_decide(srate));
+			}
 		}
 	}
 	/* the echoes it takes away, for the call's statistics */
@@ -3380,6 +3724,10 @@ template <class P>
 void V34Retrain<P>::rt_tone(float x)
 {
 	P &self = static_cast<P &>(*this);
+	/* (nothing of it is under 200 Hz; a strong tone there, the
+	   supply's or a railway's, is not to count in the energy that
+	   the tone is held against) */
+	x = rt_hp[1].run(rt_hp[0].run(x));
 	rt_e += x * x;
 	own_g.run(x);
 	mate_g.run(x);
@@ -3531,6 +3879,9 @@ void V34Pump::pump_rx_sample(float x)
 		ec_schedule();
 		if (!ec.bypass)
 			x = ec.run(last_tx, x);
+		/* (DSP_RXHP=0: without, for tests) */
+		if (rx_hp_on)
+			x = rx_hp[1].run(rx_hp[0].run(x));
 		prx.sample(x);
 		if (state == V34_DATA || v90_digital() || renegotiating ||
 		    state == K4_DATA)
@@ -3549,7 +3900,12 @@ void V34Pump::pump_rx_sample(float x)
 		quiet_blocks = tone_g.power < tone_power(30) ?
 			quiet_blocks + 1 : 0;
 	}
-	k = probe_rx_sample(x);
+	/* the probe takes the samples through its high pass (see probe_hp).
+	   Not the control channel, and of L1's detector only the energy
+	   that its tones are held against: the filter's delay would be in
+	   the round trip delay and in L1's time */
+	const float xh = probe_hp_run(x);
+	k = probe_rx_sample(x, xh);
 	if (k >= 0) {
 		probe_blocks = k ? probe_blocks + 1 : 0;
 		if (probe_blocks == 2 && !l1_start &&
@@ -3560,10 +3916,11 @@ void V34Pump::pump_rx_sample(float x)
 				static_cast<long>(l1_start) * 1000 / srate);
 		}
 	}
-	/* measure L2: from 20 ms after L1 to the end of our wait */
+	/* measure L2: from 20 ms after L1 to the end of our wait (the high
+	   pass runs all through phase 2: settled when L2 comes) */
 	if (l1_start && total - l1_start >= ms2samples(180, srate) &&
 	    total - l1_start < ms2samples(460, srate))
-		probe_collect(x);
+		probe_collect(xh);
 }
 
 /*
@@ -4469,6 +4826,30 @@ void V34Pump::aux_put(void *ctx, s16 bit)
 	v->aux_hist = static_cast<u16>((h << 1 | (bit & 1)) & 0x7FFF);
 }
 
+/*
+ *    Phase 4, before our first MP: the most we receive is no more than
+ *    the mean square error of the training allows.  The line probing of
+ *    phase 2 is half duplex and does not see what stays of our own echo.
+ *    The training of phase 4 is full duplex and does.  Without this
+ *    limit, a line with a strong echo starts the data at a rate that is
+ *    too high, and then needs a rate renegotiation or a retrain.
+ */
+void V34Pump::mp_cap_by_training()
+{
+	if (pcm || prx.stage != V34_RX_TRN)
+		return;
+	s16 n = v34_rate_of_mse(baud_rx, prx.mse);
+	DSP_DBG("v34: training mse %.5f at symbol %" PRId32 ": at most %"
+		PRId32 " bit/s (probing: %" PRId32 ")\n", prx.mse,
+		static_cast<s32>(prx.n), n * INT32_C(2400),
+		max_rate_rx * INT32_C(2400));
+	/* (one rate step of difference is the spread of the two
+	   estimates on a line with noise, which the probing sees: the
+	   rate of the probing stays) */
+	if (n + 1 < max_rate_rx)
+		max_rate_rx = n;
+}
+
 /* phase 4 or a renegotiation: our MP (10.1.3.9/V.34), type 1 with the
    precoder, the most we receive (max_rate_rx, at most DSP_V34_RX_MAX),
    anything the other way */
@@ -4722,12 +5103,21 @@ void V34Retrain<P>::retrain(const char *why, s16 by)
 	self.probe_g[0].init(1050, PROBE_PERIOD, self.srate);
 	self.probe_g[1].init(3000, PROBE_PERIOD, self.srate);
 	self.tone_blocks = self.probe_blocks = 0;
-	self.pblock_e = 0;
+	self.pblock_e = self.pblock_eh = 0;
+	self.probe_hp_init(self.srate);
 	self.l1_start = 0;
 	zero(self.pacc);
 	zero(self.pprev);
 	self.ptotal = self.pdiff = 0;
 	self.pcount = 0;
+	zero(self.pspec);
+	zero(self.prot);
+	zero(self.ptacc);
+	zero(self.pbin_n);
+	self.pspec_e = self.pdc = self.ppair_e = 0;
+	zero(self.pturn);
+	self.pperiods = 0;
+	self.probe_offset_hz = 0;
 	rt_blocks = rt_heard = 0;
 	rt_since = 0;
 	self.lost = bad = 0;
@@ -7330,8 +7720,10 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P4A_TRN:
-		if (ptx.n >= TRN4_LEN)
+		if (ptx.n >= TRN4_LEN) {
+			mp_cap_by_training();
 			mp_start();
+		}
 		break;
 
 	/* phase 3 caller */
@@ -7373,8 +7765,10 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P4C_TRN:
-		if (ptx.seg == V34_TX_TRN && ptx.n >= TRN4_LEN)
+		if (ptx.seg == V34_TX_TRN && ptx.n >= TRN4_LEN) {
+			mp_cap_by_training();
 			mp_start();
+		}
 		break;
 
 	/* V.90 digital modem, phase 3 */
@@ -7861,50 +8255,20 @@ s16 V34Pump::sample(float x, float *y, const float *ref)
 	    !(state >= XC4_DATA && state <= XC5_E) &&
 	    !hdx_up && total >= timeout) {
 		DSP_DBG("v34: start-up timeout in state %d\n", state);
-		return DPSTAT_ERROR;
+		/* a retrain of V.34 that did not get through (a tone on the
+		   line for some seconds, as ETS 300 114's that sweeps the
+		   band): again, RT_TIMEOUTS times, before the call ends */
+		if (!retraining || pcm || v90a_on || k56_on || k56c_on ||
+		    rt_timeouts >= RT_TIMEOUTS)
+			return DPSTAT_ERROR;
+		rt_timeouts++;
+		retrain("the retrain timed out");
 	}
+	if (state == V34_DATA)
+		rt_timeouts = 0;
 	count++;
 	total++;
 	return r;
-}
-
-/* rs_up.run(src[i]) (up: its outputs, the count returned): from the
-   outputs of the rest of the block, worked out at once, while the inputs
-   come in order from where they started (the same values: rs_up's sums
-   are run()'s, see Resampler::run_block()) */
-s16 V34Pump::rs_up_take(const s16 *src, s32 i, s32 cnt, float up[2])
-{
-	if (rsb_on && (i != rsb_from + rsb_in || rsb_in == rsb_n))
-		rsb_flush();
-	if (!rsb_on) {
-		rsb_from = i;
-		rsb_n = std::min<s32>(cnt - i, V34_RSB);
-		for (s32 j = 0; j < rsb_n; j++)
-			rsb_x[j] = src[i + j];
-		rsb_snap = rs_up;
-		rs_up.run_block(rsb_x, rsb_n, rsb_out, rsb_cnt);
-		rsb_in = rsb_o = 0;
-		rsb_on = 1;
-	}
-	s16 n = rsb_cnt[rsb_in++];
-	for (s16 k = 0; k < n; k++)
-		up[k] = rsb_out[rsb_o++];
-	return n;
-}
-
-/* the inputs worked out ahead and not taken: rs_up back to where the
-   ones taken leave it, as run() on each of them would */
-void V34Pump::rsb_flush()
-{
-	if (!rsb_on)
-		return;
-	if (rsb_in < rsb_n) {
-		float o[2];
-		rs_up = rsb_snap;
-		for (s32 j = 0; j < rsb_in; j++)
-			rs_up.run(rsb_x[j], o);
-	}
-	rsb_on = 0;
 }
 
 /* cnt line samples each way (s16 at line_rate): V.91 and V.92's PCM
@@ -7914,11 +8278,6 @@ void V34Pump::rsb_flush()
    once */
 s16 V34Pump::process(void *in, void *out, s32 cnt)
 {
-	/* (rs_up as run() leaves it, whichever way this returns) */
-	struct RsbFlush {
-		V34Pump *p;
-		~RsbFlush() { p->rsb_flush(); }
-	} rsb_guard{this};
 	s16 *src = static_cast<s16*>(in), *dst = static_cast<s16*>(out);
 	s16 ret = DPSTAT_OK, r, k, n;
 	s32 i;
@@ -8108,11 +8467,7 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 			for (k = 0; k < m && ref_n < V34_FIFO; k++)
 				ref_fifo[ref_n++] = ref[k];
 		}
-		if (test_echo.g) {      /* (src[i] changed just above) */
-			rsb_flush();
-			n = rs_up.run(src[i], up);
-		} else
-			n = rs_up_take(src, i, cnt, up);
+		n = rs_up.run(src[i], up);
 		for (k = 0; k < n; k++) {
 			float rf = 0;
 			if (pcm_tx && ref_n) {
@@ -8182,7 +8537,6 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	line_rate = srate_;
 	srate_ = V34_SRATE;
 	rs_up.init(6, 5);
-	rsb_on = 0;
 	rs_down.init(5, 6);
 	rs_ref.init(6, 5);
 	fifo_n = 2;          /* so that it never runs dry */
@@ -8414,6 +8768,13 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	}
 	probe_g[0].init(1050, PROBE_PERIOD, srate_);
 	probe_g[1].init(3000, PROBE_PERIOD, srate_);
+	probe_hp_init(srate_);
+	/* (Butterworth, 4th order) */
+	rx_hp[0].highpass(RX_HP_HZ, 0.5412f, srate_);
+	rx_hp[1].highpass(RX_HP_HZ, 1.3066f, srate_);
+	rx_hp_on = !env_off("DSP_RXHP");
+	rt_hp[0].highpass(PROBE_HP_HZ, 0.5412f, srate_);
+	rt_hp[1].highpass(PROBE_HP_HZ, 1.3066f, srate_);
 	probe_init();
 	if (caller_) {
 		/* the answer tone was heard: CM goes back on V.21 channel 1,

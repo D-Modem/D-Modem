@@ -76,7 +76,8 @@ is in `link/mnp10.cpp`, and the data pump side is
   parameter 0x11, with no limit. This bit is 0 by default. Set it only
   if an MNP 10 modem that answers must have these parameters.
 - `AT-K`, `AT-Q`, `AT)M`, `AT@M`, `AT*H` and `AT:T19` operate as on the
-  DeskPorte.
+  DeskPorte. The dial modifiers `K`, `J` and `O` also operate as on the
+  DeskPorte (refer to [MNP 10EC](mnp10ec.md#the-commands)).
 - The default of `AT-K` is 0 in D-Modem (1 on the DeskPorte). Thus, a
   call between two D-Modems keeps V.42bis or V.44.
 - Between two D-Modems, LR parameter 0xC0 (D-Modem's own) lets the call

@@ -424,6 +424,9 @@ s16 V92Cpd::parse(const unsigned char *b, s16 nb)
 #define TRN_NT          1536    /* symbols of the least squares fit */
 #define TONE_MIN_E      6e4f    /* a block of 6 samples: -34 dBm0 */
 
+/* test (DSP_V92_LOSE_E2U): the E2u was lost one time already */
+static bool e2u_lost;
+
 static signed char trn_ref[TRN_NT];
 
 /* TRN1u: scrambled ones from a cleared scrambler, 0 positive */
@@ -1499,6 +1502,8 @@ static void subset_pts(float u, float v, s16 lim, float dist[8],
 	    y0 = 2 * static_cast<s32>(floorf(v / 2)) + 1;
 	s16 dx, dy, i;
 
+	if (v34_subset_nearest_grid(u, v, lim, dist, pt))
+		return;
 	if (x0 > lim) x0 = lim;
 	if (x0 < -lim) x0 = -lim;
 	if (y0 > lim) y0 = lim;
@@ -1877,7 +1882,7 @@ void V92Up::decided(s16 eta)
 				frame_bits(bits[j]);
 				z += !bits[j];
 			}
-			if (z == nb && got_ack) {
+			if (z == nb && got_ack && !lose_e2u) {
 				fpe_rx = 4;
 				fpe_fb = 0;
 				derrs = 0;
@@ -2656,19 +2661,39 @@ void V92Up::pf_slip_sample()
 {
 	double v = 0, u = 0, d = 0, e, k;
 	const double lam = 1 - 1.0 / 8000;
-	s16 i, j;
 
-	for (i = 0; i < V92_PF_W && sym - i >= pf_s0; i++)
-		v += pf_rw[i] * pf_xr[(sym - i) & (V92_PF_XR - 1)];
+	/* (the ring in two straight parts, the sum in the same order) */
+	{
+		s32 n = sym - pf_s0 + 1;
+		if (n > V92_PF_W)
+			n = V92_PF_W;
+		const s32 p = sym & (V92_PF_XR - 1);
+		const s32 n1 = n < p + 1 ? n : p + 1;
+		const double *xr = pf_xr + p;
+		for (s32 k = 0; k < n1; k++)
+			v += pf_rw[k] * xr[-k];
+		xr = pf_xr + V92_PF_XR + p;
+		for (s32 k = n1 > 0 ? n1 : 0; k < n; k++)
+			v += pf_rw[k] * xr[-k];
+	}
 	pf_ln[sym & (V92_PF_XR - 1)] = v;
 	/* the line signal the sample has is all from pf_s0 on, and the
 	   decisions are the data's */
 	if (sym - V92_CH + 1 < pf_s0 || rn || fpe_rx || pf_new)
 		return;
-	for (j = 0; j < V92_CH; j++) {
-		double l = pf_ln[(sym - j) & (V92_PF_XR - 1)];
-		u += ch[j] * l;
-		d += pf_dch[j] * l;
+	{
+		const s32 p = sym & (V92_PF_XR - 1);
+		const s32 n1 = V92_CH < p + 1 ? V92_CH : p + 1;
+		const double *ln = pf_ln + p;
+		for (s32 k = 0; k < n1; k++) {
+			u += ch[k] * ln[-k];
+			d += pf_dch[k] * ln[-k];
+		}
+		ln = pf_ln + V92_PF_XR + p;
+		for (s32 k = n1; k < V92_CH; k++) {
+			u += ch[k] * ln[-k];
+			d += pf_dch[k] * ln[-k];
+		}
 	}
 	e = pf_sample(sym - V92_CH_PRE) - u;
 	/* the network's codec passes a small change of its input only as
@@ -3257,6 +3282,19 @@ s16 V92Up::tx_step()
 				pf_margin();
 			return V92_RENEG;
 		}
+		/* a fast parameter exchange takes half a second (a second
+		   more when it is ours): one that does not end in 3 s (the
+		   analogue modem's E2u not found) goes to a retrain.
+		   (Held for the 25 s of a renegotiation, the link layer
+		   got no answer to 5 polls and released the call) */
+		if (fpe && n - rn_at > 8000L * 3) {
+			DSP_DBG("v92: fast parameter exchange timeout (rx "
+				"%d, its part %d)\n", rx, fpe_rx);
+			if (lose_e2u)
+				e2u_lost = true;
+			lose_e2u = 0;
+			return V92_FAIL;
+		}
 		if (n - rn_at > 8000L * 25) {
 			DSP_DBG("v92: renegotiation timeout (rx %d)\n", rx);
 			return V92_FAIL;
@@ -3292,6 +3330,10 @@ void V92Up::init(s16 alaw_, const V92Info1a *ia_, const s32 *fclock,
 	ta_g.init(2400, 64, 8000);
 	pf_ok = env_on("DSP_V92_PREFILTER");
 	slip_ok = env_on("DSP_V92_SLIP");
+	/* test: DSP_V92_LOSE_E2U=1, the E2u of the first fast parameter
+	   exchange of the process is not seen (not again after the
+	   retrain that follows) */
+	lose_e2u = env("DSP_V92_LOSE_E2U") != nullptr && !e2u_lost;
 	DSP_DBG("v92: PCM upstream: filter sections %d, coefficients %d "
 		"(%d each), MD %d, UINFO %d\n", ia.sections, ia.ltot, ia.lmax,
 		ia.md, ia.uinfo);

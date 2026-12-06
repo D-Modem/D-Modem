@@ -279,7 +279,7 @@ void Pctel::dte_poll()
 	room = vuart_room();
 	if (room <= 0)
 		return;
-	n = (int)::read(pty.fd(), buf, room < (int)sizeof(buf) ? (size_t)room : sizeof(buf));
+	n = (int)pty.take(buf, room < (int)sizeof(buf) ? (size_t)room : sizeof(buf));
 	if (n > 0 && !results.online())
 		LOG("DTE input at line sample %llu\n", line_n);
 	for (i = 0; i < n; i++)
