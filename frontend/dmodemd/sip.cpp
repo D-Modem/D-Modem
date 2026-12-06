@@ -241,34 +241,46 @@ void say(s16 level, const char *fmt, ...) DMODEM_PRINTF(2, 3);
 /* (as declared above) */
 void say(s16 level, const char *fmt, ...)
 {
+	static const char pre[] = "sip: ";
+	const size_t pl = sizeof(pre) - 1;
 	struct timespec ts;
 	struct tm tm;
 	va_list ap;
-	std::vector<char> buf(256);
+	/* (a line that is longer goes to big, on the heap) */
+	char line[512];
+	std::string big;
+	char *buf = line;
+	size_t room = sizeof(line);
 	int n;
 
 	if (level > log_level)
 		return;
+	memcpy(buf, pre, pl);
+	/* (room for the text, "\n" and the NUL after the prefix) */
 	va_start(ap, fmt);
-	n = vsnprintf(buf.data(), buf.size(), fmt, ap);
+	n = vsnprintf(buf + pl, room - pl - 1, fmt, ap);
 	va_end(ap);
 	if (n < 0)
 		return;
-	if (static_cast<size_t>(n) >= buf.size()) {
-		buf.resize(n + 1);
+	if (pl + static_cast<size_t>(n) + 2 > room) {
+		big.resize(pl + static_cast<size_t>(n) + 2);
+		buf = &big[0];
+		room = big.size();
+		memcpy(buf, pre, pl);
 		va_start(ap, fmt);
-		vsnprintf(buf.data(), buf.size(), fmt, ap);
+		vsnprintf(buf + pl, room - pl - 1, fmt, ap);
 		va_end(ap);
 	}
 	if (dcore::log_hooked()) {
-		dcore::log_line(("sip: " + std::string(buf.data()) +
-				 "\n").c_str());
+		buf[pl + n] = '\n';
+		buf[pl + n + 1] = '\0';
+		dcore::log_line(buf);
 		return;
 	}
 	clock_gettime(CLOCK_REALTIME, &ts);
 	dmd::local_time(ts.tv_sec, &tm);
-	fprintf(stderr, "%02d:%02d:%02d.%03ld sip: %s\n", tm.tm_hour,
-		tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000, buf.data());
+	fprintf(stderr, "%02d:%02d:%02d.%03ld %s\n", tm.tm_hour, tm.tm_min,
+		tm.tm_sec, ts.tv_nsec / 1000000, buf);
 }
 
 /* the calling thread (the audio thread) woken on time for each tick of
@@ -1527,7 +1539,6 @@ public:
 	void tick(u64 now)
 	{
 		u8 b[2048];
-		std::vector<std::vector<u8>> out;
 		std::lock_guard<std::mutex> lk(mu_);
 
 		for (;;) {
@@ -1549,8 +1560,9 @@ public:
 			if (s_.packet_in(b, static_cast<size_t>(n), now))
 				latch_.take(src);
 		}
-		s_.poll(now, &out);
-		for (const auto &p : out)
+		out_.clear();
+		s_.poll(now, &out_);
+		for (const auto &p : out_)
 			(void)sendto(fd_, reinterpret_cast<const char *>(
 					     p.data()), p.size(), MSG_DONTWAIT,
 				     reinterpret_cast<const struct sockaddr *>(
@@ -1646,6 +1658,7 @@ private:
 
 	std::mutex mu_;
 	dmd::v150::Session s_;
+	dmd::v150::Packets out_;        /* tick()'s, its room kept */
 	dmd::v150::Session::Phase told_ = dmd::v150::Session::IDLE;
 	int fd_;
 	struct sockaddr_storage peer_;
