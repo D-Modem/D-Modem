@@ -645,6 +645,9 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 		--law a --ms V34 --dm-ms 34
 		--dm-at +A8E=1,1,,1+VARCBIS=2
 		--bm-at +A8E=1,1,0,1 --bm-at +VARCBIS=2
+		# BinModem measures the line for about 18 s here: the call is
+		# loaded at 31 s, near the default end at 40 s
+		--seconds 60
 		--expect-mode "v8bis: MS: data"
 		--expect-mode "V.8 agreed on V.ARC"
 		--expect-mode "V.ARC/QAM loaded"

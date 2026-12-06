@@ -99,8 +99,12 @@ public:
 	/* See Sender. */
 	u8 id() const override { return next_ >= 0 ? static_cast<u8>(next_) :
 					   id_; }
-	/* See Sender. */
-	s32 bps() const override { return plan_.net(table_); }
+	/* See Sender: the rate of the table that id() names (a new table
+	   waits for the next superframe). */
+	s32 bps() const override
+	{
+		return plan_.net(next_ >= 0 ? next_table_ : table_);
+	}
 	/* See Sender. */
 	void trim(double db) override;
 	/* See Sender. */
