@@ -180,6 +180,8 @@ intptr_t Modem::get_param(u32 name)
 		return param_address(dialing_);
 	case MDMPRM_DPRUNTIME:
 		return param_address(dp_runtime_);
+	case MDMPRM_ANALOG:
+		return host_.analog_line(*this) ? 1 : 0;
 	case MDMPRM_DSPINFO:
 		return param_address(&dsp_info_);
 	case MDMPRM_VOICEINFO:

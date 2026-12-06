@@ -24,6 +24,6 @@ The code is `dsp/dsp_util.cpp` (`DtmfGen`, `DtmfDetect`). The test is
 |---|---|---|
 | Q.23 Frequencies and digits | The exact frequencies. The 16 digits. | Obeys |
 | Q.24 Frequency | Goertzel filters on blocks of 205 samples (39 Hz bins) | Not measured |
-| Q.24 Twist | +4 dB to -8 dB (test `Dtmf.Twist`) | Obeys (Q.24 example values) |
+| Q.24 Twist | +10.5 dB to -10.5 dB, which includes +4 dB to -8 dB (test `Dtmf.Twist`) | Obeys (Q.24 example values) |
 | Q.24 Times | Two blocks of 25.6 ms. A digit of 41 ms to about 75 ms can be missed. | Partly (refer to [ES 201 235](es201235-details.md#es-201-235-in-d-modem)) |
 | Q.24 Speech | 70 % of the energy must be in the two tones | Not measured |

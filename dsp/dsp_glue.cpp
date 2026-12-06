@@ -244,6 +244,12 @@ void dp_runtime_set_law(void *runtime, int law)
 		rt->law = law;
 }
 
+/* see dsp.h */
+bool dsp::digital_line(struct modem *m)
+{
+	return modem_get_param(m, MDMPRM_ANALOG) == 0;
+}
+
 /* see dsplibs.h */
 void dp_runtime_set_analog(void *runtime, int analog)
 {
@@ -910,7 +916,8 @@ s16 Voice::command(enum VOICE_CMD cmd)
 		tone_left = static_cast<long>(vi->tone_duration) * srate / 100;
 		tone_dtmf = cmd == VOICE_CMD_DTMF;
 		if (tone_dtmf) {
-			if (dtmf.set(vi->dtmf_symbol, srate))
+			if (dtmf.set(vi->dtmf_symbol, srate,
+				     digital_line(modem)))
 				tone_left = 0;
 		} else {
 			t1.set_freq(vi->tone1_freq, srate);

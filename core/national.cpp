@@ -54,7 +54,7 @@ constexpr Rules R_DK = tbr21(2, 2);
 constexpr Rules R_PL = tbr21(5, 120);
 constexpr Rules R_PT = tbr21(60, 60);
 constexpr Rules R_SE = tbr21(3, 60);
-/* Germany and the Czech Republic: 30 s between attempts */
+/* Germany: 30 s between attempts */
 constexpr Rules R_DE = tbr21(30, 30);
 
 /* Bulgaria: 5 s before attempts 2 and 3, 60 s before each attempt
@@ -77,17 +77,33 @@ constexpr Rules france()
 	r.onhook_min_ms = 2000;
 	r.onhook_after_in_ms = 6000;
 	r.answer_min_ms = 5000;
+	/* (4.4.2.2: the factory level -10 dBm, the user can change it) */
+	r.tx_level = 10;
 	return r;
 }
 constexpr Rules R_FR = france();
 
+/* ETS 300 001 4.4.2.2: a transmit level of -10 dBm that the user cannot
+   change (the Czech Republic: 30 s between attempts too) */
+constexpr Rules fixed_10(Rules r)
+{
+	r.tx_level = 10;
+	r.tx_level_fixed = true;
+	return r;
+}
+constexpr Rules R_CZ = fixed_10(tbr21(30, 30));
+constexpr Rules R_ES = fixed_10(tbr21());
+
 /* AS/CA S002: 5 s between attempts and 15 attempts at most (5.3.5.5);
    50 ms of DTMF tone and 70 ms of pause at least (5.5.1.9), S11 sets
-   the two */
+   the two; the data level 1 dB under the pumps' (5.4.2.3) */
 constexpr Rules australia()
 {
 	Rules r;
 	r.dtmf_min_ms = 70;
+	/* (5.4.2.3: -10 dBm at most, as a mean over 1 minute) */
+	r.tx_level = 10;
+	r.tx_level_min = 10;
 	r.retry_first_s = 5;
 	r.retry_next_s = 5;
 	r.retry_max = 15;
@@ -130,7 +146,7 @@ const struct {
 } COUNTRIES[] = {
 	{ "AUSTRALIA", &R_AU }, { "AUSTRIA", &R_AT }, { "BELGIUM", &R_BE },
 	{ "BULGARIA", &R_BG }, { "CTR21EUROPE", &R_TBR21 }, { "CYPRUS", &R_CY },
-	{ "CZECH_REPUBLIC", &R_DE }, { "DENMARK", &R_DK },
+	{ "CZECH_REPUBLIC", &R_CZ }, { "DENMARK", &R_DK },
 	{ "ESTONIA", &R_TBR21 }, { "FINLAND", &R_5_60 }, { "FRANCE", &R_FR },
 	{ "GERMANY", &R_DE }, { "GREECE", &R_5_60 }, { "HUNGARY", &R_5_60 },
 	{ "ICELAND", &R_5_60 }, { "IRELAND", &R_5_60 }, { "ITALY", &R_IT },
@@ -140,7 +156,7 @@ const struct {
 	{ "NEW_ZEALAND", &R_NZ }, { "NORWAY", &R_5_60 }, { "POLAND", &R_PL },
 	{ "PORTUGAL", &R_PT }, { "ROMANIA", &R_TBR21 },
 	{ "SLOVAKIA", &R_TBR21 }, { "SLOVENIA", &R_TBR21 },
-	{ "SPAIN", &R_TBR21 }, { "SWEDEN", &R_SE },
+	{ "SPAIN", &R_ES }, { "SWEDEN", &R_SE },
 	{ "SWITZERLAND", &R_5_60 }, { "UK", &R_TBR21 },
 };
 

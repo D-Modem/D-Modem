@@ -153,7 +153,7 @@ static const char *const cause_text[] = {
 	"Training failed", "Protocol failure", "No carrier",
 	/* (ATI11 calls these local hangups too) */
 	"Local hangup", "Local hangup", "Local hangup",
-	"Security check",
+	"Security check", "Special information tone",
 };
 
 /* the result codes in words, by Result */
@@ -517,6 +517,13 @@ s16 Modem::sreg(u32 num) const
 		return static_cast<s16>(r.wait_max_s);
 	if (num == SREG_DTMF_DURATION && sregs_[num] < r.dtmf_min_ms)
 		return static_cast<s16>(r.dtmf_min_ms);
+	if (num == SREG_TX_LEVEL) {
+		/* (the pumps send at -9 dBm0: no level above it) */
+		u8 dflt = r.tx_level ? r.tx_level : 9;
+		u8 v = sregs_[num] && !r.tx_level_fixed ? sregs_[num] : dflt;
+		u8 lo = r.tx_level_min > 9 ? r.tx_level_min : 9;
+		return static_cast<s16>(v < lo ? lo : v > 30 ? 30 : v);
+	}
 	return sregs_[num];
 }
 
@@ -833,6 +840,8 @@ s16 Modem::start_call(bool keep_line)
 	shift_ = ShiftPhase::None;
 	shift_cap_ = 0;
 	tx_gain_ = 1;
+	level_gain_ = powf(10, -static_cast<float>(
+				   sreg(SREG_TX_LEVEL) - 9) / 20);
 	rx_pow_ = 0;
 	/* ETC's transmit filter (S116 bit 5): +EF's set at our rate */
 	etc_tx_ = (sregs_[SREG_ETC] & 0x20) && !wideband();
@@ -1908,6 +1917,7 @@ void Modem::update_status(Status s)
 	case ST_NODIALTONE:
 	case ST_BUSY:
 	case ST_NOANSWER:
+	case ST_SIT:
 		switch (s) {
 		case ST_NODIALTONE:
 			set_cause(Cause::NoDialtone);
@@ -1920,6 +1930,10 @@ void Modem::update_status(Status s)
 		case ST_NOANSWER:
 			set_cause(Cause::NoAnswer);
 			result_ = Result::NoAnswer;
+			break;
+		case ST_SIT:
+			set_cause(Cause::Sit);
+			result_ = Result::NoCarrier;
 			break;
 		default:
 			set_cause(dp_stats_.cleardown ?
@@ -2839,10 +2853,16 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 		/* (not on the call progress's tones: the firmware's bit 9) */
 		if (etc_tx_ && !(dp_ && dp_->id == DP_CALLPROG))
 			etc_filter_.process(out, n);
-		if (tx_gain_ != 1)
-			for (s32 i = 0; i < n; i++)
-				out[i] = static_cast<s16>(lroundf(out[i] *
-								  tx_gain_));
+		{
+			/* (S91: the data pumps', not the dialling's) */
+			float g = tx_gain_;
+			if (!(dp_ && dp_->id == DP_CALLPROG))
+				g *= level_gain_;
+			if (g != 1)
+				for (s32 i = 0; i < n; i++)
+					out[i] = static_cast<s16>(
+						lroundf(out[i] * g));
+		}
 		break;
 	case Run::CallerId:
 		cid_process(in, out, n);
@@ -2937,6 +2957,10 @@ void Modem::dp_process(s16 *in, s16 *out, s32 n)
 		case DPSTAT_NOANSWER:
 			failed = true;
 			update_status(ST_NOANSWER);
+			break;
+		case DPSTAT_SIT:
+			failed = true;
+			update_status(ST_SIT);
 			break;
 		default:
 			failed = true;
@@ -3133,6 +3157,9 @@ u8 Modem::q850_of(Cause cause)
 		return q850::INCOMPATIBLE_DESTINATION;
 	case Cause::CarrierLost:
 	case Cause::NoCarrier:
+	/* (a special information tone has no cause of its own: the
+	   announcement after it tells why) */
+	case Cause::Sit:
 		return q850::NORMAL_UNSPECIFIED;
 	case Cause::None:
 		return q850::NONE;
@@ -4167,6 +4194,7 @@ void Modem::rockwell_stats()
 		case Cause::Busy:
 		case Cause::NoAnswer:
 		case Cause::NoCarrier:
+		case Cause::Sit:
 			reason = "NO CONNECT";
 			break;
 		}
@@ -4437,7 +4465,8 @@ void Modem::unimodem_diag()
 		case Cause::NoAnswer: cleared = 0x2C; break;
 		case Cause::TrainingFailed: cleared = 0x3D; break;
 		case Cause::ProtocolFailure: cleared = 0x5B; break;
-		case Cause::NoCarrier: cleared = 0x2C; break;
+		case Cause::NoCarrier:
+		case Cause::Sit: cleared = 0x2C; break;
 		}
 	}
 	num(0x60, cleared);

@@ -164,6 +164,9 @@ enum MODEM_PARAMETER_NAMES {
 	MDMPRM_DIAL_DONE    = 80,  /* set: call progress has dialled the
 				      whole number (the dial string's end;
 				      not a ';'): ATM3's speaker on */
+	MDMPRM_ANALOG       = 81,  /* 1: the line is an analogue one
+				      (Host::analog_line()), 0: a digital
+				      one (SIP, ISDN) */
 };
 
 /*

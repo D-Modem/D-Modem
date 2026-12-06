@@ -586,7 +586,32 @@ TEST(Core, NationalRules)
 	cmd(m, l, "ATS7=200S11=41\r");
 	EXPECT_EQ(m->sreg(7), 200);
 	EXPECT_EQ(m->sreg(11), 70);
+	/* the data transmit level (S91): -10 dBm0 at most */
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATS91=9\r");
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATS91=14\r");
+	EXPECT_EQ(m->sreg(91), 14);
 	delete m;
+	/* the pumps' -9 dBm0 by default, 30 at most */
+	m = make(l, "us");
+	EXPECT_EQ(m->sreg(91), 9);
+	cmd(m, l, "ATE0S91=40\r");
+	EXPECT_EQ(m->sreg(91), 30);
+	delete m;
+	/* France: -10 dBm0 by default, the user changes it; Spain and the
+	   Czech Republic: -10 dBm0, the user does not */
+	m = make(l, "fr", "FRANCE");
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATE0S91=9\r");
+	EXPECT_EQ(m->sreg(91), 9);
+	delete m;
+	for (const char *c : { "SPAIN", "CZECH_REPUBLIC" }) {
+		m = make(l, "fixed", c);
+		cmd(m, l, "ATE0S91=15\r");
+		EXPECT_EQ(m->sreg(91), 10) << c;
+		delete m;
+	}
 }
 
 /* AT+CEER (27.007 8.10): the Q.850 cause of the last call's end: the

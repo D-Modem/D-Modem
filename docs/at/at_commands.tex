@@ -1808,7 +1808,7 @@ waits, silent, for the \std{DTE}:
 \begin{results}
 \res{\rc{CONNECT}}{When the call is connected.}
 \res{\rc{OK}}{After a \cmdl[D]{;}.}
-\res{\rc{BUSY}, \rc{NO ANSWER}, \rc{NO DIALTONE} or \rc{NO CARRIER}}{When the call does not connect.}
+\res{\rc{BUSY}, \rc{NO ANSWER}, \rc{NO DIALTONE} or \rc{NO CARRIER}}{When the call does not connect.  A special information tone (950~Hz, 1400~Hz and 1800~Hz in sequence, \std{E.180}) gives \rc{NO CARRIER} at once.}
 \res{\rc{DELAYED} or \rc{BLACKLISTED}}{With \cmdl[X]{X4}, when the rules of the country do not let the modem call the number now (\cmdl[pctB]{*B}).}
 \res{\rc{ERROR}}{For \rc{DELAYED} or \rc{BLACKLISTED} below \cmdl[X]{X4}, for an empty stored number, for \cmdl[D]{S=}\p{n} after the start of the string, or for \cmdl[D]{L} with no number to dial.}
 \end{results}
@@ -3441,6 +3441,7 @@ response that ended the call (\std{RFC 3398}).  If the line gives no
 cause, the modem gives its own reason as a cause: 16 for a normal end,
 17 for \rc{BUSY}, 19 for \rc{NO ANSWER}, 31 for \rc{NO CARRIER}, 38 for
 \rc{NO DIALTONE} and 88 when the training or the protocol failed.
+A special information tone gives 31.
 Before the first call, the cause is 0 (\rc{No cause}).
 \cmdr{+CEER=?} gives only \rc{OK}.
 \begin{results}
@@ -3595,6 +3596,7 @@ value, but it has no other effect.
 \hyperlink{sreg:62}{S62} & Flow control (kept). & 0--3 & -- & 0 \\ \hline
 \hyperlink{sreg:70}{S70} & \rc{CONNECT}'s lines (\cmdl[ampA]{\&A}). & 0--7 & -- & 0 \\ \hline
 \hyperlink{sreg:71}{S71} & \rc{CONNECT}'s rate (kept). & 0, 1 & -- & 0 \\ \hline
+\hyperlink{sreg:91}{S91} & Data transmit level. & 0, 9--30 & $-$dBm0 & 0 \\ \hline
 \hyperlink{sreg:92}{S92} & Answer delay. & 0--255 & s & 2 \\ \hline
 \hyperlink{sreg:103}{S103} & Error correction (\cmdl[bsN]{\bs N}). & 0--5 & -- & 3 \\ \hline
 \hyperlink{sreg:104}{S104} & Data compression (\cmdl[pctC]{\%C}). & 0--3 & -- & 3 \\ \hline
@@ -3815,6 +3817,18 @@ The setting of \cmdl[ampA]{\&A}.
 \sregdef{71}{Rate in CONNECT}
 The setting of \cmdl[ampE]{\&E}, kept.
 \facts{0, 1}{0}{none}
+
+\sregdef{91}{Data Transmit Level}
+The transmit level of the data and fax signals, in dB below 0~dBm0.
+The data pumps send at $-9$~dBm0, thus the values are from 9 to 30.
+A value below 9 gives 9, and a value above 30 gives 30.  The value 0
+gives the level of the country: $-10$~dBm0 in France, Spain, the Czech
+Republic and Australia, else $-9$~dBm0.  In Australia the level is
+$-10$~dBm0 or lower (\std{AS/CA S002} 5.4.2.3).  In Spain and the
+Czech Republic the user cannot change the level (\std{ETS 300 001}
+4.4.2.2): the modem uses $-10$~dBm0.  The level does not change the
+\std{DTMF} digits of the dial string.
+\facts{0, 9--30}{0}{dB below 0 dBm0}
 
 \sregdef{92}{Answer Delay}
 The time that the modem waits after it goes off hook to answer, before

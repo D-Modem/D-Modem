@@ -50,6 +50,11 @@ struct Rules {
 	   limit); a new series starts after series_min minutes */
 	u8 retry_max = 0;
 	u16 series_min = 0;
+	/* the data transmit level, dB below 0 dBm0 (S91): the default (0:
+	   9, the level of the pumps), the least (0: 9), and whether the
+	   user cannot change it (ETS 300 001 4.4.2.2, AS/CA S002) */
+	u8 tx_level = 0, tx_level_min = 0;
+	bool tx_level_fixed = false;
 };
 
 /* the rules of the country that modem_homolog.h names name (null: the

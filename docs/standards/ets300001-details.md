@@ -85,7 +85,7 @@ The status values are the same as on the
 
 | Clause | D-Modem | Status |
 |---|---|---|
-| 4.4.2.2 Transmit level | No command sets the transmit level. `homolog_params` has a `TransmitLevel` member, but no data pump reads it (`core/modem_homolog.h`). | Does not obey (France, Czech Republic, Italy, Spain) |
+| 4.4.2.2 Transmit level | `S91` sets the data transmit level from -9 dBm0 to -30 dBm0 in steps of 1 dB (`core/national.cpp`, `Modem::sreg()`). France: -10 dBm0 by default, the user can change it. Spain and the Czech Republic: -10 dBm0, the user cannot change it. Italy: -9 dBm0 by default. A level above -9 dBm0 (France: 0 dBm, Italy: -3 dBm) is not available. Test: `Core.NationalRules`, `DmodemCxx.TransmitLevel`. | Obeys (in dBm0); Not measured (dBm) |
 | 5.2, 9.5.1 Dial tone | Filters at 330 Hz, 425 Hz, 440 Hz and 480 Hz (300 Hz to 500 Hz). The values of each country (`DialTone...` in `homolog_data.cpp`) are not read by the open data pumps. | Not measured |
 | 5.3 Loop disconnect dialling | The make and break times of each country (`PulseDial...`) | Obeys (refer to [ES 201 187](es201187-details.md#es-201-187-in-d-modem)) |
 | 5.4 DTMF | Refer to [ES 201 235](es201235-details.md#es-201-235-in-d-modem) | Partly |

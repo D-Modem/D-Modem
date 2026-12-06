@@ -65,18 +65,18 @@ the same as on the [TBR 21 page](tbr21-details.md#tbr-21-in-d-modem).
 |---|---|---|
 | 2/4.2.1 Frequencies | The exact frequencies | Obeys |
 | 2/4.2.2 Twist | The high tone is 2 dB above the low tone (`amp_hi` 7550, `amp_lo` 6000) | Obeys |
-| 2/4.2.2 Levels, digital | High tone -9.5 dBm0, low tone -11.5 dBm0. The nominal values are -4 dBm0 and -6 dBm0 ±1 dB. | Does not obey (5.5 dB low) |
+| 2/4.2.2 Levels, digital | On a digital line (`MDMPRM_ANALOG` is 0: SIP, ISDN), the high tone is -4 dBm0 and the low tone is -6 dBm0 (`amp_hi` 14300, `amp_lo` 11330). On an analogue line, -9.5 dBm0 and -11.5 dBm0. Test: `DmodemCxx.DtmfDigitalLevel`. | Obeys |
 | 2/4.2.2 Levels, analogue | The level in dBV depends on the gain of the DAA | Not measured |
 | 2/4.2.3 Distortion | Two sine waves from oscillators | Obeys |
 | 2/4.2.4 Tone and pause times | `S11` (default 100 ms; 41 ms to 255 ms) for dialling. `+VTS` uses its own times. | Obeys |
 | 2/4.2.4.3 Rise time | The tones start at full level | Obeys |
 | 3/4.2, 4/4.2 Frequency tolerance | Goertzel filters on blocks of 205 samples at 8000 Hz (bins 39 Hz apart). The strongest tone of each group must be 6 dB above the other tones of its group. | Not measured |
-| 4/4.2.1.3 Twist | The high tone can be 8 dB below to 4 dB above the low tone. Part 4 requires 6 dB in the two directions. | Does not obey (a high tone 4 dB to 6 dB above the low tone is rejected) |
-| 4/4.2.1.4 Lowest level | The receiver ignores a block below -44 dBm0 (all of its energy). Thus, a digit with each tone from -40 dBm0 down to about -47 dBm0 can operate the receiver. Part 4 requires no digit below -40 dBm0. | Does not obey |
+| 4/4.2.1.3 Twist | The high tone can be 10.5 dB below or above the low tone. This includes the 6 dB of a digital line and the 10 dB of an analogue line. Test: `Dtmf.Twist`. | Obeys |
+| 4/4.2.1.4 Lowest level | Each tone must be -40 dBm0 or more to start a digit. Test: `Dtmf.LeastLevel` (-35 dBm0 operates, -41 dBm0 does not). | Obeys (digital); Not measured (dBV) |
 | 4/4.2.1.3 Must operate, -35 dBm0 | Above the floor of the receiver | Obeys |
-| 4/4.2.2 Shortest digit | A digit is on after two blocks of 25.6 ms in a row (51.2 ms). A tone of 41 ms to about 75 ms can start in the middle of a block. Then the receiver can miss it. | Does not obey (not tested) |
-| 4/4.2.2 Shorter than 20 ms | Two blocks are necessary | Obeys |
-| 4/4.2.2 Breaks in a digit | One block without the digit (25.6 ms) ends it. A break of 20 ms or less can end a digit if it is in the middle of a block. | Not measured |
+| 4/4.2.2 Shortest digit | Two sets of filters on blocks of 25.6 ms, half a block apart: a block ends each 12.8 ms. A digit is on after two blocks in a row. A block must have the digit in 70 % of its energy. Test: `Dtmf.Times`, a digit of 41 ms at each start in a block operates the receiver. | Obeys |
+| 4/4.2.2 Shorter than 20 ms | Two blocks in a row are necessary. Test: `Dtmf.Times`, a digit of 18 ms does not operate the receiver. | Obeys |
+| 4/4.2.2 Breaks in a digit | Two blocks in a row without the digit end it. While a digit is on, a block holds it if the two tones have 30 % of its energy. Test: `Dtmf.Times`, a break of 18 ms does not end the digit, a break of 41 ms ends it. | Obeys |
 | 4/4.3 Speech immunity | 70 % of the block energy must be in the two tones | Not measured |
 
 Contact ID uses the same receiver with blocks of 16 ms

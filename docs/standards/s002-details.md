@@ -27,7 +27,7 @@ The status values are the same as on the
 | 5.3.5.3.2 Answer signal | 2100 Hz for 3.3 s (`ANS_TONE_MS`), or ANSam | Obeys (frequency, time); Not measured (level in dBm) |
 | 5.3.5.4.1 Blind dialling | 2.7 s (`BLIND_MS` in `dsp/dp_callprog.cpp`), or `S6` seconds if `S6` is more than 2. Before this audit, 2 s. | Obeys |
 | 5.3.5.5 Repeated calls | The modem does not dial again by itself. For the calls of the DTE, it applies 5 s between attempts and 15 attempts at most (`DELAYED`, `BLACKLISTED`). | Obeys |
-| 5.4.2.3 Data level | -9 dBm0. At a DAA gain of 0 dB, this is about 1 dB above -10 dBm. No AT command sets the level. | Not measured (possible gap of 1 dB) |
+| 5.4.2.3 Data level | -10 dBm0 in Australia (`S91`, the national rules: -10 dBm0 or lower). At a DAA gain of 0 dB, this is about -11 dBm. | Obeys (in dBm0); Not measured (dBm) |
 | 5.5.1.9 DTMF levels and twist | -9.5 dBm0 and -11.5 dBm0: the high tone 2 dB higher | Obeys (twist); Not measured (dBm) |
 | 5.5.1.9 DTMF timing | `S11` (default 100 ms tone, 100 ms pause). With the country `AUSTRALIA`, the modem uses 70 ms when `S11` is less (`core/national.cpp`), thus 70 ms of tone and pause at least. Test `Core.NationalRules`. | Obeys |
 | 5.5.1.8 Pulse dialling | `ATDP` is available, with the `AUSTRALIA` times | Obeys |

@@ -582,6 +582,8 @@ public:
 		ST_OK, ST_DP_LINK, ST_PACK_LINK, ST_EC_LINK, ST_EC_RELEASE,
 		ST_EC_ERROR, ST_ERROR, ST_DP_ERROR, ST_NOCARRIER,
 		ST_NODIALTONE, ST_BUSY, ST_NOANSWER,
+		/* a special information tone (call progress) */
+		ST_SIT,
 	};
 	/* what the core does with it */
 	void update_status(Status s);
@@ -645,6 +647,9 @@ private:
 		/* ZyXEL's security (*G3 to *G5): the third wrong
 		   password */
 		Security,
+		/* a special information tone (E.180 6): the network
+		   cannot complete the call */
+		Sit,
 	};
 	enum { EV_RING_CHECK = 0x01, EV_ESCAPE = 0x02 };
 
@@ -1118,6 +1123,8 @@ private:
 	/* the cellular transmit level (a gain on the pump's samples), the
 	   received signal's power (mean square, smoothed) */
 	float tx_gain_ = 1;
+	/* the data transmit level's gain (S91) on this call */
+	float level_gain_ = 1;
 	/* ETC's transmit filter (S116 bit 5, +EF) on this call */
 	EtcFilter etc_filter_;
 	bool etc_tx_ = false;
