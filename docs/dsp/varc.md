@@ -119,6 +119,7 @@ the receiving rate, so that the buffer of the DTE does not overflow.
 | `dsp/dp_v34.cpp` | V.8: the block in CM and JM, and the selection of V.ARC before V.34 |
 | `dsp/v8bis.h`, `dsp/v8bis.cpp`, `dsp/dp_v8bis.cpp` | V.8 bis: the block in the CL and the MS (`add_varc()`, `varc_of()`), and the MS that selects V.ARC |
 | `core/modem.cpp` | `+VARCBIS` and `+MS`: the V.ARC mode to offer (`MDMPRM_VARC_OFFER`) |
+| `core/interface.cpp` | The DTE's characters that wait for the line (`MDMPRM_DTE_WAITING`) |
 
 The V.ARC/DMT receiver is D-Modem's own. It finds the symbols by the
 match of each guard with the end of its body, and the superframe by a
@@ -182,10 +183,10 @@ together, on one core of the build machine:
 
 | Case | Rate each way | CPU for each second of the line |
 |---|---|---|
-| `varc_g711` | 48 640 bit/s | 10 ms |
-| `varc_dmt48` | 419 000 bit/s | 80 ms |
-| `varc_qam48` | 310 000 bit/s | 88 ms |
-| `varc_pcm48` | 244 000 bit/s | 99 ms |
+| `varc_g711` | 48 640 bit/s | 8 ms |
+| `varc_dmt48` | 419 000 bit/s | 63 ms |
+| `varc_qam48` | 310 000 bit/s | 66 ms |
+| `varc_pcm48` | 244 000 bit/s | 75 ms |
 
 The receiver of the handshake carrier (`HelloEar`) listens during each
 modulated mode (section 4.7 of the specification). Above 8000 Hz, it
@@ -204,9 +205,12 @@ The larger costs now are these:
 - V.ARC/DMT: the FFT, the LZ compression, and the start-stop framing of
   the characters between the core and the pump. Most of the cost of LZ
   is its range coder. The bench data does not compress, thus each octet
-  is a literal. The pump takes each character from the core in two
-  calls (a start bit, then 9 bits). A call for many characters needs a
-  change to the interface of the core.
+  is a literal.
+
+The core tells the pump how many characters of the DTE wait
+(`MDMPRM_DTE_WAITING`). The pump then takes the bits of all of them in
+one call. A core that does not know returns -1, and the pump takes one
+character at a time.
 
 ## Limits
 

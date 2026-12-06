@@ -85,8 +85,12 @@ private:
 	void start_again(const char *why);
 	void offer_squeeze();
 	s32 dte_char();
+	void dte_chars(size_t most, std::vector<u8> *w);
 	void to_link(const std::vector<u8> &b);
 
+	/* the DTE's bits taken from the core and not yet a whole
+	   character */
+	std::vector<u8> held_bits_;
 	bool alaw_ = false;
 	std::deque<u8> inbox_;          /* the stream that arrived, for
 					   the DTE */
@@ -218,6 +222,49 @@ s32 VarcPump::dte_char()
 	return c;
 }
 
+/* up to most of the DTE's characters, at the end of *w: as many
+   characters of bits in one call as the core says wait (else one
+   character at a time) */
+void VarcPump::dte_chars(size_t most, std::vector<u8> *w)
+{
+	intptr_t waiting = modem_get_param(modem, MDMPRM_DTE_WAITING);
+	if (waiting < 0) {
+		while (w->size() < most) {
+			s32 c = dte_char();
+			if (c < 0)
+				break;
+			w->push_back(static_cast<u8>(c));
+		}
+		return;
+	}
+	size_t n = std::min(most, static_cast<size_t>(waiting));
+	if (!n)
+		return;
+	std::vector<u8> bits(n * static_cast<size_t>(CHAR_BITS));
+	s32 got = modem_get_bits(modem, 1, bits.data(),
+				 static_cast<int>(bits.size()));
+	/* the marks before a start bit go; a character whose bits did not
+	   all come waits for the next call (none should) */
+	held_bits_.insert(held_bits_.end(), bits.begin(),
+			  bits.begin() + std::max<s32>(got, 0));
+	size_t i = 0;
+	while (i < held_bits_.size()) {
+		if (held_bits_[i] & 1) {
+			i++;
+			continue;
+		}
+		if (i + static_cast<size_t>(CHAR_BITS) > held_bits_.size())
+			break;
+		u8 c = 0;
+		for (s16 b = 0; b < 8; b++)
+			c |= static_cast<u8>((held_bits_[i + 1 + b] & 1) << b);
+		w->push_back(c);
+		i += static_cast<size_t>(CHAR_BITS);
+	}
+	held_bits_.erase(held_bits_.begin(),
+			 held_bits_.begin() + static_cast<std::ptrdiff_t>(i));
+}
+
 /* octets to the DTE, each in 8N1, in one call: the link then gives
    the DTE all of them in one write */
 void VarcPump::to_link(const std::vector<u8> &b)
@@ -248,12 +295,8 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 		/* all that the DTE has now in one write: a block of the
 		   compression (12.1) */
 		std::vector<u8> w;
-		while (st_.arq.pending() + w.size() < cap) {
-			s32 c = dte_char();
-			if (c < 0)
-				break;
-			w.push_back(static_cast<u8>(c));
-		}
+		if (st_.arq.pending() < cap)
+			dte_chars(cap - st_.arq.pending(), &w);
 		if (!w.empty())
 			st_.arq.write(w.data(), w.size());
 	}

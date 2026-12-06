@@ -175,6 +175,11 @@ enum MODEM_PARAMETER_NAMES {
 				      the one +MS names, else +VARCBIS's;
 				      0 for none, -1 from a core that has
 				      none */
+	MDMPRM_DTE_WAITING  = 84,  /* get: the DTE's characters that wait
+				      for the line (a pump can take that
+				      many start-stop characters of bits
+				      in one modem_get_bits()); -1 from a
+				      core that does not know */
 };
 
 /*

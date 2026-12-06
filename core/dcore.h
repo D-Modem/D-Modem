@@ -336,6 +336,12 @@ public:
 	/* the characters dte_input() takes now (in V.80's Synchronous
 	   Access Mode, up to +ITF's <off> in the buffer) */
 	s16 dte_space() const;
+	/* the DTE's characters that wait for the line: those held at the
+	   escape, then the buffer's (MDMPRM_DTE_WAITING) */
+	s32 dte_waiting() const
+	{
+		return xmit_count_ + static_cast<s32>(esc_held_.size());
+	}
 	/* the line's samples, while started(): n in, n out */
 	void process(const s16 *in, s16 *out, s32 n);
 	/* the timers: what is due now; the ms until the next one, or -1 */
