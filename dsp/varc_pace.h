@@ -97,7 +97,7 @@ public:
 
 private:
 	std::vector<double> taps_;
-	std::deque<double> past_;
+	Recent<double> past_;
 };
 
 /* The receiver of Twice: each sample becomes two of the mode's. */
@@ -109,8 +109,8 @@ public:
 	void feed(double x) override;
 
 private:
-	std::vector<double> taps_;
-	std::deque<double> past_;
+	std::vector<double> taps_, phased_[2];
+	Recent<double> past_;
 };
 
 /* times times slower: each sample of the mode becomes times samples of

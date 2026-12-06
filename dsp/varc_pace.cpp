@@ -59,39 +59,43 @@ std::vector<double> pace_filter(s32 times)
 /* See varc_pace.h. */
 Twice::Twice(std::unique_ptr<Sender> inner)
 	: SenderWrap(std::move(inner)), taps_(pace_filter(2)),
-	  past_(taps_.size(), 0.0)
+	  past_(taps_.size())
 {
 }
 
 /* See varc_pace.h. */
 double Twice::next()
 {
-	for (s32 i = 0; i < 2; i++) {
-		past_.pop_back();
-		past_.push_front(inner_->next());
-	}
+	for (s32 i = 0; i < 2; i++)
+		past_.push(inner_->next());
+	const double *p = past_.newest();
 	double y = 0;
 	for (size_t i = 0; i < taps_.size(); i++)
-		y += taps_[i] * past_[i];
+		y += taps_[i] * p[i];
 	return y;
 }
 
 /* See varc_pace.h. */
 Half::Half(std::unique_ptr<Receiver> inner)
 	: ReceiverWrap(std::move(inner)), taps_(pace_filter(2)),
-	  past_(taps_.size() / 2 + 1, 0.0)
+	  past_(taps_.size() / 2 + 1)
 {
+	/* the taps of each phase */
+	for (size_t phase = 0; phase < 2; phase++)
+		for (size_t i = 0; phase + 2 * i < taps_.size(); i++)
+			phased_[phase].push_back(taps_[phase + 2 * i]);
 }
 
 /* See varc_pace.h. */
 void Half::feed(double x)
 {
-	past_.pop_back();
-	past_.push_front(x);
+	past_.push(x);
+	const double *p = past_.newest();
 	for (size_t phase = 0; phase < 2; phase++) {
+		const std::vector<double> &h = phased_[phase];
 		double y = 0;
-		for (size_t i = 0; phase + 2 * i < taps_.size(); i++)
-			y += taps_[phase + 2 * i] * past_[i];
+		for (size_t i = 0; i < h.size(); i++)
+			y += h[i] * p[i];
 		inner_->feed(2 * y);
 	}
 }

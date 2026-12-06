@@ -86,6 +86,9 @@ private:
 	static const s16 PHASES = 8;
 
 	float fs_ = 8000, sps_ = 0;
+	/* the samples in for each one filtered, and their sum so far */
+	s32 down_ = 1, summed_ = 0;
+	float sum_r_ = 0, sum_i_ = 0;
 	float cs_ = 1, sn_ = 0, dc_ = 1, ds_ = 0;       /* the carrier */
 	std::vector<float> h_;          /* the pulse's filter */
 	std::vector<float> zr_, zi_;    /* turned down, a ring */

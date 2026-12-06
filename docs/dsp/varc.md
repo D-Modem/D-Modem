@@ -174,6 +174,33 @@ of the technical details):
 
 While the carrier sends a message, the transmitter of the mode waits.
 
+## CPU time
+
+`dmodem_bench` has four V.ARC cases (refer to [the CPU benchmark](../benchmark.md)).
+This table gives the CPU time of the data mode, for the two modems
+together, on one core of the build machine:
+
+| Case | Rate each way | CPU for each second of the line |
+|---|---|---|
+| `varc_g711` | 48 640 bit/s | 10 ms |
+| `varc_dmt48` | 419 000 bit/s | 78 ms |
+| `varc_qam48` | 310 000 bit/s | 89 ms |
+| `varc_pcm48` | 244 000 bit/s | 105 ms |
+
+The receiver of the handshake carrier (`HelloEar`) listens during each
+modulated mode (section 4.7 of the specification). Above 8000 Hz, it
+adds each group of samples into one sample at 8000 Hz, then it filters.
+Before, its filter had 961 taps at 48000 Hz, and it used 44% to 74% of
+the CPU time of the data mode.
+
+The larger costs now are these:
+
+- V.ARC/QAM and V.ARC/PCM: the matched filter and the equalizer of
+  `ScRx`, and the pulse filter of `ScTx`. V.ARC/PCM also runs at twice
+  the line rate inside (`Twice`, `Half`).
+- V.ARC/DMT: the FFT, the LZ compression, and the start-stop framing of
+  the characters between the core and the pump.
+
 ## Limits
 
 - D-Modem does not measure the probe tones. It asks for fit 0, so the

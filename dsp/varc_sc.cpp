@@ -293,12 +293,16 @@ u32 ScShape::slice(cd z, u8 bits, cd *p) const
 
 /* See varc_sc.h. */
 ScTx::ScTx(const ScShape &s)
-	: shape_(s), table_(s.start_table()), recent_(2 * HALF_SPAN, cd()),
+	: shape_(s), table_(s.start_table()), recent_(2 * HALF_SPAN),
 	  pulse_(s.pulse())
 {
 	for (u8 m = 0; m < 4; m++)
 		sync_[m] = s.sync(m);
-	step_ = TAU * s.carrier / SC_BUILT;
+	carrier_.init(TAU * s.carrier / SC_BUILT);
+	/* the taps of each phase, in the order of recent_ */
+	for (s32 p = 0; p < SC_SPS; p++)
+		for (size_t j = 0; j < recent_.size(); j++)
+			phased_.push_back(pulse_[j * SC_SPS + static_cast<size_t>(p)]);
 	/* the real part of a complex envelope has half its power */
 	gain_ = s.real ? SC_LEVEL : SC_LEVEL * std::sqrt(2.0);
 }
@@ -398,21 +402,23 @@ void ScTx::give(const u8 *line)
 /* See varc_sc.h. */
 double ScTx::next()
 {
-	if (phase_ == 0) {
-		recent_.pop_back();
-		recent_.push_front(symbol());
+	if (phase_ == 0)
+		recent_.push(symbol());
+	const cd *r = recent_.newest();
+	const double *h = &phased_[static_cast<size_t>(phase_) *
+				   recent_.size()];
+	double er = 0, ei = 0;
+	for (size_t j = 0; j < recent_.size(); j++) {
+		er += r[j].real() * h[j];
+		ei += r[j].imag() * h[j];
 	}
-	cd env;
-	for (size_t j = 0; j < recent_.size(); j++)
-		env += recent_[j] * pulse_[j * SC_SPS + static_cast<size_t>(phase_)];
 	phase_ = (phase_ + 1) % SC_SPS;
 	double s;
 	if (shape_.real) {
-		s = env.real() * gain_ * trim_;
+		s = er * gain_ * trim_;
 	} else {
-		double c = std::cos(turn_), sn = std::sin(turn_);
-		turn_ = std::fmod(turn_ + step_, TAU);
-		s = (env.real() * c - env.imag() * sn) * gain_ * trim_;
+		cd c = carrier_.next();
+		s = (er * c.real() - ei * c.imag()) * gain_ * trim_;
 	}
 	if (std::fabs(s) >= 1)
 		clipped_++;
@@ -457,10 +463,11 @@ void ScTx::trim(double db)
 
 /* See varc_sc.h. */
 ScRx::ScRx(const ScShape &s)
-	: shape_(s), sync0_(s.sync(0)), pulse_(s.pulse()), mixed_(RING),
+	: shape_(s), sync0_(s.sync(0)), pulse_(s.pulse()),
+	  mixed_(s.pulse().size()), mixed_real_(s.pulse().size()),
 	  line_(RING), taps_(2 * REACH + 1)
 {
-	step_ = TAU * s.carrier / SC_BUILT;
+	carrier_.init(TAU * s.carrier / SC_BUILT);
 	tables_[0] = s.start_table();
 }
 
@@ -473,14 +480,25 @@ cd ScRx::at(s64 i) const
 /* See varc_sc.h. */
 void ScRx::feed(double x)
 {
-	cd z = shape_.real ? cd(x, 0) :
-		x * cd(std::cos(turn_), -std::sin(turn_));
-	turn_ = std::fmod(turn_ + step_, TAU);
-	mixed_[static_cast<size_t>(n_ & (RING - 1))] = z;
 	cd y;
-	for (size_t k = 0; k < pulse_.size(); k++)
-		y += pulse_[k] * mixed_[static_cast<size_t>((n_ - static_cast<s64>(k)) &
-							   (RING - 1))];
+	if (shape_.real) {
+		/* PCM: levels on one axis */
+		mixed_real_.push(x);
+		const double *m = mixed_real_.newest();
+		double yr = 0;
+		for (size_t k = 0; k < pulse_.size(); k++)
+			yr += pulse_[k] * m[k];
+		y = cd(yr, 0);
+	} else {
+		mixed_.push(x * std::conj(carrier_.next()));
+		const cd *m = mixed_.newest();
+		double yr = 0, yi = 0;
+		for (size_t k = 0; k < pulse_.size(); k++) {
+			yr += pulse_[k] * m[k].real();
+			yi += pulse_[k] * m[k].imag();
+		}
+		y = cd(yr, yi);
+	}
 	line_[static_cast<size_t>(n_ & (RING - 1))] = y;
 	n_++;
 	if (stage_ == HUNT) {

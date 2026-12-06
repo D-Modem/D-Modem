@@ -131,8 +131,15 @@ float HelloVoice::sample()
 void HelloEar::init(float fs, float fc)
 {
 	*this = HelloEar();
+	/* above 8000 samples/s: the mean of each `down_` samples turned
+	   down, at 8000 samples/s; the band of the carrier is 300 Hz each
+	   side, and the sum has a null at each multiple of 8000 Hz */
+	s32 k = static_cast<s32>(std::lround(fs / 8000));
+	if (k > 1 && std::fabs(fs - 8000.0f * k) < 0.5f) {
+		down_ = k;
+	}
 	fs_ = fs;
-	sps_ = fs / HELLO_BAUD;
+	sps_ = fs / down_ / HELLO_BAUD;
 	dc_ = static_cast<float>(std::cos(2 * M_PI * fc / fs));
 	ds_ = static_cast<float>(std::sin(2 * M_PI * fc / fs));
 	/* the pulse over 3 symbols each side, as the matched filter */
@@ -212,8 +219,19 @@ bool HelloEar::sample(float x, std::vector<u8> *f)
 		sn_ *= g;
 	}
 	const size_t nh = h_.size();
-	zr_[at_] = x * c;
-	zi_[at_] = -x * s;
+	if (down_ > 1) {
+		sum_r_ += x * c;
+		sum_i_ -= x * s;
+		if (++summed_ < down_)
+			return false;
+		zr_[at_] = sum_r_ / down_;
+		zi_[at_] = sum_i_ / down_;
+		sum_r_ = sum_i_ = 0;
+		summed_ = 0;
+	} else {
+		zr_[at_] = x * c;
+		zi_[at_] = -x * s;
+	}
 	at_ = (at_ + 1) % nh;
 	/* the pulse's filter */
 	float yr = 0, yi = 0;

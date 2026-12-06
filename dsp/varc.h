@@ -17,6 +17,7 @@
 #ifndef DSP_VARC_H
 #define DSP_VARC_H
 
+#include <complex>
 #include <cstddef>
 #include <deque>
 #include <map>
@@ -269,6 +270,57 @@ private:
 };
 
 /* What a receiver found: a block, or a lost one. */
+/* The last n values, the newest first, in one run of memory: a filter
+   reads them with no wrap. */
+template <class T>
+class Recent {
+public:
+	/* n values of T(), the newest first. */
+	explicit Recent(size_t n = 0) : n_(n), buf_(2 * n) {}
+	/* v is the newest; the oldest goes. */
+	void push(const T &v)
+	{
+		head_ = head_ ? head_ - 1 : n_ - 1;
+		buf_[head_] = v;
+		buf_[head_ + n_] = v;
+	}
+	/* The values, the newest first. */
+	const T *newest() const { return &buf_[head_]; }
+	/* The number of values. */
+	size_t size() const { return n_; }
+
+private:
+	size_t n_, head_ = 0;
+	std::vector<T> buf_;
+};
+
+/* A carrier: e^(i step n) for n = 0, 1, ..., made by turns (a sine and
+   a cosine for each sample cost more). */
+class Turning {
+public:
+	/* From e^0, step radians a sample. */
+	void init(double step)
+	{
+		by_ = std::polar(1.0, step);
+		at_ = 1;
+		n_ = 0;
+	}
+	/* The value now, then one step on. */
+	std::complex<double> next()
+	{
+		std::complex<double> c = at_;
+		at_ *= by_;
+		/* the turns keep the length 1 */
+		if ((++n_ & 1023) == 0)
+			at_ /= std::abs(at_);
+		return c;
+	}
+
+private:
+	std::complex<double> at_ = 1, by_ = 1;
+	u32 n_ = 0;
+};
+
 struct Arrived {
 	bool lost = false;
 	std::vector<u8> line, erased;   /* erased: empty if none known */

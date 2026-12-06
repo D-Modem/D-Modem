@@ -159,10 +159,13 @@ private:
 	std::unique_ptr<TrellisGrid> grid_;
 	std::unique_ptr<CellGrid> cells_;
 	double sum_ = 0;
-	std::deque<std::complex<double>> recent_;
+	Recent<std::complex<double>> recent_;
+	/* the pulse's taps of each phase of a symbol */
+	std::vector<double> phased_;
+	Turning carrier_;
 	s32 phase_ = 0;
 	std::vector<double> pulse_;
-	double turn_ = 0, step_ = 0, gain_ = 0, trim_ = 1;
+	double gain_ = 0, trim_ = 1;
 	u64 clipped_ = 0;
 };
 
@@ -218,9 +221,11 @@ private:
 	ScShape shape_;
 	std::vector<cd> sync0_;
 	std::vector<double> pulse_;
-	double turn_ = 0, step_ = 0;
+	Turning carrier_;
 	/* the line at baseband, and after the matched filter */
-	std::vector<cd> mixed_, line_;
+	Recent<cd> mixed_;
+	Recent<double> mixed_real_;
+	std::vector<cd> line_;
 	s64 n_ = 0;
 	Stage stage_ = HUNT;
 	/* hunting: the best match so far */
