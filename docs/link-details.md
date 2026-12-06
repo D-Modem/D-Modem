@@ -739,9 +739,12 @@ the firmware is `-K1`.
   times prevent a call that goes up and down. The hold-off is 30 s
   after the start. It doubles up to 1920 s after each failed fall
   forward. It is 10 s after each shift.
-- **Cellular** (`)M1`): the probes carry G and E. The reports of the
-  other end set our transmit level (0 to 25 dB down, from the level of
-  `@M` at the start). The fallbacks occur sooner.
+- **Cellular** (`)M1` to `)M3`, or the `K` or `O` dial modifier): the
+  probes carry G and E. The reports of the other end set our transmit
+  level (0 to 25 dB down, from the level of `@M` at the start). The
+  fallbacks occur sooner. The dial modifiers `K` (`)M1`), `J` (`*H1`)
+  and `O` (MNP reliable, `)M1`, `@M18` and `*H1`) apply to that call
+  only, as on the DeskPorte.
 - `:T19`: at 1200 bit/s, if no frame comes from the other end for 120 s,
   the modem hangs up.
 
@@ -792,7 +795,10 @@ from there.
 
 - The physical layer of MNP 10EC (the tuning of Rockwell for its own
   modulations). D-Modem never sends bit 5 of LR parameter 8, and it
-  ignores this bit from a 10EC modem. In the detection phase, a 10EC
+  ignores this bit from a 10EC modem. The DeskPorte firmware also
+  ignores this bit from the other modem: its EC mode depends only on
+  its own data pump and the cellular mode (refer to
+  [MNP 10EC](proprietary/mnp/mnp10ec.md)). In the detection phase, a 10EC
   answerer sends "EM" five times or more, and then "EC" (Appendix
   VI/V.42). As the originator, D-Modem ignores the "EM" ADPs and accepts
   the "EC" after them (LAPM; `Link.AdpCellular`). As the answerer, it

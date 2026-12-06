@@ -158,7 +158,7 @@ const struct {
 	s16 reg, lo, hi;
 } mnp10_cmds[] = {
 	{ "-K", SREG_MNP10_UPGRADE, 0, 2 }, { "-Q", SREG_MNP10_LOWEST, 0, 2 },
-	{ ")M", SREG_MNP10_CELLULAR, 0, 2 }, { "@M", SREG_MNP10_LEVEL, 0, 30 },
+	{ ")M", SREG_MNP10_CELLULAR, 0, 3 }, { "@M", SREG_MNP10_LEVEL, 0, 36 },
 	{ "*H", SREG_MNP10_START, 0, 2 }, { ":T19", SREG_MNP10_T19, 0, 1 },
 };
 

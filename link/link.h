@@ -90,8 +90,8 @@ struct Config {
 	/* the initiator's LR offers V.42bis too (S114; the responder takes
 	   it whenever comp has it: docs/proprietary/mnp/mnp5.md) */
 	bool mnp_v42_offer = false;
-	/* MNP 10 offered in the LR (mnp.h), with: its cellular mode ()M1,
-	   the DK dial modifier), the lowest rate it may go to (-Q: 0
+	/* MNP 10 offered in the LR (mnp.h), with: its cellular mode ()M1 to
+	   )M3, or the K or O dial modifier), the lowest rate it may go to (-Q: 0
 	   neither 2400 nor 1200, 1 not 1200, 2 any), the cellular transmit
 	   level's start (@M), :T19's 120 s at 1200 bit/s, V.42's XID
 	   upgrade (-K1), D-Modem's extension (parameter 0xC0), the long

@@ -1792,6 +1792,9 @@ S=\p{n}, S\p{n} & The stored number \p{n} (0--9, \cmdl[starG]{\&Z\p{n}=}).  Use 
   only as the first character of the string (T or P can come before it).  If
   the slot is empty, \rc{ERROR}.  Later in the string, \rc{ERROR}. \\ \hline
 ! \$ & Hook flash and bong tone: the modem ignores them (a \std{SIP} call has no hook flash). \\ \hline
+K & \std{MNP~10} cellular mode (\cmdl[mnp10]{)M1}) for this call only. \\ \hline
+J & \std{MNP~10} start at 1200 bit/s (\cmdl[mnp10]{*H1}) for this call only. \\ \hline
+O & A cellular call from the cell side, for this call only: \std{MNP} reliable mode (as \cmdl[bsN]{\bs N5}), \cmdl[mnp10]{)M1}, \cmdl[mnp10]{@M18} and \cmdl[mnp10]{*H1}. \\ \hline
 \end{vtable}
 
 The modem ignores all other characters.  After a \cmdl[D]{;}, the call
@@ -2833,8 +2836,8 @@ from \std{V.34} and \std{V.32bis} to \std{V.21}.  With other
 \cmdl[mnp10]{-Q1} & No rate below 2400 bit/s. \\ \hline
 \cmdl[mnp10]{-Q2} & Down to the lowest rate (\emph{default}). \\ \hline
 \cmdl[mnp10]{)M0} & Not cellular (S109, \emph{default}). \\ \hline
-\cmdl[mnp10]{)M1}, \cmdl[mnp10]{)M2} & Cellular: the transmit level changes with the reports of the far end, and the fallbacks are faster. \\ \hline
-\cmdl[mnp10]{@M\p{n}} & The start value of the cellular transmit level (S110): \cmd{@M0} 8~dB down, \cmd{@M1} 20~dB, \cmd{@M10} to \cmd{@M30} 0 to 20~dB. \\ \hline
+\cmdl[mnp10]{)M1} to \cmdl[mnp10]{)M3} & Cellular: the transmit level changes with the reports of the far end, and the fallbacks are faster. \\ \hline
+\cmdl[mnp10]{@M\p{n}} & The start value of the cellular transmit level (S110): \cmd{@M0} 8~dB down, \cmd{@M1} 20~dB, \cmd{@M10} to \cmd{@M36} 0 to 25~dB (\cmd{@M35} and \cmd{@M36} are both 25~dB). \\ \hline
 \cmdl[mnp10]{*H0} & The call starts at the highest rate (S111, \emph{default}). \\ \hline
 \cmdl[mnp10]{*H1}, \cmdl[mnp10]{*H2} & The calling modem starts at \std{V.22} (1200 bit/s) or \std{V.32bis} at 4800, and increases the rate. \\ \hline
 \cmdl[mnp10]{:T19\p{n}} & 1 (\emph{default}): at 1200 bit/s, disconnect after 120~s with no data from the far end (S112). \\ \hline
@@ -2848,9 +2851,11 @@ mark of the originator (parameter 0x11), with no limit.  Set it only
 for a modem that must have them.
 The modem accepts \cmdl[mnp10]{-C}, but it changes nothing.  The modem
 does not have the modulations of \std{MNP~10EC}.  A modem with
-\std{MNP~10EC} connects with \std{V.42} or with \std{MNP~10}.
+\std{MNP~10EC} connects with \std{V.42} or with \std{MNP~10}.  The
+\std{MNP~10EC} modem can use its own EC mode in this call, because EC
+does not need the far end.
 \begin{results}
-\res{\rc{OK}}{For \cmdl[mnp10]{-C0}, \cmdl[mnp10]{-C1}, \cmdl[mnp10]{-K0} to \cmdl[mnp10]{-K2}, \cmdl[mnp10]{-Q0} to \cmdl[mnp10]{-Q2}, \cmdl[mnp10]{)M0} to \cmdl[mnp10]{)M2}, \cmdl[mnp10]{@M0} to \cmdl[mnp10]{@M30}, \cmdl[mnp10]{*H0} to \cmdl[mnp10]{*H2}, \cmdl[mnp10]{:T190}, \cmdl[mnp10]{:T191}.}
+\res{\rc{OK}}{For \cmdl[mnp10]{-C0}, \cmdl[mnp10]{-C1}, \cmdl[mnp10]{-K0} to \cmdl[mnp10]{-K2}, \cmdl[mnp10]{-Q0} to \cmdl[mnp10]{-Q2}, \cmdl[mnp10]{)M0} to \cmdl[mnp10]{)M3}, \cmdl[mnp10]{@M0} to \cmdl[mnp10]{@M36}, \cmdl[mnp10]{*H0} to \cmdl[mnp10]{*H2}, \cmdl[mnp10]{:T190}, \cmdl[mnp10]{:T191}.}
 \res{\rc{ERROR}}{Otherwise.}
 \end{results}
 \end{command}
@@ -3543,8 +3548,8 @@ value, but it has no other effect.
 \hyperlink{sreg:106}{S106} & Protocol in \rc{CONNECT} (\cmdl[bsV]{\bs V}). & 0--2 & -- & 0 \\ \hline
 \hyperlink{sreg:107}{S107} & \std{MNP~10} upgrade (\cmdl[mnp10]{-K}). & 0--2 & -- & 0 \\ \hline
 \hyperlink{sreg:108}{S108} & \std{MNP~10} lowest rate (\cmdl[mnp10]{-Q}). & 0--2 & -- & 2 \\ \hline
-\hyperlink{sreg:109}{S109} & \std{MNP~10} cellular (\cmdl[mnp10]{)M}). & 0--2 & -- & 0 \\ \hline
-\hyperlink{sreg:110}{S110} & \std{MNP~10} transmit level (\cmdl[mnp10]{@M}). & 0--30 & -- & 0 \\ \hline
+\hyperlink{sreg:109}{S109} & \std{MNP~10} cellular (\cmdl[mnp10]{)M}). & 0--3 & -- & 0 \\ \hline
+\hyperlink{sreg:110}{S110} & \std{MNP~10} transmit level (\cmdl[mnp10]{@M}). & 0--36 & -- & 0 \\ \hline
 \hyperlink{sreg:111}{S111} & \std{MNP~10} start rate (\cmdl[mnp10]{*H}). & 0--2 & -- & 0 \\ \hline
 \hyperlink{sreg:112}{S112} & \std{MNP~10} 1200 bit/s timer (\cmdl[mnp10]{:T19}). & 0, 1 & -- & 1 \\ \hline
 \hyperlink{sreg:113}{S113} & \std{MNP~10} offered. & 0--7 & -- & 3 \\ \hline

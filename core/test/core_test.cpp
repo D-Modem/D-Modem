@@ -1966,9 +1966,12 @@ TEST(Core, V80)
 	/* 8.3/V.80: +ER: NONE before CONNECT */
 	EXPECT_TRUE(p.got_a.find("+ER: NONE\r\n\r\nCONNECT") !=
 		    std::string::npos) << p.got_a.substr(0, 80);
-	/* transparent at first: the DTE's first underrun reported */
-	size_t c = p.got_a.find("CONNECT");
-	EXPECT_TRUE(p.got_a.find("\x19\xb4", c) != std::string::npos);
+	/* transparent at first: the DTE's first underrun reported (a
+	   moment after CONNECT: the two modems can go online in the same
+	   20 ms) */
+	EXPECT_TRUE(p.run_until([](Pair &q) {
+		return q.got_a.find("\x19\xb4", q.got_a.find("CONNECT")) !=
+			std::string::npos; }, 200));
 	/* both framed; the frames */
 	std::string fa = data('a', 200), fb = data('b', 120);
 	std::vector<std::string> to_b = { "hello", fa, std::string(1, 0x19) },
@@ -2202,6 +2205,49 @@ TEST(Core, Mnp10Climbs)
 	EXPECT_TRUE(p.a->carrier() && p.b->carrier());
 	dcore::log_level = 0;
 	dcore::log_set_hook(nullptr);
+}
+
+/* the log lines of a call, for the tests that look for one */
+static std::string call_log;
+
+/* the O dial modifier (Microcom's cell side call: MNP reliable, )M1,
+   @M18, *H1) on a caller set for V.42 first: the call is MNP, it starts
+   at V.22 (1200 bit/s) and MNP 10 agrees the cellular mode; then a call
+   with no modifier: no cellular mode */
+TEST(Core, Mnp10DialModifiers)
+{
+	const int old_level = dcore::log_level;
+	dcore::log_level = 2;
+	dcore::log_set_hook([](const char *s) { call_log += s; });
+	{
+		call_log.clear();
+		Pair p("+MS=34+ES=3,0,2");
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial("O"), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		EXPECT_EQ(p.a->tx_rate(), 1200u);
+		EXPECT_NE(call_log.find("(*H1)"), std::string::npos);
+		EXPECT_NE(call_log.find(", cellular"), std::string::npos)
+			<< "no cellular mode with O";
+	}
+	{
+		call_log.clear();
+		Pair p("+MS=34+ES=4,0,2*H1");
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial(""), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		EXPECT_NE(call_log.find("mnp10: agreed"), std::string::npos);
+		EXPECT_EQ(call_log.find(", cellular"), std::string::npos)
+			<< "a cellular mode with no modifier";
+	}
+	dcore::log_set_hook(nullptr);
+	dcore::log_level = old_level;
 }
 
 /* the program's speaker (Options::speaker): the volumes it was told,

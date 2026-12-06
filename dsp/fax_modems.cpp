@@ -742,9 +742,15 @@ void FaxRx::data_symbol()
 	if (is_v17(mod)) {
 		const cplx *pts = info(mod).v17;
 		s16 q;
-		best = nearest_point(pts, 1 << (n + 1), z);
+		/* (the trellis decoder finds the nearest point on its way) */
+		if (vit.points == pts && vit.npoints == 1 << (n + 1)) {
+			best = vit.nearest(z);
+			q = vit.decode_nearest(nullptr);
+		} else {
+			best = nearest_point(pts, 1 << (n + 1), z);
+			q = vit.decode(z, nullptr);
+		}
 		d = pts[best];
-		q = vit.decode(z, nullptr);
 		data_sym++;
 		if (q >= 0) {
 			/* symbols leave the decoder VITERBI_DEPTH - 1 late */

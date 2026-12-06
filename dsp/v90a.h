@@ -145,7 +145,7 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	enum Stage stage;
 
 	V90Interp ip;           /* the line at 16 000 Hz */
-	float x[V90RX_HIST];    /* its samples */
+	float x[2 * V90RX_HIST];        /* its samples, twice */
 	s32 n;                  /* samples in */
 	float x8[V90RX_HIST8];  /* every other one, for Sd */
 	s32 n8;
@@ -375,6 +375,13 @@ private:
 	float xin(s32 kk, s16 i, s16 d = 0) const
 	{
 		return at(b + 2 * kk + V90RX_EQ_D + d - i);
+	}
+	/* the newest equaliser input for symbol kk, d samples later:
+	   xin(kk, i, d) is xrow(kk, d)[-i] (x holds each sample twice) */
+	const float *xrow(s32 kk, s16 d = 0) const
+	{
+		return &x[((b + 2 * kk + V90RX_EQ_D + d) & (V90RX_HIST - 1)) +
+			  V90RX_HIST];
 	}
 	void sd_detect(float v);
 	void refine();

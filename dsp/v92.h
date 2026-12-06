@@ -266,6 +266,8 @@ struct V92Up : PcmFrames<V92Up> {
 				   instead */
 	s16 fpe_drn;            /* test: the rate it asks for */
 	s32 fpe_test_at;        /* test: ours, this far into data */
+	s16 lose_e2u;           /* test: the E2u of a fast parameter
+				   exchange is not seen, one time */
 	s16 rn_drn;             /* test: the rate it asks for */
 	s32 rn_test_at;         /* test: our own, this far into data */
 	s32 connect_n;          /* data from here on (samples) */

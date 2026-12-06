@@ -128,7 +128,7 @@ far modem detects the end of the signal in 40 ms to 65 ms.
 |---|---|
 | S1 detection | 40 ms of S1 (`run_s1`). The end of S1 is the last symbol of a run of 10 ms or more. Scrambled data cannot make a run of this length. |
 | 2400 bit/s | 600 ms after the end of the far S1, then 200 ms of scrambled ONE bits |
-| 16-point receiver | After 40 ms of scrambled ONE bits at 2400 bit/s |
+| 16-point receiver | After 40 ms of scrambled ONE bits at 2400 bit/s. From 350 ms after the far S1, the equalizer does not adapt, and the carrier loop uses the 16 points. Before that time, the carrier loop uses the 4 points of 1200 bit/s. |
 | Circuit 109 | `Circuit109`: ON to OFF in 45 ms at 2400 bit/s (46 ms to 55 ms in the tests). After a dropout, ON after 110 ms. |
 | Fast connect | A D-Modem extension (`fast`), not part of V.22 bis. It keeps its own short times. |
 | Remote loop 2 (7.1) | As [V.22](v22-details.md#v22-in-d-modem), at the data rate (2400 bit/s or 1200 bit/s). Modem B finds the gap after 45 ms. |
@@ -145,3 +145,9 @@ far modem detects the end of the signal in 40 ms to 65 ms.
 
 The test `V22.Circuit109` (`dsp/test/pump_test.cpp`) measures the levels
 and the times.
+
+### Corrections (2026-12)
+
+| Error | Correction |
+|---|---|
+| After the far S1, the carrier loop used the 16 points at once. The 4 points of 1200 bit/s also fit the 16 points at a phase that is 37 degrees off. On some calls, the carrier loop locked at this phase, and the equalizer, which adapts on the 4 points, did not converge. The receiver then did not find the scrambled ONE bits at 2400 bit/s. An HSF caller got no connection after V.8 (`hsf_v8_122_hsf_calls`). A Courier that called with HST got no answer to its ODP. It continued with MNP, and the call stayed at 2400 bit/s (`courier_hst_courier_calls`). | The carrier loop uses the 4 points until 350 ms after the far S1. Then it uses the 16 points. |

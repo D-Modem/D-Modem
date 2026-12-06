@@ -22,6 +22,7 @@
  */
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cinttypes>
 #include <cstdarg>
@@ -1016,7 +1017,10 @@ void Modem::later(Later what, u32 samples)
    pumps may skip V.42's detection phase (qc_lapm) */
 void Modem::setup_config()
 {
-	const u32 *es = kept("+ES");
+	/* (the O dial modifier: Microcom's \N2, MNP reliable, on this
+	   call: our \N5, +ES=4,4,6) */
+	static const u32 es_mnp[3] = { 4, 4, 6 };
+	const u32 *es = caller_ && dial_mods_.reliable ? es_mnp : kept("+ES");
 	u16 comp = sregs_[SREG_COMP];
 	Cfg c = {};
 
@@ -1174,8 +1178,11 @@ s16 Modem::link_init()
 	c.mnp10_long = (sregs_[SREG_MNP10] & 4) != 0;
 	c.mnp10_upgrade = sregs_[SREG_MNP10_UPGRADE] != 0;
 	c.mnp10_lowest = static_cast<s16>(sregs_[SREG_MNP10_LOWEST]);
-	c.mnp10_cellular = sregs_[SREG_MNP10_CELLULAR] != 0;
-	c.mnp10_level = static_cast<s16>(sregs_[SREG_MNP10_LEVEL]);
+	c.mnp10_cellular = sregs_[SREG_MNP10_CELLULAR] != 0 ||
+		(caller_ && dial_mods_.cell);
+	c.mnp10_level = caller_ && dial_mods_.level >= 0 ?
+		dial_mods_.level :
+		static_cast<s16>(sregs_[SREG_MNP10_LEVEL]);
 	c.mnp10_t19 = sregs_[SREG_MNP10_T19] != 0;
 	c.mnp10_top = max_rate_ ? static_cast<s32>(max_rate_) : 33600;
 	v110_ = false;
@@ -2044,6 +2051,7 @@ s16 Modem::loop3_start(bool self_test)
 		return -1;
 	leased_stop();
 	caller_ = true;
+	dial_mods_ = DialMods();
 	dp_requested_ = 0;
 	loop3_ = true;
 	if (start_call()) {
@@ -2956,7 +2964,7 @@ void Modem::change_dp()
 			id = drv = DP_V22BIS;
 		/* *H1, *H2: MNP 10's caller starts low, V.22 or V.32bis at
 		   4800 bit/s, and climbs from there */
-		const u32 h = sregs_[SREG_MNP10_START];
+		const u32 h = static_cast<u32>(mnp10_start_mode());
 		if (caller_ && h && cfg_.mnp && !cfg_.sync &&
 		    (sregs_[SREG_MNP10] & 1) &&
 		    (!dp_ || dp_->id == DP_CALLPROG) &&
@@ -3065,6 +3073,42 @@ s16 Modem::dial_start()
 	return 0;
 }
 
+/* the MNP 10 dial modifiers in number, up to a ';' (as the DeskPorte:
+   K sets )M1, J sets *H1, O sets Microcom's \N2)M1@M18*H1, each for
+   this call alone; Microcom's \N2 is MNP reliable, our \N5).  Call progress skips these letters. */
+Modem::DialMods Modem::read_dial_mods(const char *number)
+{
+	DialMods m;
+	for (const char *p = number; *p && *p != ';'; p++) {
+		switch (std::toupper(static_cast<unsigned char>(*p))) {
+		case 'K':
+			m.cell = true;
+			break;
+		case 'J':
+			m.start = 1;
+			break;
+		case 'O':
+			m.cell = m.reliable = true;
+			m.level = 18;
+			m.start = 1;
+			break;
+		default:
+			break;
+		}
+	}
+	return m;
+}
+
+/* *H for this call: 0 none, 1 the start at V.22 (1200 bit/s), 2 at
+   V.32bis 4800 bit/s; a dial modifier (J, O) wins over S-register
+   SREG_MNP10_START on the call we dial */
+s16 Modem::mnp10_start_mode() const
+{
+	if (caller_ && dial_mods_.start >= 0)
+		return dial_mods_.start;
+	return static_cast<s16>(sregs_[SREG_MNP10_START]);
+}
+
 /* ATD<number>, ATDL (number NULL: the last one again): call progress and
    the call; on a call held after a ';', number is dialled on it (a
    blank for none: the pump goes on to the handshake); 0, or -1 */
@@ -3084,6 +3128,7 @@ s16 Modem::dial(const char *number)
 	if (number)
 		copy_dial(dial_string_, sizeof(dial_string_), number);
 	strcpy(dialing_, dial_string_);
+	dial_mods_ = read_dial_mods(dialing_);
 	logf("dial: %s\n", dialing_);
 	dp_requested_ = 0;
 	/* (on a voice call's held line: call progress there, as after the

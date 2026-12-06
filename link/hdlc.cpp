@@ -381,6 +381,33 @@ static void frame_end(Link *link, Framer *framer, Frame &f, s16 bits,
 	}
 }
 
+/* For an octet on the line (its first bit the most significant) after
+   a run of ones: the run of ones at its end, or NO_FAST when a run in
+   it reaches five ones before its last bit (a zero is then inserted or
+   removed in it, or it holds a flag or an abort).  Made at compile
+   time. */
+struct OnesTable {
+	enum { NO_FAST = 0xff };
+	u8 run[5][256] = {};
+
+	/* fills run[ones before][octet] */
+	constexpr OnesTable()
+	{
+		for (int r = 0; r < 5; r++)
+			for (int o = 0; o < 256; o++) {
+				int ones = r;
+				bool fast = true;
+				for (int i = 7; i >= 0; i--) {
+					if (ones == 5)
+						fast = false;
+					ones = (o >> i & 1) ? ones + 1 : 0;
+				}
+				run[r][o] = static_cast<u8>(fast ? ones : NO_FAST);
+			}
+	}
+};
+static constexpr OnesTable ones_table;
+
 /* a call: no framer (flags out, frames in dropped), the receiver
    hunting for a flag, no bit timer */
 void Hdlc::start(Link *link)
@@ -406,6 +433,20 @@ void Hdlc::start(Link *link)
    in a row (the run going on from the octet before) */
 void Hdlc::put_byte(u8 in)
 {
+	/* no run of five ones before the last bit: the 8 bits as they
+	   are (a zero after a fifth 1 that is the last bit) */
+	const u8 line = reverse_bits(in);
+	const u8 run = ones_table.run[tx_ones_][line];
+	if (run != OnesTable::NO_FAST) {
+		if (run == 5) {
+			queue_bits(tx_, static_cast<u32>(line) << 1, 9);
+			tx_ones_ = 0;
+		} else {
+			queue_bits(tx_, line, 8);
+			tx_ones_ = run;
+		}
+		return;
+	}
 	for (s16 i = 0; i < 8; i++, in >>= 1) {
 		s16 b = in & 1;
 		queue_bits(tx_, static_cast<u32>(b), 1);
@@ -483,6 +524,24 @@ void Hdlc::rx_scan()
 
 	if (rx_.bit < RX_LOOKAHEAD)
 		return;
+	/* in a frame, the next 8 bits without a run of five ones before
+	   the last one: an octet as they are, unless a flag starts in
+	   them.  A flag there starts at their last 0 (the bits after it
+	   are its ones), and the run rules out one that starts before
+	   their third bit */
+	if (!rx_error_ && rx_ones_ < 5) {
+		const u8 line = peek_octet(rx_);
+		const u8 run = ones_table.run[rx_ones_][line];
+		/* (the octet has a 0 then: its last one is 7 - run bits
+		   after the first bit) */
+		if (run != OnesTable::NO_FAST &&
+		    static_cast<u8>(rx_.data >> (rx_.bit - 15 + run)) != FLAG) {
+			rx_.bit -= 8;
+			rx_ones_ = run;
+			octet = reverse_bits(line);
+			n = 8;
+		}
+	}
 	while (n < 8) {
 		if (!rx_error_ && rx_ones_ == 5) {
 			/* the bit after five 1s: an inserted 0, else an

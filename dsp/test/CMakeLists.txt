@@ -85,6 +85,10 @@ dmodem_gtest(vfc_test LABELS quick)
 dmodem_test_exe(v34_b1_test v34_b1_test.cpp test_util.cpp)
 target_link_libraries(v34_b1_test PRIVATE dmodem_dsp)
 dmodem_gtest(v34_b1_test LABELS quick)
+# dsp_util.cpp's tables: atan2 and the oscillators against the C library
+dmodem_test_exe(dsp_math_test dsp_math_test.cpp)
+target_link_libraries(dsp_math_test PRIVATE dmodem GTest::gtest)
+dmodem_gtest(dsp_math_test LABELS quick)
 # bits.h: fields, the V.34 and frame CRCs, the HDLC FCS
 dmodem_test_exe(bits_test bits_test.cpp)
 dmodem_gtest(bits_test LABELS quick)
@@ -115,12 +119,18 @@ dmodem_gtest(ring_tones_test LABELS quick)
 # the emulated hardware's mixins (hw/) on a host of the test's own
 dmodem_test_exe(hw_test hw_test.cpp)
 dmodem_gtest(hw_test LABELS quick)
+# netsim's analogue impairments (line_impair.h) alone
+dmodem_test_exe(line_impair_test line_impair_test.cpp)
+dmodem_gtest(line_impair_test LABELS quick)
 # (netsim: the interop calls' network, on POSIX's pipes and poll)
 set(_amr_users codec_probe)
 if(NOT WIN32)
 	dmodem_test_exe(netsim netsim.cpp codec_sim.cpp test_util.cpp
 		${S}/tones.cpp
 		${S}/dsp_util.cpp ${S}/qam.cpp ${S}/v34_tables.cpp)
+	# (line_flow.h)
+	target_include_directories(netsim PRIVATE
+		${PROJECT_SOURCE_DIR}/frontend/dmodemd)
 	list(APPEND _amr_users netsim)
 endif()
 dmodem_test_exe(codec_probe codec_probe.cpp codec_sim.cpp)
@@ -345,6 +355,19 @@ dmodem_gtest(pos_test LABELS quick)
 dmodem_test_exe(dmodem_fax_test dmodem_fax_test.cpp fax_docs.cpp)
 target_link_libraries(dmodem_fax_test PRIVATE dmodem)
 dmodem_gtest(dmodem_fax_test LABELS quick)
+# the CPU benchmark of libdmodem: data calls back to back (V.92, V.90,
+# V.91, V.34, V.32bis, V.22bis) and fax calls (V.17, V.29) for a fixed
+# line time; the CPU time and a fingerprint of the output of each
+# (docs/benchmark.md).  'cmake --build build --target bench' runs
+# it; not a ctest test
+dmodem_test_exe(dmodem_bench dmodem_bench.cpp fax_docs.cpp)
+target_link_libraries(dmodem_bench PRIVATE dmodem GTest::gtest)
+add_custom_target(bench
+	COMMAND dmodem_bench -r 3
+	DEPENDS dmodem_bench
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+	USES_TERMINAL
+	COMMENT "libdmodem CPU benchmark (fastest of 3 runs of each case)")
 
 # --- spandsp: as Asterisk's SendFAX uses it (libspandsp-dev)
 find_package(PkgConfig QUIET)
@@ -673,12 +696,14 @@ endif()
 # its environment, NET for netsim's G.711 network, STREAM, EXPECT_B, ...).
 # One test program a label; each call writes its modem logs to its
 # test's directory of the run's test logs (test-logs/<run>/<test>/), or
-# run by hand, logs/<test>/.  The calls run as fast as they can (fax: ten times real
-# time), on the line's clock, a little nicer (each takes a processor while
-# it runs, but for the moments on hook in real time).  So ctest -j can be
-# some four times the processors (-j16 on 4).  interop_call makes one by
-# hand.
+# run by hand, logs/<test>/.  The calls run as fast as they can, on the
+# line's time, which the driver carries with flow control (line_flow.h), a
+# little nicer.  The number of jobs of ctest does not change a result.
+# interop_call makes one by hand.
 add_library(interop_driver STATIC interop_call.cpp)
+# (line_flow.h)
+target_include_directories(interop_driver PRIVATE
+	${PROJECT_SOURCE_DIR}/frontend/dmodemd)
 dmodem_flags(interop_driver)
 target_link_libraries(interop_driver PUBLIC Threads::Threads)
 dmodem_test_exe(interop_call interop_call_main.cpp)
