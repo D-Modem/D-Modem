@@ -732,6 +732,9 @@ private:
 	   the one +MS names, else +VARCBIS's, 0 on a call that is not
 	   data */
 	s32 varc_offer() const;
+	/* V.ARC's block tells one pair of wires (MDMPRM_VARC_WIRES): the
+	   2W name in +MS, else +VARCBIS's <wires> */
+	bool varc_wires() const;
 	/* and offers V.70's DSVD in it (+DSVD=1) */
 	bool dsvd_offered() const;
 	/* and offers V.61's ASVD in it (+ASVD=1) */
@@ -1077,6 +1080,8 @@ private:
 	/* the highest rate to receive at (V.80's <EM><rate>), 0: as
 	   max_rate_ */
 	u32 max_rx_rate_ = 0;
+	/* +MS named a V.ARC mode on one pair of wires (VARC2W, ...) */
+	bool ms_two_wire_ = false;
 	dlink::Link *link_ = nullptr;
 	LinkOwner *link_owner_ = nullptr;
 	/* V.54's loop tests (AT&T): the test, loop 3's samples back into

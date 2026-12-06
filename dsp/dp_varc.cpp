@@ -52,6 +52,7 @@
 #include "varc_locked.h"
 #include "varc_pace.h"
 #include "varc_sc.h"
+#include "varc_echo.h"
 #include "varc_survey.h"
 
 namespace dsp {
@@ -85,7 +86,10 @@ private:
 	void to_wave(bool pcm);
 	std::unique_ptr<varc::Sender> make_tx(u8 speed) const;
 	std::unique_ptr<varc::Receiver> make_rx(u8 speed) const;
-	double speed_baud(u8 speed) const;
+	std::unique_ptr<varc::Receiver> bare_rx(u8 speed) const;
+	double speed_baud(u8 speed, double hz = 0) const;
+	std::unique_ptr<varc::Sender> make_tx_at(u8 speed) const;
+	std::unique_ptr<varc::Receiver> rx_at(u8 speed) const;
 	void watch(double x);
 	void start_again(const char *why);
 	void offer_squeeze();
@@ -93,6 +97,12 @@ private:
 	void dte_chars(size_t most, std::vector<u8> *w);
 	void to_link(const std::vector<u8> &b);
 	double alone_sample();
+	void fit_echo();
+	void mind_unloaded(s32 cnt);
+	std::unique_ptr<varc::ScRx> sc_rx(const varc::ScShape &sh) const;
+	s32 speed_for(double baud, double hz) const;
+	void asked_bauds();
+	void log_probe();
 	void survey_over();
 	u8 best_fit();
 	void to_turns_or_run();
@@ -112,6 +122,7 @@ private:
 	bool direct_ = true;            /* the codewords are the samples:
 					   V.ARC/G.711 or V.ARC/PCM locked */
 	bool locked_ = false;           /* V.ARC/PCM locked */
+	u8 own_fit_ = 0;                /* the fit that it hears with */
 	u8 fit_ = 0;                    /* the fit that V.ARC/QAM sends
 					   with (4.4) */
 	const char *mode_ = "V.ARC/G.711";
@@ -126,6 +137,13 @@ private:
 	   direction, the handshake's carrier, and SLOWED and AGAIN */
 	enum Wave { W_NONE, W_DMT, W_QAM, W_PCM } wave_ = W_NONE;
 	u8 sends_speed_ = 0, hears_speed_ = 0;
+	/* the rate of each direction (4.5, rules 1 and 2), and how many
+	   samples of the line each of its samples is */
+	u32 send_hz_ = 8000, hear_hz_ = 8000, send_times_ = 1,
+	    hear_times_ = 1;
+	/* +VARC: the code (percent) and the bits a symbol that this end
+	   asks for, 0 for the line's choice */
+	u8 ask_code_ = 0, ask_bits_ = 0;
 	varc::Watch watch_;
 	bool heard_once_ = false;
 	u64 unheard_ = 0, read_before_ = 0;
@@ -133,6 +151,11 @@ private:
 	bool again_heard_ = false;
 	u32 again_ = 0;
 	u64 again_at_ = 0;
+	/* the turns were taken (4.8); samples with no table either way,
+	   and the wait before AGAIN for it, s */
+	bool turned_ = false;
+	u64 unloaded_ = 0;
+	double unloaded_most_ = 25;
 	/* the turns on one pair of wires (4.8): the far end's power in
 	   the handshake, the turns, and what this end sends in its own
 	   turn (the mode's transmitter on blocks of noise) */
@@ -144,6 +167,8 @@ private:
 	/* the probe of the whole band (4.8), and the choice of a fit after
 	   it: when it started, when the far choice was first heard */
 	varc::Survey survey_;
+	/* the echo canceller on one pair of wires (4.8) */
+	varc::Echo echo_;
 	bool choosing_ = false;
 	u64 survey_at_ = 0, choose_at_ = 0, far_chose_at_ = 0;
 	bool two_wire_ = false;
@@ -159,6 +184,7 @@ const u8 WIDE_SPEED = 32;
 const u8 SLOWEST = 3;
 /* the level of a sound card on one pair of wires: 6 dB down (4.8) */
 const double TWO_WIRE_TRIM = 0.5011872336272722;
+const double TWO_WIRE_DB = 6.0;
 /* how long a receiver that has read nothing waits before it asks for a
    slower speed, s: by how slowed it already is.  BinModem waits 6 s
    more than the 3 s a speed; D-Modem's DMT receiver can take 10 s to
@@ -169,6 +195,11 @@ double patience(u8 speed)
 }
 /* the least time between two trainings, s */
 const double BETWEEN_TRAININGS = 3;
+/* after the turns: no table either way for 25 s trains again, and each
+   time that does not help the wait doubles, to 100 s at most; a slow
+   mode has as long as 400000 symbols take (4.8) */
+const double UNLOADED_S = 25, UNLOADED_MOST_S = 100;
+const double UNLOADED_SYMBOLS = 400000;
 
 /* the fit of a speed, null if it is not one */
 const varc::Fit *fit_of(u8 speed)
@@ -210,6 +241,18 @@ s16 VarcPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 		varc::MOD_PCM : varc::MOD_DMT;
 	own_.channels = 1;
 	own_.rx_rate = own_.tx_rate = static_cast<u32>(srate_);
+	send_hz_ = hear_hz_ = static_cast<u32>(srate_);
+	send_times_ = hear_times_ = 1;
+	{
+		/* +VARC: what this end asks the far end to send with
+		   (V.ARC/QAM and V.ARC/PCM) */
+		intptr_t v = modem_get_param(m, MDMPRM_VARC_ASK);
+		if (v < 0 || own_.mod == varc::MOD_DMT)
+			v = 0;
+		own_.baud = static_cast<u32>(v & 0x1FFFF);
+		ask_code_ = static_cast<u8>((v >> 17) & 0x7F);
+		ask_bits_ = static_cast<u8>((v >> 24) & 0x1F);
+	}
 	set_state(VarcSt::QUIET);
 	stat_dp(id);
 	DSP_DBG("varc: start, %s, %s at %" PRId32 " Hz, set to %s\n",
@@ -339,7 +382,7 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 			u8 cw = g711::encode(alaw_, in[i]);
 			out[i] = g711::decode(alaw_, st_.step(cw));
 		} else {
-			double x = in[i] / 32768.0, y;
+			double x = echo_.clean(in[i] / 32768.0), y;
 			watch(x);
 			/* the handshake's carrier has the line while it
 			   says something; the modulation waits (4.7) */
@@ -350,6 +393,8 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 				y = st_.Station::step(x);
 			}
 			out[i] = dsp_clip16(static_cast<float>(y * 32767));
+			if (echo_.on())
+				echo_.said(out[i] / 32768.0);
 		}
 	}
 	/* the DTE asks for a retrain (V.80's <EM><rtn>, ATO1): AGAIN in a
@@ -361,6 +406,8 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 		if (req == 1 && !direct_ && !again_wanted_ && !again_saying_)
 			again_wanted_ = "asked for";
 	}
+	if (turned_ && !direct_)
+		mind_unloaded(cnt);
 	if (moving_) {
 		std::vector<u8> got;
 		st_.arq.read(&got);
@@ -525,8 +572,9 @@ void VarcPump::to_dmt()
 void VarcPump::to_wave(bool pcm)
 {
 	wave_ = pcm ? W_PCM : W_QAM;
-	/* this end asks for fit 0: the carrier as built */
-	hears_speed_ = 0;
+	/* this end hears with the fit that it measured (4.2) */
+	hears_speed_ = !pcm && own_fit_ >= 1 && own_fit_ <= 3 ?
+		static_cast<u8>(FIT_SPEED + own_fit_ - 1) : 0;
 	sends_speed_ = !pcm && fit_ >= 1 && fit_ <= 3 ?
 		static_cast<u8>(FIT_SPEED + fit_ - 1) : 0;
 	st_.change(make_tx(sends_speed_), make_rx(hears_speed_),
@@ -535,14 +583,17 @@ void VarcPump::to_wave(bool pcm)
 	locked_ = false;
 	mode_ = pcm ? "V.ARC/PCM" : "V.ARC/QAM";
 	watch_.init(caller, static_cast<float>(srate));
-	DSP_DBG("varc: %s at %.0f baud%s\n", mode_, speed_baud(sends_speed_),
+	DSP_DBG("varc: %s at %.0f baud%s\n", mode_,
+		speed_baud(sends_speed_, send_hz_),
 		fit_of(sends_speed_) ? ", fitted" : "");
+	asked_bauds();
 }
 
-/* the baud of a single-carrier direction at speed (0 for DMT) */
-double VarcPump::speed_baud(u8 speed) const
+/* the baud of a single-carrier direction at speed on a direction of hz
+   samples a second (0: the line's); 0 for DMT */
+double VarcPump::speed_baud(u8 speed, double hz) const
 {
-	const double fs = srate;
+	const double fs = hz > 0 ? hz : srate;
 	if (const varc::Fit *f = wave_ == W_QAM ? fit_of(speed) : nullptr)
 		return f->baud * fs;
 	double slow = fit_of(speed) ? 1 : 1 << speed;
@@ -553,16 +604,17 @@ double VarcPump::speed_baud(u8 speed) const
 	return 0;
 }
 
-/* the transmitter of the mode at speed (4.7, 11.8) */
-std::unique_ptr<varc::Sender> VarcPump::make_tx(u8 speed) const
+/* the transmitter of the mode at speed, at the rate of the direction
+   (see make_tx()) */
+std::unique_ptr<varc::Sender> VarcPump::make_tx_at(u8 speed) const
 {
-	const double fs = srate;
+	const double fs = send_hz_;
 	u8 colour = caller ? 0 : 8;
 	s32 slow = fit_of(speed) ? 1 : 1 << speed;
 	if (wave_ == W_DMT) {
 		/* the caller's known points are colour 0, the answerer's
 		   8 (9.1) */
-		varc::DmtPlan plan = varc::DmtPlan::for_rate(srate);
+		varc::DmtPlan plan = varc::DmtPlan::for_rate(fs);
 		plan.colour = colour;
 		auto tx = std::make_unique<varc::DmtTx>(plan);
 		if (slow > 1)
@@ -600,14 +652,36 @@ std::unique_ptr<varc::Sender> VarcPump::make_tx(u8 speed) const
 	return tx;
 }
 
-/* the receiver of the mode at speed (see make_tx()) */
+/* the transmitter of the mode at speed (4.7, 11.8) */
+std::unique_ptr<varc::Sender> VarcPump::make_tx(u8 speed) const
+{
+	std::unique_ptr<varc::Sender> tx = make_tx_at(speed);
+	/* a direction slower than this end's line: each of its samples
+	   becomes send_times_ of the line's */
+	if (send_times_ > 1)
+		return std::make_unique<varc::Faster>(std::move(tx),
+			static_cast<s32>(send_times_));
+	return tx;
+}
+
+/* the receiver of the mode at speed (see make_tx()); on a wide line
+   (a sound card) on the far end's clock */
 std::unique_ptr<varc::Receiver> VarcPump::make_rx(u8 speed) const
 {
-	const double fs = srate;
+	std::unique_ptr<varc::Receiver> rx = bare_rx(speed);
+	if (wide_)
+		return std::make_unique<varc::Clocked>(std::move(rx));
+	return rx;
+}
+
+/* the receiver of the mode at speed, at the rate of the direction */
+std::unique_ptr<varc::Receiver> VarcPump::rx_at(u8 speed) const
+{
+	const double fs = hear_hz_;
 	u8 colour = caller ? 8 : 0;
 	s32 slow = fit_of(speed) ? 1 : 1 << speed;
 	if (wave_ == W_DMT) {
-		varc::DmtPlan plan = varc::DmtPlan::for_rate(srate);
+		varc::DmtPlan plan = varc::DmtPlan::for_rate(fs);
 		plan.colour = colour;
 		auto rx = std::make_unique<varc::DmtRx>(plan);
 		if (slow > 1)
@@ -623,12 +697,12 @@ std::unique_ptr<varc::Receiver> VarcPump::make_rx(u8 speed) const
 			sh.colour = colour;
 			sh.pace = own / varc::SC_BUILT;
 			return std::make_unique<varc::Unfitted>(
-				std::make_unique<varc::ScRx>(sh), own, fs);
+				sc_rx(sh), own, fs);
 		}
 		varc::ScShape sh = varc::ScShape::qam();
 		sh.colour = colour;
 		sh.pace = fs / varc::SC_BUILT / slow;
-		auto rx = std::make_unique<varc::ScRx>(sh);
+		auto rx = sc_rx(sh);
 		if (slow > 1)
 			return std::make_unique<varc::Slower>(std::move(rx), slow);
 		return rx;
@@ -638,11 +712,89 @@ std::unique_ptr<varc::Receiver> VarcPump::make_rx(u8 speed) const
 	sh.pace = 2 * fs / varc::SC_BUILT / slow;
 	if (slow == 1)
 		return std::make_unique<varc::Half>(
-			std::make_unique<varc::ScRx>(sh));
-	auto rx = std::make_unique<varc::ScRx>(sh);
+			sc_rx(sh));
+	auto rx = sc_rx(sh);
 	if (slow > 2)
 		return std::make_unique<varc::Slower>(std::move(rx), slow / 2);
 	return rx;
+}
+
+/* the receiver of the mode at speed, on this end's clock: at the rate
+   of the direction, times the line's samples a sample */
+std::unique_ptr<varc::Receiver> VarcPump::bare_rx(u8 speed) const
+{
+	std::unique_ptr<varc::Receiver> rx = rx_at(speed);
+	if (hear_times_ > 1)
+		return std::make_unique<varc::Slower>(std::move(rx),
+			static_cast<s32>(hear_times_));
+	return rx;
+}
+
+/* the far end's probe tones (4.2) and the fit that they gave, for the
+   log */
+void VarcPump::log_probe()
+{
+	const varc::ProbeEar &p = hello_.probe();
+	if (!hello_.probed()) {
+		DSP_DBG("varc: no probe tones of the far end: fit 0\n");
+		return;
+	}
+	DSP_DBG("varc: the far end's probe, its edges against its middle: "
+		"%.0f, %.0f, %.0f, %.0f, %.0f dB; fit %u asked for, fit %u "
+		"sent\n", p.level_db(2), p.level_db(3),
+		p.level_db(4), p.level_db(5), p.level_db(6), own_fit_, fit_);
+}
+
+/* a single-carrier receiver of shape sh, with what +VARC asks for */
+std::unique_ptr<varc::ScRx> VarcPump::sc_rx(const varc::ScShape &sh) const
+{
+	auto rx = std::make_unique<varc::ScRx>(sh);
+	rx->ask(ask_code_, ask_bits_);
+	return rx;
+}
+
+/* the speed (0 to the slowest, or a fit of a narrow line) whose baud is
+   nearest to baud, by their ratio; -1 for none (baud 0, or DMT) */
+s32 VarcPump::speed_for(double baud, double hz) const
+{
+	if (baud <= 0 || speed_baud(0, hz) <= 0)
+		return -1;
+	std::vector<u8> all;
+	for (u8 s = 0; s <= (wave_ == W_PCM ? SLOWEST + 1 : SLOWEST); s++)
+		all.push_back(s);
+	if (wave_ == W_QAM && !wide_)
+		for (u8 s = FIT_SPEED; fit_of(s); s++)
+			all.push_back(s);
+	s32 best = -1;
+	double miss = 0;
+	for (u8 s : all) {
+		double m = std::fabs(std::log(speed_baud(s, hz) / baud));
+		if (best < 0 || m < miss) {
+			best = s;
+			miss = m;
+		}
+	}
+	return best;
+}
+
+/* the bauds that +VARC asked for at each end (4.4): where each
+   direction starts, and stays */
+void VarcPump::asked_bauds()
+{
+	s32 s = speed_for(hello_.far().baud, send_hz_);
+	if (s >= 0 && s != sends_speed_) {
+		sends_speed_ = static_cast<u8>(s);
+		st_.send_with(make_tx(sends_speed_));
+	}
+	s = speed_for(own_.baud, hear_hz_);
+	if (s >= 0 && s != hears_speed_) {
+		hears_speed_ = static_cast<u8>(s);
+		st_.listen_with(make_rx(hears_speed_));
+	}
+	if (hello_.far().baud || own_.baud)
+		DSP_DBG("varc: bauds asked for: %.0f out, %.0f in\n",
+			speed_baud(sends_speed_, send_hz_),
+			speed_baud(hears_speed_, hear_hz_));
 }
 
 /* one sample of the handshake's carrier in a modulated mode (4.7):
@@ -663,7 +815,7 @@ void VarcPump::watch(double x)
 			st_.send_with(make_tx(asked));
 			DSP_DBG("varc: the far end cannot hear this end: "
 				"SLOWED %u, %.0f baud\n", asked,
-				speed_baud(asked));
+				speed_baud(asked, send_hz_));
 		}
 	}
 	/* heard means read: four codewords since the receiver began */
@@ -674,7 +826,7 @@ void VarcPump::watch(double x)
 	} else if (!heard_once_) {
 		unheard_++;
 	}
-	if (unheard_ > patience(hears_speed_) * srate) {
+	if (unheard_ > patience(hears_speed_) * srate && !own_.baud) {
 		unheard_ = 0;
 		u8 next;
 		if (fit_of(hears_speed_))
@@ -688,7 +840,7 @@ void VarcPump::watch(double x)
 			st_.listen_with(make_rx(next));
 			DSP_DBG("varc: nothing read of the far end: SLOWED "
 				"%u asked for, %.0f baud\n", next,
-				speed_baud(next));
+				speed_baud(next, hear_hz_));
 		}
 		watch_.tell(next);
 	}
@@ -717,6 +869,33 @@ void VarcPump::watch(double x)
 		again_saying_ = again_wanted_;
 		again_wanted_ = nullptr;
 	}
+}
+
+/* after the turns (4.8): AGAIN when no table is agreed either way for
+   long; cnt samples more */
+void VarcPump::mind_unloaded(s32 cnt)
+{
+	if (st_.hears_loaded() || st_.sends_loaded()) {
+		unloaded_ = 0;
+		/* loaded for 30 s since the last training: the wait is
+		   short again */
+		if (st_.now() - again_at_ > static_cast<u64>(30 * srate))
+			unloaded_most_ = UNLOADED_S;
+		return;
+	}
+	unloaded_ += static_cast<u64>(cnt);
+	/* a single carrier's symbols (0 for DMT, whose symbols each have
+	   many carriers) */
+	double baud = std::min(speed_baud(sends_speed_, send_hz_),
+			       speed_baud(hears_speed_, hear_hz_));
+	double wait = std::max(unloaded_most_,
+			       baud > 0 ? UNLOADED_SYMBOLS / baud : 0.0);
+	if (static_cast<double>(unloaded_) <= wait * srate || again_wanted_ ||
+	    again_saying_)
+		return;
+	unloaded_ = 0;
+	unloaded_most_ = std::min(2 * unloaded_most_, UNLOADED_MOST_S);
+	again_wanted_ = "no tables agreed";
 }
 
 /* the line trained again on the same link: a new transmitter and
@@ -794,7 +973,33 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 				(sel & varc::SEL_LOCKED);
 			/* the far end's fit is what this end sends with
 			   (4.5, rule 7) */
-			fit_ = (sel & 3) == varc::MOD_QAM ? hello_.far().fit : 0;
+			/* the rate of each direction: the lower of the
+			   two ends' (rules 1 and 2) */
+			if (!varc::pair_rates(own_.tx_rate, hello_.far().rx_rate,
+					      &send_hz_, &send_times_) ||
+			    !varc::pair_rates(own_.rx_rate, hello_.far().tx_rate,
+					      &hear_hz_, &hear_times_)) {
+				send_hz_ = hear_hz_ = static_cast<u32>(srate);
+				send_times_ = hear_times_ = 1;
+			}
+			if (send_times_ > 1 || hear_times_ > 1)
+				DSP_DBG("varc: the far end hears at %u Hz and "
+					"sends at %u Hz: %u Hz out, %u Hz back\n",
+					hello_.far().rx_rate,
+					hello_.far().tx_rate, send_hz_,
+					hear_hz_);
+			/* rule 7: fits only for V.ARC/QAM with both
+			   directions at 16000 Hz or less, no conversion */
+			const varc::Caps &fc = hello_.far();
+			bool fits = (sel & 3) == varc::MOD_QAM &&
+				own_.rx_rate == fc.tx_rate &&
+				own_.tx_rate == fc.rx_rate &&
+				own_.rx_rate == own_.tx_rate &&
+				own_.rx_rate <= 16000;
+			fit_ = fits && fc.fit <= 3 ? fc.fit : 0;
+			own_fit_ = fits ? hello_.own_fit() : 0;
+			if ((sel & 3) == varc::MOD_QAM && srate <= 16000)
+				log_probe();
 			st_.init(alaw_, srate);
 			offer_squeeze();
 			/* the codewords as they come (no DC removal) */
@@ -814,9 +1019,14 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 			else
 				to_dmt();
 			two_wire_ = (sel & varc::SEL_TWO_WIRE) != 0;
+			/* two signals in one converter: each end starts 6 dB
+			   down, and stays so while it cancels its echo */
+			if (wide_ && !direct_ && two_wire_)
+				st_.trim_at_least(TWO_WIRE_DB);
 			/* two sound cards on a wide line: the probe of the
 			   whole band first (4.8), at the level of the mode */
 			if (wide_ && !direct_ && srate > 16000 &&
+			    send_times_ == 1 && hear_times_ == 1 &&
 			    own_.line == varc::L_WAVE &&
 			    hello_.far().line == varc::L_WAVE) {
 				survey_.init(caller, srate, varc::SC_LEVEL *
@@ -852,7 +1062,9 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 			   to it by the probe, the carrier as built (choice
 			   0) or a wide fit */
 			if (wave_ == W_QAM && survey_.heard_far()) {
-				u8 c = best_fit();
+				/* a baud asked for by +VARC holds: the
+				   carrier as built is said */
+				u8 c = own_.baud ? 0 : best_fit();
 				survey_.choose(c);
 				if (c) {
 					hears_speed_ = static_cast<u8>(
@@ -878,13 +1090,22 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 	}
 	while (i < cnt && state == VarcSt::TURNS) {
 		varc::Turns::Step was = turns_.step();
-		varc::Turns::Step now = turns_.hear(src[i] / 32768.0);
+		/* this end alone on the line: the canceller keeps what is
+		   sent and heard */
+		echo_.record(was == varc::Turns::MINE);
+		double x = src[i] / 32768.0;
+		echo_.clean(x);
+		varc::Turns::Step now = turns_.hear(x);
 		double y = now == varc::Turns::MINE ? alone_sample() : 0;
-		dst[i++] = dsp_clip16(static_cast<float>(y * 32767));
+		dst[i] = dsp_clip16(static_cast<float>(y * 32767));
+		echo_.said(dst[i] / 32768.0);
+		i++;
 		count++;
 		total++;
 		if (now == was)
 			continue;
+		if (was == varc::Turns::MINE)
+			fit_echo();
 		double t = static_cast<double>(total - turns_at_) / srate;
 		if (now == varc::Turns::MINE)
 			DSP_DBG("varc: %.2f s: this end's turn, alone on the "
@@ -915,7 +1136,7 @@ void VarcPump::survey_over()
 {
 	if (choosing_) {
 		s32 c = survey_.chosen();
-		if (c >= 1 && c <= 2) {
+		if (c >= 1 && c <= 2 && !hello_.far().baud) {
 			sends_speed_ = static_cast<u8>(WIDE_SPEED + c - 1);
 			st_.send_with(make_tx(sends_speed_));
 			DSP_DBG("varc: the far end chose wide fit %d: %.0f "
@@ -969,6 +1190,9 @@ void VarcPump::to_turns_or_run()
 	if (wide_ && !direct_ && two_wire_) {
 		turns_.init(caller, srate, spoke_);
 		alone_ = make_tx(sends_speed_);
+		alone_->trim(TWO_WIRE_DB);
+		echo_.init(srate);
+		turned_ = true;
 		turns_at_ = total;
 		set_state(VarcSt::TURNS);
 		DSP_DBG("varc: one pair of wires: the turns (waiting for the "
@@ -992,6 +1216,19 @@ double VarcPump::alone_sample()
 		alone_->give(b.data());
 	}
 	return alone_->next();
+}
+
+/* the end of this end's turn (4.8): the canceller fits its echo; an
+   end with no echo sends at its full level from now */
+void VarcPump::fit_echo()
+{
+	if (echo_.fit()) {
+		DSP_DBG("varc: the echo: %.1f ms round, %.0f dB down\n",
+			echo_.delay() * 1000.0 / srate, echo_.down_db());
+		return;
+	}
+	DSP_DBG("varc: no echo heard: the full level\n");
+	st_.trim_at_least(0);
 }
 
 /* registers the pump as DP_VARC, DP_VARCQ and DP_VARCP */

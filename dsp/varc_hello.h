@@ -101,6 +101,35 @@ private:
 	u64 last_at_ = 0;
 };
 
+/* The ear for the far end's probe tones (4.2): the power of each tone
+   in each tenth of a second (a whole number of cycles of each), and from
+   the last three, the fit for V.ARC/QAM that the line passes. */
+class ProbeEar {
+public:
+	/* An ear at fs samples/s. */
+	void init(float fs);
+	/* One sample (full scale 1). */
+	void sample(float x);
+	/* The fit (0 to 3) once the probe was heard whole and steady, else
+	   -1. */
+	s16 fit() const { return fit_; }
+	/* The power of tone k (as PROBE) over the last three tenths,
+	   against the two tones in the middle (dB); for the log. */
+	double level_db(s16 k) const;
+
+private:
+	void block();
+
+	s32 block_ = 800, in_ = 0;
+	u32 blocks_ = 0;
+	/* the 7 tones, then a frequency with none (0.4 of the rate), for
+	   the noise */
+	double step_[8] = {}, at_[8] = {}, re_[8] = {}, im_[8] = {};
+	/* the power of each in each of the last three tenths */
+	double last_[3][8] = {};
+	s16 fit_ = -1;
+};
+
 /* The transaction of one end (4.6). */
 class Hello {
 public:
@@ -119,6 +148,14 @@ public:
 	const Caps &far() const { return far_; }
 	/* A line for the log when something occurs (empty: none). */
 	const char *why() const { return why_; }
+	/* The fit that this end asks for (own capabilities), and the ear
+	   of the far probe (for the log). */
+	u8 own_fit() const { return own_.fit; }
+	/* (see own_fit()) */
+	const ProbeEar &probe() const { return probe_ear_; }
+	/* True if this end measured the far end's probe (else it took fit
+	   0 without it). */
+	bool probed() const { return measuring_ && probe_ear_.fit() >= 0; }
 
 private:
 	enum Stage { ZEROS, FLAGS, CL, MS, REPLY, CLOSING };
@@ -137,6 +174,11 @@ private:
 	u64 n_ = 0, since_ = 0;
 	float probe_[7] = {};
 	bool probe_on_ = true;
+	/* V.ARC/QAM on a narrow line: the far end's probe measured before
+	   this end's capabilities go (4.2); ready_ when they can */
+	ProbeEar probe_ear_;
+	bool measuring_ = false, ready_ = true;
+	u64 carrier_at_ = 0;
 	const char *why_ = "";
 };
 

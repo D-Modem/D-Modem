@@ -3293,6 +3293,15 @@ s32 Modem::varc_offer() const
 }
 
 /* see dcore.h */
+bool Modem::varc_wires() const
+{
+	if (DP_IS_VARC(sregs_[SREG_DP]))
+		return ms_two_wire_;
+	const u32 *b = kept("+VARCBIS");
+	return b && b[1] == 1;
+}
+
+/* see dcore.h */
 bool Modem::v8bis_call() const
 {
 	Modem &self = const_cast<Modem &>(*this);

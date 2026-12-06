@@ -291,9 +291,16 @@ const struct Kept {
 	{ "+VARCZ", 1, { 2 }, "(0-2)" },
 	/* D-Modem's own, as BinModem's: V.ARC offered in V.8 bis and V.8
 	   when +MS names another modulation, <mode> 0 not, 1 multicarrier,
-	   2 QAM, 3 PCM; <wires> 1 one pair of wires (kept, not used);
+	   2 QAM, 3 PCM; <wires> 1 one pair of wires (the bit of the
+	   V.8 block; the agreement does not use it);
 	   interface.cpp reads it (MDMPRM_VARC_OFFER) */
 	{ "+VARCBIS", 2, { 0, 0 }, "(0-3),(0,1)" },
+	/* D-Modem's own, as BinModem's: what a V.ARC/QAM or V.ARC/PCM call
+	   asks the far end to send with, <baud> (the nearest speed that
+	   the mode has), <code> the percentage of each codeword that is
+	   data, <bits> a symbol; 0 leaves each to the modem; interface.cpp
+	   reads it (MDMPRM_VARC_ASK) */
+	{ "+VARC", 3, { 0, 0, 0 }, "(0,250-128000),(0-99),(0-24)" },
 };
 const s16 KEPT_COUNT = static_cast<s16>(std::size(kept_params));
 static_assert(KEPT_COUNT <= Modem::KEPT_PARAMS,
@@ -348,6 +355,10 @@ const struct {
 	{ "X2", DP_X2 },
 	{ "VCVM", DP_VCVM }, { "V_CVM", DP_VCVM }, { "VARC", DP_VARC },
 	{ "VARCQ", DP_VARCQ }, { "VARCP", DP_VARCP }, { "VWB", DP_VWB },
+	/* BinModem's names of V.ARC on one pair of wires: the same modes,
+	   with the bit of the V.8 block (3.3) */
+	{ "VARC2W", DP_VARC }, { "VARCQ2W", DP_VARCQ },
+	{ "VARCP2W", DP_VARCP },
 	{ "PEP", DP_PEP },
 	{ "V26", DP_V26 }, { "V26T", DP_V26TER }, { "V26TER", DP_V26TER },
 	{ "V26B", DP_V26BIS }, { "V26BIS", DP_V26BIS },
@@ -1531,6 +1542,8 @@ s16 Modem::at_MS(char *p, s16 *len)
 {
 	const char *q = p + 3, *e;
 	u32 mod = sregs_[SREG_DP], automode = sregs_[SREG_AUTOMODE];
+	/* a 2W name; a number or another name: not */
+	bool two_wire = ms_two_wire_;
 	u32 min = min_rate_, max = max_rate_, v;
 
 	if (upper(p[2]) != 'S')
@@ -1566,6 +1579,8 @@ s16 Modem::at_MS(char *p, s16 *len)
 			if (same_nocase(std::string_view(q, n), m.name)) {
 				mod = m.id;
 				found = true;
+				two_wire = n > 2 && DP_IS_VARC(m.id) &&
+					upper(q[n - 1]) == 'W';
 				break;
 			}
 		if (!found)
@@ -1573,8 +1588,10 @@ s16 Modem::at_MS(char *p, s16 *len)
 		q += n;
 	} else {
 		v = number(q, &e);
-		if (e != q)
+		if (e != q) {
 			mod = v;
+			two_wire = false;
+		}
 		q = e;
 	}
 	if (*q == ',') {
@@ -1602,6 +1619,7 @@ s16 Modem::at_MS(char *p, s16 *len)
 		return -1;
 	sregs_[SREG_DP] = static_cast<unsigned char>(mod);
 	sregs_[SREG_AUTOMODE] = static_cast<unsigned char>(automode);
+	ms_two_wire_ = two_wire;
 	min_rate_ = min;
 	max_rate_ = max;
 	max_rx_rate_ = 0;

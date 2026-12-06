@@ -201,8 +201,20 @@ public:
 	Health health() const override;
 	/* See Receiver. */
 	s32 bps() const override;
+	/* See Receiver: the time of each sync word between two samples. */
+	bool late(double *samples) override;
+	/* See Receiver. */
+	void steer(bool found) override { finding_ = !found; }
 	/* The table that the line bears, from what was measured. */
 	Table load() const;
+	/* From now, ask for code (the percentage of each codeword that is
+	   data) and bits a symbol, as +VARC sets them; 0 for either leaves
+	   it to the line. */
+	void ask(u8 code, u8 bits)
+	{
+		ask_code_ = code;
+		ask_bits_ = bits;
+	}
 
 	u64 losses = 0, syncs = 0;
 	/* the blocks of the low-density code read, and those that did
@@ -249,6 +261,11 @@ private:
 	s32 shifts_ = 0;
 	s64 hunt_from_ = 0;
 	bool even_ = true;      /* the matched filter is even (no shift) */
+	/* the sync word two samples before the symbols' middles to two
+	   after; the measure of late() that waits */
+	cd near_[5];
+	bool late_owed_ = false, finding_ = false;
+	double late_ = 0;
 	/* in step */
 	bool locked_ = false;
 	s16 id_ = 0;
@@ -280,6 +297,8 @@ private:
 	bool have_proposal_ = false;
 	Table proposal_;
 	double extra_db_ = 0;
+	u8 ask_code_ = 0, ask_bits_ = 0;
+	Table asked() const;
 	s32 proposed_bits_ = 0, better_ = 0;
 };
 

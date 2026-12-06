@@ -82,6 +82,19 @@ public:
 	s32 bps() const override { return inner_->bps(); }
 	/* The receiver that it wraps. */
 	const Receiver &inner() const { return *inner_; }
+	/* See Receiver: in the samples of this wrapper's line. */
+	bool late(double *samples) override
+	{
+		if (!inner_->late(samples))
+			return false;
+		*samples *= late_scale();
+		return true;
+	}
+	/* See Receiver. */
+	void steer(bool found) override { inner_->steer(found); }
+	/* The samples of this wrapper's line for one of the inner
+	   receiver's. */
+	virtual double late_scale() const { return 1; }
 
 protected:
 	std::unique_ptr<Receiver> inner_;
@@ -107,6 +120,8 @@ public:
 	explicit Half(std::unique_ptr<Receiver> inner);
 	/* See Receiver. */
 	void feed(double x) override;
+	/* See ReceiverWrap: two samples of the mode a sample. */
+	double late_scale() const override { return 0.5; }
 
 private:
 	std::vector<double> taps_, phased_[2];
@@ -145,6 +160,8 @@ public:
 	Slower(std::unique_ptr<Receiver> inner, s32 times, double scale = 1);
 	/* See Receiver. */
 	void feed(double x) override;
+	/* See ReceiverWrap: times samples a sample of the mode. */
+	double late_scale() const override { return times_; }
 	/* See Receiver. */
 	s32 bps() const override
 	{
@@ -198,10 +215,41 @@ public:
 	Unfitted(std::unique_ptr<Receiver> inner, double own, double line);
 	/* See Receiver. */
 	void feed(double x) override;
+	/* See ReceiverWrap: line / own samples a sample of the mode. */
+	double late_scale() const override { return line_ / own_; }
 
 private:
+	double own_, line_;
 	Resampler r_;
 	std::vector<double> out_;
+};
+
+/* A receiver on the far end's clock: the line read through a windowed
+   sinc at a rate that a loop on the inner receiver's late() steers.
+   Two sound cards are some 50 parts in a million apart. */
+class Clocked : public ReceiverWrap {
+public:
+	/* A wrapper of inner. */
+	explicit Clocked(std::unique_ptr<Receiver> inner);
+	/* See Receiver. */
+	void feed(double x) override;
+	/* See Receiver: the loop uses each measure; none is passed on. */
+	bool late(double *samples) override
+	{
+		(void)samples;
+		return false;
+	}
+	/* The far clock against this end's, less 1 (+50e-6: the far end
+	   sends 50 parts in a million more samples a second). */
+	double offset() const { return rate_; }
+
+private:
+	std::vector<double> table_;
+	std::deque<double> past_;
+	double at_ = 0, rate_ = 0, slew_ = 0;
+	u64 since_ = 0, fed_ = 0;
+	s32 measures_ = 0;
+	bool found_ = false;
 };
 
 } // namespace varc

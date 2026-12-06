@@ -1385,6 +1385,41 @@ TEST(Varc, TurnsNoCaller)
 	EXPECT_NEAR(static_cast<double>(both - mine) / fs, 2.0, 0.01);
 }
 
+/* the ear of the probe tones (4.2) on lines of different bands: the
+   tones at 0.04 each, the gain of each as the line passes it */
+TEST(Varc, ProbeFit)
+{
+	const double fr[7] = { 0.225, 0.375, 0.0125, 0.025, 0.45, 0.475,
+			       0.4875 };
+	/* the fit of a line with these gains (amplitude) of the 7 tones */
+	auto fit = [&](std::array<double, 7> g, double noise) {
+		dsp::varc::ProbeEar e;
+		e.init(8000);
+		std::mt19937 rng(3);
+		std::normal_distribution<double> n(0, noise);
+		for (int t = 0; t < 8000; t++) {
+			double x = noise > 0 ? n(rng) : 0;
+			for (int k = 0; k < 7; k++)
+				x += g[k] * 0.04 * std::sin(2 * M_PI * fr[k] * t +
+							    k);
+			e.sample(static_cast<float>(x));
+		}
+		return e.fit();
+	};
+	/* flat: the widest fit */
+	EXPECT_EQ(fit({ 1, 1, 1, 1, 1, 1, 1 }, 1e-4), 1);
+	/* 100 Hz 12 dB down: fit 2 (200 Hz to 3800 Hz) */
+	EXPECT_EQ(fit({ 1, 1, 0.25, 1, 1, 1, 1 }, 1e-4), 2);
+	/* the top above 3600 Hz gone too: fit 3 */
+	EXPECT_EQ(fit({ 1, 1, 0.25, 1, 1, 0.1, 0.1 }, 1e-4), 3);
+	/* a telephone band (300 to 3400 Hz): the carrier as built */
+	EXPECT_EQ(fit({ 1, 1, 0.1, 0.1, 0.1, 0.05, 0.05 }, 1e-4), 0);
+	/* 4 dB down at an edge still passes */
+	EXPECT_EQ(fit({ 1, 1, 0.65, 1, 1, 1, 0.65 }, 1e-4), 1);
+	/* no probe: nothing */
+	EXPECT_EQ(fit({ 0, 0, 0, 0, 0, 0, 0 }, 1e-3), -1);
+}
+
 /* The probe of the whole band (4.8): two ends on one line with noise
    70 dB down hear the far comb, stop after 1 s, and each hears the
    choice of the other.  An end with no far comb stops after 2 s. */

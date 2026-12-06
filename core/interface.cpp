@@ -229,6 +229,13 @@ intptr_t Modem::get_param(u32 name)
 	}
 	case MDMPRM_VARC_OFFER:
 		return varc_offer();
+	case MDMPRM_VARC_WIRES:
+		return varc_wires() ? 1 : 0;
+	case MDMPRM_VARC_ASK: {
+		const u32 *v = kept("+VARC");
+		return v ? static_cast<intptr_t>(v[0] | v[1] << 17 |
+						 v[2] << 24) : 0;
+	}
 	case MDMPRM_DTE_WAITING:
 		return dte_waiting();
 	case MDMPRM_V8BIS:

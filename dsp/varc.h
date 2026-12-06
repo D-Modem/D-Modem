@@ -57,6 +57,9 @@ u32 crc32(const u8 *p, size_t n);
 
 /* the category octet and the extension octets of the block (3.2) */
 const s16 V8_OCTETS = 17;
+/* the bit of the flags of the block: the modem was set to one pair of
+   wires (VARC2W, ...); the handshake does not use it */
+const u8 V8_TWO_WIRE = 0x04;
 /* The block with flags in the category octet 0x0F and 16 extension
    octets of V.8: writes V8_OCTETS octets to out and returns V8_OCTETS. */
 s16 v8_block(u8 flags, u8 *out);
@@ -102,6 +105,12 @@ struct Caps {
 	   modulation). */
 	static bool decode(const u8 *p, Caps *c);
 };
+
+/* The rate of a direction between an end at a samples/s and an end at
+   b (4.5, rules 1 and 2): the lower in *low, and a / *low in *times;
+   false if the higher is not a whole number of times the lower, or more
+   than 16 times. */
+bool pair_rates(u32 a, u32 b, u32 *low, u32 *times);
 
 /* The selected mode octet that the two capabilities give (4.5), the
    same at the two ends; NO_MODE when there is no agreement. */
@@ -391,6 +400,20 @@ public:
 	/* True for a direct mode (7): the line's numbers are the data, and
 	   the level does not change. */
 	virtual bool direct() const { return false; }
+	/* A new measure of how late the far signal arrives against where
+	   the receiver looks for it, in the receiver's samples (a part of
+	   a sample, or more): true, once for each measure (at each sync).
+	   A loop on the far clock uses it (Clocked). */
+	virtual bool late(double *samples)
+	{
+		(void)samples;
+		return false;
+	}
+	/* From now, a loop outside (Clocked) moves the line by each measure
+	   of late(): the receiver does not move where it looks for small
+	   errors.  found false: the loop looks for the far clock, and the
+	   receiver does not measure the line yet; true: found. */
+	virtual void steer(bool found) { (void)found; }
 };
 
 /* What a REPORT says (6.6). */
@@ -470,6 +493,10 @@ public:
 	u8 tx_mark() const { return tx_->id(); }
 	/* The reduction of the level, dB. */
 	double trim_db() const { return trim_db_; }
+	/* The level stays db or more down from now (6 dB on one pair of
+	   wires, 4.8); a lower floor gives back the level held by the floor
+	   before. */
+	void trim_at_least(double db);
 	/* The receiver of the mode. */
 	const Receiver &receiver() const { return *rx_; }
 
@@ -508,7 +535,7 @@ private:
 	u64 words_lately_ = 0, failed_lately_ = 0;
 	u64 proposed_at_ = 0, weighed_at_ = 0;
 	/* the level: the reduction, when it last changed, LEVEL to send */
-	double trim_db_ = 0;
+	double trim_db_ = 0, floor_db_ = 0;
 	u64 trimmed_at_ = 0;
 	bool level_owed_ = false;
 	/* the second being measured: sum of squares, peak, at full scale,

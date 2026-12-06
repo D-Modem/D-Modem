@@ -180,6 +180,16 @@ enum MODEM_PARAMETER_NAMES {
 				      many start-stop characters of bits
 				      in one modem_get_bits()); -1 from a
 				      core that does not know */
+	MDMPRM_VARC_WIRES   = 85,  /* 1: V.ARC's block in V.8 bis and V.8
+				      tells one pair of wires (+MS=VARC2W,
+				      VARCQ2W, VARCP2W, or +VARCBIS's
+				      <wires>); 0 not; -1 from a core that
+				      has none */
+	MDMPRM_VARC_ASK     = 86,  /* what a V.ARC call asks the far end
+				      to send with (+VARC): the baud, the
+				      code (percent) << 17 and the bits a
+				      symbol << 24; 0 for none, -1 from a
+				      core that has none */
 };
 
 /*

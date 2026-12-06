@@ -1329,6 +1329,23 @@ std::vector<Call> calls()
 	      "STREAM=10", "EXPECT_A=varc: V.ARC/G.711 loaded",
 	      "EXPECT_B=varc: compression offered: none",
 	      "REJECT_A=varc: compression LZ", "REJECT_B=varc: compression LZ" });
+	/* +VARC=1333,50,4 at the caller: it hears at 1333 baud (QAM
+	   slowed once on a G.711 call), 16 points, a code of one half; the
+	   other way the fit that the probe gave */
+	add("open", "open_varcq_asked", "open8", "open8",
+	    "ATX3+VARC=1333,50,4;AT+MS=VARCQ",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=VARCQ", "STREAM=5",
+	      "EXPECT_A=varc: bauds asked for: 3700 out, 1333 in",
+	      "EXPECT_B=varc: bauds asked for: 1333 out, 3700 in",
+	      "EXPECT_A=table asked for: 1 entries, first 4,",
+	      "EXPECT_A=varc: V.ARC/QAM loaded" });
+	/* +MS=VARCQ2W: V.ARC/QAM, the bit of one pair of wires in the
+	   V.8 block (the agreement does not use it) */
+	add("open", "open_varcq_2w", "open8", "open8", "ATX3;AT+MS=VARCQ2W",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=VARCQ", "STREAM=5",
+	      "EXPECT_B=V.8 agreed on V.ARC.*one pair of wires",
+	      "EXPECT_A=varc: V.ARC/QAM loaded",
+	      "REJECT_A=one pair of wires" });
 	/* V.8 bis first (+A8E): +VARCBIS offers V.ARC/QAM beside V.34;
 	   the CL has the V.ARC block, the MS selects V.ARC, V.8 follows
 	   and agrees on V.ARC (3.4) */
@@ -1412,8 +1429,9 @@ std::vector<Call> calls()
 	   ends hear with fit 0 */
 	add("open", "open_varcq", "open8", "open8", "ATX3;AT+MS=VARCQ",
 	    { "NET=8000:8000:ulaw", "STREAM=10",
-	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*varc: V.ARC/QAM at 2667 "
-	      "baud.*varc: V.ARC/QAM loaded",
+	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*the far end's probe.*fit 1 "
+	      "asked for, fit 1 sent.*varc: V.ARC/QAM at 3700 baud, "
+	      "fitted.*varc: V.ARC/QAM loaded",
 	      "EXPECT_B=varc: V.ARC/QAM loaded" });
 	/* the DTE's retrain (ATO1) in V.ARC/QAM: AGAIN on the handshake's
 	   carrier (4.7), and both ends train again; the stream goes on */

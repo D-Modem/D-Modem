@@ -155,9 +155,8 @@ bool Caps::decode(const u8 *p, Caps *c)
 	return true;
 }
 
-/* the rate of one direction from the two rates: the lower, and in
-   *times how many times the higher is; false if they do not match */
-static bool pair_rates(u32 a, u32 b, u32 *low, u32 *times)
+/* See varc.h. */
+bool pair_rates(u32 a, u32 b, u32 *low, u32 *times)
 {
 	u32 lo = std::min(a, b), hi = std::max(a, b);
 	if (!lo || hi % lo || hi / lo > 16)
@@ -1069,6 +1068,19 @@ void Station::change(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
 		tx_->trim(trim_db_);
 }
 
+/* See varc.h. */
+void Station::trim_at_least(double db)
+{
+	double was = floor_db_, trim = trim_db_;
+	floor_db_ = db;
+	if (trim < db || (db < was && trim <= was))
+		trim = db;
+	if (std::fabs(trim - trim_db_) < 0.01)
+		return;
+	trim_db_ = trim;
+	tx_->trim(trim);
+}
+
 /* in into the measure of the second, and the REPORT at its end (6.6) */
 void Station::measure(double in)
 {
@@ -1118,7 +1130,8 @@ void Station::mind_level(const Report &r)
 	} else if (trim_db_ > 0 && peak < PEAK_LOW_DB && level > -60) {
 		change = -std::min(PEAK_AIM_DB - 2.0 - peak, trim_db_);
 	}
-	double trim = std::min(MOST_TRIM_DB, std::max(0.0, trim_db_ + change));
+	double trim = std::min(MOST_TRIM_DB, std::max(floor_db_,
+						      trim_db_ + change));
 	if (std::fabs(trim - trim_db_) < 0.5)
 		return;
 	trim_db_ = trim;

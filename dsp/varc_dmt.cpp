@@ -341,23 +341,46 @@ double DmtRx::sync_match(const cf *y, s32 row) const
 	return den > 0 ? std::abs(num) / den : 0;
 }
 
+/* the samples that a channel z is late against a channel h, by the
+   turn from each carrier to the next: good to half a symbol */
+static double drift(const std::vector<cd> &z, const std::vector<cd> &h,
+		    s32 top, s32 n)
+{
+	cd turn(0, 0);
+	for (s32 k = 3; k <= top; k++) {
+		size_t kk = static_cast<size_t>(k);
+		turn += z[kk] * std::conj(h[kk]) *
+			std::conj(z[kk - 1] * std::conj(h[kk - 1]));
+	}
+	return -std::arg(turn) * n / TAU;
+}
+
 /* the channel from the sync symbol y of row; the timing, by the slope
-   of its phase against the first one.  A channel far from the one held
-   (the far transmitter started again) is taken as it is, with the
+   of its phase against the first one.  The line can move some samples
+   from one sync to the next (two sound cards on clocks apart): the
+   channel held moves with it first.  A channel far from the one held
+   then (the far transmitter started again) is taken as it is, with the
    window placed again: true then. */
 bool DmtRx::track(const cf *y, s32 row)
 {
 	const s32 half = plan_.half();
+	const s32 top = plan_.top();
 	const auto &kn = known_[static_cast<size_t>(row)];
 	std::vector<cd> z(static_cast<size_t>(half), cd(0, 0));
+	for (s32 k = 1; k < half; k++) {
+		size_t kk = static_cast<size_t>(k);
+		z[kk] = cd(y[kk].real(), y[kk].imag()) / kn[kk];
+	}
+	/* the move since the last sync, on the channel held */
+	double moved = drift(z, h_, top, plan_.n);
 	double miss = 0, held = 0;
 	cd turn(0, 0);
 	for (s32 k = 1; k < half; k++) {
 		size_t kk = static_cast<size_t>(k);
-		z[kk] = cd(y[kk].real(), y[kk].imag()) / kn[kk];
-		if (k >= 2 && k <= plan_.top()) {
-			miss += std::norm(z[kk] - h_[kk]);
-			held += std::norm(h_[kk]);
+		cd h = h_[kk] * std::polar(1.0, -TAU * k * moved / plan_.n);
+		if (k >= 2 && k <= top) {
+			miss += std::norm(z[kk] - h);
+			held += std::norm(h);
 			turn += z[kk] * std::conj(z[kk - 1]);
 		}
 	}
@@ -373,20 +396,31 @@ bool DmtRx::track(const cf *y, s32 row)
 		h0_ = h_;
 		return true;
 	}
-	double num = 0, den = 0;
 	for (s32 k = 1; k < half; k++) {
 		size_t kk = static_cast<size_t>(k);
+		h_[kk] *= std::polar(1.0, -TAU * k * moved / plan_.n);
 		h_[kk] += 0.5 * (z[kk] - h_[kk]);
-		if (k >= 2 && k <= plan_.top()) {
-			double w = std::norm(h_[kk]) / noise_[kk];
-			num += w * k * std::arg(h_[kk] * std::conj(h0_[kk]));
-			den += w * k * k;
-		}
 	}
-	double late = den > 0 ? -num / den * plan_.n / TAU : 0;
-	if (std::fabs(late) < 0.6)
+	/* against the first channel: roughly by the turns, then by the
+	   slope of what is left */
+	double rough = drift(h_, h0_, top, plan_.n);
+	double num = 0, den = 0;
+	for (s32 k = 2; k <= top; k++) {
+		size_t kk = static_cast<size_t>(k);
+		double w = std::norm(h_[kk]) / noise_[kk];
+		num += w * k * std::arg(h_[kk] * std::conj(h0_[kk]) *
+					std::polar(1.0, TAU * k * rough /
+						   plan_.n));
+		den += w * k * k;
+	}
+	double late = rough + (den > 0 ? -num / den * plan_.n / TAU : 0);
+	late_owed_ = true;
+	late_ = late;
+	/* a loop outside moves the line for less than 4 samples */
+	if (std::fabs(late) < (steered_ ? 4 : 0.6))
 		return false;
-	s32 d = late > 0 ? 1 : -1;
+	s32 d = static_cast<s32>(std::lround(late));
+	late_ -= d;
 	next_start_ += d;
 	for (s32 k = 1; k < half; k++)
 		h_[static_cast<size_t>(k)] *= std::polar(1.0, d * TAU * k /
@@ -578,7 +612,8 @@ void DmtRx::demodulate(const cf *y)
 		}
 	}
 	/* the noise and the channel, by the points decided */
-	bool measuring = stage_ == TRAIN && have && ++trained_ > SETTLE;
+	bool measuring = stage_ == TRAIN && have && !finding_ &&
+		++trained_ > SETTLE;
 	double snr_sum = 0;
 	s32 snr_n = 0;
 	std::vector<double> row_eq;
@@ -674,6 +709,16 @@ bool DmtRx::take(Arrived *a)
 double DmtRx::snr_db(s32 k) const
 {
 	return -10 * std::log10(measured_[static_cast<size_t>(k)]);
+}
+
+/* See varc_dmt.h. */
+bool DmtRx::late(double *samples)
+{
+	if (!late_owed_)
+		return false;
+	late_owed_ = false;
+	*samples = late_;
+	return true;
 }
 
 /* See varc_dmt.h. */

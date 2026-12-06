@@ -27,6 +27,15 @@ static const float PROBE[7] = { 0.225f, 0.375f, 0.0125f, 0.025f, 0.45f,
 static const float PROBE_LEVEL = 0.04f;
 /* the answerer's patience for the ACK, s (4.6) */
 static const float PATIENCE = 4;
+/* the far carrier heard this long with no probe under it: the far end
+   sends none, s; the most that an end waits for the probe, s (4.2) */
+static const float BARE = 0.8f, UNPROBED = 6;
+/* an edge tone this far down from the middle still passes (6 dB, as
+   powers) */
+static const double PASSES = 0.25;
+/* a frequency with no tone, a fraction of the rate; how far the middle
+   tones stand above the line there (20 dB, as powers) */
+static const double QUIET = 0.4, ABOVE = 100;
 
 /* The root raised cosine pulse x symbols from its centre, tapered with a
    raised cosine over its last 2 symbols each side (4.1). */
@@ -292,6 +301,94 @@ void Hello::init(bool caller, float fs, const Caps &own)
 	voice_.flags(1);
 	stage_ = FLAGS;
 	probe_on_ = fs <= 16000;
+	/* the fit is only for V.ARC/QAM on a narrow line */
+	measuring_ = probe_on_ && own.mod == MOD_QAM;
+	ready_ = !measuring_;
+	own_.fit = 0;
+	carrier_at_ = 0;
+	probe_ear_.init(fs);
+}
+
+/* See varc_hello.h. */
+void ProbeEar::init(float fs)
+{
+	block_ = std::max<s32>(1, static_cast<s32>(std::lround(fs / 10)));
+	in_ = 0;
+	blocks_ = 0;
+	for (s16 k = 0; k < 8; k++) {
+		step_[k] = 2 * M_PI * (k < 7 ? PROBE[k] : QUIET);
+		at_[k] = re_[k] = im_[k] = 0;
+	}
+	for (auto &b : last_)
+		for (double &p : b)
+			p = 0;
+	fit_ = -1;
+}
+
+/* See varc_hello.h. */
+void ProbeEar::sample(float x)
+{
+	for (s16 k = 0; k < 8; k++) {
+		re_[k] += x * std::cos(at_[k]);
+		im_[k] -= x * std::sin(at_[k]);
+		at_[k] += step_[k];
+		if (at_[k] > 2 * M_PI)
+			at_[k] -= 2 * M_PI;
+	}
+	if (++in_ == block_)
+		block();
+}
+
+/* a tenth of a second: its powers, then the fit by the last three */
+void ProbeEar::block()
+{
+	for (s16 r = 0; r < 2; r++)
+		for (s16 k = 0; k < 8; k++)
+			last_[r][k] = last_[r + 1][k];
+	for (s16 k = 0; k < 8; k++) {
+		last_[2][k] = re_[k] * re_[k] + im_[k] * im_[k];
+		re_[k] = im_[k] = 0;
+	}
+	in_ = 0;
+	blocks_++;
+	if (fit_ >= 0 || blocks_ < 3)
+		return;
+	/* the middle of the band in each of the three, there and steady:
+	   the far probe whole */
+	double least = 1e300, most = 0;
+	for (auto &b : last_) {
+		double m = (b[0] + b[1]) / 2;
+		least = std::min(least, m);
+		most = std::max(most, m);
+	}
+	/* 90 dB under a tone of the probe's level, as these powers */
+	double tone = 0.5 * PROBE_LEVEL * block_;
+	double floor = 1e-9 * tone * tone;
+	if (least < floor || most > 2 * least)
+		return;
+	auto mean = [this](s16 k) {
+		return (last_[0][k] + last_[1][k] + last_[2][k]) / 3;
+	};
+	/* the two in the middle arrive alike, and well above the line's
+	   noise, or it is not a probe */
+	if (mean(0) > 8 * mean(1) || mean(1) > 8 * mean(0) ||
+	    mean(0) + mean(1) < 2 * ABOVE * mean(7))
+		return;
+	double ref = (mean(0) + mean(1)) / 2;
+	auto passes = [&](s16 k) { return mean(k) >= PASSES * ref; };
+	fit_ = passes(2) && passes(6) ? 1 : passes(3) && passes(5) ? 2 :
+		passes(3) && passes(4) ? 3 : 0;
+}
+
+/* See varc_hello.h. */
+double ProbeEar::level_db(s16 k) const
+{
+	double m = 0, ref = 0;
+	for (auto &b : last_) {
+		m += b[k];
+		ref += (b[0] + b[1]) / 2;
+	}
+	return 10 * std::log10(std::max(m, 1e-30) / std::max(ref, 1e-30));
 }
 
 /* a message that arrived */
@@ -309,7 +406,8 @@ void Hello::received(const std::vector<u8> &m)
 		have_far_ = true;
 		sel_ = agree(own_, far_);
 		since_ = 0;
-		if (stage_ == FLAGS)
+		/* the MS once this end's fit is known */
+		if (stage_ == FLAGS && ready_)
 			stage_ = MS;
 		return;
 	}
@@ -343,12 +441,31 @@ float Hello::sample(float x)
 	if (state_ != RUNNING)
 		return 0;
 	std::vector<u8> m;
-	if (ear_.sample(x, &m)) {
+	bool got = ear_.sample(x, &m);
+	since_++;
+	n_++;
+	if (!ready_) {
+		/* the far probe measured; or the far carrier heard a while
+		   with nothing under it (a far end that sends none); or
+		   nothing in a long time: fit 0 */
+		probe_ear_.sample(x);
+		if (!carrier_at_ && (got || ear_.flags >= 3))
+			carrier_at_ = n_;
+		bool bare = carrier_at_ &&
+			n_ - carrier_at_ > static_cast<u64>(BARE * fs_);
+		if (probe_ear_.fit() >= 0 || bare ||
+		    n_ > static_cast<u64>(UNPROBED * fs_)) {
+			own_.fit = static_cast<u8>(std::max<s16>(0,
+				probe_ear_.fit()));
+			ready_ = true;
+			if (have_far_)
+				sel_ = agree(own_, far_);
+		}
+	}
+	if (got) {
 		since_ = 0;
 		received(m);
 	}
-	since_++;
-	n_++;
 	if (stage_ == MS && since_ > static_cast<u64>(PATIENCE * fs_)) {
 		why_ = "no ACK in 4 s: the mode starts";
 		voice_.clear();
@@ -357,8 +474,10 @@ float Hello::sample(float x)
 	if (voice_.waiting() == 0) {
 		switch (stage_) {
 		case FLAGS:
-			if (caller_)
+			if (caller_ && ready_)
 				stage_ = CL;
+			else if (!caller_ && ready_ && have_far_)
+				stage_ = MS;
 			else
 				voice_.flags(1);
 			break;

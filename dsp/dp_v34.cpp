@@ -693,6 +693,7 @@ struct V34V8 {
 	s16 v8_v91();
 	s16 v8_vcvm();
 	s16 v8_varc();
+	const char *v8_varc_wires();
 	void v8_rx_bit(s16 bit);
 	void v8_quiet_run(float x);
 	void ans_analyse(float x);
@@ -952,6 +953,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 				   G.711 line at 8000 Hz: its pump id
 				   (DP_VARC, DP_VARCQ or DP_VARCP), 0 for
 				   no */
+	bool varc_wires = false; /* its block tells one pair of wires */
 	s16 v91_on;             /* V.91 agreed in V.8 */
 	/* symmetric x2 (x2s.h, docs/dsp/x2-symmetric-details.md): offered
 	   (+MS=X2 on a digital line; DSP_X2S=0 leaves it out), agreed by
@@ -1629,6 +1631,8 @@ void V34V8<P>::v8_make_msg(BitQ *q)
 		u8 b[varc::V8_OCTETS];
 		u8 mod = self.varc == DP_VARCQ ? varc::MOD_QAM :
 			self.varc == DP_VARCP ? varc::MOD_PCM : varc::MOD_DMT;
+		if (self.varc_wires)
+			mod |= varc::V8_TWO_WIRE;
 		s16 n = varc::v8_block(mod, b);
 		for (s16 j = 0; j < n; j++)
 			put(b[j]);
@@ -1841,6 +1845,18 @@ s16 V34V8<P>::v8_vcvm()
 	P &self = static_cast<P &>(*this);
 	VcvmCaps c;
 	return self.vcvm && vcvm_v8_find(v8_remote, v8_remote_n, &c);
+}
+
+/* " (the far end set to one pair of wires)" when the remote's V.ARC
+   block has its bit, else "" (for the log) */
+template <class P>
+const char *V34V8<P>::v8_varc_wires()
+{
+	u8 f = 0;
+	if (!v8_varc() || !varc::v8_find(v8_remote, v8_remote_n, &f) ||
+	    !(f & varc::V8_TWO_WIRE))
+		return "";
+	return " (the far end set to one pair of wires)";
 }
 
 /* V.ARC: both offer it (its block in the remote's CM or JM) */
@@ -5454,8 +5470,8 @@ s16 V34V8<P>::v8_step(s32 c)
 				v8_dp = v8_choice();
 				if (!v8_dp)
 					return self.fallback("no V.34 in CM");
-				DSP_DBG("v34: V.8 agreed on %s\n",
-					v8_dp_name(v8_dp));
+				DSP_DBG("v34: V.8 agreed on %s%s\n",
+					v8_dp_name(v8_dp), v8_varc_wires());
 				self.set_state(V8A_JM);
 				v8_make_msg(&v8tx);
 				fsk.init(1650, 1850, V34_TONE_AMP, 300,
@@ -5619,8 +5635,8 @@ s16 V34V8<P>::v8_step(s32 c)
 				v8_dp = v8_choice();
 				if (!v8_dp)
 					return self.fallback("no V.34 in JM");
-				DSP_DBG("v34: V.8 agreed on %s\n",
-					v8_dp_name(v8_dp));
+				DSP_DBG("v34: V.8 agreed on %s%s\n",
+					v8_dp_name(v8_dp), v8_varc_wires());
 				self.set_state(V8C_CJ);
 				v8tx.make_cj();
 				v8tx_repeat = 0;
@@ -8637,6 +8653,7 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	   at 8000 Hz (a 9600 Hz line through converters) */
 	vcvm = id == DP_VCVM;
 	varc = DP_IS_VARC(id) ? static_cast<s16>(id) : 0;
+	varc_wires = modem_get_param(m, MDMPRM_VARC_WIRES) == 1;
 	/* +VARCBIS: V.ARC offered beside the modulation that +MS names */
 	if (!varc && !vcvm) {
 		intptr_t v = modem_get_param(m, MDMPRM_VARC_OFFER);

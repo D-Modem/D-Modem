@@ -618,6 +618,8 @@ void ScRx::hunt()
 	block_.clear();
 	for (cd &h : heard_)
 		h = cd();
+	for (cd &h : near_)
+		h = cd();
 	heard_e_ = 0;
 	syncs++;
 	if (stage_ == HUNT)
@@ -680,12 +682,29 @@ void ScRx::sync_check()
 	heard_e_ = 0;
 	for (cd &h : heard_)
 		h = cd();
+	double near[5];
+	for (s32 d = 0; d < 5; d++)
+		near[d] = std::norm(near_[d]);
+	for (cd &h : near_)
+		h = cd();
 	if (match < SYNC_KEEP || !have_[m]) {
 		if (++missed_ > SYNC_MISSES)
 			lose();
 		return;
 	}
 	missed_ = 0;
+	/* the peak of the word between two samples: a parabola through
+	   the best of the three in the middle and its two neighbours */
+	s32 top = 1;
+	for (s32 d = 2; d <= 3; d++)
+		if (near[d] > near[top])
+			top = d;
+	double a = near[top - 1], b = near[top], c3 = near[top + 1];
+	double den = a - 2 * b + c3;
+	if (den < 0) {
+		late_ = top - 2 + 0.5 * (a - c3) / den;
+		late_owed_ = true;
+	}
 	/* the far end can change its level (6.6): the equaliser to the
 	   gain and the phase of the word */
 	cd g = c / static_cast<double>(SC_SYNC);
@@ -703,6 +722,11 @@ void ScRx::symbol()
 	if (symbol_ < SC_SYNC) {
 		cd known = sync0_[static_cast<size_t>(symbol_)];
 		heard_[symbol_ / (SC_SYNC / 4)] += z * std::conj(known);
+		/* the timing: the matched filter's line each side, against
+		   the first quarter (the same for each mark) */
+		if (symbol_ < SC_SYNC / 4)
+			for (s32 d = -2; d <= 2; d++)
+				near_[d + 2] += at(centre_ + d) * std::conj(known);
 		heard_e_ += std::norm(z);
 		/* the first quarter is the same for each mark */
 		if (symbol_ < SC_SYNC / 4)
@@ -750,7 +774,8 @@ void ScRx::data(cd z)
 
 	if (e < d) {
 		adapt(err);
-		if (id_ == 0 && stage_ == TRAIN && ++settled_ > SETTLE) {
+		if (id_ == 0 && stage_ == TRAIN && !finding_ &&
+		    ++settled_ > SETTLE) {
 			noise_ += e;
 			signal_ += 1;
 			if (signal_ >= MEASURE) {
@@ -865,8 +890,20 @@ void ScRx::lose()
 }
 
 /* See varc_sc.h. */
+bool ScRx::late(double *samples)
+{
+	if (!late_owed_)
+		return false;
+	late_owed_ = false;
+	*samples = late_;
+	return true;
+}
+
+/* See varc_sc.h. */
 Table ScRx::load() const
 {
+	if (ask_code_ || ask_bits_)
+		return asked();
 	Table best = shape_.start_table();
 	s32 most = -1;
 	for (const Code &c : CODES) {
@@ -924,6 +961,49 @@ Table ScRx::load() const
 				      static_cast<u8>(lf % 8), 1 };
 			if (shape_.net(t) > most)
 				best = t;
+		}
+	}
+	return best;
+}
+
+/* the table that +VARC asks for: the bits a symbol and the code that it
+   sets, the line's choice for the other (the code with its check
+   octets, 6.9) */
+Table ScRx::asked() const
+{
+	u8 most_bits = shape_.real ? SC_MAX_PAM : SC_MAX_QAM;
+	u8 least = shape_.real ? 1 : 2;
+	/* the code nearest to the one asked for, for its margin */
+	const Code *near = nullptr;
+	for (const Code &c : CODES)
+		if (c.rate > 0 && (!near || std::fabs(c.rate - ask_code_ / 100.0) <
+				   std::fabs(near->rate - ask_code_ / 100.0)))
+			near = &c;
+	Table best = shape_.start_table();
+	s32 most = -1;
+	for (const Code &c : CODES) {
+		if (ask_code_ && &c != near)
+			continue;
+		double gap = std::pow(10.0, (c.gap_db + SC_MARGIN_DB +
+					     extra_db_) / 10);
+		double b = std::log2(1 + measured_ / gap);
+		if (shape_.real)
+			b /= 2;
+		Table t;
+		t.entries.assign(1, ask_bits_ ? std::max(least, std::min(
+			ask_bits_, most_bits)) : static_cast<u8>(std::max<double>(
+			least, std::min<double>(std::floor(b), most_bits))));
+		double rate = ask_code_ ? ask_code_ / 100.0 : c.rate;
+		t.check = rate > 0 ? checks_for(rate, shape_.block(t) *
+				 shape_.group_bits(t.entries[0]) / 8) : 16;
+		/* bits that the line bears with this code: the most; none
+		   bears them: the strongest code */
+		s32 net = shape_.net(t);
+		if (ask_bits_ && ask_bits_ > b)
+			net = c.rate > 0 ? static_cast<s32>(-1000 * c.rate) : -1000;
+		if (net > most) {
+			most = net;
+			best = t;
 		}
 	}
 	return best;

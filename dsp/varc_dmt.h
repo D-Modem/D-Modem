@@ -155,6 +155,14 @@ public:
 	Table load() const;
 	/* The SNR of carrier k, dB. */
 	double snr_db(s32 k) const;
+	/* See Receiver: by the slope of the phase of each sync symbol. */
+	bool late(double *samples) override;
+	/* See Receiver: the window moves only for 4 samples or more. */
+	void steer(bool found) override
+	{
+		steered_ = true;
+		finding_ = !found;
+	}
 
 	u64 losses = 0, syncs = 0;
 
@@ -204,6 +212,9 @@ private:
 	double mean_snr_db_ = 0;
 	s32 proposed_ = 0, better_ = 0;     /* bits of the last proposal */
 	std::vector<cf> buf_;
+	/* the measure of late() that waits */
+	bool late_owed_ = false, steered_ = false, finding_ = false;
+	double late_ = 0;
 };
 
 } // namespace varc

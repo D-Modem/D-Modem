@@ -138,7 +138,9 @@ private:
 	   offered */
 	u8 varc_flags() const
 	{
-		return varc_ == DP_VARCQ ? 1 : varc_ == DP_VARCP ? 2 : 0;
+		return static_cast<u8>((varc_ == DP_VARCQ ? 1 :
+					varc_ == DP_VARCP ? 2 : 0) |
+				       (varc_wires_ ? 0x04 : 0));
 	}
 	/* the mode chosen, to the core (MDMPRM_V8BIS: 1 data, 2 DSVD, 3
 	   ASVD) */
@@ -173,6 +175,8 @@ private:
 	bool v61_ = false;              /* the caller's MS asked for ASVD */
 	s32 varc_ = 0;                  /* the V.ARC mode offered (DP_VARC,
 					   DP_VARCQ, DP_VARCP) or 0 */
+	bool varc_wires_ = false;       /* its block tells one pair of
+					   wires */
 };
 
 /* the answerer's MRe after its silence, or the caller's answer to the
@@ -195,6 +199,7 @@ s16 V8bisPump::start(struct modem *m, enum DP_ID, s16 caller_, s32 srate_,
 		asvd_ = v > 0 && (v & 4);
 		intptr_t o = modem_get_param(m, MDMPRM_VARC_OFFER);
 		varc_ = DP_IS_VARC(o) ? static_cast<s32>(o) : 0;
+		varc_wires_ = modem_get_param(m, MDMPRM_VARC_WIRES) == 1;
 	}
 	if (caller_ && rt) {
 		heard_ = static_cast<u8>(rt->v8bis_sig);

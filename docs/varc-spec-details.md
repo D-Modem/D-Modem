@@ -234,6 +234,26 @@ A BinModem that does not receive the probe tones waits 0.8 s after it
 hears the carrier of the far modem. Then it continues with fit 0. Thus, a
 modem should send the tones, so that the handshake is fast.
 
+BinModem and D-Modem measure the tones as follows. Each tone has a whole
+number of cycles in 0.1 s. The modem measures the power of each tone in
+each block of 0.1 s, and keeps the last three blocks.
+
+1. The mean power of the two tones in the middle must be in each of the
+   three blocks, and its highest value must be less than 2 times its
+   lowest value. If not, the probe is not complete yet.
+2. The two tones in the middle must be within 8 times (9 dB) of each
+   other. If not, the signal is not a probe. D-Modem also measures the
+   line at 0.4 of the sample rate, where there is no tone. The tones in
+   the middle must be 20 dB above the line there.
+3. A tone at an edge "passes" when its mean power is not less than 1/4
+   (6 dB down) of the mean power of the two tones in the middle.
+4. Fit 1 if 0.0125 and 0.4875 pass. Else fit 2 if 0.025 and 0.475 pass.
+   Else fit 3 if 0.025 and 0.45 pass. Else fit 0.
+
+A modem set to V.ARC/QAM sends its CL (caller) or its MS (answerer)
+only when it has the fit: from the probe, or fit 0 after 0.8 s of the
+far carrier with no probe, or fit 0 after 6 s.
+
 ### 4.3 The frames
 
 The handshake uses HDLC frames, as V.8 bis does:
@@ -270,6 +290,12 @@ length or a bad FCS.
 | 3 to 5 | The sample rate at which the modem hears, in Hz (24 bits) |
 | 6 to 8 | The sample rate at which the modem sends, in Hz (24 bits) |
 | 9 to 11 | The baud at which the modem asks the far modem to send, for V.ARC/QAM and V.ARC/PCM. 0 lets the far modem select |
+
+The baud (octets 9 to 11): the modem that receives the direction asks
+for it (`+VARC`, section 4.9). The sending modem uses the speed whose
+baud is nearest to it, by the ratio of the two: the speeds 0 to the
+slowest, and on a line of 16 000 Hz or less with no conversion, the
+fits of V.ARC/QAM. The direction starts at that speed and stays at it.
 
 The line:
 
@@ -315,6 +341,14 @@ modems. The rules are symmetrical.
 7. Fit of a direction: the fit that the receiving end measured, only if
    the modulation is QAM and both directions run at 16 000 Hz or less
    with no conversion. If not, 0.
+
+When the rate of a direction is lower than the rate of the line of an
+end (rules 1 and 2), that end runs the mode at the rate of the
+direction. Its transmitter sends each sample of the mode as `times`
+samples of the line, through a low-pass filter (as a slowed mode,
+section 11.8). Its receiver takes one sample of `times`, after the same
+filter. The probe of the whole band (section 4.8) occurs only when the
+two directions run at the rate of the line.
 
 The selected mode octet in MS:
 
@@ -478,14 +512,69 @@ In its own turn, a modem sends the transmitter of the mode. The far
 modem does not read it. D-Modem sends blocks of noise. At step d, the
 receiver starts on the starting table.
 
-BinModem sends 6 dB below its level on two wires. If it finds no echo
-in its turn, it goes back to its level at step d. D-Modem does not learn
-or cancel its echo.
+On two wires, each modem sends 6 dB below its level, and its level
+stays 6 dB down or more. Two signals in one converter at the full level
+can go past full scale.
+
+Each modem learns its echo in its own turn, and cancels it from then
+on. D-Modem's canceller (`varc::Echo`) does as follows:
+
+1. In its turn, it keeps what it sends and what it hears.
+2. At the end of its turn, it finds the delay of the echo. It compares
+   0.25 s of what it heard with what it sent, at each delay from 1
+   sample to 0.34 s, with one FFT. The strongest delay must have 40
+   times (16 dB) the mean power of all the delays. If not, there is no
+   echo.
+3. It fits a filter of 4 ms to the echo, by least squares over the last
+   0.5 s of its turn. The filter starts 1/8 of its length before the
+   strongest delay.
+4. It subtracts the output of the filter from each sample that it hears.
+   The filter does not change after the turn: the echo of one sound card
+   does not move. On a test line, the echo is 45 dB down.
+
+If a modem finds no echo in its turn, it goes back to its level at
+step d.
+
+After the turns, a modem that has no table loaded in either direction
+for 25 s sends AGAIN. Each time that this does not help, the wait
+doubles, to 100 s at most. 30 s with a table loaded since the last
+training makes the wait 25 s again. A single-carrier mode waits for at
+least 400 000 symbols.
+
+**The clock of a sound card.** The clocks of two sound cards are
+different by some 50 parts in a million. D-Modem's receiver on a sound
+card (`varc::Clocked`) reads the line through a windowed sinc (64 taps,
+Kaiser `β = 9`, 512 phases) at a rate that a loop sets. At each sync,
+the receiver of the mode measures how late the far signal is (DMT: by
+the slope of the phase of the sync symbol against the first one; QAM
+and PCM: by the match of the sync word at five samples). The loop is of
+the second order. It is wide for the first measures and narrow after 12.
+The receiver measures the line for its first table only when the loop
+has found the far clock: after 3 measures or more, with an error less
+than 0.05 sample, or after 12 measures.
 
 A modem that does not do these steps can connect to BinModem: BinModem
 probes for 2 s, waits 4 s for quiet and 4 s for a turn, and then
 continues. The call is then loaded about 10 to 17 s after the
 handshake, against 7 to 11 s with the steps.
+
+### 4.9 A mode set by hand
+
+`AT+VARC=<baud>,<code>,<bits>` sets what a V.ARC/QAM or V.ARC/PCM call
+asks the far modem to send with. 0 for a value lets the modem select
+it.
+
+- `<baud>` (0, or 250 to 128 000) goes in the capabilities (section
+  4.4).
+- `<code>` (0 to 99): the percentage of each codeword that is data.
+- `<bits>` (0 to 24): the bits of each symbol.
+
+The receiver asks for a table with these values. If only one of the two
+is set, the receiver selects the other from the line.
+
+`AT+MS=VARC2W` (and `VARCQ2W`, `VARCP2W`) is the mode without `2W`, with
+bit 2 of the flags of the V.8 block set (section 3.3). The agreement does
+not use the bit.
 
 ## 5. The framing layer
 
@@ -728,9 +817,16 @@ frame is. Section 12.1 gives when a modem sends it.
 
 ### 6.8 More than one channel
 
-A sound card with two channels can carry two V.ARC lines. Each line has
-its tables. DATA frames go on the channel that has room first. TABLE_FOR
-carries a table for a different channel. A SIP call has one channel.
+BinModem 6.3.1 sends one signal on all the channels of a sound card,
+and hears the mean of the channels. Thus, the capabilities give one
+channel. (A signal on each channel, with the data of each, made a call
+that did not work when only one channel had a path in each direction.)
+D-Modem does the same: `dmodem_process_frames()` of libdmodem takes
+the samples of a card with more than one channel.
+
+The frames have room for more than one line: each line has its tables,
+DATA frames go on the line that has room first, and TABLE_FOR carries a
+table for a different line. A SIP call has one line.
 
 ### 6.9 Codes
 

@@ -245,7 +245,7 @@ double Fitted::next()
 /* See varc_pace.h. */
 Unfitted::Unfitted(std::unique_ptr<Receiver> inner, double own,
 		   double line)
-	: ReceiverWrap(std::move(inner)), r_(line, own)
+	: ReceiverWrap(std::move(inner)), own_(own), line_(line), r_(line, own)
 {
 }
 
@@ -256,6 +256,114 @@ void Unfitted::feed(double x)
 	r_.feed(x, &out_);
 	for (double y : out_)
 		inner_->feed(y);
+}
+
+/* the clock's kernel: taps each side, phases between two samples */
+static const s32 CLOCK_HALF = 64;
+static const s32 CLOCK_PHASES = 512;
+static const double CLOCK_BETA = 9.0;
+/* the measures before the far clock can be found, the most, and the
+   error under which it is found (samples) */
+static const s32 CLOCK_FIRST = 6, CLOCK_MOST = 12;
+static const double CLOCK_FOUND = 0.05;
+/* the samples of line after the first measure after which the
+   receiver measures without it */
+static const u64 CLOCK_GIVE_UP = 200000;
+
+/* See varc_pace.h. */
+Clocked::Clocked(std::unique_ptr<Receiver> inner)
+	: ReceiverWrap(std::move(inner))
+{
+	/* phase ph, tap j: the line j - (CLOCK_HALF - 1) samples on from
+	   the one at or before the point */
+	const s32 taps = 2 * CLOCK_HALF;
+	double norm = i0(CLOCK_BETA);
+	table_.assign(static_cast<size_t>((CLOCK_PHASES + 1) * taps), 0.0);
+	for (s32 ph = 0; ph <= CLOCK_PHASES; ph++) {
+		double frac = static_cast<double>(ph) / CLOCK_PHASES;
+		for (s32 j = 0; j < taps; j++) {
+			double x = j - (CLOCK_HALF - 1.0) - frac;
+			double sinc = std::fabs(x) < 1e-12 ? 1 :
+				std::sin(M_PI * x) / (M_PI * x);
+			double r = x / CLOCK_HALF;
+			double w = std::fabs(r) >= 1 ? 0 :
+				i0(CLOCK_BETA * std::sqrt(1 - r * r)) / norm;
+			table_[static_cast<size_t>(ph * taps + j)] = sinc * w;
+		}
+	}
+	past_.assign(static_cast<size_t>(taps), 0.0);
+	at_ = CLOCK_HALF - 1;
+	inner_->steer(false);
+}
+
+/* See varc_pace.h. */
+void Clocked::feed(double x)
+{
+	const s32 taps = 2 * CLOCK_HALF;
+	past_.push_back(x);
+	/* a loop that does not find the far clock some seconds after the
+	   first measure lets the receiver measure all the same */
+	if (!found_ && fed_ && ++fed_ > CLOCK_GIVE_UP) {
+		found_ = true;
+		inner_->steer(true);
+	}
+	while (static_cast<size_t>(std::floor(at_)) + CLOCK_HALF <
+	       past_.size()) {
+		double whole = std::floor(at_);
+		double place = (at_ - whole) * CLOCK_PHASES;
+		s32 ph = std::min(static_cast<s32>(std::floor(place)),
+				  CLOCK_PHASES - 1);
+		double part = place - ph;
+		size_t first = static_cast<size_t>(whole) + 1 - CLOCK_HALF;
+		const double *a = &table_[static_cast<size_t>(ph * taps)];
+		const double *b = a + taps;
+		double y = 0;
+		for (s32 j = 0; j < taps; j++) {
+			double t = a[j] + part * (b[j] - a[j]);
+			y += t * past_[first + static_cast<size_t>(j)];
+		}
+		inner_->feed(y);
+		since_++;
+		at_ += 1 + rate_ + slew_;
+		double e;
+		if (inner_->late(&e)) {
+			fed_ = std::max<u64>(fed_, 1);
+			/* a loop of the second order on the time of each
+			   sync: wide while it finds the far clock, then
+			   narrow, so that the time does not wander with the
+			   noise of each measure */
+			if (std::fabs(e) < 4 && since_ > 0) {
+				double n = static_cast<double>(since_);
+				double kp = measures_ < 4 ? 0.8 :
+					measures_ < 12 ? 0.3 : 0.1;
+				double ki = measures_ < 4 ? 0.5 :
+					measures_ < 12 ? 0.1 : 0.02;
+				/* the time at once while finding, else spread
+				   over the next measure */
+				if (measures_ < 4) {
+					at_ += kp * e;
+					slew_ = 0;
+				} else {
+					slew_ = kp * e / n;
+				}
+				rate_ += ki * e / n;
+				rate_ = std::max(-500e-6, std::min(500e-6, rate_));
+				measures_++;
+				if (!found_ && measures_ >= CLOCK_FIRST &&
+				    (std::fabs(e) < CLOCK_FOUND ||
+				     measures_ >= CLOCK_MOST)) {
+					found_ = true;
+					inner_->steer(true);
+				}
+			}
+			since_ = 0;
+		}
+	}
+	/* the line before the kernel's reach goes */
+	while (at_ >= CLOCK_HALF && past_.size() > static_cast<size_t>(taps)) {
+		past_.pop_front();
+		at_ -= 1;
+	}
 }
 
 } // namespace varc
