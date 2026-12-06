@@ -1312,7 +1312,7 @@ int main(int argc, char **argv)
 		/* every code back to itself */
 		int c, bad = 0;
 		for (c = 0; c < 256; c++) {
-			if (c != 0x7F && g711::lin2ulaw(g711::ulaw2lin(c)) != c)
+			if (g711::lin2ulaw(g711::ulaw2lin(c)) != c)
 				bad++;
 			if (g711::lin2alaw(g711::alaw2lin(c)) != c)
 				bad++;
