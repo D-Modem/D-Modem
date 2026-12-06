@@ -119,12 +119,20 @@ double Echo::clean(double heard)
 		return heard;
 	/* at_ is where the next sample sent goes: the one sent l ago is
 	   at at_ - l */
-	double echo = 0;
+	/* two sums at once: the processor need not wait for each add */
+	double e0 = 0, e1 = 0;
 	size_t from = at_ - static_cast<size_t>(first_);
-	for (s32 k = 0; k < taps_; k++)
-		echo += g_[static_cast<size_t>(k)] *
-			ring_[(from - static_cast<size_t>(k)) & mask_];
-	return heard - echo;
+	const double *g = g_.data();
+	const double *ring = ring_.data();
+	s32 k = 0;
+	for (; k + 2 <= taps_; k += 2) {
+		size_t a = from - static_cast<size_t>(k);
+		e0 += g[k] * ring[a & mask_];
+		e1 += g[k + 1] * ring[(a - 1) & mask_];
+	}
+	for (; k < taps_; k++)
+		e0 += g[k] * ring[(from - static_cast<size_t>(k)) & mask_];
+	return heard - (e0 + e1);
 }
 
 /* See varc_echo.h. */

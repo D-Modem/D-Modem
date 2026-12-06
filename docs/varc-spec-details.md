@@ -543,15 +543,28 @@ least 400 000 symbols.
 
 **The clock of a sound card.** The clocks of two sound cards are
 different by some 50 parts in a million. D-Modem's receiver on a sound
-card (`varc::Clocked`) reads the line through a windowed sinc (64 taps,
-Kaiser `β = 9`, 512 phases) at a rate that a loop sets. At each sync,
-the receiver of the mode measures how late the far signal is (DMT: by
-the slope of the phase of the sync symbol against the first one; QAM
-and PCM: by the match of the sync word at five samples). The loop is of
-the second order. It is wide for the first measures and narrow after 12.
-The receiver measures the line for its first table only when the loop
-has found the far clock: after 3 measures or more, with an error less
-than 0.05 sample, or after 12 measures.
+card (`varc::Clocked`) reads the line through a windowed sinc (64 taps
+on each side, Kaiser `β = 9`, 512 phases) at a rate that a loop sets.
+At each sync, the receiver of the mode measures how late the far signal
+is. DMT measures it by the slope of the phase of the sync symbol
+against the first one. QAM and PCM measure it by the match of the sync
+word at five samples until the loop finds the far clock. After that,
+they measure it by the delay of the equaliser (the slope of its phase
+between two frequencies in the band). This measure does not jump with
+the noise of one sync word.
+
+The loop is of the second order. It is wide for the first measures.
+The loop has found the far clock when one of these conditions is true:
+
+- After 3 measures or more, the time moves less than 0.005 sample from
+  one measure to the next (a DMT measure is this precise).
+- After 6 measures or more, the error is less than 0.05 sample.
+- After 12 measures.
+
+The receiver measures the line for its first table only after that.
+Then the loop of QAM and PCM is narrow at once (critically damped), so
+that the equaliser can follow the time. The loop of DMT is narrow after
+12 measures.
 
 A modem that does not do these steps can connect to BinModem: BinModem
 probes for 2 s, waits 4 s for quiet and 4 s for a turn, and then

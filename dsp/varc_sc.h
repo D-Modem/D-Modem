@@ -205,6 +205,9 @@ public:
 	bool late(double *samples) override;
 	/* See Receiver. */
 	void steer(bool found) override { finding_ = !found; }
+	/* See Receiver: once the far clock is found, late() is the delay
+	   of the equaliser. */
+	bool smooth_late() const override { return !finding_; }
 	/* The table that the line bears, from what was measured. */
 	Table load() const;
 	/* From now, ask for code (the percentage of each codeword that is
@@ -272,6 +275,8 @@ private:
 	s64 centre_ = 0;        /* the sample of the next symbol */
 	s32 symbol_ = 0;        /* of the superframe */
 	std::vector<cd> taps_;
+	/* the delay that the equaliser makes up, samples (see late()) */
+	double eq_delay() const;
 	/* the samples of the last equalize(), and their power */
 	std::vector<cd> eq_in_;
 	double eq_power_ = 0;

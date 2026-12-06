@@ -414,6 +414,10 @@ public:
 	   errors.  found false: the loop looks for the far clock, and the
 	   receiver does not measure the line yet; true: found. */
 	virtual void steer(bool found) { (void)found; }
+	/* True if each measure of late() is smooth (it does not jump with
+	   the noise of one sync): the loop can then be narrow from the
+	   time that it finds the far clock. */
+	virtual bool smooth_late() const { return false; }
 };
 
 /* What a REPORT says (6.6). */

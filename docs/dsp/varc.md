@@ -114,7 +114,9 @@ The clocks of two sound cards are different by some 50 parts in a
 million. D-Modem's receiver reads the line at the rate of the far clock
 (`varc::Clocked`): a loop on the timing of each sync finds it in a few
 seconds, and the receiver measures the line for its first table after
-that.
+that. After that, QAM and PCM give the loop the delay of the equaliser,
+and the loop moves the time slowly, so that the equaliser can follow
+it.
 
 After the handshake, two sound cards probe the whole band of the line
 (section 4.8 of the technical details, `varc::Survey` in
@@ -232,9 +234,15 @@ together, on one core of the build machine:
 | Case | Rate each way | CPU for each second of the line |
 |---|---|---|
 | `varc_g711` | 48 640 bit/s | 8 ms |
-| `varc_dmt48` | 419 000 bit/s | 51 ms |
-| `varc_qam48` | 400 000 bit/s (wide fit 1) | 189 ms |
-| `varc_pcm48` | 306 000 bit/s | 82 ms |
+| `varc_dmt48` | 419 000 bit/s | 50 ms |
+| `varc_qam48` | 290 000 to 400 000 bit/s (wide fit 1) | 137 ms |
+| `varc_pcm48` | 211 000 to 306 000 bit/s | 83 ms |
+
+These figures include the loop on the far clock (`varc::Clocked`, 128
+taps for each sample). Its window and the window of the resampler of a
+fit are one block of memory. The matched filter and the pulse filter
+add two sums at once. Thus, V.ARC/QAM costs less than before the loop
+(180 ms).
 
 V.ARC/QAM with a wide fit costs about three times the carrier as built
 (63 ms at 310 000 bit/s): its pulse is 137 symbols each side, its
@@ -259,7 +267,8 @@ The larger costs now are these:
 - V.ARC/DMT: the FFT, the LZ compression, and the start-stop framing of
   the characters between the core and the pump. Most of the cost of LZ
   is its range coder. The bench data does not compress, thus each octet
-  is a literal.
+  is a literal. The match search skips a candidate that differs at the
+  length of the best match so far.
 
 The core tells the pump how many characters of the DTE wait
 (`MDMPRM_DTE_WAITING`). The pump then takes the bits of all of them in

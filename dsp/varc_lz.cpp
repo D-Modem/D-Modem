@@ -297,6 +297,11 @@ s32 LzEncoder::longest(const u8 *in, size_t n, size_t i, u32 *dist) const
 	s32 most = static_cast<s32>(std::min<size_t>(left, LZ_MAX_MATCH));
 	s32 best = 0;
 	auto try_from = [&](u64 from) {
+		/* a match that differs at the length of the best so far is
+		   not longer: most candidates go on one octet */
+		if (best > 0 && at(from + static_cast<u64>(best), in, i) !=
+		    in[i + static_cast<size_t>(best)])
+			return;
 		s32 k = 0;
 		while (k < most && at(from + static_cast<u64>(k), in, i) ==
 		       in[i + static_cast<size_t>(k)])

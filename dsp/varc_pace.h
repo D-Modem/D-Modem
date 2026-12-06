@@ -92,6 +92,8 @@ public:
 	}
 	/* See Receiver. */
 	void steer(bool found) override { inner_->steer(found); }
+	/* See Receiver. */
+	bool smooth_late() const override { return inner_->smooth_late(); }
 	/* The samples of this wrapper's line for one of the inner
 	   receiver's. */
 	virtual double late_scale() const { return 1; }
@@ -175,6 +177,35 @@ private:
 	std::deque<double> past_;
 };
 
+/* The last samples of a line, oldest first, in one block of memory, so
+   that a filter reads them as one array. */
+class Window {
+public:
+	/* n samples of v. */
+	void assign(size_t n, double v)
+	{
+		buf_.assign(n, v);
+		head_ = 0;
+	}
+	/* One sample more, the newest. */
+	void push_back(double x) { buf_.push_back(x); }
+	/* Let go of the n oldest samples. */
+	void drop(size_t n);
+	/* The samples held. */
+	size_t size() const { return buf_.size() - head_; }
+	/* The oldest sample held; the others follow it. */
+	const double *data() const { return buf_.data() + head_; }
+
+private:
+	std::vector<double> buf_;
+	size_t head_ = 0;
+};
+
+/* The sum of x[j] (a[j] + part (b[j] - a[j])) for j below n: a filter
+   between two phases of a table. */
+double lerp_dot(const double *x, const double *a, const double *b, s32 n,
+		double part);
+
 /* From one rate to another, at any ratio: a windowed sinc. */
 class Resampler {
 public:
@@ -189,7 +220,7 @@ public:
 private:
 	std::vector<double> table_;
 	s32 half_ = 0;
-	std::deque<double> past_;
+	Window past_;
 	double step_ = 1, at_ = 0;
 };
 
@@ -245,8 +276,9 @@ public:
 
 private:
 	std::vector<double> table_;
-	std::deque<double> past_;
-	double at_ = 0, rate_ = 0, slew_ = 0;
+	Window past_;
+	/* left_: the error of the last measure that the loop left */
+	double at_ = 0, rate_ = 0, slew_ = 0, left_ = 0;
 	u64 since_ = 0, fed_ = 0;
 	s32 measures_ = 0;
 	bool found_ = false;

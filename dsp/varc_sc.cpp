@@ -425,11 +425,21 @@ double ScTx::next()
 	const cd *r = recent_.newest();
 	const double *h = &phased_[static_cast<size_t>(phase_) *
 				   recent_.size()];
-	double er = 0, ei = 0;
-	for (size_t j = 0; j < recent_.size(); j++) {
-		er += r[j].real() * h[j];
-		ei += r[j].imag() * h[j];
+	/* two sums of each part at once (see ScRx::feed()) */
+	double r0 = 0, i0 = 0, r1 = 0, i1 = 0;
+	const size_t len = recent_.size();
+	size_t j = 0;
+	for (; j + 2 <= len; j += 2) {
+		r0 += r[j].real() * h[j];
+		i0 += r[j].imag() * h[j];
+		r1 += r[j + 1].real() * h[j + 1];
+		i1 += r[j + 1].imag() * h[j + 1];
 	}
+	for (; j < len; j++) {
+		r0 += r[j].real() * h[j];
+		i0 += r[j].imag() * h[j];
+	}
+	double er = r0 + r1, ei = i0 + i1;
 	phase_ = (phase_ + 1) % SC_SPS;
 	double s;
 	if (shape_.real) {
@@ -509,38 +519,67 @@ void ScRx::feed(double x)
 		if (shape_.real) {
 			mixed_real_.push(x);
 			const double *m = mixed_real_.newest();
-			double yr = 0;
-			for (size_t j = 0; j < len; j++)
-				yr += pulse_[j] * m[j];
-			y = cd(yr, 0);
+			/* two sums at once: the processor need not wait
+			   for each add */
+			double y0 = 0, y1 = 0;
+			size_t j = 0;
+			for (; j + 2 <= len; j += 2) {
+				y0 += pulse_[j] * m[j];
+				y1 += pulse_[j + 1] * m[j + 1];
+			}
+			for (; j < len; j++)
+				y0 += pulse_[j] * m[j];
+			y = cd(y0 + y1, 0);
 		} else {
 			mixed_.push(x * std::conj(carrier_.next()));
 			const cd *m = mixed_.newest();
-			double yr = 0, yi = 0;
-			for (size_t j = 0; j < len; j++) {
-				yr += pulse_[j] * m[j].real();
-				yi += pulse_[j] * m[j].imag();
+			double r0 = 0, i0 = 0, r1 = 0, i1 = 0;
+			size_t j = 0;
+			for (; j + 2 <= len; j += 2) {
+				r0 += pulse_[j] * m[j].real();
+				i0 += pulse_[j] * m[j].imag();
+				r1 += pulse_[j + 1] * m[j + 1].real();
+				i1 += pulse_[j + 1] * m[j + 1].imag();
 			}
-			y = cd(yr, yi);
+			for (; j < len; j++) {
+				r0 += pulse_[j] * m[j].real();
+				i0 += pulse_[j] * m[j].imag();
+			}
+			y = cd(r0 + r1, i0 + i1);
 		}
 	} else if (shape_.real) {
 		/* PCM: levels on one axis */
 		mixed_real_.push(x);
 		const double *m = mixed_real_.newest();
-		double yr = pulse_[0] * m[0] + h[0] * m[mid];
-		for (size_t j = 1; j < mid; j++)
-			yr += h[j] * (m[mid - j] + m[mid + j]);
-		y = cd(yr, 0);
+		double y0 = pulse_[0] * m[0] + h[0] * m[mid], y1 = 0;
+		size_t j = 1;
+		for (; j + 2 <= mid; j += 2) {
+			y0 += h[j] * (m[mid - j] + m[mid + j]);
+			y1 += h[j + 1] * (m[mid - j - 1] + m[mid + j + 1]);
+		}
+		for (; j < mid; j++)
+			y0 += h[j] * (m[mid - j] + m[mid + j]);
+		y = cd(y0 + y1, 0);
 	} else {
 		mixed_.push(x * std::conj(carrier_.next()));
 		const cd *m = mixed_.newest();
-		double yr = pulse_[0] * m[0].real() + h[0] * m[mid].real();
-		double yi = pulse_[0] * m[0].imag() + h[0] * m[mid].imag();
-		for (size_t j = 1; j < mid; j++) {
-			yr += h[j] * (m[mid - j].real() + m[mid + j].real());
-			yi += h[j] * (m[mid - j].imag() + m[mid + j].imag());
+		double r0 = pulse_[0] * m[0].real() + h[0] * m[mid].real();
+		double i0 = pulse_[0] * m[0].imag() + h[0] * m[mid].imag();
+		double r1 = 0, i1 = 0;
+		size_t j = 1;
+		for (; j + 2 <= mid; j += 2) {
+			r0 += h[j] * (m[mid - j].real() + m[mid + j].real());
+			i0 += h[j] * (m[mid - j].imag() + m[mid + j].imag());
+			r1 += h[j + 1] * (m[mid - j - 1].real() +
+					  m[mid + j + 1].real());
+			i1 += h[j + 1] * (m[mid - j - 1].imag() +
+					  m[mid + j + 1].imag());
 		}
-		y = cd(yr, yi);
+		for (; j < mid; j++) {
+			r0 += h[j] * (m[mid - j].real() + m[mid + j].real());
+			i0 += h[j] * (m[mid - j].imag() + m[mid + j].imag());
+		}
+		y = cd(r0 + r1, i0 + i1);
 	}
 	line_[static_cast<size_t>(n_ & (RING - 1))] = y;
 	n_++;
@@ -664,6 +703,24 @@ void ScRx::adapt(cd err)
 	}
 }
 
+/* the delay of the equaliser, samples from its middle tap: the slope of
+   its phase between two frequencies in the band */
+double ScRx::eq_delay() const
+{
+	const double w = M_PI / (2 * SC_SPS);
+	cd lo, hi;
+	for (s32 k = -REACH; k <= REACH; k++) {
+		cd t = taps_[static_cast<size_t>(k + REACH)];
+		double a = w * k;
+		cd turn(std::cos(a), std::sin(a));
+		hi += t * std::conj(turn);
+		lo += t * turn;
+	}
+	if (std::norm(lo) <= 0 || std::norm(hi) <= 0)
+		return 0;
+	return -std::arg(hi * std::conj(lo)) / (2 * w);
+}
+
 /* the end of a sync word: its mark, or a miss */
 void ScRx::sync_check()
 {
@@ -701,7 +758,12 @@ void ScRx::sync_check()
 			top = d;
 	double a = near[top - 1], b = near[top], c3 = near[top + 1];
 	double den = a - 2 * b + c3;
-	if (den < 0) {
+	if (!finding_) {
+		/* on the far clock: the delay that the equaliser makes up,
+		   which moves smoothly with the line's time */
+		late_ = eq_delay();
+		late_owed_ = true;
+	} else if (den < 0) {
 		late_ = top - 2 + 0.5 * (a - c3) / den;
 		late_owed_ = true;
 	}
