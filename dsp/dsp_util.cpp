@@ -339,7 +339,7 @@ static const float dtmf_hi[] = { 1209, 1336, 1477, 1633 };
 
 /* the tone pair of digit (0-9, *, #, A-D, a-d) at srate, from phase 0;
    0, or -1 (state unchanged) when it is no DTMF digit */
-s16 DtmfGen::set(char digit, s32 srate)
+s16 DtmfGen::set(char digit, s32 srate, bool digital)
 {
 	const char *p;
 	s16 i;
@@ -352,11 +352,14 @@ s16 DtmfGen::set(char digit, s32 srate)
 	*this = DtmfGen();
 	lo.set_freq(dtmf_lo[i / 4], srate);
 	hi.set_freq(dtmf_hi[i % 4], srate);
-	/* high group 2 dB above low group (twist), about -8 dBFS total */
-	amp_lo = 6000;
-	amp_hi = 7550;
+	/* high group 2 dB above low group (twist), about -8 dBFS total:
+	   -11.5 dBm0 and -9.5 dBm0 (0 dBm0: an rms of 16024); 5.5 dB
+	   more on a digital line */
+	amp_lo = digital ? 11330 : 6000;
+	amp_hi = digital ? 14300 : 7550;
 	return 0;
 }
+
 
 /* the next sample of the low and high group tones together */
 float DtmfGen::next()
@@ -374,6 +377,7 @@ void DtmfDetect::init(s32 srate, s16 block8k)
 {
 	*this = DtmfDetect();
 	n_block = static_cast<s16>((block8k * srate + 4000) / 8000);
+	n[1] = static_cast<s16>(-(n_block / 2));
 	for (s16 k = 0; k < 4; k++) {
 		coef[k] = 2 * cosf(2 * static_cast<float>(M_PI) * dtmf_lo[k] /
 				   srate);
@@ -383,16 +387,22 @@ void DtmfDetect::init(s32 srate, s16 block8k)
 }
 
 /* see dsp.h: a block is a digit when it is not too quiet (-50 dBFS
-   rms), the strongest tone of each group is 6 dB above the others of
-   its group, the two together have 70 per cent of the block's energy
-   (speech and noise spread theirs), and the high one is within 8 dB
-   below and 4 dB above the low one (Q.24's twist) */
-char DtmfDetect::classify(float e, const float *p) const
+   rms), each tone is -40 dBm0 or more (ES 201 235-4 4.2.1.4), the
+   strongest tone of each group is 6 dB above the others of its group,
+   the two together have 70 per cent of the block's energy (speech and
+   noise spread theirs), and the high one is within 10.5 dB of the low
+   one, in the two directions (ES 201 235-4 4.2.1.3: 6 dB on a digital
+   line, 10 dB on an analogue one) */
+char DtmfDetect::classify(float e, const float *p, bool hold) const
 {
 	static const char keys[] = "123A456B789C*0#D";
+	/* -40 dBm0 (0 dBm0: an rms of 16024): a Goertzel power of
+	   (rms * n)^2 / 2 for a sine wave on the filter's frequency */
+	const float rms40 = 160.24f;
+	const float floor40 = 0.5f * rms40 * rms40 * n_block * n_block;
 	s16 lo = 0, hi = 4;
 
-	if (e < static_cast<float>(n_block) * 100.0f * 100.0f)
+	if (!hold && e < static_cast<float>(n_block) * 100.0f * 100.0f)
 		return 0;
 	for (s16 k = 1; k < 4; k++) {
 		if (p[k] > p[lo])
@@ -406,9 +416,11 @@ char DtmfDetect::classify(float e, const float *p) const
 		if (4 + k != hi && p[4 + k] * 4 > p[hi])
 			return 0;
 	}
-	if (2 * (p[lo] + p[hi]) < 0.7f * n_block * e)
+	if (2 * (p[lo] + p[hi]) < (hold ? 0.3f : 0.7f) * n_block * e)
 		return 0;
-	if (p[hi] < p[lo] * 0.158f || p[hi] > p[lo] * 2.51f)
+	if (!hold && (p[lo] < floor40 || p[hi] < floor40))
+		return 0;
+	if (p[hi] < p[lo] * 0.0891f || p[hi] > p[lo] * 11.2f)
 		return 0;
 	return keys[lo * 4 + hi - 4];
 }
@@ -418,34 +430,45 @@ DtmfDetect::Event DtmfDetect::sample(float x)
 {
 	float p[8];
 	Event ev = NONE;
-	char d;
 
-	for (s16 k = 0; k < 8; k++) {
-		float s = x + coef[k] * s1[k] - s2[k];
-		s2[k] = s1[k];
-		s1[k] = s;
-	}
-	energy += x * x;
-	if (++n < n_block)
-		return NONE;
-	for (s16 k = 0; k < 8; k++)
-		p[k] = s1[k] * s1[k] + s2[k] * s2[k] - coef[k] * s1[k] * s2[k];
-	d = classify(energy, p);
-	if (digit) {
-		if (d != digit || energy * 4 < ref) {
-			digit = 0;
-			ev = OFF;
+	for (s16 b = 0; b < 2; b++) {
+		if (n[b] < 0) {
+			n[b]++;
+			continue;
 		}
-	} else if (d && d == last) {
-		digit = d;
-		ref = energy;
-		ev = ON;
+		for (s16 k = 0; k < 8; k++) {
+			float s = x + coef[k] * s1[b][k] - s2[b][k];
+			s2[b][k] = s1[b][k];
+			s1[b][k] = s;
+		}
+		energy[b] += x * x;
+		if (++n[b] < n_block)
+			continue;
+		for (s16 k = 0; k < 8; k++)
+			p[k] = s1[b][k] * s1[b][k] + s2[b][k] * s2[b][k] -
+				coef[k] * s1[b][k] * s2[b][k];
+		char d = classify(energy[b], p);
+		if (digit) {
+			/* (a block that holds it, at its level: on still) */
+			if (classify(energy[b], p, true) == digit &&
+			    energy[b] * 4 >= ref)
+				misses = 0;
+			else if (++misses >= 2) {
+				digit = 0;
+				ev = OFF;
+			}
+		} else if (d && d == last) {
+			digit = d;
+			ref = energy[b];
+			misses = 0;
+			ev = ON;
+		}
+		last = d;
+		for (s16 k = 0; k < 8; k++)
+			s1[b][k] = s2[b][k] = 0;
+		energy[b] = 0;
+		n[b] = 0;
 	}
-	last = d;
-	for (s16 k = 0; k < 8; k++)
-		s1[k] = s2[k] = 0;
-	energy = 0;
-	n = 0;
 	return ev;
 }
 

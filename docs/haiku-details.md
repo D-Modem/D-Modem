@@ -37,7 +37,7 @@ Haiku already has GCC and its headers (`haiku_devel`). The other items come from
     cmake --build build
     ctest --test-dir build -L quick
 
-The configure step downloads and builds libre (the SIP library) and Mbed TLS (its crypto). libre gets a small patch for Haiku (`platforms/haiku/libre-haiku.patch`). Without `libusb_devel`, dmodemd builds without `--usb`.
+The configure step downloads and builds libre (the SIP library) and Mbed TLS (its crypto). The fork of libre (`D-Modem/re`) has the changes for Haiku. Without `libusb_devel`, dmodemd builds without `--usb`.
 
 `cmake --install build` puts the programs in `/boot/system/non-packaged/bin`, which is on the `PATH`. `/boot/system` is part of the packages of Haiku and is read-only.
 
@@ -93,7 +93,7 @@ Most of the tree was already POSIX, and it builds with no changes. For Haiku, we
 - **The sockets come from libnetwork**, not from the C library. Thus, all programs link `-lnetwork`.
 - **No `SOCK_CLOEXEC`, `MSG_CMSG_CLOEXEC` or `ptsname_r()`.** The code makes descriptors close-on-exec with `fcntl()`. It gets the name of the slave of a pty with `ptsname()`. `frontend/dmodemd/portable.h` already did the first item on the systems of Apple.
 - **No `<sys/syscall.h>`.** Thus, the code closes descriptors one at a time, without `close_range()` (`frontend/dmodemd/pty.cpp`).
-- **libre** (`platforms/haiku/libre-haiku.patch`):
+- **libre** (the fork `D-Modem/re`):
   - The interface ioctls of Haiku are in `<sys/sockio.h>`.
   - Its `struct ifreq` has no `ifr_ifru`.
   - It has no method to list the routing table. Thus, libre uses its own stub, as on iOS.

@@ -159,7 +159,63 @@ std::string dial_into(const tones::Country &c, const tones::Tone &t, double s)
 	return l.out;
 }
 
+/* s seconds of tone t on the line of a modem in country c that waits
+   for a dial tone (ATX4, S6=3) and dials 1: its DTE's output (NO
+   DIALTONE if it heard none) */
+std::string wait_dial_tone(const tones::Country &c, const tones::Tone &t,
+			   double s)
+{
+	Line l;
+	dcore::Options o;
+	o.name = c.name;
+	o.rate = 8000;
+	o.country = c.name;
+	dcore::Modem m(l, o);
+	static const char cmd[] = "ATE0X4S6=3S7=90D1\r";
+	m.dte_input(cmd, sizeof(cmd) - 1);
+	int16_t in[80], out[80];
+	for (long b = 0; b < (long)(s * 100); b++) {
+		for (int k = 0; k < 80; k++)
+			in[k] = (int16_t)tone_at(t, (b * 80 + k) / 8000.0);
+		if (m.started())
+			m.process(in, out, 80);
+		now += 10;
+		m.poll();
+		if (l.out.find("NO ") != std::string::npos)
+			break;
+	}
+	return l.out;
+}
+
 } // namespace
+
+/* E.180 5.3, 6.4 and Supplement 2: each country's dial tone, and a
+   single tone anywhere in E.180's accepted 340 Hz to 500 Hz (TBR 21
+   4.8.1.2: 300 Hz to 500 Hz), is a dial tone; silence is not */
+TEST(RingTones, DialToneEachCountry)
+{
+	const tones::Country *de = tones::find("GERMANY");
+	ASSERT_NE(de, nullptr);
+	for (const tones::Country *c = tones::COUNTRIES; c->name; c++) {
+		SCOPED_TRACE(c->name);
+		std::string out = wait_dial_tone(*c, c->dial, 8);
+		EXPECT_EQ(out.find("NO DIALTONE"), std::string::npos) << out;
+	}
+	for (s16 f = 300; f <= 500; f += 10) {
+		SCOPED_TRACE(f);
+		tones::Tone t = {};
+		t.f1 = f;
+		std::string out = wait_dial_tone(*de, t, 8);
+		EXPECT_EQ(out.find("NO DIALTONE"), std::string::npos) << out;
+	}
+	tones::Tone none = {};
+	none.f1 = 1000;
+	none.n = 2;
+	none.cadence[0] = 0;
+	none.cadence[1] = 1;
+	std::string out = wait_dial_tone(*de, none, 8);
+	EXPECT_NE(out.find("NO DIALTONE"), std::string::npos) << out;
+}
 
 /* the rows: names, tones in the voice band, a cadence of ons and offs */
 TEST(RingTones, Rows)
@@ -279,12 +335,136 @@ TEST(RingTones, BusyEachCountry)
 		}
 }
 
-/* and not its ringing tone */
+/* ETS 300 001 6.3.1 (t1) and PTC 200: with S0=1 in a country with a
+   least time from the start of the ring signal to the answer, the
+   modem answers at a later RING, not before that time; in the others
+   at the first RING */
+TEST(RingTones, AnswerNotTooSoon)
+{
+	static const struct {
+		const char *country;
+		double min_s;
+	} cases[] = {
+		{ "FRANCE", 5 }, { "ITALY", 6 }, { "BELGIUM", 4 },
+		{ "NEW_ZEALAND", 3 }, { "GERMANY", 0 }, { "USA", 0 },
+	};
+	for (const auto &k : cases) {
+		SCOPED_TRACE(k.country);
+		const tones::Country *c = tones::find(k.country);
+		ASSERT_NE(c, nullptr);
+		Line l;
+		dcore::Options o;
+		o.name = c->name;
+		o.rate = 8000;
+		o.country = k.country;
+		dcore::Modem m(l, o);
+		dsp::RingDetect d;
+		d.init(8000);
+		static const char cmd[] = "ATE0S0=1\r";
+		m.dte_input(cmd, sizeof(cmd) - 1);
+		l.out.clear();
+		double at = -1;
+		for (long i = 0; i < 30L * 8000 && at < 0; i++) {
+			double t = i / 8000.0;
+			float x = 0;
+			if (tones::on_at(c->ringing, t))
+				x = (float)(24000 * sin(2 * M_PI * c->ring_hz *
+							  t));
+			if (d.sample(x))
+				m.ring();
+			if (i % 80 == 79) {
+				now += 10;
+				m.poll();
+				if (l.answered)
+					at = t;
+			}
+		}
+		ASSERT_GE(at, 0) << l.out;
+		EXPECT_GE(at, k.min_s) << l.out;
+		if (k.min_s == 0)
+			EXPECT_EQ(rings(l.out), 1u);
+		else
+			EXPECT_GE(rings(l.out), 2u);
+	}
+}
+
+/* and not its ringing tone (nor for a special information tone: no
+   NO CARRIER) */
 TEST(RingTones, RingingIsNoBusy)
 {
 	for (const tones::Country *c = tones::COUNTRIES; c->name; c++) {
 		SCOPED_TRACE(c->name);
 		std::string out = dial_into(*c, c->ringing, 30);
 		EXPECT_EQ(out.find("BUSY"), std::string::npos);
+		EXPECT_EQ(out.find("NO CARRIER"), std::string::npos);
+	}
+}
+
+/* E.180 6 and Q.35: the special information tone, three tones in order
+   (ITU-T's 950, 1400 and 1800 Hz of 330 ms with gaps of 30 ms; North
+   America's 913.8, 1370.6 and 1776.7 Hz of 274, 274 and 380 ms), then
+   an announcement (here quiet) and again: NO CARRIER after the first,
+   +CEER 31.  The same tones in another order are not one. */
+TEST(RingTones, SpecialInformationTone)
+{
+	static const struct {
+		const char *name;
+		double hz[3], ms[3], gap_ms;
+		bool sit;
+	} cases[] = {
+		{ "ITU-T", { 950, 1400, 1800 }, { 330, 330, 330 }, 30, true },
+		{ "North America", { 913.8, 1370.6, 1776.7 },
+		  { 274, 274, 380 }, 0, true },
+		{ "wrong order", { 1800, 1400, 950 }, { 330, 330, 330 }, 30,
+		  false },
+	};
+	for (const auto &k : cases) {
+		SCOPED_TRACE(k.name);
+		Line l;
+		dcore::Options o;
+		o.name = "sit";
+		o.rate = 8000;
+		o.country = "GERMANY";
+		dcore::Modem m(l, o);
+		static const char cmd[] = "ATE0X3S7=90D\r";
+		m.dte_input(cmd, sizeof(cmd) - 1);
+		/* one round: the three tones and their gaps, 2 s of quiet */
+		double round = 2 + 3 * k.gap_ms / 1000;
+		for (double ms : k.ms)
+			round += ms / 1000;
+		int16_t in[80], out[80];
+		long b;
+		for (b = 0; b < 20L * 100; b++) {
+			for (int n = 0; n < 80; n++) {
+				double t = fmod((b * 80 + n) / 8000.0, round);
+				float x = 0;
+				for (int i = 0; i < 3; i++) {
+					double len = k.ms[i] / 1000;
+					if (t >= 0 && t < len)
+						x = (float)(5000 * sin(2 * M_PI *
+								k.hz[i] * t));
+					t -= len + k.gap_ms / 1000;
+				}
+				in[n] = (int16_t)x;
+			}
+			if (m.started())
+				m.process(in, out, 80);
+			now += 10;
+			m.poll();
+			if (l.out.find("NO ") != std::string::npos)
+				break;
+		}
+		if (!k.sit) {
+			EXPECT_EQ(l.out.find("NO CARRIER"), std::string::npos)
+				<< l.out;
+			continue;
+		}
+		EXPECT_NE(l.out.find("NO CARRIER"), std::string::npos) << l.out;
+		/* (the blind dial's 2.7 s, then the first round) */
+		EXPECT_LT(b * 10, 2700 + (long)(round * 1000) + 500) << l.out;
+		l.out.clear();
+		static const char ceer[] = "AT+CEER\r";
+		m.dte_input(ceer, sizeof(ceer) - 1);
+		EXPECT_NE(l.out.find("+CEER: 31 "), std::string::npos) << l.out;
 	}
 }

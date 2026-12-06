@@ -30,6 +30,22 @@
 namespace dsp {
 
 #define BLOCK_MS 10
+/* the dial tone's detectors: together they cover E.180's accepted
+   340 Hz to 500 Hz and TBR 21's 300 Hz to 500 Hz (each about 100 Hz
+   wide on a 10 ms block) */
+#define DT_N 4
+/* the least wait before a blind dial (TBR 21 4.8.1.1, ES 203 021,
+   AS/CA S002 5.3.5.4.1: 2.7 s) */
+#define BLIND_MS 2700
+/* the special information tone (ITU-T E.180 6, Q.35): three tones in
+   the order 950, 1400 and 1800 Hz (each +-50 Hz), each 330 ms +-70 ms
+   (North America's: 274 ms or 380 ms), with gaps of 30 ms at most.
+   A tone counts from SIT_MIN_MS to SIT_MAX_MS; a gap is SIT_GAP_MS at
+   most. */
+#define SIT_N 3
+#define SIT_MIN_MS 200
+#define SIT_MAX_MS 450
+#define SIT_GAP_MS 50
 
 enum cp_state {
 	CP_DIALTONE,
@@ -80,8 +96,14 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 	/* tone detectors on BLOCK_MS blocks */
 	s16 block_len, block_n;
 	float block_energy;
-	struct cp_tone dialtone[3];     /* 350, 440, 425 Hz */
+	struct cp_tone dialtone[DT_N];  /* 330, 440, 425, 480 Hz */
 	struct cp_tone ans2100, ans2225, usb1;
+	/* the special information tone: its three detectors, the tone
+	   heard now (-1 none) and its blocks, the tones of the sequence
+	   heard (0 to 3), the blocks of the gap after the last */
+	struct cp_tone sit[SIT_N];
+	s16 sit_tone, sit_step;
+	s32 sit_blocks, sit_gap;
 	/* K56flex (+MS=K56): V.8bis's MRe or CRe, 1375 + 2002 Hz, which a
 	   K56flex digital modem sends before its answer tone */
 	s16 k56;
@@ -94,6 +116,7 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 	   close for the blocks: 200 ms ones tell them apart */
 	Goertzel fine2225, fine2250;
 	s16 need_dialtone;
+	s32 blind_ms;           /* the wait before a blind dial */
 	s16 busy_detect;        /* X3, X4: BUSY on a busy tone */
 	s32 dialtone_blocks; /* of dial tone, with gaps of 1 s at most */
 	s32 dialtone_gap;       /* blocks since the dial tone's last */
@@ -135,6 +158,7 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 	/* its name in the log */
 	const char *tag() const { return "callprog"; }
 	s16 block();
+	bool sit_block(float bp, float min);
 	bool busy_part(bool on, s32 len) const;
 	float dial_sample();
 	bool pulse_digit(char ch);
@@ -155,7 +179,7 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 {
 	const char *dial_;
 	s16 i, v;
-	static const float dt_freq[3] = { 350, 440, 425 };
+	static const float dt_freq[DT_N] = { 330, 440, 425, 480 };
 
 	pump_setup(m, srate_, caller);
 	if (rt) {
@@ -164,11 +188,19 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 	}
 
 	block_len = srate_ * BLOCK_MS / 1000;
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < DT_N; i++)
 		dialtone[i].g.init(dt_freq[i], block_len, srate_);
 	ans2100.g.init(2100, block_len, srate_);
 	ans2225.g.init(2225, block_len, srate_);
 	usb1.g.init(2250, block_len, srate_);
+	{
+		static const float sit_freq[SIT_N] = { 950, 1400, 1800 };
+		for (i = 0; i < SIT_N; i++)
+			sit[i].g.init(sit_freq[i], block_len, srate_);
+	}
+	sit_tone = -1;
+	sit_step = 0;
+	sit_blocks = sit_gap = 0;
 	k56 = modem_get_sreg(m, SREG_DP) == DP_K56;
 	pep = modem_get_sreg(m, SREG_DP) == DP_PEP;
 	v8bis_g[0].init(pep ? 1437.5f : 1375, block_len, srate_);
@@ -252,6 +284,8 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 	v = modem_get_sreg(m, SREG_X_CODE);
 	need_dialtone = (v == 2 || v == 4);
 	busy_detect = v >= 3;
+	v = static_cast<s16>(modem_get_sreg(m, SREG_DIAL_TONE_WAIT_TIME));
+	blind_ms = v > 2 ? v * 1000 : BLIND_MS;
 	/* a leased line (AT&L1, AT&L2) has no exchange: no dial tone or
 	   busy tone, only the answerer's tone to listen for */
 	if (modem_get_sreg(m, SREG_LEASED) > 0) {
@@ -319,6 +353,44 @@ bool CallProgPump::busy_part(bool on, s32 len) const
 	return false;
 }
 
+/* the special information tone on one block of power bp (min: the
+   least power of a tone): true when its third tone is complete after
+   the first two in order */
+bool CallProgPump::sit_block(float bp, float min)
+{
+	s16 now = -1;
+	for (s16 k = 0; k < SIT_N; k++)
+		if (sit[k].g.power > min && sit[k].g.power > 0.5f * bp)
+			now = k;
+	if (now == sit_tone && now >= 0) {
+		sit_blocks++;
+	} else {
+		/* the tone that stopped: the next of the sequence, if its
+		   length and the gap before it are right */
+		if (sit_tone >= 0) {
+			s32 ms = sit_blocks * BLOCK_MS;
+			if (ms >= SIT_MIN_MS && ms <= SIT_MAX_MS &&
+			    sit_tone == sit_step &&
+			    (sit_step == 0 || sit_gap * BLOCK_MS <= SIT_GAP_MS))
+				sit_step++;
+			else
+				sit_step = sit_tone == 0 && ms >= SIT_MIN_MS &&
+					ms <= SIT_MAX_MS ? 1 : 0;
+			sit_gap = 0;
+		}
+		if (now < 0 && sit_step > 0 &&
+		    ++sit_gap * BLOCK_MS > SIT_GAP_MS)
+			sit_step = 0;
+		sit_tone = now;
+		sit_blocks = now >= 0 ? 1 : 0;
+	}
+	/* (the third tone: complete when it is long enough; no wait for
+	   its end, the announcement follows it) */
+	return sit_step == SIT_N - 1 && sit_tone == SIT_N - 1 &&
+		sit_blocks * BLOCK_MS >= SIT_MIN_MS &&
+		sit_gap * BLOCK_MS <= SIT_GAP_MS;
+}
+
 /* process one complete detector block, returns a DPSTAT_ code */
 s16 CallProgPump::block()
 {
@@ -329,11 +401,12 @@ s16 CallProgPump::block()
 
 	block_energy = 0;
 
-	/* dial tone: any of the usual frequencies (or the 350+440 pair),
+	/* dial tone: any of the usual frequencies (or the 350+440 pair,
+	   or any one from 300 Hz to 500 Hz: E.180, TBR 21),
 	   steady or in a cadence whose gaps are 1 s at most (Italy's 0.2 s
 	   on, 0.2 off, 0.6 on, 1 off): its blocks added up across them */
 	dt = 0;
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < DT_N; i++)
 		dt += dialtone[i].g.power;
 	if (dt > 0.6f * bp && bp > min) {
 		dialtone_blocks++;
@@ -358,6 +431,13 @@ s16 CallProgPump::block()
 
 	if (state != CP_WAIT_ANSWER)
 		return DPSTAT_OK;
+
+	/* the special information tone: the call cannot be completed */
+	if (sit_block(bp, min)) {
+		DSP_DBG("callprog: special information tone\n");
+		set_state(CP_DONE);
+		return DPSTAT_SIT;
+	}
 
 	/* answer tones: 300 ms of 2100 Hz, 2225 Hz or V.22 unscrambled ones */
 	if (cp_tone_block(&ans2100, bp, min) >= 300 / BLOCK_MS ||
@@ -546,7 +626,7 @@ float CallProgPump::dial_sample()
 			return 0;
 		} else if (pulse && !pulse_unable && !strchr("0123456789", ch)) {
 			/* (no pulses for *, #, A to D) */
-		} else if (!dtmf.set(ch, srate)) {
+		} else if (!dtmf.set(ch, srate, digital_line(modem))) {
 			digit_on = 1;
 			digit_left = dial_on;
 		}
@@ -583,11 +663,13 @@ s16 CallProgPump::process(void *in, void *out, s32 cnt)
 		float x = src[i], y = 0, b;
 		s16 k;
 
-		for (k = 0; k < 3; k++)
+		for (k = 0; k < DT_N; k++)
 			dialtone[k].g.run(x);
 		ans2100.g.run(x);
 		ans2225.g.run(x);
 		usb1.g.run(x);
+		for (k = 0; k < SIT_N; k++)
+			sit[k].g.run(x);
 		if (k56 || pep) {
 			v8bis_g[0].run(x);
 			v8bis_g[1].run(x);
@@ -611,11 +693,15 @@ s16 CallProgPump::process(void *in, void *out, s32 cnt)
 
 		switch (state) {
 		case CP_DIALTONE:
+			/* (blind: 2.7 s at least after off hook, TBR 21
+			   4.8.1.1 and AS/CA S002 5.3.5.4.1; more with
+			   S6 above 2) */
 			if (dialtone_blocks * BLOCK_MS >= 1000 ||
 			    (!need_dialtone &&
-			     count >= ms2samples(2000, srate)))
+			     count >= ms2samples(blind_ms, srate)))
 				set_state(CP_DIAL);
-			else if (count >= static_cast<long>(modem_get_sreg(
+			else if (need_dialtone &&
+				 count >= static_cast<long>(modem_get_sreg(
 						  modem,
 						  SREG_DIAL_TONE_WAIT_TIME)) *
 						  srate &&

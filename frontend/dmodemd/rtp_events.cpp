@@ -155,9 +155,21 @@ EventPlayer::Began EventPlayer::packet(const u8 *p, size_t n,
 		ended_ = end;
 		return b;
 	}
+	/* the next segment of a long event (RFC 4733 2.5.1.3): the same
+	   event at a later timestamp, the one before it not ended; it goes
+	   on as it was, in its phase */
+	if (known_ && !ended_ && event == event_ &&
+	    static_cast<s32>(ts - ts_) > 0) {
+		ts_ = ts;
+		left_ = hold_;
+		on_ = !end;
+		ended_ = end;
+		return b;
+	}
 	/* a new digit or tone */
 	known_ = true;
 	ts_ = ts;
+	event_ = event;
 	ended_ = end;
 	b.event = event;
 

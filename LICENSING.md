@@ -78,8 +78,8 @@ the system:
   copyright notice and licence go with a dmodemd that is shipped). It
   combines with D-Modem under the AGPL and under the commercial licence
   alike; libdmodem and the Asterisk and FreeSWITCH modules do not use it.
-- **Mbed TLS**, libre's crypto (its digests, and its AES through
-  `cmake/libre-mbedtls-aes.patch`, D-Modem's patch to libre, which is
+- **Mbed TLS**, libre's crypto (its digests, and its AES through a
+  change in D-Modem's fork of libre, `D-Modem/re`, which is
   BSD-3-Clause like libre so that it can go upstream): Apache-2.0 or
   GPL-2.0-or-later, at the shipper's choice.  With
   `-DDMODEM_CRYPTO=openssl`, the system's OpenSSL in its place: Apache-2.0.

@@ -361,6 +361,16 @@ static u8 bcd2(s16 v)
 	return static_cast<u8>((v % 10) << 4 | (v / 10 % 10));
 }
 
+/* t as TP-SCTS's 7 semi-octet pairs, at the end of pdu */
+static void scts_put(std::vector<u8> *pdu, const Scts &t)
+{
+	s16 z = t.zone < 0 ? static_cast<s16>(-t.zone) : t.zone;
+	pdu->insert(pdu->end(), {
+		bcd2(t.year), bcd2(t.month), bcd2(t.day), bcd2(t.hour),
+		bcd2(t.minute), bcd2(t.second),
+		static_cast<u8>(bcd2(z) | (t.zone < 0 ? 0x08 : 0)) });
+}
+
 /* see sms_pdu.h */
 bool deliver(std::vector<u8> *pdu, const std::string &number,
 	     const std::string &text, const Scts &t)
@@ -374,13 +384,24 @@ bool deliver(std::vector<u8> *pdu, const std::string &number,
 	if (!user_data_put(&ud, text))
 		return false;
 	pdu->push_back(ud[0]);                  /* TP-DCS */
-	s16 z = t.zone < 0 ? static_cast<s16>(-t.zone) : t.zone;
-	pdu->insert(pdu->end(), {
-		bcd2(t.year), bcd2(t.month), bcd2(t.day), bcd2(t.hour),
-		bcd2(t.minute), bcd2(t.second),
-		static_cast<u8>(bcd2(z) | (t.zone < 0 ? 0x08 : 0)) });
+	scts_put(pdu, t);
 	pdu->insert(pdu->end(), ud.begin() + 1, ud.end());
 	return true;
+}
+
+/* see sms_pdu.h */
+void report(std::vector<u8> *pdu, const u8 *received, s32 n,
+	    const Scts &t)
+{
+	/* TP-MTI 01 in an SMS-SUBMIT (MS to SC) */
+	if (n >= 1 && (received[0] & 0x03) == 0x01) {
+		/* SMS-SUBMIT-REPORT: TP-MTI 01, TP-PI none, TP-SCTS */
+		pdu->assign({ 0x01, 0x00 });
+		scts_put(pdu, t);
+		return;
+	}
+	/* SMS-DELIVER-REPORT: TP-MTI 00, TP-PI none */
+	pdu->assign({ 0x00, 0x00 });
 }
 
 /* see sms_pdu.h: the civil date of the day count (Hinnant's

@@ -621,7 +621,7 @@ dcore::Result failure(s32 code)
 }
 
 /* the SIP user agent's control descriptor: its lines (RING, CANCEL,
-   T38, AUDIO, ANSWERED, FAILED), each acted on as it is complete */
+   T38, AUDIO, ANSWERED, CAUSE, FAILED), each acted on as it is complete */
 class Control {
 public:
 	/* the control on fd (the caller's) */
@@ -712,9 +712,16 @@ void Control::act(const char *s, dcore::Modem &m, SipLine &line)
 		line.t38_end();
 	} else if (c == "ANSWERED") {
 		m.line_answered();
+	} else if (dcore::starts_with(c, "CAUSE ")) {
+		/* (the far end's Q.850 cause, ahead of the call's end) */
+		long q = dcore::leading_long(c.substr(6));
+		if (q > 0 && q <= 127)
+			m.set_line_cause(static_cast<u8>(q));
 	} else if (dcore::starts_with(c, "FAILED ")) {
-		m.line_failed(failure(
-			static_cast<s32>(dcore::leading_long(c.substr(7)))));
+		s32 code = static_cast<s32>(dcore::leading_long(c.substr(7)));
+		if (!m.line_cause())
+			m.set_line_cause(dcore::q850::from_sip(code));
+		m.line_failed(failure(code));
 	}
 }
 

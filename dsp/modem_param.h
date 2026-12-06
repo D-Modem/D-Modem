@@ -167,6 +167,9 @@ enum MODEM_PARAMETER_NAMES {
 	MDMPRM_V34_AUX      = 81,  /* 1: ask for V.34's auxiliary
 				      channel in MP (ZyXEL's AT*S1, the
 				      secondary channel); 0: do not */
+	MDMPRM_ANALOG       = 82,  /* 1: the line is an analogue one
+				      (Host::analog_line()), 0: a digital
+				      one (SIP, ISDN) */
 };
 
 /*

@@ -73,10 +73,10 @@ TEST(V150, SprtHeader)
 	Sprt a(120), b(120);
 	const u8 x[] = { 'h', 'i' };
 	ASSERT_TRUE(a.send(1, x, 2, 0));
-	std::vector<std::vector<u8>> out;
+	Packets out;
 	a.poll(0, &out);
 	ASSERT_EQ(out.size(), 1u);
-	std::vector<u8> p = out[0];
+	std::vector<u8> p(out[0].begin(), out[0].end());
 	ASSERT_EQ(p.size(), 8u);
 	EXPECT_EQ(p[0], 0);
 	EXPECT_EQ(p[1], 120);
@@ -159,10 +159,10 @@ struct Net {
 	unsigned n = 0;
 	unsigned lose_every = 0;        /* 0: none lost */
 	/* one end's packets to the other */
-	template <class R> void carry(std::vector<std::vector<u8>> &out,
+	template <class R> void carry(Packets &out,
 				      R receive)
 	{
-		for (auto &p : out)
+		for (const auto &p : out)
 			if (!lose_every || ++n % lose_every)
 				receive(p);
 		out.clear();
@@ -180,7 +180,7 @@ TEST(V150, SprtReliableLossy)
 	for (int i = 0; i < 5000; i++)
 		sent += static_cast<char>(i * 7 + i / 13);
 	size_t at = 0;
-	std::vector<std::vector<u8>> oa, ob;
+	Packets oa, ob;
 	for (u64 now = 0; now < 120000 && got.size() < sent.size();
 	     now += 10) {
 		while (at < sent.size() && a.can_send(1)) {
@@ -191,10 +191,10 @@ TEST(V150, SprtReliableLossy)
 		}
 		a.poll(now, &oa);
 		b.poll(now, &ob);
-		net.carry(oa, [&](std::vector<u8> &p) {
+		net.carry(oa, [&](const Packets::View &p) {
 			b.receive(p.data(), p.size(), now);
 		});
-		net.carry(ob, [&](std::vector<u8> &p) {
+		net.carry(ob, [&](const Packets::View &p) {
 			a.receive(p.data(), p.size(), now);
 		});
 		/* the user takes one payload a step */
@@ -225,13 +225,13 @@ struct Pair {
 			g2.sse_in(e, now);
 		while (g2.sse_out(&e))
 			g1.sse_in(e, now);
-		std::vector<std::vector<u8>> o1, o2;
+		Packets o1, o2;
 		g1.poll(now, &o1);
 		g2.poll(now, &o2);
-		net.carry(o1, [&](std::vector<u8> &p) {
+		net.carry(o1, [&](const Packets::View &p) {
 			g2.packet_in(p.data(), p.size(), now);
 		});
-		net.carry(o2, [&](std::vector<u8> &p) {
+		net.carry(o2, [&](const Packets::View &p) {
 			g1.packet_in(p.data(), p.size(), now);
 		});
 		now += 10;
@@ -366,16 +366,16 @@ TEST(V150, SessionCompression)
 	c.tdsr = c.rdsr = 33600;
 	std::vector<u8> m = connect_encode(c);
 	ASSERT_TRUE(far.send(2, m.data(), m.size(), 0));
-	std::vector<std::vector<u8>> out;
+	Packets out;
 	far.poll(0, &out);
-	for (auto &pk : out)
+	for (const auto &pk : out)
 		g2.packet_in(pk.data(), pk.size(), 0);
 	EXPECT_EQ(g2.phase(), Session::OVER);
 
 	Session d(false, 101, 2);
 	d.start(0);
 	d.sse_in(e, 0);
-	for (auto &pk : out)
+	for (const auto &pk : out)
 		d.packet_in(pk.data(), pk.size(), 0);
 	EXPECT_EQ(d.phase(), Session::UP);
 }

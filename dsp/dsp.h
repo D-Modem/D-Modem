@@ -639,33 +639,43 @@ void dp_clear_exit(void);
 s16  dp_4wire_init(void);
 void dp_4wire_exit(void);
 
+/* whether modem m is on a digital line (MDMPRM_ANALOG 0: SIP, ISDN),
+   not an analogue one */
+bool digital_line(struct modem *m);
+
 /* DTMF generator used by the call progress pump and the voice object */
 struct DtmfGen {
 	Osc lo, hi;
 	float amp_lo, amp_hi;
 
-	/* 0-9, *, #, A-D (or a-d); -1 for anything else */
-	s16   set(char digit, s32 srate);
+	/* 0-9, *, #, A-D (or a-d); -1 for anything else.  digital: the
+	   levels of a digital line (ES 201 235-2 4.2.2: -6 dBm0 and
+	   -4 dBm0), else -11.5 dBm0 and -9.5 dBm0 */
+	s16   set(char digit, s32 srate, bool digital = false);
 	/* the next sample of the dual tone */
 	float next();
 };
 
 /* DTMF detector (the voice object, and Contact ID's receiver with
    blocks of 16 ms): Goertzel filters at the eight frequencies over
-   blocks of 25.6 ms; a digit is on after two blocks of it in a row
-   (51 ms, Q.24's 40 ms tones and V.253's 25 ms minimum), off after a
-   block without it or at a quarter of its level */
+   blocks of 25.6 ms, two sets of them half a block apart, thus a block
+   ends each 12.8 ms.  A digit is on after two blocks of it in a row
+   (ES 201 235-4 4.2.2: a signal of 40 ms operates it, one of less than
+   20 ms does not).  It is off after two blocks in a row that do not
+   hold it (a break of 40 ms ends it, one of less than 20 ms does not),
+   or at a quarter of its level. */
 struct DtmfDetect {
 	enum Event { NONE, ON, OFF };
 
 	s16 n_block;            /* samples a block */
 	float coef[8];          /* 2 cos(2 pi f / srate) */
-	float s1[8], s2[8];
-	float energy;
-	s16 n;
+	float s1[2][8], s2[2][8];       /* each set's filters */
+	float energy[2];
+	s16 n[2];               /* each set's samples (< 0: not started) */
 	char last;              /* the last block's digit, 0 if none */
 	char digit;             /* the digit on, 0 if none */
 	float ref;              /* its first block's energy */
+	s16 misses;             /* blocks in a row that do not hold it */
 
 	/* at srate, blocks of block8k samples at 8000 Hz (as many ms at
 	   srate; 205 by default), nothing on */
@@ -674,8 +684,9 @@ struct DtmfDetect {
 	   goes, else NONE */
 	Event sample(float x);
 	/* the digit of a block of energy e and Goertzel powers p, 0 if it
-	   has none */
-	char classify(float e, const float *p) const;
+	   has none; hold: the looser test of a digit already on (its two
+	   tones 30 per cent of the energy, no least level) */
+	char classify(float e, const float *p, bool hold = false) const;
 };
 
 /* call progress tones (E.180) after dialling (the voice object, V.253

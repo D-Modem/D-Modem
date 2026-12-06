@@ -20,7 +20,7 @@ namespace {
    margin), its timeouts */
 const u32 GUARD_MS = 1100, INIT_MS = 2000, SETUP_MS = 3000,
 	DIAL_MS = 120000, ANSWER_MS = 60000, ESCAPE_MS = 3000,
-	HANGUP_MS = 5000, ABORT_MS = 5000;
+	HANGUP_MS = 5000, ABORT_MS = 5000, CEER_MS = 2000;
 /* DTR off for so long: the modem hangs up, and the remote's data
    written before that reaches us */
 const u32 DROP_MS = 500;
@@ -556,6 +556,13 @@ void Controller::command(const std::string &line, State s, u64 now,
 	push_tx();
 }
 
+/* see capi_controller.h */
+void Controller::ask_cause(u16 reason, u64 now)
+{
+	ceer_reason_ = reason;
+	command("+CEER", State::Ceer, now, CEER_MS);
+}
+
 /* the call's modem commands (its B protocol), then ATD or ATA */
 void Controller::start_call(u64 now)
 {
@@ -598,6 +605,7 @@ void Controller::hangup(u64 now)
 	case State::Escape:
 	case State::Drop:
 	case State::Hangup:
+	case State::Ceer:
 		return;
 	}
 }
@@ -797,15 +805,26 @@ void Controller::result(const std::string &l, u64 now)
 			return;
 		}
 		if (l == "BUSY")
-			finish(CAUSE_BUSY, now);
+			ask_cause(CAUSE_BUSY, now);
 		else if (l == "NO ANSWER")
-			finish(CAUSE_NO_ANSWER, now);
+			ask_cause(CAUSE_NO_ANSWER, now);
 		else if (l == "NO DIALTONE" || l == "NO DIAL TONE")
 			finish(NO_LAYER1, now);
 		else if (nc)
-			finish(CAUSE_NORMAL, now);
+			ask_cause(CAUSE_NORMAL, now);
 		else if (error)
 			finish(CAUSE_UNSPECIFIED, now);
+		return;
+	case State::Ceer:
+		/* "+CEER: <cause> <text>": CAPI's reason 0x34 with the
+		   Q.850 cause and bit 7 (CAPI 2.0 part I, Annex B) */
+		if (starts(l, "+CEER:")) {
+			long q = strtol(l.c_str() + 6, nullptr, 10);
+			if (q > 0 && q <= 127)
+				ceer_reason_ = static_cast<u16>(0x3480 | q);
+		} else if (ok || error) {
+			finish(ceer_reason_, now);
+		}
 		return;
 	case State::Escape:
 		if (ok && !escape_at_)
@@ -1067,6 +1086,9 @@ void Controller::poll(u64 now)
 			} else {
 				finish(0, now);
 			}
+			break;
+		case State::Ceer:
+			finish(ceer_reason_, now);
 			break;
 		case State::Escape:
 			escape_at_ = 0;
