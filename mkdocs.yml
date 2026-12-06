@@ -269,6 +269,7 @@ nav:
     - Haiku: haiku.md
   - Development:
     - Building and testing: testing.md
+    - The CPU benchmark: benchmark.md
     - Interop against other soft modems: interop.md
     - Tests against a physical modem: hwtest.md
     - Source layout: layout.md

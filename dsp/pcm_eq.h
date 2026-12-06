@@ -16,6 +16,8 @@
  *        float xin(s32 kk, s16 i, s16 d) const   tap i's input for
  *                                                symbol kk, d samples
  *                                                (16 kHz) later
+ *        const float *xrow(s32 kk, s16 d) const  where xin(kk, i, d)
+ *                                                is xrow(kk, d)[-i]
  *        V90Interp ip                            the line at 16 kHz
  *        float level                             the training's level
  *        void timing_locked(double loop_ppm)     the log line when the
@@ -31,6 +33,7 @@
 
 #include "dm_types.h"
 #include "lsq.h"
+#include "vec4.h"
 
 namespace dsp {
 
@@ -109,6 +112,7 @@ struct PcmGap {
 
 template <class H, s16 TAPS>
 struct PcmEqualizer {
+	static_assert(TAPS % 4 == 0, "vec4 sums need a multiple of 4 taps");
 	/* NLMS's step */
 	static constexpr float EQ_MU = 0.005f;
 	/* the timing loop's gains on the error (normalised to the
@@ -145,24 +149,66 @@ struct PcmEqualizer {
 	   later */
 	float equalize(s32 kk, s16 d = 0) const
 	{
-		float y = 0;
-		for (s16 i = 0; i < TAPS; i++)
-			y += c[i] * host().xin(kk, i, d);
-		return y;
+		const float *x = host().xrow(kk, d);
+		vec4 y = vec4_splat(0);
+		/* four partial sums (vec4.h) */
+		for (s16 i = 0; i < TAPS; i += 4)
+			y = y + vec4_load(c + i) * vec4_load_rev(x - i);
+		return vec4_sum(y);
 	}
 
 	/* NLMS on symbol kk's error e */
 	void adapt(s32 kk, float e)
 	{
-		float pw = 0;
+		const float *x = host().xrow(kk, 0);
+		vec4 p4 = vec4_splat(0);
+		float pw;
 		s16 i;
-		for (i = 0; i < TAPS; i++) {
-			float xi = host().xin(kk, i, 0);
-			pw += xi * xi;
+		for (i = 0; i < TAPS; i += 4) {
+			vec4 xv = vec4_load_rev(x - i);
+			p4 = p4 + xv * xv;
 		}
-		if (pw > 0)
-			for (i = 0; i < TAPS; i++)
-				c[i] += EQ_MU * e / pw * host().xin(kk, i, 0);
+		pw = vec4_sum(p4);
+		if (pw > 0) {
+			const vec4 gv = vec4_splat(EQ_MU * e / pw);
+			for (i = 0; i < TAPS; i += 4)
+				vec4_store(c + i, vec4_load(c + i) +
+						  gv * vec4_load_rev(x - i));
+		}
+	}
+
+	/*
+	 *    Does adapt(kk, a - y), then timing(kk, y, a), with the same
+	 *    results.  One pass over the taps changes each coefficient
+	 *    and adds it to the two sums of the timing gradient (the
+	 *    outputs a sample later and a sample earlier).
+	 */
+	void train(s32 kk, float y, float a)
+	{
+		const float *x = host().xrow(kk, 0);
+		vec4 p4 = vec4_splat(0), yp = p4, ym = p4;
+		float pw;
+		s16 i;
+		if (!t_on) {
+			adapt(kk, a - y);
+			return;
+		}
+		for (i = 0; i < TAPS; i += 4) {
+			vec4 xv = vec4_load_rev(x - i);
+			p4 = p4 + xv * xv;
+		}
+		pw = vec4_sum(p4);
+		const vec4 gv = vec4_splat(pw > 0 ? EQ_MU * (a - y) / pw : 0);
+		for (i = 0; i < TAPS; i += 4) {
+			vec4 cv = vec4_load(c + i);
+			if (pw > 0) {
+				cv = cv + gv * vec4_load_rev(x - i);
+				vec4_store(c + i, cv);
+			}
+			yp = yp + cv * vec4_load_rev(x + 1 - i);
+			ym = ym + cv * vec4_load_rev(x - 1 - i);
+		}
+		timing_slope(y, a, vec4_sum(yp) - vec4_sum(ym));
 	}
 
 	/* symbol kk's input and its target a into the normal equations
@@ -171,8 +217,9 @@ struct PcmEqualizer {
 	{
 		float xv[TAPS];
 		s16 i, j;
+		const float *x = host().xrow(kk, 0);
 		for (i = 0; i < TAPS; i++)
-			xv[i] = host().xin(kk, i, 0);
+			xv[i] = x[-i];
 		for (i = 0; i < TAPS; i++) {
 			p[i] += static_cast<double>(a) * xv[i];
 			for (j = i; j < TAPS; j++)
@@ -201,12 +248,19 @@ struct PcmEqualizer {
 	   TIM_KI2) */
 	void timing(s32 kk, float y, float a)
 	{
-		double e, dt;
 		if (!t_on)
 			return;
+		timing_slope(y, a, equalize(kk, 1) - equalize(kk, -1));
+	}
+
+	/* the timing loop (see timing()) on the output y against a, with
+	   slope the output a sample later less the output a sample
+	   earlier */
+	void timing_slope(float y, float a, float slope)
+	{
+		double e, dt;
 		t_pow += 0.05 * (static_cast<double>(a) * a - t_pow);
-		e = static_cast<double>(a - y) *
-			(equalize(kk, 1) - equalize(kk, -1)) /
+		e = static_cast<double>(a - y) * slope /
 			(t_pow + 1e-3 * static_cast<double>(host().level) *
 					host().level);
 		if (e > 0.05)

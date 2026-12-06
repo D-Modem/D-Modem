@@ -569,7 +569,7 @@ void Agere::dte_poll()
 		unsigned char c;
 		stack_clear();
 		if (!(read_vuart_port(UART_LSR) & 0x20) ||
-		    ::read(pty.fd(), &c, 1) != 1)
+		    pty.take(&c, 1) != 1)
 			break;
 		stack_clear();
 		write_vuart_port(UART_RX, c);

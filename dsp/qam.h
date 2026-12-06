@@ -23,6 +23,7 @@ namespace dsp {
 #define QAM_PULSE_RES 64        /* pulse table points per symbol */
 #define QAM_MF_RES 64           /* receive filter table points per sample */
 #define QAM_MAX_EQ 64           /* T/2 spaced equalizer taps */
+#define QAM_JIT_LEN 32          /* the phase jitter predictor's symbols */
 
 /*
  *    transmitter: pulse shaping and modulation of complex symbols, each
@@ -33,10 +34,14 @@ struct QamTx {
 	float sps;
 	float t;
 	s16 span;
-	cplx sym[2 * QAM_MAX_SPAN];
+	s16 taps;               /* 2 * span, up to a multiple of 4 */
+	/* the symbols in flight, newest first (zero after 2 * span) */
+	float sym_re[2 * QAM_MAX_SPAN], sym_im[2 * QAM_MAX_SPAN];
 	Osc carrier;
 	float scale;
-	float pulse[2 * QAM_MAX_SPAN * QAM_PULSE_RES + 2];
+	/* the pulse: row r, tap k is the point r + k * QAM_PULSE_RES of
+	   the pulse table (zero after 2 * span taps) */
+	float pulse[(QAM_PULSE_RES + 1) * 2 * QAM_MAX_SPAN];
 	float step;             /* symbol periods a sample: 1 / (sps + dt) */
 
 	/* carrier (Hz), baud, root raised cosine roll off alpha over span
@@ -51,9 +56,13 @@ struct QamTx {
 		t += step;
 		if (t >= 1) {
 			t -= 1;
-			std::copy_backward(sym, sym + 2 * span - 1,
-					   sym + 2 * span);
-			sym[0] = next();
+			cplx z = next();
+			std::copy_backward(sym_re, sym_re + 2 * span - 1,
+					   sym_re + 2 * span);
+			std::copy_backward(sym_im, sym_im + 2 * span - 1,
+					   sym_im + 2 * span);
+			sym_re[0] = z.re;
+			sym_im[0] = z.im;
 		}
 		return out();
 	}
@@ -62,8 +71,6 @@ struct QamTx {
 	   remote's clock, as our receiver measures it) */
 	void  set_clock(float dt) { step = 1.0f / (sps + dt); }
 private:
-	/* the pulse at t symbol periods from its centre (interpolated) */
-	float pulse_at(float t);
 	/* the symbols in flight shaped and up converted: the sample */
 	float out();
 };
@@ -79,9 +86,12 @@ struct QamRx {
 	float sps;
 	float baud;
 	Osc lo;
+	/* the matched filter table, one row of mf_stride taps for each
+	   of the QAM_MF_RES + 2 phases (zero after the mf_len taps) */
 	std::vector<float> mf;
-	std::vector<cplx> mf_buf;
+	std::vector<float> mf_re, mf_im;   /* the input, real and imaginary */
 	s16 mf_len, mf_pos;
+	s16 mf_stride;          /* mf_len, up to a multiple of 4 */
 	/* level */
 	float power;            /* input power (tc 20 ms) */
 	float power_alpha;
@@ -100,6 +110,21 @@ struct QamRx {
 	cplx eq[QAM_MAX_EQ];
 	cplx eq_buf[QAM_MAX_EQ];
 	float theta, dtheta;
+	/* the phase jitter of the line (a carrier system's, at the
+	   supply's frequency and its harmonics: too fast for the loop).
+	   With jit_on, a linear predictor (jit_w, normalized LMS) of the
+	   carrier phase from its last QAM_JIT_LEN values (jit_hist: each
+	   symbol's phase error and what was turned for it) gives the
+	   phase of the next symbol (jit_psi).  jit_p_in and jit_p_res are
+	   the powers of the phase and of what the predictor leaves of it;
+	   the symbols are turned by jit_psi too (jit_use) while the
+	   predictor leaves QAM_JIT_USE of the phase's power or less
+	   (until QAM_JIT_DROP).  Without jitter it turns nothing.  The
+	   predictor has the phase through a high pass (jit_hp, jit_raw):
+	   what is slow is the loop's. */
+	s16 jit_on, jit_use, jit_pos;
+	float jit_w[QAM_JIT_LEN], jit_hist[2 * QAM_JIT_LEN];
+	float jit_psi, jit_turned, jit_p_in, jit_p_res, jit_hp, jit_raw;
 	/* outputs of the last symbol */
 	cplx y;                 /* equalizer input (symbol sample) */
 	cplx eq_out;            /* equalizer output before rotation */
@@ -116,10 +141,17 @@ struct QamRx {
 	void  reset();          /* eq to centre tap, PLL to 0 */
 	/* returns 1 when a new symbol is available in z */
 	s16   sample(float x);
+	/* the matched filter output for the taps a of one phase (see
+	   qam.cpp) */
+	cplx  mf_dot(const float *a, float f, s32 pos);
 	/* adapt equalizer (mu, normalized) and carrier loop toward
 	   decision d: k1 the phase gain, k2 the frequency gain (rad per
 	   symbol per radian of error), 0 leaves that part alone */
 	void  adapt(cplx d, float mu, float k1, float k2);
+	/* the phase jitter predictor on (from nothing) or off */
+	void  jitter(bool on);
+	/* the phase error perr of the symbol, to the predictor */
+	void  jitter_step(float perr);
 	/* recompute the current output after the equalizer was replaced */
 	void  recompute();
 	/* rotate the carrier phase so that the current output points at d */
@@ -155,6 +187,7 @@ inline s16 nearest_point(const cplx *pts, s16 n, cplx z, s16 step = 1)
 }
 
 #define VITERBI_DEPTH 16
+#define VITERBI_SUB_MAX 64    /* points in a subset, at most */
 struct Viterbi {
 	s16 nbits;              /* bits per symbol */
 	const cplx *points;     /* constellation, indexed like trellis_encode */
@@ -166,12 +199,25 @@ struct Viterbi {
 	s16 pos;
 	s16 filled;
 	s16 last_y12;           /* differential decoder state */
+	/* the points by subset (index bits 0-2), real and imaginary parts
+	   apart: point j * 8 + k is sub_re[k][j], sub_im[k][j] */
+	float sub_re[8][VITERBI_SUB_MAX], sub_im[8][VITERBI_SUB_MAX];
+	/* nearest()'s results: the nearest point of each subset (its
+	   index) and the square of its distance */
+	float near_d[8];
+	s16 near_i[8];
 
 	/* points: the 2^(nbits + 1) point constellation; clears the paths */
 	void init(const cplx *points, s16 nbits);
 	/* feed one received point; returns the decoded data bits (Q1 in bit
 	   0) of the symbol VITERBI_DEPTH-1 periods ago, or -1 while filling */
 	s16  decode(cplx z, cplx *decided);
+	/* the first half of decode(): finds the nearest point of each
+	   subset to z, and returns the index of the nearest of all points
+	   (the first of equals, as nearest_point() on points) */
+	s16  nearest(cplx z);
+	/* the second half of decode(), on the point of the last nearest() */
+	s16  decode_nearest(cplx *decided);
 };
 
 /*
@@ -221,8 +267,13 @@ extern const cplx hst_points_16800[256];
 
 /* narrow band tone tracker for a tone and its phase reversals (V.32's
    AA / AC, V.61's tones) */
+#define TONETRK_LO_MAX  256     /* the oscillator's table, samples */
 struct ToneTrk {
 	Osc lo;
+	/* the oscillator's values over one period, when the tone has a
+	   period of lo_n samples (lo_n 0: none, lo runs) */
+	cplx lo_tab[TONETRK_LO_MAX];
+	s16 lo_n, lo_i;
 	cplx lp1, lp2;
 	float a;
 	cplx hist[256];
