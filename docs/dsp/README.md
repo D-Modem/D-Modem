@@ -40,6 +40,7 @@ operation of the receiver, refer to [the technical details](dsp-details.md).
 | V.29, V.33, V.27ter | 9600, 14400, 4800 bit/s | classic modems for 4-wire [leased lines](../leased.md) |
 | V.26, Bell 201, 202, 208 | 2400, 2400, 1200, 4800 bit/s | older 4-wire [leased line](../leased.md) modems |
 | [V.cvm](vcvm.md) | 175 to 3500 bit/s | the proposal of D-Modem for data through mobile telephone calls |
+| [V.ARC](varc.md) | 48640 to 60928 bit/s each way (V.ARC/G.711), about 25000 (V.ARC/DMT), 53312 (V.ARC/PCM locked), 20000 to 37000 (V.ARC/QAM, V.ARC/PCM waveform) | the wideband mode of BinModem, on a G.711 call with a BinModem or a D-Modem at the far end |
 | [V.wb](vwb.md) | about 149000 bit/s each way | the own mode of D-Modem for a bare pair of wires |
 | Text telephones | 45 to 1200 bit/s | TTY (Baudot), DTMF, EDT, Bell 103, V.23 (Minitel), V.21 and the own mode of V.18, with V.18 automatic detection, for deaf users and users who are hard of hearing |
 | Contact ID | (DTMF digits) | alarm panels that send reports to a monitoring centre. D-Modem can be the two ends |
@@ -65,6 +66,9 @@ x2 of USRobotics is the other early 56k standard. D-Modem answers an x2
 modem as the server, and a Courier connects with error correction at up
 to 56000 bit/s down. D-Modem is also an x2 client. We tested the client
 only against the server of D-Modem. Refer to [its own page](x2.md).
+
+Between two digital modems, x2 has a symmetric mode: 64000 bit/s in the
+two directions. Refer to [Symmetric x2](x2-symmetric.md).
 
 ## The two ends of a 56k call
 

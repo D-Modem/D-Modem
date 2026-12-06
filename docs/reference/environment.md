@@ -11,6 +11,7 @@ The `SIP_` and `DMODEM_` variables that D-Modem's programs read, and the variabl
 | `DMODEM_AGERE_ROM` | read | [The Agere USB 2.0 soft modem: technical details](../agere-usb-details.md) | `frontend/dmodemd/usb_agere.cpp` |
 | `DMODEM_AGERE_TRANSFERS` | read | [The Agere USB 2.0 soft modem: technical details](../agere-usb-details.md), [Softmodem hardware: dmodemd on ALSA and USB: technical details](../hardware-details.md) | `frontend/dmodemd/usb_agere.cpp` |
 | `DMODEM_ARI_PASSWORD` | read | [dmodem-ari: D-Modem as an Asterisk ARI application: technical details](../ari-details.md) | `frontend/ari/dmodem_ari.cpp` |
+| `DMODEM_BINMODEM_PIPE` | read | [Building and testing the DSP: technical details](../testing-details.md) | `dsp/test/varc_wide_test.cpp` |
 | `DMODEM_CALLERID` | set for a program | [dmodem-ari: D-Modem as an Asterisk ARI application: technical details](../ari-details.md), [app_dmodem: a data modem on an Asterisk channel: technical details](../asterisk-details.md), [mod_dmodem: a data modem on a FreeSWITCH channel: technical details](../freeswitch-details.md) | `frontend/ari/dmodem_ari.cpp`, `frontend/asterisk/app_dmodem.c`, `frontend/freeswitch/mod_dmodem.c` ... |
 | `DMODEM_CALLERNAME` | set for a program | [dmodem-ari: D-Modem as an Asterisk ARI application: technical details](../ari-details.md), [app_dmodem: a data modem on an Asterisk channel: technical details](../asterisk-details.md), [The debug line](../debug-line.md), [mod_dmodem: a data modem on a FreeSWITCH channel: technical details](../freeswitch-details.md) | `frontend/ari/dmodem_ari.cpp`, `frontend/asterisk/app_dmodem.c`, `frontend/freeswitch/mod_dmodem.c` |
 | `DMODEM_CD2_FIRMWARE` | read | [Softmodem hardware: dmodemd on ALSA and USB: technical details](../hardware-details.md), [Softmodem hardware](../hardware.md) | `frontend/dmodemd/usb_cadmus2.cpp` |
@@ -39,6 +40,7 @@ The `SIP_` and `DMODEM_` variables that D-Modem's programs read, and the variabl
 | `SIP_CLEARMODE` | read | [ISDN: the clear 64 kbit/s channel: technical details](../isdn-details.md), [ISDN: the clear 64 kbit/s channel](../isdn.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_DNS` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_JITTER` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
+| `SIP_L16` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_LISTEN_ADDR` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_LOGIN` | read | [Building](../building.md), [dmodemd as a library (libdmodem_embed)](../embed.md), [Softmodem hardware: dmodemd on ALSA and USB: technical details](../hardware-details.md), [Tests against a physical modem](../hwtest.md), [Code review (October 2026): technical details](../review-details.md), [Using dmodemd](../usage.md), [D-Modem on Windows: technical details](../windows-details.md), [D-Modem on Windows](../windows.md) | `frontend/dmodemd/sip.cpp` |
 | `SIP_LOG_LEVEL` | read | [Using dmodemd](../usage.md) | `frontend/dmodemd/sip.cpp` |

@@ -174,6 +174,41 @@ TEST(RtpEvents, AnsThenSlashAnsPhaseReversals)
 	EXPECT_NEAR((f64)(jumps[2] - jumps[1]), 45, 1);
 }
 
+/* a long event's next segment (RFC 4733 2.5.1.3: the same event, a
+   new timestamp, no marker) goes on as it was: not a new tone, and no
+   jump in its phase */
+TEST(RtpEvents, LongEventSegments)
+{
+	EventPlayer p;
+	ASSERT_EQ(send(p, 32, false, 0, 160, 0), EventPlayer::PLAYED);
+	std::vector<int16_t> x;
+	for (int i = 0; i < 10; i++) {
+		send(p, 32, false, 0, 160 * (i + 1), 0);
+		std::vector<int16_t> f = frames(p, 1);
+		x.insert(x.end(), f.begin(), f.end());
+	}
+	/* the first segment's end (at 1600 samples here), then the next */
+	ASSERT_EQ(send(p, 32, false, 0, 1600, 0), EventPlayer::NONE);
+	for (int i = 0; i < 10; i++) {
+		ASSERT_EQ(send(p, 32, false, 0, 160 * (i + 1), 1600),
+			  EventPlayer::NONE);
+		std::vector<int16_t> f = frames(p, 1);
+		x.insert(x.end(), f.begin(), f.end());
+	}
+	EXPECT_TRUE(p.playing());
+	/* the phase of 2100 Hz goes on with no jump */
+	for (size_t a = 80; a + 80 <= x.size(); a += 80) {
+		f64 d = remainder(arg(at(x, 2100, a, a + 80)) -
+				     arg(at(x, 2100, a - 80, a)) -
+				     2 * M_PI * 2100 * 80 / RATE, 2 * M_PI);
+		EXPECT_LT(fabs(d), 0.2) << "at sample " << a;
+	}
+	/* its end */
+	send(p, 32, true, 0, 1600, 1600);
+	frames(p, 30);
+	EXPECT_FALSE(p.playing());
+}
+
 /* ANSam: 2100 Hz between 0.8 and 1.2 of its amplitude at 15 Hz */
 TEST(RtpEvents, AnsamModulation)
 {

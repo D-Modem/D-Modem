@@ -985,6 +985,40 @@ TEST(V34Aux, DataBothWays)
 	EXPECT_EQ(sides, 2) << "the aux channel not on both ways";
 }
 
+/* the count of "aux channel" in the data rate lines of a V.34 call's
+   debug log, run with v34_aux as each side's MDMPRM_V34_AUX (AT*S1) */
+static s16 aux_sides(int caller_aux, int answer_aux, LoopbackResult *r)
+{
+	LoopbackConfig c = line(8, 40, 25);
+	c.v34_aux[0] = caller_aux;
+	c.v34_aux[1] = answer_aux;
+	setenv("DSP_DEBUG", "2", 1);
+	testing::internal::CaptureStderr();
+	*r = loopback_run(c);
+	std::string log = testing::internal::GetCapturedStderr();
+	unsetenv("DSP_DEBUG");
+	dsplibs_debug_level = 0;
+	s16 n = 0;
+	for (size_t at = 0;
+	     (at = log.find(", aux channel\n", at)) != std::string::npos;
+	     at++)
+		n++;
+	return n;
+}
+
+/* the core's AT*S1 (MDMPRM_V34_AUX) asks for the auxiliary channel: on
+   when both sides ask, off when only one does; the data passes */
+TEST(V34Aux, CoreRequest)
+{
+	LoopbackResult r;
+	EXPECT_EQ(aux_sides(1, 1, &r), 2);
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	EXPECT_TRUE(r.side[1].ok()) << r.side[1].text("answerer");
+	EXPECT_EQ(aux_sides(1, 0, &r), 0);
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	EXPECT_TRUE(r.side[1].ok()) << r.side[1].text("answerer");
+}
+
 /* V.34's J (it repeats) and J': TRN's random bits match J's 16 now and
    then, which once took a call's TRN for J; two in a row are J */
 TEST(V34J, RandomBitsAreNoJ)

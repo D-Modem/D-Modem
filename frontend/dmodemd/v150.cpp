@@ -9,6 +9,8 @@
 #include "v150.h"
 
 #include <algorithm>
+#include <cstring>
+#include <utility>
 
 namespace dmd {
 namespace v150 {
@@ -43,32 +45,36 @@ u16 Sprt::window(int tc) const
 	return tc == 2 ? TC2_WINDOW : TC1_WINDOW;
 }
 
-/* a packet on tc with seq and payload pl, our BSN for tc and up to
-   three of the acks owed */
-std::vector<u8> Sprt::packet(int tc, u16 seq, const std::vector<u8> &pl)
+/* a packet on tc with seq and payload pl (n octets), our BSN for tc
+   and up to three of the acks owed, added to *out */
+void Sprt::packet(int tc, u16 seq, const u8 *pl, size_t n, Packets *out)
 {
+	u8 p[6 + 2 * 3 + (TC1_PAYLOAD > TC2_PAYLOAD ? TC1_PAYLOAD :
+			    TC2_PAYLOAD)];
 	u16 bsn = 0;
 	if (tc == 1 || tc == 2) {
 		bsn = rx_[tc].user_next;
 		tx_[tc].bsn_sent = bsn;
 	}
 	size_t noa = std::min<size_t>(acks_.size(), 3);
-	std::vector<u8> p;
-	p.reserve(6 + 2 * noa + pl.size());
-	p.push_back(0);                 /* X 0, SSID 0 */
-	p.push_back(pt_);
-	p.push_back(static_cast<u8>(tc << 6 | (seq >> 8 & 0x3F)));
-	p.push_back(static_cast<u8>(seq));
-	p.push_back(static_cast<u8>(noa << 6 | (bsn >> 8 & 0x3F)));
-	p.push_back(static_cast<u8>(bsn));
+	size_t k = 0;
+	p[k++] = 0;                     /* X 0, SSID 0 */
+	p[k++] = pt_;
+	p[k++] = static_cast<u8>(tc << 6 | (seq >> 8 & 0x3F));
+	p[k++] = static_cast<u8>(seq);
+	p[k++] = static_cast<u8>(noa << 6 | (bsn >> 8 & 0x3F));
+	p[k++] = static_cast<u8>(bsn);
 	for (size_t i = 0; i < noa; i++) {
 		const Ack &a = acks_.front();
-		p.push_back(static_cast<u8>(a.tcn << 6 | (a.sqn >> 8 & 0x3F)));
-		p.push_back(static_cast<u8>(a.sqn));
+		p[k++] = static_cast<u8>(a.tcn << 6 | (a.sqn >> 8 & 0x3F));
+		p[k++] = static_cast<u8>(a.sqn);
 		acks_.pop_front();
 	}
-	p.insert(p.end(), pl.begin(), pl.end());
-	return p;
+	if (n > sizeof(p) - k)
+		return;                 /* (send() keeps n in bounds) */
+	if (n)
+		memcpy(p + k, pl, n);
+	out->add(p, k + n);
 }
 
 /* see v150.h */
@@ -86,8 +92,14 @@ bool Sprt::receive(const u8 *p, size_t n, u64 now)
 		const u8 *a = p + 6 + 2 * i;
 		int tcn = a[0] >> 6;
 		u16 sqn = static_cast<u16>((a[0] & 0x3F) << 8 | a[1]);
-		if (tcn == 1 || tcn == 2)
-			tx_[tcn].unacked.erase(sqn);
+		if (tcn == 1 || tcn == 2) {
+			Tx &t = tx_[tcn];
+			Sent &s = t.unacked[sqn % RING];
+			if (s.used && s.seq == sqn) {
+				s.used = false;
+				t.unacked_n--;
+			}
+		}
 	}
 	const u8 *pl = p + 6 + 2 * noa;
 	size_t len = n - 6 - 2 * noa;
@@ -104,11 +116,17 @@ bool Sprt::receive(const u8 *p, size_t n, u64 now)
 		if (((seq - r.user_next) & SEQ_MASK) >= window(tc) ||
 		    ((seq - r.expected) & SEQ_MASK) >= window(tc))
 			return true;        /* (a copy, or beyond the window) */
-		r.early.emplace(seq, std::vector<u8>(pl, pl + len));
-		for (auto it = r.early.find(r.expected); it != r.early.end();
-		     it = r.early.find(r.expected)) {
-			r.ready.push_back(std::move(it->second));
-			r.early.erase(it);
+		/* (the window's packets each have their own slot) */
+		Got &g = r.got[seq % RING];
+		if (g.have)
+			return true;        /* (a copy, still held) */
+		g.data.assign(pl, pl + len);
+		g.seq = seq;
+		g.have = true;
+		for (;;) {
+			const Got &e = r.got[r.expected % RING];
+			if (!e.have || e.seq != r.expected)
+				break;
 			r.expected = static_cast<u16>((r.expected + 1) &
 						      SEQ_MASK);
 		}
@@ -120,7 +138,7 @@ bool Sprt::receive(const u8 *p, size_t n, u64 now)
 			return true;        /* (the user is slow: dropped) */
 		tc3_any_ = true;
 		tc3_last_ = seq;
-		rx_[3].ready.emplace_back(pl, pl + len);
+		tc3_ready_.emplace_back(pl, pl + len);
 		tc3_bytes_ += len;
 	}
 	return true;
@@ -129,21 +147,24 @@ bool Sprt::receive(const u8 *p, size_t n, u64 now)
 /* see v150.h */
 bool Sprt::next(int *tc, std::vector<u8> *payload)
 {
-	for (int c : { 2, 1, 3 }) {
+	for (int c : { 2, 1 }) {
 		Rx &r = rx_[c];
-		if (r.ready.empty())
+		if (r.user_next == r.expected)
 			continue;
+		Got &g = r.got[r.user_next % RING];
 		*tc = c;
-		*payload = std::move(r.ready.front());
-		r.ready.pop_front();
-		if (c == 3)
-			tc3_bytes_ -= payload->size();
-		else
-			r.user_next = static_cast<u16>((r.user_next + 1) &
-						       SEQ_MASK);
+		std::swap(*payload, g.data);
+		g.have = false;
+		r.user_next = static_cast<u16>((r.user_next + 1) & SEQ_MASK);
 		return true;
 	}
-	return false;
+	if (tc3_ready_.empty())
+		return false;
+	*tc = 3;
+	*payload = std::move(tc3_ready_.front());
+	tc3_ready_.pop_front();
+	tc3_bytes_ -= payload->size();
+	return true;
 }
 
 /* see v150.h */
@@ -155,7 +176,7 @@ bool Sprt::can_send(int tc) const
 		return false;
 	const Tx &t = tx_[tc];
 	return ((t.next - t.peer_bsn) & SEQ_MASK) < window(tc) &&
-	       t.unacked.size() < window(tc);
+	       t.unacked_n < window(tc);
 }
 
 /* see v150.h */
@@ -167,40 +188,52 @@ bool Sprt::send(int tc, const u8 *p, size_t n, u64 now)
 	Tx &t = tx_[tc];
 	u16 seq = t.next;
 	t.next = static_cast<u16>((t.next + 1) & SEQ_MASK);
-	std::vector<u8> pl(p, p + n);
-	out_.push_back(packet(tc, seq, pl));
-	if (tc != 3)
-		t.unacked[seq] = { std::move(pl), now };
+	packet(tc, seq, p, n, &out_);
+	if (tc != 3) {
+		/* (a slot still used is a packet a window or more back:
+		   the far end's BSN has passed it, so it has it) */
+		Sent &s = t.unacked[seq % RING];
+		if (!s.used)
+			t.unacked_n++;
+		s.at = now;
+		s.seq = seq;
+		s.len = static_cast<u8>(n);
+		s.used = true;
+		memcpy(s.payload, p, n);
+	}
 	t.last = now;
 	return true;
 }
 
 /* see v150.h */
-void Sprt::poll(u64 now, std::vector<std::vector<u8>> *out)
+void Sprt::poll(u64 now, Packets *out)
 {
 	for (int tc : { 2, 1 }) {
 		Tx &t = tx_[tc];
-		for (auto &[seq, s] : t.unacked) {
-			if (now - s.at < TR03)
+		/* (oldest first: the slots from next's, which holds the
+		   packet a window back if any) */
+		for (u16 i = 0; i < RING; i++) {
+			Sent &s = t.unacked[(t.next + i) % RING];
+			if (!s.used || now - s.at < TR03)
 				continue;
-			out_.push_back(packet(tc, seq, s.payload));
+			packet(tc, s.seq, s.payload, s.len, &out_);
 			s.at = now;
 			t.last = now;
 			retransmits_++;
 		}
 	}
-	for (auto &p : out_)
-		out->push_back(std::move(p));
+	for (const auto &p : out_)
+		out->add(p.data(), p.size());
 	out_.clear();
 	while (acks_.size() >= 3 ||
 	       (!acks_.empty() && now - acks_.front().at >= TA01))
-		out->push_back(packet(0, 0, {}));
+		packet(0, 0, nullptr, 0, out);
 	/* (TA02: our BSN moved on and nothing carried it) */
 	for (int tc : { 1, 2 }) {
 		Tx &t = tx_[tc];
 		u64 ta02 = tc == 1 ? 130 : 500;
 		if (rx_[tc].user_next != t.bsn_sent && now - t.last >= ta02) {
-			out->push_back(packet(tc, 0, {}));
+			packet(tc, 0, nullptr, 0, out);
 			t.last = now;
 		}
 	}
@@ -362,9 +395,9 @@ bool Session::packet_in(const u8 *p, size_t n, u64 now)
 void Session::pull(u64 now)
 {
 	int tc;
-	std::vector<u8> m;
-	while (phase_ != OVER && rx_.size() < RX_HOLD && sprt_.next(&tc, &m))
-		message(m, now);
+	while (phase_ != OVER && rx_.size() < RX_HOLD &&
+	       sprt_.next(&tc, &msg_))
+		message(msg_, now);
 }
 
 /* a MoIP message m from the far end */
@@ -484,7 +517,7 @@ void Session::control(const std::vector<u8> &m, u64 now)
 }
 
 /* see v150.h */
-void Session::poll(u64 now, std::vector<std::vector<u8>> *out)
+void Session::poll(u64 now, Packets *out)
 {
 	now_ = now;
 	while (!ctl_q_.empty() && sprt_.can_send(2)) {
@@ -527,9 +560,10 @@ size_t Session::write(const u8 *buf, size_t n, u64 now)
 		return 0;
 	while (done < n && sprt_.can_send(1)) {
 		size_t k = std::min(n - done, Sprt::TC1_PAYLOAD - 1);
-		std::vector<u8> m = { MSG_I_OCTET };
-		m.insert(m.end(), buf + done, buf + done + k);
-		sprt_.send(1, m.data(), m.size(), now);
+		u8 m[Sprt::TC1_PAYLOAD];
+		m[0] = MSG_I_OCTET;
+		memcpy(m + 1, buf + done, k);
+		sprt_.send(1, m, k + 1, now);
 		done += k;
 	}
 	return done;

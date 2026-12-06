@@ -74,6 +74,7 @@ private:
 	bool on_ = false, known_ = false;
 	bool ended_ = false;            /* its end packet came */
 	u32 ts_ = 0;                    /* the played event's timestamp */
+	s16 event_ = -1;                /* the played event */
 	/* the last event not played (its start told once), -1 if none */
 	s16 other_ = -1;
 	u32 other_ts_ = 0;

@@ -28,6 +28,7 @@ The modem has these functions:
   - T.434 binary files.
 - The speaker of the modem (`ATM`, `ATL`): the audio of the call on a sound device of the computer, with `dmodemd --speaker` on Linux (ALSA), Windows (waveOut) and Haiku ([docs/speaker.md](speaker.md)).
 - Call progress, caller ID and voice. The voice formats include ZyXEL's ADPCM of 2, 3 and 4 bits at 9600 samples a second (`AT+VSM=134` to `136`, [docs/dsp/zyxel-adpcm.md](dsp/zyxel-adpcm.md)).
+- ZyXEL's secondary channel as the Elite 2864 makes it: V.34's 200 bit/s auxiliary channel, asked for with `AT*S1` (the connect rate is 200 bit/s more; D-Modem sends ones on it).
 - ZyXEL's type 2 security: a password from the caller before the data passes, and a call back (`AT*G3` to `AT*G5`, [docs/proprietary/zyxel-security.md](proprietary/zyxel-security.md)).
 - ZyXEL's encryption of the Elite 2864I on ISDN: DES or triple DES in 64-bit CFB on X.75 and V.120, with a 128-bit Diffie-Hellman key exchange or a key from `ATCK` (`ATS102`, [docs/proprietary/zyxel-des.md](proprietary/zyxel-des.md)).
 - ZyXEL's own fax mode for old ZyXEL fax programs (`AT+FCLASS=6`, `#B0` to `#B3` with polling and the ring cadence meter, `CONNECT FAX/...`, `DISCONNECTn`, [docs/proprietary/zyxel-fax.md](proprietary/zyxel-fax.md)).

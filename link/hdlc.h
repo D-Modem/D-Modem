@@ -189,6 +189,8 @@ protected:
 		tx_.clear();
 		rx_.clear();
 	}
+	/* (F's) the end of a put_bits(): nothing here */
+	void rx_done() {}
 	/* (F's) the rest of the n items when tx_fill() has nothing: none
 	   here; how many it filled */
 	s32 tx_idle(s16 nbits, u8 mask, u8 *&buf, s32 &n)
@@ -267,7 +269,12 @@ private:
 	bool tx_fill();
 	s32 tx_idle(s16 nbits, u8 mask, u8 *&buf, s32 &n);
 	void rx_scan();
+	void rx_done();
 
+	/* the received characters that wait for rx_done() */
+	static const s16 RX_HELD = 256;
+	u8 held_[RX_HELD] = {};
+	s16 held_n_ = 0;
 	s32 pace_user_ = 0, pace_line_ = 0;
 	s32 pace_acc_ = 0;              /* the line's bits owed, times user */
 };

@@ -58,6 +58,9 @@ struct LoopbackConfig {
 	std::vector<std::pair<int, int>> side_sregs[2];
 	/* both sides' highest rate (MDMPRM_MAX_RATE, bit/s; 0: none) */
 	int max_rate = 0;
+	/* each side's MDMPRM_V34_AUX (AT*S1: V.34's auxiliary channel
+	   asked for), the caller's first */
+	int v34_aux[2] = { 0, 0 };
 };
 
 struct LoopbackSide {

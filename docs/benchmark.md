@@ -57,6 +57,13 @@ fingerprints, the output of the modem is bit-exact.
 | `v22bis` | 60 s | V.22bis at 2400 bit/s. Linear samples. |
 | `fax_v17` | 120 s at most | A fax of two pages with V.17. G.711 network. |
 | `fax_v29` | 120 s at most | A fax of two pages with V.29. G.711 network. |
+| `varc_g711` | 60 s | V.ARC/G.711 between two digital modems. G.711 network. |
+| `varc_dmt48` | 60 s | V.ARC/DMT on a leased line at 48000 Hz (`AT&L1`). Linear samples. |
+| `varc_qam48` | 60 s | V.ARC/QAM on a leased line at 48000 Hz, with the low-density code. Linear samples. |
+| `varc_pcm48` | 60 s | V.ARC/PCM as a waveform on a leased line at 48000 Hz. Linear samples. |
+
+A case at 48000 Hz gives the modems frames of 20 ms (960 samples). It
+keeps 6 times more data in flight (24 kB each way).
 
 ## The rate matrix
 

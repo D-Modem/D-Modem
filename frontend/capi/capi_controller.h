@@ -135,6 +135,7 @@ private:
 		Escape,         /* +++ after its guard, then OK */
 		Drop,           /* DTR off, the modem's output discarded */
 		Hangup,         /* ATH sent */
+		Ceer,           /* AT+CEER sent after a failed call */
 	};
 	enum class Call {
 		None,
@@ -207,6 +208,12 @@ private:
 	Mode mode_;
 	std::string number_;            /* to dial */
 	u16 clear_reason_ = 0;          /* DISCONNECT_IND's when Clearing */
+	/* a failed call: the reason from its result code, until +CEER
+	   gives the Q.850 cause */
+	u16 ceer_reason_ = 0;
+	/* AT+CEER for the real cause of a failed call, reason (from the
+	   result code) if the modem gives none */
+	void ask_cause(u16 reason, u64 now);
 	/* the far end hung up: the data left to deliver until end_by_ */
 	bool ending_ = false;
 	u16 end_reason_ = 0;

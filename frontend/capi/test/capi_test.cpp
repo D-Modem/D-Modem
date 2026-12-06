@@ -754,8 +754,9 @@ TEST(Capi, ModemCall)
 	hang_up(t);
 }
 
-/* nobody answers a clear call (S7=3): DISCONNECT_IND, the controller
-   free again; a B protocol it has not: CONNECT_CONF's info */
+/* nobody answers a clear call (S7=3): DISCONNECT_IND with the cause
+   that AT+CEER gives (88: no modem answered), the controller free
+   again; a B protocol it has not: CONNECT_CONF's info */
 TEST(Capi, Failures)
 {
 	debug();
@@ -773,7 +774,8 @@ TEST(Capi, Failures)
 		  OUT_OF_PLCI);
 	Msg d = t.expect(DISCONNECT, IND, 10);
 	ASSERT_EQ(d.cmd, DISCONNECT);
-	EXPECT_NE(ident_info(d).second, 0);
+	/* (AT+CEER's Q.850 cause as the reason: 0x3480 | cause) */
+	EXPECT_EQ(ident_info(d).second, 0x34D8);
 	EXPECT_FALSE(t.ctrl.busy());
 	t.send(FACILITY, REQ, { 1, 0, 0, 0, 1, 0, 0 });
 	Msg f = t.expect(FACILITY, CONF, 0);

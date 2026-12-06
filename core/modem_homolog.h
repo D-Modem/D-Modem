@@ -20,8 +20,10 @@
    to S8 and HookFlashTime to S24; the data pumps ask for the members by
    their Get... names (modem_param.h, Modem::get_param(), which answers
    the dial pause from S8).  Of the open pumps only call progress reads
-   one (CallingToneFlag): the rest are for Smart Link's DSP library,
-   which has its own units for them. */
+   them: CallingToneFlag, the busy cadence and its cycles, and the
+   pulse dialling times and pattern.  The rest (the DTMF levels, the
+   transmit level, the dial tone and ringback values) are for Smart
+   Link's DSP library, which has its own units for them. */
 struct homolog_params {
 	/* the S-registers' values for the country */
 	u8 DialPauseTime;	/* S8: a ',' in the dial string, s */

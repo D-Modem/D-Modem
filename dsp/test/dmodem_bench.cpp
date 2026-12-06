@@ -94,6 +94,10 @@ struct BenchCase {
 					   default) */
 	f32 noise_dbm0 = -999;        /* white noise on the line each
 					   way, dBm0 (below -100: none) */
+	int rate = 8000;                /* the line's sample rate, Hz
+					   (linear only) */
+	bool leased = false;            /* a leased line (AT&L1): the
+					   answerer does not answer */
 };
 
 /* the cases.  For V.92 and V.90 the answerer is the digital modem
@@ -122,6 +126,18 @@ static const BenchCase std_cases[] = {
 	  "", "", BNET_G711, 120, true, DMODEM_FAX_V17 },
 	{ "fax_v29", "fax: V.29 9600 bit/s, two pages, G.711",
 	  "", "", BNET_G711, 120, true, DMODEM_FAX_V29 },
+	{ "varc_g711", "V.ARC/G.711: digital to digital, G.711",
+	  "ATE0Q1X3+MS=VARC\r", "ATE0Q1X3+MS=VARC\r",
+	  BNET_G711, 60, false, 0 },
+	{ "varc_dmt48", "V.ARC/DMT: 48000 Hz leased line, linear",
+	  "ATE0Q1X3&L1+MS=VARC\r", "ATE0Q1X3&L1S0=1+MS=VARC\r",
+	  BNET_LINEAR, 60, false, 0, 0, -999, 48000, true },
+	{ "varc_qam48", "V.ARC/QAM: 48000 Hz leased line, linear",
+	  "ATE0Q1X3&L1+MS=VARCQ\r", "ATE0Q1X3&L1S0=1+MS=VARCQ\r",
+	  BNET_LINEAR, 60, false, 0, 0, -999, 48000, true },
+	{ "varc_pcm48", "V.ARC/PCM waveform: 48000 Hz leased line, linear",
+	  "ATE0Q1X3&L1+MS=VARCP\r", "ATE0Q1X3&L1S0=1+MS=VARCP\r",
+	  BNET_LINEAR, 60, false, 0, 0, -999, 48000, true },
 };
 
 /* the rate matrix (-M): each modulation at each of its rates.  A data
@@ -350,7 +366,9 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 	struct dmodem_config c = {};
 	struct dmodem *a, *b;
 	int sa[2], sb[2];
-	short la[FRAME] = { 0 }, lb[FRAME] = { 0 }, oa[FRAME], ob[FRAME];
+	/* a frame is 20 ms at the line's rate */
+	const int fr = bc.net == BNET_LINEAR ? bc.rate / 50 : FRAME;
+	std::vector<short> la(fr), lb(fr), oa(fr), ob(fr);
 	unsigned char ga[FRAME], gb[FRAME], goa[FRAME], gob[FRAME];
 	long out_a = 0, out_b = 0, in_a = 0, in_b = 0, bad = 0;
 	int frames = seconds * 50, online = -1;
@@ -368,31 +386,34 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 	c.name = "caller";
 	c.dte_fd = sa[0];
 	c.init = bc.init_a.c_str();
-	a = dmodem_create(&c);
+	a = bc.rate != 8000 ? dmodem_create_rate(&c, bc.rate) :
+		dmodem_create(&c);
 	c.name = "answerer";
 	c.dte_fd = sb[0];
 	c.init = bc.init_b.c_str();
-	b = dmodem_create(&c);
+	b = bc.rate != 8000 ? dmodem_create_rate(&c, bc.rate) :
+		dmodem_create(&c);
 	memset(ga, 0xff, sizeof(ga));
 	memset(gb, 0xff, sizeof(gb));
-	dmodem_answer(b);
+	if (!bc.leased)
+		dmodem_answer(b);
 	dmodem_dial(a, "");
 
 	t0 = cpu_now();
 	for (int i = 0; i < frames; i++) {
 		struct dmodem_status s1, s2;
 		if (bc.net == BNET_LINEAR) {
-			dmodem_process(a, lb, oa, FRAME);
-			dmodem_process(b, la, ob, FRAME);
-			memcpy(la, oa, sizeof(la));
-			memcpy(lb, ob, sizeof(lb));
+			dmodem_process(a, lb.data(), oa.data(), fr);
+			dmodem_process(b, la.data(), ob.data(), fr);
+			la = oa;
+			lb = ob;
 			if (noise.rms > 0)
-				for (int k = 0; k < FRAME; k++) {
+				for (int k = 0; k < fr; k++) {
 					la[k] = noise.add(la[k]);
 					lb[k] = noise.add(lb[k]);
 				}
-			h = fnv(h, oa, sizeof(oa));
-			h = fnv(h, ob, sizeof(ob));
+			h = fnv(h, oa.data(), oa.size() * sizeof(short));
+			h = fnv(h, ob.data(), ob.size() * sizeof(short));
 		} else {
 			dmodem_process_g711(a, gb, goa, FRAME);
 			dmodem_process_g711(b, ga, gob, FRAME);
@@ -434,9 +455,11 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 			}
 			continue;
 		}
-		/* keep 4 kB in flight each way */
-		feed(sa[1], &out_a, in_b, 4096, 1);
-		feed(sb[1], &out_b, in_a, 4096, 2);
+		/* keep 4 kB in flight each way (at 8000 Hz; more on a
+		   faster line) */
+		long ahead = 4096L * (bc.net == BNET_LINEAR ? bc.rate / 8000 : 1);
+		feed(sa[1], &out_a, in_b, ahead, 1);
+		feed(sb[1], &out_b, in_a, ahead, 2);
 		take(sb[1], &in_b, &h, &bad, 1);
 		take(sa[1], &in_a, &h, &bad, 2);
 	}

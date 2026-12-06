@@ -110,6 +110,12 @@ makes the delay longer. If a packet does not come, the modem plays silence for i
 If the modem made artificial audio instead, the modem would receive incorrect data with no indication of
 the error. With silence, V.42 sees the error and sends the data again.
 
+`SIP_L16` controls 16-bit linear samples (L16/8000, RFC 3551). V.ARC
+uses them as the data (V.ARC/L16, refer to [V.ARC in D-Modem](dsp/varc.md)).
+By default, dmodemd accepts L16 when an offer has it first.
+`SIP_L16=yes` also puts L16 first in the offers of dmodemd.
+`SIP_L16=no` disables L16.
+
 `SIP_V150=yes` adds the modem relay of V.150.1. On a data call with a gateway
 that has it, the gateway terminates the modulation of its modem. Then the data
 goes as bytes over SPRT, and SPRT sends lost data again. dmodemd
@@ -128,7 +134,7 @@ is plain UDP. Thus, SRTP keeps the media secret from persons who see only the RT
 from persons who see the SIP. SRTP operates in all builds. The AES of libre
 is one of these items:
 
-- The AES of Mbed TLS (the patch of D-Modem, `cmake/libre-mbedtls-aes.patch`).
+- The AES of Mbed TLS (a change in the fork of libre of D-Modem, `D-Modem/re`).
 - The AES of OpenSSL, with `-DDMODEM_CRYPTO=openssl`.
 - The AES of Apple, on the systems of Apple.
 
@@ -202,7 +208,7 @@ Without an account (`SIP_LOGIN=anonymous`), the user agent accepts requests from
 
 The user agent listens for SIP on all the addresses of the machine. To use only some of them, set `SIP_LISTEN_ADDR` to a list of addresses or networks, as for `SIP_ACCEPT_FROM` (for example, `SIP_LISTEN_ADDR=192.168.1.20`). Use the address of the interface toward your provider. If no address of the machine is in the list, dmodemd does not start.
 
-The media of a call (RTP, UDPTL, SPRT) come only from one address. Packets from the address in the SDP of the far end are always accepted. If the far end sends from a different address (for example, through NAT), the first valid packet sets the address. Then the user agent ignores packets from all other addresses. For T.38 over TCP, the user agent connects only to the host of the SIP peer of the call, to the registrar or to a host of `SIP_ACCEPT_FROM`. It accepts a T.38 TCP connection only from these hosts or from the host in the SDP of the far end. If the media server of your provider is a different host, add it to `SIP_ACCEPT_FROM`.
+The RTP of a call uses an even UDP port, and its RTCP uses the next port (RFC 3550). Thus a firewall must let both ports through. The media of a call (RTP, UDPTL, SPRT) come only from one address. Packets from the address in the SDP of the far end are always accepted. If the far end sends from a different address (for example, through NAT), the first valid packet sets the address. Then the user agent ignores packets from all other addresses. For T.38 over TCP, the user agent connects only to the host of the SIP peer of the call, to the registrar or to a host of `SIP_ACCEPT_FROM`. It accepts a T.38 TCP connection only from these hosts or from the host in the SDP of the far end. If the media server of your provider is a different host, add it to `SIP_ACCEPT_FROM`.
 
 ## Receiving calls
 With `-L` (listen), dmodemd registers with the SIP server. Then calls to the account go to the modem. The modem reports `RING`. It answers on `ATA`, or automatically after `ATS0=n` rings. With `AT+VCID=1` (or `AT#CID=1`), the number and name of the caller follow the first `RING`, as caller ID does on a phone line (`DATE`, `TIME`, `NMBR`, `NAME`). The modem takes them from the P-Asserted-Identity or From header of the INVITE. A withheld caller (the Privacy header, an anonymous URI) shows as `P`. In this mode, dialing operates as before.

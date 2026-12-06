@@ -130,6 +130,7 @@ std::vector<u8> msg_encode(const Msg &m)
 	if (has_fields(m.type)) {
 		tree_encode(m.id, &out);
 		tree_encode(m.s, &out);
+		out.insert(out.end(), m.ns.begin(), m.ns.end());
 	}
 	return out;
 }
@@ -150,8 +151,53 @@ bool msg_decode(const u8 *p, size_t n, Msg *m)
 		return false;
 	if (!has_fields(m->type))
 		return true;
-	return tree_decode(p, n, &pos, &m->id) &&
-		tree_decode(p, n, &pos, &m->s);
+	if (!tree_decode(p, n, &pos, &m->id) ||
+	    !tree_decode(p, n, &pos, &m->s))
+		return false;
+	if (!m->id.npar1.empty() && (m->id.npar1[0] & ID_NS))
+		m->ns.assign(p + pos, p + n);
+	return true;
+}
+
+/* V.ARC's block up to its flags (see v8bis.h) */
+static const u8 varc_head[VARC_BLOCK - 1] = { 9, 0xff, 0xff, 4, 'B', 'i',
+					      'n', 'M', 1 };
+
+/* see v8bis.h */
+void add_varc(Msg *m, u8 flags)
+{
+	m->ns.insert(m->ns.end(), std::begin(varc_head), std::end(varc_head));
+	m->ns.push_back(flags);
+	if (m->id.npar1.empty())
+		m->id.npar1.push_back(0);
+	m->id.npar1[0] |= ID_NS;
+	/* the data mode is the first level 2 block when it is there */
+	if (!m->s.spar1.empty() && (m->s.spar1[0] & MODE_DATA) &&
+	    !m->s.par2.empty()) {
+		std::vector<u8> &d = m->s.par2[0].npar2;
+		if (d.empty())
+			d.push_back(0);
+		d[0] |= DATA_NS;
+	}
+}
+
+/* see v8bis.h */
+int varc_of(const Msg &m)
+{
+	size_t at = 0;
+	while (at < m.ns.size()) {
+		size_t len = m.ns[at];
+		if (at + 1 + len > m.ns.size())
+			return -1;
+		/* edition 1 has the flags after its head; a later edition
+		   may have more */
+		if (len >= VARC_BLOCK - 1 &&
+		    std::equal(varc_head + 1, varc_head + VARC_BLOCK - 1,
+			       m.ns.begin() + static_cast<long>(at) + 1))
+			return m.ns[at + VARC_BLOCK - 1];
+		at += 1 + len;
+	}
+	return -1;
 }
 
 /* see v8bis.h */

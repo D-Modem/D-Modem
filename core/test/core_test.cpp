@@ -355,7 +355,7 @@ TEST(Core, EbcdicCommands)
 		  ebc("ATZ\r\r\nOK\r\n", 1047));
 	EXPECT_EQ(cmd(m, l, "AT\r"), "AT\r\r\nOK\r\n");
 	/* &V shows it */
-	EXPECT_NE(cmd(m, l, "AT&V\r").find(" +DEBC=1,0,37\r\n"),
+	EXPECT_NE(cmd(m, l, "AT&V\r").find(" +DEBC=1,0,37 "),
 		  std::string::npos);
 	delete m;
 }
@@ -516,6 +516,151 @@ TEST(Core, Countries)
 	delete m;
 }
 
+/* the national rules (national.h): in the UK, a number whose call
+   was not successful is DELAYED for 5 s (ERROR below ATX4), and
+   BLACKLISTED after 15 unsuccessful calls (AT*B lists it); a new call
+   waits for 1.5 s on hook; in the USA none of it.  Japan keeps S7 at
+   120 s at most, Australia S11 at 70 ms at least. */
+TEST(Core, NationalRules)
+{
+	Line l;
+	l.fail_start = -1;
+	Modem *m = make(l, "uk", "UK");
+	now = 100000;
+	EXPECT_NE(cmd(m, l, "ATE0X4D123\r").find("NO CARRIER"),
+		  std::string::npos);
+	EXPECT_EQ(cmd(m, l, "ATD123\r"), "\r\nDELAYED\r\n");
+	EXPECT_EQ(cmd(m, l, "ATV0D123\r"), "24\r");
+	EXPECT_EQ(cmd(m, l, "ATV1X3D123\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT*D\r"), "\r\n123\r\n\r\nOK\r\n");
+	/* (another number: after 1.5 s on hook) */
+	int starts = l.starts;
+	EXPECT_EQ(cmd(m, l, "ATX4D 456\r"), "");
+	now += 1400;
+	m->poll();
+	EXPECT_EQ(l.starts, starts);
+	now += 100;
+	m->poll();
+	EXPECT_EQ(l.starts, starts + 1);
+	EXPECT_NE(l.out.find("NO CARRIER"), std::string::npos);
+	/* (a character stops the wait) */
+	now += 5000;
+	EXPECT_NE(cmd(m, l, "ATD456\r").find("NO CARRIER"),
+		  std::string::npos);
+	EXPECT_EQ(cmd(m, l, "ATD789\r"), "");
+	EXPECT_EQ(cmd(m, l, "x"), "\r\nNO CARRIER\r\n");
+	l.out.clear();
+	now += 2000;
+	m->poll();
+	EXPECT_EQ(l.out, "");
+	/* 15 unsuccessful calls to 123, 5 s apart */
+	for (int i = 1; i < 15; i++) {
+		now += 5000;
+		EXPECT_NE(cmd(m, l, "ATD123\r").find("NO CARRIER"),
+			  std::string::npos) << i;
+	}
+	now += 5000;
+	EXPECT_EQ(cmd(m, l, "ATD123\r"), "\r\nBLACKLISTED\r\n");
+	EXPECT_EQ(cmd(m, l, "ATV0D123\r"), "32\r");
+	EXPECT_EQ(cmd(m, l, "ATV1*B\r"), "\r\n123\r\n\r\nOK\r\n");
+	/* (a new series after 120 minutes) */
+	now += 120 * 60000;
+	EXPECT_EQ(cmd(m, l, "AT*B\r"), "\r\nOK\r\n");
+	EXPECT_NE(cmd(m, l, "ATD123\r").find("NO CARRIER"),
+		  std::string::npos);
+	delete m;
+
+	m = make(l, "us");
+	for (int i = 0; i < 20; i++)
+		EXPECT_NE(cmd(m, l, "ATE0X4D123\r").find("NO CARRIER"),
+			  std::string::npos) << i;
+	EXPECT_EQ(cmd(m, l, "ATS7=200S11=41\r"), "\r\nOK\r\n");
+	EXPECT_EQ(m->sreg(7), 200);
+	EXPECT_EQ(m->sreg(11), 41);
+	delete m;
+	m = make(l, "jp", "JAPAN");
+	cmd(m, l, "ATS7=200S11=41\r");
+	EXPECT_EQ(m->sreg(7), 120);
+	EXPECT_EQ(m->sreg(11), 41);
+	EXPECT_EQ(cmd(m, l, "ATE0S7?\r"), "ATE0S7?\r\r\n200\r\n\r\nOK\r\n");
+	delete m;
+	m = make(l, "au", "AUSTRALIA");
+	cmd(m, l, "ATS7=200S11=41\r");
+	EXPECT_EQ(m->sreg(7), 200);
+	EXPECT_EQ(m->sreg(11), 70);
+	/* the data transmit level (S91): -10 dBm0 at most */
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATS91=9\r");
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATS91=14\r");
+	EXPECT_EQ(m->sreg(91), 14);
+	delete m;
+	/* the pumps' -9 dBm0 by default, 30 at most */
+	m = make(l, "us");
+	EXPECT_EQ(m->sreg(91), 9);
+	cmd(m, l, "ATE0S91=40\r");
+	EXPECT_EQ(m->sreg(91), 30);
+	delete m;
+	/* France: -10 dBm0 by default, the user changes it; Spain and the
+	   Czech Republic: -10 dBm0, the user does not */
+	m = make(l, "fr", "FRANCE");
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATE0S91=9\r");
+	EXPECT_EQ(m->sreg(91), 9);
+	delete m;
+	for (const char *c : { "SPAIN", "CZECH_REPUBLIC" }) {
+		m = make(l, "fixed", c);
+		cmd(m, l, "ATE0S91=15\r");
+		EXPECT_EQ(m->sreg(91), 10) << c;
+		delete m;
+	}
+}
+
+/* AT+CEER (27.007 8.10): the Q.850 cause of the last call's end: the
+   line's (a SIP Reason header, Q.931), else the modem's own */
+TEST(Core, Ceer)
+{
+	Line l;
+	Modem *m = make(l, "ceer");
+	EXPECT_EQ(cmd(m, l, "ATE0+CEER\r"),
+		  "ATE0+CEER\r\r\n+CEER: 0 No cause\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+CEER=?\r"), "\r\nOK\r\n");
+	l.fail_start = -1;
+	cmd(m, l, "ATD1\r");
+	EXPECT_EQ(cmd(m, l, "AT+CEER\r"),
+		  "\r\n+CEER: 31 Normal, unspecified\r\n\r\nOK\r\n");
+	l.fail_start = 0;
+	cmd(m, l, "ATD2\r");
+	EXPECT_EQ(m->line_cause(), 0);
+	m->set_line_cause(dcore::q850::USER_BUSY);
+	m->line_failed(dcore::Result::Busy);
+	m->line_dropped();
+	EXPECT_EQ(cmd(m, l, "AT+CEER\r"),
+		  "\r\n+CEER: 17 User busy\r\n\r\nOK\r\n");
+	delete m;
+}
+
+/* the Q.850 cause of a SIP status (RFC 3398) and of a Reason header
+   (RFC 3326) */
+TEST(Core, Q850)
+{
+	using namespace dcore::q850;
+	EXPECT_EQ(from_sip(486), USER_BUSY);
+	EXPECT_EQ(from_sip(404), UNALLOCATED);
+	EXPECT_EQ(from_sip(480), NO_USER_RESPONDING);
+	EXPECT_EQ(from_sip(503), TEMPORARY_FAILURE);
+	EXPECT_EQ(from_sip(699), INTERWORKING);
+	EXPECT_EQ(from_sip(200), NONE);
+	EXPECT_EQ(from_reason("Q.850;cause=16;text=\"Terminated\""), 16);
+	EXPECT_EQ(from_reason("SIP;cause=200;text=\"a, b\", q.850 ; "
+			      "text=\"x\" ; Cause = 34"), 34);
+	EXPECT_EQ(from_reason("SIP;cause=480"), 0);
+	EXPECT_EQ(from_reason("Q.850;cause=300"), 0);
+	EXPECT_EQ(from_reason("Q.850;cause=1x"), 0);
+	EXPECT_STREQ(text(17), "User busy");
+	EXPECT_STREQ(text(45), "Resource unavailable");
+}
+
 /* a line that cannot start or change the hook */
 TEST(Core, FailingLine)
 {
@@ -556,6 +701,23 @@ static void line(Modem *m, int ms, f64 f = 0)
 		now += 10;
 		m->poll();
 	}
+}
+
+/* ZyXEL's secondary channel: AT*S1 asks the pump for V.34's auxiliary
+   channel (MDMPRM_V34_AUX), *S0 and AT&F do not; *S2 is an ERROR */
+TEST(Core, SecondaryChannel)
+{
+	Line l;
+	Modem *m = make(l, "sec");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	EXPECT_EQ(cmd(m, l, "ATE0*S1\r"), "ATE0*S1\r\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 1);
+	EXPECT_EQ(cmd(m, l, "AT*S0\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	EXPECT_EQ(cmd(m, l, "AT*S2\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT*S1&F\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	delete m;
 }
 
 /* adaptive answer (+FAA=1): answering, a T.38 offer makes the call a
@@ -1031,8 +1193,8 @@ static std::vector<s16> dtmf(const char *s)
 
 /* caller ID before the first ring, on the samples of an idle line
    (idle_audio()), as +VCID=1 reports it: V.23 FSK (ETSI, the UK), Bell
-   202 FSK, DTMF (a number, a withheld one, one ended by a pause); none
-   with +VCID=0 */
+   202 FSK, DTMF (a number, a withheld one, one ended by a pause, the
+   segments of EN 300 659-1 Annex B); none with +VCID=0 */
 TEST(Core, CallerIdBeforeRing)
 {
 	using namespace cidline;
@@ -1057,6 +1219,12 @@ TEST(Core, CallerIdBeforeRing)
 	EXPECT_EQ(idle(dtmf("A4512345678C")), "\r\nNMBR = 4512345678\r\n");
 	EXPECT_EQ(idle(dtmf("B10C")), "\r\nNMBR = P\r\n");
 	EXPECT_EQ(idle(dtmf("D00#")), "\r\nNMBR = O\r\n");
+	/* EN 300 659-1 Annex B: D starts a number too, 01 is a private
+	   number, and a second number (D, a redirecting one) or a B
+	   segment after the number leaves the first number */
+	EXPECT_EQ(idle(dtmf("D0123456789C")), "\r\nNMBR = 0123456789\r\n");
+	EXPECT_EQ(idle(dtmf("B01C")), "\r\nNMBR = P\r\n");
+	EXPECT_EQ(idle(dtmf("A123D456B00C")), "\r\nNMBR = 123\r\n");
 	std::vector<s16> paused = dtmf("A123");
 	paused.insert(paused.end(), 4800, 0);
 	EXPECT_EQ(idle(paused), "\r\nNMBR = 123\r\n");
@@ -1064,6 +1232,26 @@ TEST(Core, CallerIdBeforeRing)
 	std::vector<u8> bad = msg;
 	bad.back() ^= 1;
 	EXPECT_EQ(idle(fsk(bad, 1300, 2100)), "");
+	/* EN 300 659-3 5.2: a message waiting indicator (0x82, on, off,
+	   a number of messages; GR-30's SDMF 0x06), Advice of Charge
+	   (0x86) and SMS (0x89) in hex */
+	std::vector<u8> mwi = mdmf({ { 0x01, "10301043" },
+				     { 0x0B, std::string(1, '\xFF') } });
+	mwi[0] = 0x82;
+	mwi.back() = static_cast<u8>(mwi.back() - 2);
+	EXPECT_EQ(idle(fsk(mwi, 1300, 2100)),
+		  "\r\nDATE = 1030\r\nTIME = 1043\r\nMWI = ON\r\n");
+	std::vector<u8> three = { 0x82, 3, 0x0B, 1, 3, 0 };
+	three.back() = static_cast<u8>(-(0x82 + 3 + 0x0B + 1 + 3));
+	EXPECT_EQ(idle(fsk(three, 1300, 2100)),
+		  "\r\nMWI = ON\r\nMSGS = 3\r\n");
+	std::vector<u8> off = { 0x06, 3, 0x6F, 0x6F, 0x6F, 0 };
+	off.back() = static_cast<u8>(-(0x06 + 3 + 3 * 0x6F));
+	EXPECT_EQ(idle(fsk(off, 1200, 2200)), "\r\nMWI = OFF\r\n");
+	std::vector<u8> sms = { 0x89, 2, 0x11, 0x00, 0 };
+	sms.back() = static_cast<u8>(-(0x89 + 2 + 0x11));
+	EXPECT_EQ(idle(fsk(sms, 1300, 2100)),
+		  "\r\nMESG = 8902110064\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+VCID=0\r"), "\r\nOK\r\n");
 	EXPECT_EQ(idle(fsk(msg, 1300, 2100)), "");
 	delete m;
@@ -2207,6 +2395,49 @@ TEST(Core, Mnp10Climbs)
 	EXPECT_TRUE(p.a->carrier() && p.b->carrier());
 	dcore::log_level = 0;
 	dcore::log_set_hook(nullptr);
+}
+
+/* the log lines of a call, for the tests that look for one */
+static std::string call_log;
+
+/* the O dial modifier (Microcom's cell side call: MNP reliable, )M1,
+   @M18, *H1) on a caller set for V.42 first: the call is MNP, it starts
+   at V.22 (1200 bit/s) and MNP 10 agrees the cellular mode; then a call
+   with no modifier: no cellular mode */
+TEST(Core, Mnp10DialModifiers)
+{
+	const int old_level = dcore::log_level;
+	dcore::log_level = 2;
+	dcore::log_set_hook([](const char *s) { call_log += s; });
+	{
+		call_log.clear();
+		Pair p("+MS=34+ES=3,0,2");
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial("O"), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		EXPECT_EQ(p.a->tx_rate(), 1200u);
+		EXPECT_NE(call_log.find("(*H1)"), std::string::npos);
+		EXPECT_NE(call_log.find(", cellular"), std::string::npos)
+			<< "no cellular mode with O";
+	}
+	{
+		call_log.clear();
+		Pair p("+MS=34+ES=4,0,2*H1");
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial(""), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		EXPECT_NE(call_log.find("mnp10: agreed"), std::string::npos);
+		EXPECT_EQ(call_log.find(", cellular"), std::string::npos)
+			<< "a cellular mode with no modifier";
+	}
+	dcore::log_set_hook(nullptr);
+	dcore::log_level = old_level;
 }
 
 /* the program's speaker (Options::speaker): the volumes it was told,
