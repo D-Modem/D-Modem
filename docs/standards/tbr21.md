@@ -76,12 +76,14 @@ DAA of a USB modem to the TBR 21 row of its datasheet
 ([hardware-details.md](../hardware-details.md)). D-Modem obeys most of the software rules. These items
 do not obey TBR 21 or are not tested:
 
-- Blind dialling (`ATX0`, `ATX1`, `ATX3`) starts 2 s after off hook.
-  TBR 21 requires 2.7 s at least.
-- The dial tone detector has filters at 350 Hz, 425 Hz and 440 Hz only.
-  TBR 21 tests with a tone from 300 Hz to 500 Hz.
-- D-Modem has no limit for repeated call attempts. The modem does not
-  repeat a call by itself. Thus, this rule applies only if a future
-  feature adds automatic redial.
+- The transmit level in dBm is not measured.
+
+This audit changed these items to obey TBR 21:
+
+- Blind dialling starts 2.7 s after off hook.
+- The dial tone detector finds tones from 300 Hz to 500 Hz.
+- The modem applies the limits for repeated call attempts to the calls
+  of the DTE (`DELAYED`, `BLACKLISTED`, `AT*D`, `AT*B`).
+- A new call waits until the line was on hook for 1.5 s.
 
 For each rule, refer to [the technical details](tbr21-details.md#tbr-21-in-d-modem).

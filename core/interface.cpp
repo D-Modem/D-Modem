@@ -233,12 +233,12 @@ intptr_t Modem::get_param(u32 name)
 
 	/* the settings the S-registers hold */
 	case GetDTMFDialSpeed:
-		return sregs_[SREG_DTMF_DURATION];
+		return sreg(SREG_DTMF_DURATION);
 	case GetBlindDialPause:
 	case GetDialToneWaitTime:
 		return sregs_[SREG_DIAL_TONE_WAIT_TIME];
 	case GetNoAnswerTimeOut:
-		return sregs_[SREG_WAIT_CARRIER_AFTER_DIAL];
+		return sreg(SREG_WAIT_CARRIER_AFTER_DIAL);
 	case GetDialPauseTime:
 		return sregs_[SREG_DIAL_PAUSE_TIME];
 	case GetPulseDialingFlag:

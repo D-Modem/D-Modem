@@ -144,18 +144,6 @@ static const u32 CADENCE_GAP_MS = 100;
 static const u32 RING_MIN_MS = 150;
 static const u16 RING_PULSES = 4;
 
-/* the least time from the start of the ring signal to the auto answer
-   (off hook), ms, for the countries whose rules have one above the time
-   of the first RING (RING_CHECK_MS): ETS 300 001 table 6.3.1 (t1),
-   PTC 200 (New Zealand: 3 s to 30 s) */
-static const struct {
-	const char *name;
-	u32 ms;
-} ANSWER_MIN[] = {
-	{ "BELGIUM", 4000 }, { "CYPRUS", 6000 }, { "FRANCE", 5000 },
-	{ "ITALY", 6000 }, { "LUXEMBOURG", 5000 }, { "NEW_ZEALAND", 3000 },
-	{ nullptr, 0 },
-};
 static const u32 RING_GONE_MS = 8010, RING_AGAIN_MS = 6000;
 
 /* why a call ended (ATI11), by Modem::Cause */
@@ -171,7 +159,8 @@ static const char *const cause_text[] = {
 /* the result codes in words, by Result */
 static const char *const result_text[] = {
 	"OK", "CONNECT", "RING", "NO CARRIER", "ERROR", "", "NO DIALTONE",
-	"BUSY", "NO ANSWER", "FAX", "DATA", "VCON", "+FCERROR",
+	"BUSY", "NO ANSWER", "FAX", "DATA", "VCON", "+FCERROR", "DELAYED",
+	"BLACKLISTED",
 };
 
 /* CONNECT's number with ATV0 for a rate (Smart Link's ST56 numbers,
@@ -505,15 +494,30 @@ void Modem::sregs_init()
 		sregs_[SREG_DP] = DP_VWB;
 }
 
-/* see dcore.h: ANSWER_MIN's time for the country's record */
+/* see dcore.h */
+const national::Rules &Modem::rules() const
+{
+	return national::rules(homolog_ ? homolog_->name : nullptr);
+}
+
+/* see dcore.h */
 u32 Modem::answer_min_ms() const
 {
-	if (!homolog_ || !homolog_->name)
-		return 0;
-	for (size_t i = 0; ANSWER_MIN[i].name; i++)
-		if (std::string_view(ANSWER_MIN[i].name) == homolog_->name)
-			return ANSWER_MIN[i].ms;
-	return 0;
+	return rules().answer_min_ms;
+}
+
+/* see dcore.h */
+s16 Modem::sreg(u32 num) const
+{
+	if (num >= sizeof(sregs_))
+		return -1;
+	const national::Rules &r = rules();
+	if (num == SREG_WAIT_CARRIER_AFTER_DIAL && r.wait_max_s &&
+	    sregs_[num] > r.wait_max_s)
+		return static_cast<s16>(r.wait_max_s);
+	if (num == SREG_DTMF_DURATION && sregs_[num] < r.dtmf_min_ms)
+		return static_cast<s16>(r.dtmf_min_ms);
+	return sregs_[num];
 }
 
 /* the country: the first of the table whose T.35 code is id, or whose
@@ -858,6 +862,7 @@ s16 Modem::start_call(bool keep_line)
    DTE or the line ended the call */
 s16 Modem::stop_call()
 {
+	const bool was_caller = caller_;
 	/* the DTE in data mode, and the call not ended by it (ATH, DTR,
 	   ATZ, a character while the call came up, V.80's <EM><eot>) */
 	const bool line_ended = data_on_ && !command_ &&
@@ -919,6 +924,22 @@ s16 Modem::stop_call()
 			nullptr;
 		if (stats_.cause == Cause::None)
 			stats_.cause = Cause::NoCarrier;
+		/* the national rules: the time on hook from now; the call
+		   to the number successful, or not (a call that the DTE
+		   stopped is not counted) */
+		onhook_ms_ = host_.now_ms();
+		onhook_after_in_ = !was_caller;
+		if (was_caller && !attempt_number_.empty()) {
+			if (stats_.connected)
+				attempts_.succeeded(attempt_number_);
+			else if (stats_.cause != Cause::LocalHangup &&
+				 stats_.cause != Cause::AnyKey &&
+				 stats_.cause != Cause::DteReset &&
+				 stats_.cause != Cause::DtrOff)
+				attempts_.failed(attempt_number_, onhook_ms_,
+						 rules());
+		}
+		attempt_number_.clear();
 		stats_.ended = true;
 		stats_.end = static_cast<u32>(host_.now_ms());
 		stats_.tx1 = tx_rate_;
@@ -2160,6 +2181,15 @@ s32 Modem::dte_input(const char *buf, s32 n)
 		}
 	}
 	fit_idle_ = 0;
+	/* (a character stops a dial that waits on hook, as it stops a
+	   call that comes up) */
+	if (dial_wait_at_ms_ && !command_) {
+		logf("a character from the DTE: the dial stopped\n");
+		dial_wait_at_ms_ = 0;
+		command_ = true;
+		report(Result::NoCarrier);
+		return n + pp_taken;
+	}
 	if ((state_ == DP_ESTAB || state_ == EC_ESTAB) && !command_) {
 		logf("a character from the DTE: hanging up\n");
 		set_cause(Cause::AnyKey);
@@ -3083,6 +3113,55 @@ s16 Modem::dial_start()
 	return 0;
 }
 
+/* see dcore.h */
+s16 Modem::dial_rules(const char *number)
+{
+	attempt_number_.clear();
+	/* (a dial on a call kept after ';' or on a held voice call, and a
+	   leased line or a digital circuit: not a new call on the
+	   telephone network) */
+	if (dialed_ || voice_held_ || sregs_[SREG_LEASED] ||
+	    leased_direct())
+		return 0;
+	const national::Rules &r = rules();
+	const u64 now = host_.now_ms();
+	std::string n = national::CallAttempts::number_of(
+		number ? number : dial_string_);
+	national::CallAttempts::Verdict v = attempts_.check(n, now, r);
+	if (v != national::CallAttempts::Verdict::Ok) {
+		bool black = v == national::CallAttempts::Verdict::Blacklisted;
+		logf("dial: %s is %s (the country's repeated call "
+		     "attempts)\n", n.c_str(),
+		     black ? "blacklisted" : "delayed");
+		report(sregs_[SREG_X_CODE] < 4 ? Result::Error :
+		       black ? Result::Blacklisted : Result::Delayed);
+		return -1;
+	}
+	attempt_number_ = n;
+	const u32 least = onhook_after_in_ ? r.onhook_after_in_ms :
+					     r.onhook_min_ms;
+	if (onhook_ms_ && least && now - onhook_ms_ < least) {
+		const u64 left = least - (now - onhook_ms_);
+		if (number)
+			copy_dial(dial_string_, sizeof(dial_string_), number);
+		dial_wait_at_ms_ = now + left;
+		command_ = false;
+		logf("dial: %" PRIu64 " ms more on hook first\n", left);
+		return 1;
+	}
+	return 0;
+}
+
+/* see dcore.h */
+void Modem::list_attempts(national::CallAttempts::Verdict v)
+{
+	for (const std::string &n :
+	     attempts_.listed(v, host_.now_ms(), rules())) {
+		puts(n);
+		crlf();
+	}
+}
+
 /* ATD<number>, ATDL (number NULL: the last one again): call progress and
    the call; on a call held after a ';', number is dialled on it (a
    blank for none: the pump goes on to the handshake); 0, or -1 */
@@ -3454,6 +3533,11 @@ s16 Modem::adaptive_param() const
 void Modem::hangup()
 {
 	conf_close();
+	if (dial_wait_at_ms_) {
+		logf("dial: stopped while it waited on hook\n");
+		dial_wait_at_ms_ = 0;
+		command_ = true;
+	}
 	cadence_ = false;
 	leased_stop();
 	if (state_ != IDLE)
@@ -3772,7 +3856,9 @@ void Modem::report(Result r)
 		line = "+F4";           /* (T.31 8.4.1) */
 	} else {
 		line = dec(r == Result::Fax ? 88 : r == Result::Data ? 89 :
-			   r == Result::Vcon ? 90 : static_cast<s16>(r));
+			   r == Result::Vcon ? 90 : r == Result::Delayed ? 24 :
+			   r == Result::Blacklisted ? 32 :
+			   static_cast<s16>(r));
 	}
 	puts(line);
 	if (verbose)
@@ -4362,6 +4448,7 @@ void Modem::poll()
 	}
 	leased_poll();
 	zsec_poll();
+	dial_wait_poll();
 	if (pp_state_ || !pp_q_.empty() || !pp_wire_.empty() ||
 	    !pp_text_.empty())
 		pp_pump();
@@ -4378,6 +4465,21 @@ void Modem::poll()
 	ev = event_;
 	event_ = 0;
 	events(ev);
+}
+
+/* a dial that waited for the country's time on hook (dial_rules()):
+   the call when it is due */
+void Modem::dial_wait_poll()
+{
+	if (!dial_wait_at_ms_ ||
+	    static_cast<s64>(host_.now_ms() - dial_wait_at_ms_) < 0)
+		return;
+	dial_wait_at_ms_ = 0;
+	logf("dial: the time on hook is over\n");
+	if (dial(nullptr)) {
+		command_ = true;
+		report(Result::Error);
+	}
 }
 
 /* a leased line's call again (AT&L1), when the modem is idle: the one
@@ -5051,7 +5153,7 @@ static voice_tones heard(void *voice)
    +VRA's once one ended; S7's */
 s32 Modem::voice_dial_left_ms()
 {
-	u32 s7 = sregs_[SREG_WAIT_CARRIER_AFTER_DIAL] * UINT32_C(1000);
+	u32 s7 = sreg(SREG_WAIT_CARRIER_AFTER_DIAL) * UINT32_C(1000);
 	s32 left =
 		static_cast<s32>(voice_dial_since_ + s7 - host_.now_ms());
 	voice_tones t = heard(voice_);
@@ -5099,7 +5201,7 @@ void Modem::voice_dial_check()
 		if (!t.rings &&
 		    gone >= voice_info_.ring_never * UINT32_C(1000) &&
 		    voice_info_.ring_never <=
-		    sregs_[SREG_WAIT_CARRIER_AFTER_DIAL]) {
+		    static_cast<u32>(sreg(SREG_WAIT_CARRIER_AFTER_DIAL))) {
 			logf("voice dial: no ringing tone in +VRN\n");
 			line_answered();
 			return;
@@ -5113,7 +5215,7 @@ void Modem::voice_dial_check()
 			return;
 		}
 	}
-	if (gone >= sregs_[SREG_WAIT_CARRIER_AFTER_DIAL] * UINT32_C(1000)) {
+	if (gone >= sreg(SREG_WAIT_CARRIER_AFTER_DIAL) * UINT32_C(1000)) {
 		logf("voice dial: no answer in S7\n");
 		voice_dial_end(Result::NoAnswer);
 	}

@@ -514,6 +514,81 @@ TEST(Core, Countries)
 	delete m;
 }
 
+/* the national rules (national.h): in the UK, a number whose call
+   was not successful is DELAYED for 5 s (ERROR below ATX4), and
+   BLACKLISTED after 15 unsuccessful calls (AT*B lists it); a new call
+   waits for 1.5 s on hook; in the USA none of it.  Japan keeps S7 at
+   120 s at most, Australia S11 at 70 ms at least. */
+TEST(Core, NationalRules)
+{
+	Line l;
+	l.fail_start = -1;
+	Modem *m = make(l, "uk", "UK");
+	now = 100000;
+	EXPECT_NE(cmd(m, l, "ATE0X4D123\r").find("NO CARRIER"),
+		  std::string::npos);
+	EXPECT_EQ(cmd(m, l, "ATD123\r"), "\r\nDELAYED\r\n");
+	EXPECT_EQ(cmd(m, l, "ATV0D123\r"), "24\r");
+	EXPECT_EQ(cmd(m, l, "ATV1X3D123\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT*D\r"), "\r\n123\r\n\r\nOK\r\n");
+	/* (another number: after 1.5 s on hook) */
+	int starts = l.starts;
+	EXPECT_EQ(cmd(m, l, "ATX4D 456\r"), "");
+	now += 1400;
+	m->poll();
+	EXPECT_EQ(l.starts, starts);
+	now += 100;
+	m->poll();
+	EXPECT_EQ(l.starts, starts + 1);
+	EXPECT_NE(l.out.find("NO CARRIER"), std::string::npos);
+	/* (a character stops the wait) */
+	now += 5000;
+	EXPECT_NE(cmd(m, l, "ATD456\r").find("NO CARRIER"),
+		  std::string::npos);
+	EXPECT_EQ(cmd(m, l, "ATD789\r"), "");
+	EXPECT_EQ(cmd(m, l, "x"), "\r\nNO CARRIER\r\n");
+	l.out.clear();
+	now += 2000;
+	m->poll();
+	EXPECT_EQ(l.out, "");
+	/* 15 unsuccessful calls to 123, 5 s apart */
+	for (int i = 1; i < 15; i++) {
+		now += 5000;
+		EXPECT_NE(cmd(m, l, "ATD123\r").find("NO CARRIER"),
+			  std::string::npos) << i;
+	}
+	now += 5000;
+	EXPECT_EQ(cmd(m, l, "ATD123\r"), "\r\nBLACKLISTED\r\n");
+	EXPECT_EQ(cmd(m, l, "ATV0D123\r"), "32\r");
+	EXPECT_EQ(cmd(m, l, "ATV1*B\r"), "\r\n123\r\n\r\nOK\r\n");
+	/* (a new series after 120 minutes) */
+	now += 120 * 60000;
+	EXPECT_EQ(cmd(m, l, "AT*B\r"), "\r\nOK\r\n");
+	EXPECT_NE(cmd(m, l, "ATD123\r").find("NO CARRIER"),
+		  std::string::npos);
+	delete m;
+
+	m = make(l, "us");
+	for (int i = 0; i < 20; i++)
+		EXPECT_NE(cmd(m, l, "ATE0X4D123\r").find("NO CARRIER"),
+			  std::string::npos) << i;
+	EXPECT_EQ(cmd(m, l, "ATS7=200S11=41\r"), "\r\nOK\r\n");
+	EXPECT_EQ(m->sreg(7), 200);
+	EXPECT_EQ(m->sreg(11), 41);
+	delete m;
+	m = make(l, "jp", "JAPAN");
+	cmd(m, l, "ATS7=200S11=41\r");
+	EXPECT_EQ(m->sreg(7), 120);
+	EXPECT_EQ(m->sreg(11), 41);
+	EXPECT_EQ(cmd(m, l, "ATE0S7?\r"), "ATE0S7?\r\r\n200\r\n\r\nOK\r\n");
+	delete m;
+	m = make(l, "au", "AUSTRALIA");
+	cmd(m, l, "ATS7=200S11=41\r");
+	EXPECT_EQ(m->sreg(7), 200);
+	EXPECT_EQ(m->sreg(11), 70);
+	delete m;
+}
+
 /* a line that cannot start or change the hook */
 TEST(Core, FailingLine)
 {

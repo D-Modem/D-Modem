@@ -101,5 +101,5 @@ The status values are:
 | 4.8.2.2.1 DTMF levels | High group -9.5 dBm0, low group -11.5 dBm0. The level in dBV depends on the DAA. | Not measured |
 | 4.8.2.3 DTMF distortion | Two pure sine waves | Obeys |
 | 4.8.2.4, 4.8.2.5 DTMF times | `S11` sets the tone time and the pause time (default 100 ms, values from 41 ms) | Obeys |
-| 4.8.3 Repeated call attempts | The modem does not repeat a call by itself. `AT*B` (the list of blocked numbers) answers OK and keeps no list. | Not applicable |
-| 4.9 Time on hook before a new call | The DAA releases the line. `dmodemd` has no minimum time on hook between `ATH` and the next `ATD`. | Does not obey (no 1.5 s minimum) |
+| 4.8.3 Repeated call attempts | The modem does not repeat a call by itself. For the calls of the DTE, the modem applies the limits of the country (`core/national.cpp`): 5 s at least after an unsuccessful call to a number (`DELAYED`), 15 unsuccessful calls at most (`BLACKLISTED`). `AT*D` and `AT*B` list the numbers. Test `Core.NationalRules`. | Obeys |
+| 4.9 Time on hook before a new call | The DAA releases the line. An `ATD` less than 1.5 s after the end of the last call waits until 1.5 s have passed, then goes off hook (`dial_rules()` in `core/modem.cpp`). Test `Core.NationalRules`. | Obeys |

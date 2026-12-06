@@ -32,6 +32,7 @@
 #include "ebcdic.h"
 #include "etc.h"
 #include "modem_homolog.h"
+#include "national.h"
 #include "v13.h"
 #include "v54.h"
 #include "zyxel_sec.h"
@@ -308,6 +309,11 @@ enum class Result {
 	/* T.31's +FCERROR (8.4.1): +FRM or +FRH found a different signal
 	   (with ATV0 +F4) */
 	FcError = 12,
+	/* the country's rules for repeated call attempts (national.h):
+	   the number must wait, or has had too many unsuccessful calls
+	   (with ATV0 24 and 32, as Conexant's modems have them; ERROR
+	   below ATX4) */
+	Delayed = 13, Blacklisted = 14,
 };
 
 /* the call (for programs that embed the modem) */
@@ -532,10 +538,9 @@ public:
 	   ones (dp_runtime_set_law: 1 mu-law, 2 A-law, 0 not known) */
 	void set_line_law(s16 law);
 
-	/* S-registers */
-	s16 sreg(u32 num) const {
-		return num < sizeof(sregs_) ? sregs_[num] : -1;
-	}
+	/* S-register num as the pumps use it, -1 if there is none: S7
+	   and S11 kept in the country's limits (national.h) */
+	s16 sreg(u32 num) const;
 	/* sets S-register num (8 bits); -1 if there is none */
 	s16 set_sreg(u32 num, s32 val) {
 		if (num >= sizeof(sregs_))
@@ -974,6 +979,26 @@ private:
 	/* the country's least time from the first ring to the auto
 	   answer, ms (0: none) */
 	u32 answer_min_ms() const;
+	/* the country's rules (national.h) */
+	const national::Rules &rules() const;
+	/* the unsuccessful calls of each number (AT*B, AT*D), the number
+	   of this call */
+	national::CallAttempts attempts_;
+	std::string attempt_number_;
+	/* when the last call went on hook (now_ms(), 0: none yet), and
+	   if we answered it; a dial that waits for the country's time on
+	   hook: when it is due (0: none) */
+	u64 onhook_ms_ = 0;
+	bool onhook_after_in_ = false;
+	u64 dial_wait_at_ms_ = 0;
+	/* ATD's checks of the national rules on number (null: the last
+	   number): 0 to dial now, 1 when the dial waits for the time on
+	   hook, -1 when a result was reported (DELAYED, BLACKLISTED or
+	   ERROR) */
+	s16 dial_rules(const char *number);
+	void dial_wait_poll();
+	/* AT*B and AT*D: the blacklisted or delayed numbers */
+	void list_attempts(national::CallAttempts::Verdict v);
 	u16 cid_requested_ = 0;
 	void *cid_ = nullptr;
 	/* idle_audio()'s receiver */

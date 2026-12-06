@@ -39,7 +39,7 @@ Each terminal on the Japanese network must obey them. D-Modem uses the
 
 ## The Japanese rules in D-Modem
 
-D-Modem does not dial again by itself. With its default `S7` (60 s), it
-goes on hook in less than 2 minutes. This audit did not compare the
+D-Modem does not dial again by itself. With the country `JAPAN`, it
+goes on hook in 2 minutes at most, whatever `S7` is. This audit did not compare the
 level and dialling tables of the ordinance with the `JAPAN` record. For
 each rule, refer to [the technical details](japan-details.md#the-japanese-rules-in-d-modem).
