@@ -68,7 +68,7 @@ The CI keeps the `dmodemd.exe` of each target as an artifact: `dmodemd-windows-x
 
 **Missing functions.** The sysroots do not have winpthreads. `platforms/windows/clang-retro/dmodem_retro.h` gives `clock_gettime()` (on the performance counter and the system time). The toolchain file includes it in each C++ source (`-include`). Before Windows XP, `std::random_device` of libc++ (`rand_s()`) is not available. `dmodem_retro_random()` (`dmodem_retro.c`) is used in its place.
 
-**libre before Vista.** For a `DMODEM_WINNT` below `0x0600`, `cmake/libre-win32-legacy.patch` changes libre:
+**libre before Vista.** For a `DMODEM_WINNT` below `0x0600`, the fork of libre (`D-Modem/re`, which gets `DMODEM_WINNT` as `RE_WIN32_WINNT`) changes these items:
 - No qWAVE (QoS).
 - Its own `inet_pton()` and `inet_ntop()`.
 - A condition variable on a semaphore, and `call_once()` on a flag, in place of those of Vista.
@@ -81,7 +81,7 @@ The CI keeps the `dmodemd.exe` of each target as an artifact: `dmodemd-windows-x
 **picolibc.** picolibc is a POSIX C library. The Windows code of libre and of D-Modem expects the names of `msvcrt.dll`. These files give them:
 - `cmake/libre-picolibc/compat.h` (included in each source of libre): `_open()`, `_stricmp()`, `gmtime_s()`, `fopen_s()` and other names, as the POSIX functions. It also renames the `pipe()`, `once_flag` and `call_once()` of libre, which are different from those of picolibc.
 - `cmake/libre-picolibc/direct.h`: `_mkdir()`.
-- `cmake/libre-picolibc.patch`: libre finds `GetAdaptersInfo()` at run time, because Windows 95 does not have `iphlpapi.dll`.
+- The fork of libre (`D-Modem/re`): libre finds `GetAdaptersInfo()` at run time, because Windows 95 does not have `iphlpapi.dll`.
 - `platforms/windows/clang-retro/dmodem_retro.h`: `_stricmp()`, `_strnicmp()`, `localtime_s()`, `gmtime_s()`, and `clock_gettime()` on `CLOCK_MONOTONIC`.
 - `cmake/mbedtls-win32-legacy.h`: the C11 `memset_s()` of picolibc, and no dates in Mbed TLS (picolibc has no `gmtime_s()`). libre does not use dates from Mbed TLS.
 
@@ -103,7 +103,7 @@ You can also build with MinGW-w64. On Debian or Ubuntu:
 - `-femulated-tls`: thread-local variables are emulated, as in GCC (the `std::call_once` of libstdc++ uses them).
 - `-pthread` on the link, for winpthreads.
 
-**The libraries.** The configure step downloads libre and Mbed TLS and builds them with the same toolchain. Mbed TLS gives the crypto of libre (as on all systems), and also its AES through `cmake/libre-mbedtls-aes.patch`. Thus, SRTP operates on Windows. It is built without its `-Werror` (`MBEDTLS_FATAL_WARNINGS=OFF`), because Clang gives warnings about its `gnu_printf` format attribute on MinGW-w64.
+**The libraries.** The configure step downloads libre and Mbed TLS and builds them with the same toolchain. Mbed TLS gives the crypto of libre (as on all systems), and also its AES through the fork of libre (`D-Modem/re`). Thus, SRTP operates on Windows. It is built without its `-Werror` (`MBEDTLS_FATAL_WARNINGS=OFF`), because Clang gives warnings about its `gnu_printf` format attribute on MinGW-w64.
 
 **One file.** All parts link statically. `build-win/dmodemd/dmodemd.exe` is a single file that needs no DLLs other than those of Windows. The CI does not build with MinGW-w64.
 

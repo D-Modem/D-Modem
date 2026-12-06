@@ -184,6 +184,8 @@ intptr_t Modem::get_param(u32 name)
 		return param_address(dialing_);
 	case MDMPRM_DPRUNTIME:
 		return param_address(dp_runtime_);
+	case MDMPRM_ANALOG:
+		return host_.analog_line(*this) ? 1 : 0;
 	case MDMPRM_DSPINFO:
 		return param_address(&dsp_info_);
 	case MDMPRM_VOICEINFO:
@@ -264,12 +266,12 @@ intptr_t Modem::get_param(u32 name)
 
 	/* the settings the S-registers hold */
 	case GetDTMFDialSpeed:
-		return sregs_[SREG_DTMF_DURATION];
+		return sreg(SREG_DTMF_DURATION);
 	case GetBlindDialPause:
 	case GetDialToneWaitTime:
 		return sregs_[SREG_DIAL_TONE_WAIT_TIME];
 	case GetNoAnswerTimeOut:
-		return sregs_[SREG_WAIT_CARRIER_AFTER_DIAL];
+		return sreg(SREG_WAIT_CARRIER_AFTER_DIAL);
 	case GetDialPauseTime:
 		return sregs_[SREG_DIAL_PAUSE_TIME];
 	case GetPulseDialingFlag:

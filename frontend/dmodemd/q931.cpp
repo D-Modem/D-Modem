@@ -28,6 +28,7 @@ const u8 PD = 0x08;
 enum : u8 {
 	IE_BEARER = 0x04, IE_CAUSE = 0x08, IE_CALL_STATE = 0x14,
 	IE_CHANNEL = 0x18, IE_CALLING = 0x6C, IE_CALLED = 0x70,
+	IE_RESTART = 0x79,
 	IE_SENDING_COMPLETE = 0xA1,
 };
 
@@ -145,7 +146,15 @@ bool Q931::parse(const u8 *msg, s16 n, s16 off, Info &info)
 		case IE_CALLED:
 			number_of(p, len, info.called_number, nullptr);
 			break;
+		case IE_RESTART:
+			if (len >= 1)
+				info.restart = p[0] & 0x07;
+			break;
 		default:
+			if (!known_ie(id) && info.unknown_ie < 0) {
+				info.unknown_ie = id;
+				info.unknown_required = !(id & 0xF0);
+			}
 			break;
 		}
 	}
@@ -237,21 +246,32 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 	const bool flag = crlen && (msg[2] & 0x80);
 
 	if (cr == 0) {
-		/* the global call reference: a RESTART ends any call */
+		/* the global call reference: a RESTART ends our call
+		   (unless it names only channels that are not the
+		   call's) */
 		if (t == RESTART) {
-			if (state_ != U0) {
+			Info ri;
+			parse(msg, n, off, ri);
+			const bool ours = ri.restart != 0 || channel_ == 0 ||
+				ri.channel == channel_;
+			if (state_ != U0 && ours) {
 				ended(TEMPORARY_FAILURE);
 				null();
 			}
+			/* its acknowledgement on the global call reference
+			   too, the flag of the side that answers */
 			u8 out[64];
+			const s16 h = static_cast<s16>(2 + crlen + 1);
 			s16 k = static_cast<s16>(n - off);
-			if (k > static_cast<s16>(sizeof(out)) - 3)
-				k = static_cast<s16>(sizeof(out)) - 3;
+			if (k > static_cast<s16>(sizeof(out)) - h)
+				k = static_cast<s16>(sizeof(out)) - h;
 			out[0] = PD;
-			out[1] = 0;
-			out[2] = RESTART_ACK;
-			memcpy(out + 3, msg + off, static_cast<size_t>(k));
-			user_.q931_send(out, static_cast<s16>(k + 3));
+			out[1] = static_cast<u8>(crlen);
+			if (crlen)
+				out[2] = static_cast<u8>(flag ? 0 : 0x80);
+			out[2 + crlen] = RESTART_ACK;
+			memcpy(out + h, msg + off, static_cast<size_t>(k));
+			user_.q931_send(out, static_cast<s16>(k + h));
 		}
 		return;
 	}
@@ -260,6 +280,9 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 	if (!parse(msg, n, off, info))
 		return;
 	if (t == SETUP && !flag) {
+		/* (the same call's SETUP again: answered already) */
+		if (state_ != U0 && !ours_ && cr == cr_)
+			return;
 		setup(cr, info);
 		return;
 	}
@@ -268,13 +291,49 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 		return;
 	}
 
+	if (!known(t)) {
+		status(MESSAGE_TYPE_UNKNOWN);
+		return;
+	}
+	const bool clearing = t == DISCONNECT || t == RELEASE ||
+		t == RELEASE_COMPLETE;
+	/* 5.8.7.1: an element that must be understood and is not: no
+	   action on the message, STATUS with cause 99 (Q.931 Table I-2).
+	   The clearing messages go on */
+	if (info.unknown_required && !clearing) {
+		status(IE_NONEXISTENT, info.unknown_ie);
+		return;
+	}
+	/* 5.8.6.2: a DISCONNECT, or a RELEASE that is the first clearing
+	   message, with no cause clears as with cause 31, and our answer
+	   has cause 96 */
+	if (info.cause < 0 && (t == DISCONNECT ||
+			       (t == RELEASE && state_ != U11 &&
+				state_ != U19))) {
+		ended(NORMAL_UNSPECIFIED);
+		if (t == DISCONNECT && state_ != U19) {
+			release(MANDATORY_IE_MISSING, now, IE_CAUSE);
+		} else if (t == RELEASE) {
+			u8 ies[5];
+			send(RELEASE_COMPLETE, ies,
+			     cause_ie(ies, MANDATORY_IE_MISSING, IE_CAUSE));
+			null();
+		}
+		return;
+	}
 	const s16 cause = info.cause >= 0 ? info.cause : s16(NORMAL_CLEARING);
+	/* a message that our state does not expect: STATUS (101), but
+	   not while we clear the call */
+	bool expected = true;
+	const State before = state_;
 	switch (t) {
 	case SETUP_ACK:
 		if (state_ == U1) {
 			state_ = U2;
 			timer(Timer::None, 0, now);
 			channel(info);
+		} else {
+			expected = false;
 		}
 		break;
 	case CALL_PROCEEDING:
@@ -282,6 +341,8 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			state_ = U3;
 			timer(Timer::None, 0, now);
 			channel(info);
+		} else {
+			expected = false;
 		}
 		break;
 	case ALERTING:
@@ -289,6 +350,8 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			state_ = U4;
 			timer(Timer::None, 0, now);
 			channel(info);
+		} else {
+			expected = false;
 		}
 		break;
 	case PROGRESS:
@@ -302,6 +365,8 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			send(CONNECT_ACK);
 			state_ = U10;
 			user_.q931_connected();
+		} else {
+			expected = false;
 		}
 		break;
 	case CONNECT_ACK:
@@ -309,6 +374,8 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			timer(Timer::None, 0, now);
 			state_ = U10;
 			user_.q931_connected();
+		} else {
+			expected = false;
 		}
 		break;
 	case DISCONNECT:
@@ -326,15 +393,9 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 		ended(cause);
 		null();
 		break;
-	case STATUS_ENQUIRY: {
-		u8 ies[8];
-		s16 k = cause_ie(ies, STATUS_ENQUIRY_RESPONSE);
-		ies[k++] = IE_CALL_STATE;
-		ies[k++] = 1;
-		ies[k++] = state_;
-		send(STATUS, ies, k);
+	case STATUS_ENQUIRY:
+		status(STATUS_ENQUIRY_RESPONSE);
 		break;
-	}
 	case STATUS:
 		/* the network has no call: neither have we */
 		if (info.call_state == 0) {
@@ -342,8 +403,76 @@ void Q931::receive(const u8 *msg, s16 n, u64 now)
 			null();
 		}
 		break;
-	default:
+	case SETUP:
+	case RESTART:
+	case RESTART_ACK:
+		/* (not on a call's own reference) */
+		expected = false;
 		break;
+	default:
+		/* INFORMATION, NOTIFY, FACILITY, USER INFORMATION:
+		   nothing for us in them */
+		break;
+	}
+	if (!expected && before != U11 && before != U19)
+		status(WRONG_STATE);
+	/* 5.8.7.1: an element that need not be understood is ignored;
+	   STATUS with cause 99 tells of it (not for a STATUS, nor while
+	   the call clears) */
+	else if (info.unknown_ie >= 0 && !clearing && t != STATUS &&
+		 state_ != U0)
+		status(IE_NONEXISTENT, info.unknown_ie);
+}
+
+/* see q931.h */
+bool Q931::link_down(u64 now)
+{
+	if (state_ == U0)
+		return false;
+	if (state_ != U10) {
+		/* (5.8.9 a: cleared internally) */
+		ended(TEMPORARY_FAILURE);
+		null();
+		return false;
+	}
+	if (timer_ != Timer::T309)
+		timer(Timer::T309, T309, now);
+	return true;
+}
+
+/* see q931.h */
+void Q931::link_up(u64 now)
+{
+	if (timer_ != Timer::T309)
+		return;
+	timer(Timer::None, 0, now);
+	status(NORMAL_UNSPECIFIED);
+}
+
+/* see q931.h */
+void Q931::status(u8 c, s16 ie)
+{
+	u8 ies[8];
+	s16 k = cause_ie(ies, c, ie);
+	ies[k++] = IE_CALL_STATE;
+	ies[k++] = 1;
+	ies[k++] = state_;
+	send(STATUS, ies, k);
+}
+
+/* see q931.h */
+bool Q931::known(u8 t)
+{
+	switch (t) {
+	case ALERTING: case CALL_PROCEEDING: case PROGRESS: case SETUP:
+	case CONNECT: case SETUP_ACK: case CONNECT_ACK:
+	case USER_INFORMATION: case DISCONNECT: case RESTART:
+	case RESTART_ACK: case RELEASE: case RELEASE_COMPLETE:
+	case FACILITY: case NOTIFY: case STATUS_ENQUIRY: case INFORMATION:
+	case STATUS:
+		return true;
+	default:
+		return false;
 	}
 }
 
@@ -377,6 +506,11 @@ void Q931::poll(u64 now)
 		} else {
 			null();
 		}
+		break;
+	case Timer::T309:
+		/* layer 2 did not come back: the call is lost */
+		ended(DESTINATION_OUT_OF_ORDER);
+		null();
 		break;
 	case Timer::T313: {
 		ended(TIMER_EXPIRY);
@@ -420,14 +554,65 @@ void Q931::send_cr(u8 cr, bool flag, u8 t, const u8 *ies, s16 n)
 	user_.q931_send(out, static_cast<s16>(n + 4));
 }
 
-/* see q931.h: CCITT's coding, the user's location */
-s16 Q931::cause_ie(u8 *p, u8 c)
+/* see q931.h: CCITT's coding, the user's location; for causes 96 and
+   99 the element's identifier as the diagnostic (Q.850 Table 1) */
+s16 Q931::cause_ie(u8 *p, u8 c, s16 ie)
 {
 	p[0] = IE_CAUSE;
 	p[1] = 2;
 	p[2] = 0x80;
 	p[3] = static_cast<u8>(0x80 | c);
-	return 4;
+	if (ie < 0)
+		return 4;
+	p[1] = 3;
+	p[4] = static_cast<u8>(ie);
+	return 5;
+}
+
+/* see q931.h */
+bool Q931::known_ie(u8 id)
+{
+	switch (id) {
+	case 0x00:      /* segmented message */
+	case 0x04:      /* bearer capability */
+	case 0x08:      /* cause */
+	case 0x10:      /* call identity */
+	case 0x14:      /* call state */
+	case 0x18:      /* channel identification */
+	case 0x1C:      /* facility */
+	case 0x1E:      /* progress indicator */
+	case 0x20:      /* network-specific facilities */
+	case 0x27:      /* notification indicator */
+	case 0x28:      /* display */
+	case 0x29:      /* date/time */
+	case 0x2C:      /* keypad facility */
+	case 0x34:      /* signal */
+	case 0x40:      /* information rate */
+	case 0x42:      /* end-to-end transit delay */
+	case 0x43:      /* transit delay selection and indication */
+	case 0x44:      /* packet layer binary parameters */
+	case 0x45:      /* packet layer window size */
+	case 0x46:      /* packet size */
+	case 0x47:      /* closed user group */
+	case 0x4A:      /* reverse charging indication */
+	case 0x4C:      /* connected number */
+	case 0x4D:      /* connected subaddress */
+	case 0x6C:      /* calling party number */
+	case 0x6D:      /* calling party subaddress */
+	case 0x70:      /* called party number */
+	case 0x71:      /* called party subaddress */
+	case 0x74:      /* redirecting number */
+	case 0x76:      /* redirection number */
+	case 0x78:      /* transit network selection */
+	case 0x79:      /* restart indicator */
+	case 0x7C:      /* low layer compatibility */
+	case 0x7D:      /* high layer compatibility */
+	case 0x7E:      /* user-user */
+	case 0x7F:      /* escape for extension */
+		return true;
+	default:
+		return false;
+	}
 }
 
 /* see q931.h */
@@ -456,10 +641,10 @@ void Q931::ended(s16 cause)
 }
 
 /* see q931.h */
-void Q931::release(u8 cause, u64 now)
+void Q931::release(u8 cause, u64 now, s16 ie)
 {
-	u8 ies[4];
-	send(RELEASE, ies, cause_ie(ies, cause));
+	u8 ies[5];
+	send(RELEASE, ies, cause_ie(ies, cause, ie));
 	state_ = U19;
 	tries_ = 1;
 	timer(Timer::T308, T308, now);

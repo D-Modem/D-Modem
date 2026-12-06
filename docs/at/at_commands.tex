@@ -828,7 +828,7 @@ the terms that are less frequent.
 \cmdl[bsJ]{\bs J\p{n}} & Rate adjust (accepted). & \cmdl[bsK]{\bs K\p{n}} & Break control (accepted). \\ \hline
 \cmdl[bsN]{\bs N\p{n}} & Error control mode. & \cmdl[bsQ]{\bs Q\p{n}} & Flow control (accepted). \\ \hline
 \cmdl[bsR]{\bs R\p{n}} & Ring indicator (accepted). & \cmdl[bsT]{\bs T\p{n}} & Inactivity timer (accepted). \\ \hline
-\cmdl[bsV]{\bs V\p{n}} & Protocol in \rc{CONNECT}. & \cmdl[pctB]{\%B, *B} & Blacklisted numbers. \\ \hline
+\cmdl[bsV]{\bs V\p{n}} & Protocol in \rc{CONNECT}. & \cmdl[pctB]{\%B, *B, *D} & Blacklisted numbers. \\ \hline
 \cmdl[pctC]{\%C\p{n}} & Data compression. & \cmdl[pctE]{\%E\p{n}} & Line quality monitor (kept). \\ \hline
 \cmdl[hashCID]{\#CID} & Caller ID. & \cmdl[hashUD]{\#UD} & Unimodem diagnostics. \\ \hline
 \cmdl[starG]{*G, *H\p{n}=, *HS=, *V} & ZyXEL security. & \cmdl[starG]{\&Z\p{n}=} & Stored numbers. \\ \hline
@@ -849,6 +849,7 @@ the terms that are less frequent.
 \cmdl[plusPCW]{+PCW, +PIG} & \std{V.92} options (kept). & \cmdl[plusPMH]{+PMH, +PMHT} & Modem-on-hold. \\ \hline
 \cmdl[plusPMHR]{+PMHR} & Ask for modem-on-hold. & \cmdl[plusCVM]{+CVM} & \std{V.cvm}. \\ \hline
 \cmdl[minusSEC]{-SEC} & \std{MNP~10EC} (kept). & \cmdl[plusFCLASS]{+FCLASS} & Data, fax or voice. \\ \hline
+\cmdl[plusCEER]{+CEER} & Cause of the last call end. & & \\ \hline
 \cmdl[plusEF]{+EF} & \std{ETC} transmit filter. & \cmdl[etc]{\&F5, \&F6} & \std{ETC} settings (S116). \\ \hline
 \cmdl[plusX2UP]{+X2UP} & x2 upgrade host. & \cmdl[plusDEBC]{+DEBC} & EBCDIC \std{DTE}. \\ \hline
 \cmdl[plusFAA]{+FAA} & Adaptive answer. & \cmdl[plusFMI]{+FMI, +FMM, +FMR} & Fax identification. \\ \hline
@@ -1813,8 +1814,9 @@ waits, silent, for the \std{DTE}:
 \begin{results}
 \res{\rc{CONNECT}}{When the call is connected.}
 \res{\rc{OK}}{After a \cmdl[D]{;}.}
-\res{\rc{BUSY}, \rc{NO ANSWER}, \rc{NO DIALTONE} or \rc{NO CARRIER}}{When the call does not connect.}
-\res{\rc{ERROR}}{For an empty stored number, for \cmdl[D]{S=}\p{n} after the start of the string, or for \cmdl[D]{L} with no number to dial.}
+\res{\rc{BUSY}, \rc{NO ANSWER}, \rc{NO DIALTONE} or \rc{NO CARRIER}}{When the call does not connect.  A special information tone (950~Hz, 1400~Hz and 1800~Hz in sequence, \std{E.180}) gives \rc{NO CARRIER} at once.}
+\res{\rc{DELAYED} or \rc{BLACKLISTED}}{With \cmdl[X]{X4}, when the rules of the country do not let the modem call the number now (\cmdl[pctB]{*B}).}
+\res{\rc{ERROR}}{For \rc{DELAYED} or \rc{BLACKLISTED} below \cmdl[X]{X4}, for an empty stored number, for \cmdl[D]{S=}\p{n} after the start of the string, or for \cmdl[D]{L} with no number to dial.}
 \end{results}
 \end{command}
 
@@ -1904,9 +1906,43 @@ the value in \sreg{161} and does nothing more.
 \end{results}
 \end{command}
 
-\begin{command}{pctB}{\%B, *B}{Blacklisted Numbers}
-These commands list the numbers that the modem must not dial.  The modem
-keeps no numbers.
+\begin{command}{pctB}{\%B, *B, *D}{Blacklisted and Delayed Numbers}
+Some countries limit the repeated calls to a number after unsuccessful
+calls (no answer, busy, no dial tone, no carrier).  The modem applies the
+rules of the country (\cmdl[plusGCI]{+GCI}) to each call of
+\cmdl[D]{D}, also when the \std{DTE} sends the commands:
+\begin{itemize}
+\item After an unsuccessful call, a new call to the same number must wait
+  for the time of the country.  Before that time, \cmdl[D]{D} gives
+  \rc{DELAYED}.
+\item After the highest number of unsuccessful calls of the country,
+  \cmdl[D]{D} gives \rc{BLACKLISTED}.  A new series starts after the time
+  of the country (120 minutes when the country gives no time).
+\item A successful call to the number starts a new series.
+\item Before a new call, the modem stays on hook for the time of the
+  country (1.5 s in the countries of TBR 21; in France 2 s after a call
+  that the modem made, 6 s after a call that it answered).  The
+  \cmdl[D]{D} command waits for that time.  A character from the
+  \std{DTE} stops it (\rc{NO CARRIER}).
+\end{itemize}
+The modem keeps a maximum of 20 numbers, and loses them when it stops.
+In the USA and in the countries that have no rules, the modem keeps no
+numbers.  \cmdr{*B} and \cmdr{\%B} list the blacklisted numbers, one on
+each line.  \cmdr{*D} lists the delayed numbers.
+\begin{vtable}{3}{|L{0.22\textwidth}|C{0.2\textwidth}|L{0.38\textwidth}|}{Repeated Call Attempts}
+  {\thd{Country} & \thd{Wait (s)} & \thd{Most attempts}}
+Countries of TBR 21 not below & 5 & 15 \\ \hline
+Austria & 5, then 30 & 15 \\ \hline
+Belgium, Cyprus, Finland, Greece, Hungary, Iceland, Ireland, Italy, Luxembourg, Netherlands, Norway, Switzerland & 5, then 60 & 15 \\ \hline
+Bulgaria & 5 (twice), then 60 & 12 \\ \hline
+Czech Republic, Germany & 30 & 15 \\ \hline
+Denmark & 2 & 15 \\ \hline
+France, Portugal & 60 & 15 \\ \hline
+Poland & 5, then 120 & 15 \\ \hline
+Sweden & 3, then 60 & 15 \\ \hline
+Australia & 5 & 15 \\ \hline
+New Zealand & 30 & 10 in 30 minutes \\ \hline
+\end{vtable}
 \begin{results}
 \res{\rc{OK}}{Always.}
 \end{results}
@@ -2023,7 +2059,9 @@ message themselves.
   {\thd{Value} & \thd{Function}}
 0 & Off (\emph{default}). \\ \hline
 1 & The fields: \rc{DATE = }, \rc{TIME = }, \rc{NMBR = }, \rc{NAME = },
-  a line each. \\ \hline
+  a line each.  A message waiting indication gives \rc{MWI = ON} or
+  \rc{MWI = OFF}, and \rc{MSGS = } with the number of messages.  An Advice
+  of Charge or an \std{SMS} message gives \rc{MESG = }. \\ \hline
 2 & All of the message in hexadecimal: \rc{MESG = }. \\ \hline
 \end{vtable}
 \example{Example output: AT\#CID=1, then a call}
@@ -3529,6 +3567,24 @@ This command is the bearer service of 27.007: the rate adaption of
 \end{vtable}
 \end{command}
 
+\begin{command}{plusCEER}{+CEER}{Extended Error Report}
+This command gives the cause of the end of the last call, as a
+\std{Q.850} cause value and its text (\std{3GPP TS 27.007} 8.10):
+\rc{+CEER: 17 User busy}.  The cause comes from the line: the cause
+element of \std{Q.931} (\std{ISDN}), the \texttt{Reason} header of a
+\std{SIP} message (\std{RFC 3326}), or the status code of a \std{SIP}
+response that ended the call (\std{RFC 3398}).  If the line gives no
+cause, the modem gives its own reason as a cause: 16 for a normal end,
+17 for \rc{BUSY}, 19 for \rc{NO ANSWER}, 31 for \rc{NO CARRIER}, 38 for
+\rc{NO DIALTONE} and 88 when the training or the protocol failed.
+A special information tone gives 31.
+Before the first call, the cause is 0 (\rc{No cause}).
+\cmdr{+CEER=?} gives only \rc{OK}.
+\begin{results}
+\res{\rc{OK}}{Always.}
+\end{results}
+\end{command}
+
 \begin{command}{plusCRC}{+CRC}{Cellular Result Codes}
 This command is from 27.007.  With \cmd{1}, the modem gives a different
 result in place of \rc{RING} for each ring of a call:
@@ -3583,6 +3639,11 @@ change when echo is off (\cmdl[E]{E0}):
 \rc{NO DIALTONE} & 6 & No dial tone (\cmdl[X]{X2}, \cmdl[X]{X4}). \\ \hline
 \rc{BUSY} & 7 & A busy tone (\cmdl[X]{X3}, \cmdl[X]{X4}). \\ \hline
 \rc{NO ANSWER} & 8 & No answer in \sreg{7} seconds after the modem dialed. \\ \hline
+\rc{DELAYED} & 24 & \cmdl[X]{X4} only: the last call to the number was not
+  successful, and the time of the country before a new attempt has not
+  passed (\cmdl[pctB]{*D}). \\ \hline
+\rc{BLACKLISTED} & 32 & \cmdl[X]{X4} only: the number had the highest number of
+  unsuccessful calls of the country (\cmdl[pctB]{*B}). \\ \hline
 \rc{FAX} & 88 & Adaptive answer (\cmdl[plusFAA]{+FAA=1}): a fax call.
   \std{Class 1} follows. \\ \hline
 \rc{DATA} & 89 & Adaptive answer: a data call.  Its \rc{CONNECT} follows. \\ \hline
@@ -3641,11 +3702,11 @@ value, but it has no other effect.
 \hyperlink{sreg:4}{S4} & Line feed. & 0--255 & \std{ASCII} & 10 \\ \hline
 \hyperlink{sreg:5}{S5} & Backspace. & 0--255 & \std{ASCII} & 8 \\ \hline
 \hyperlink{sreg:6}{S6} & Wait for dial tone. & 0--255 & s & 2 \\ \hline
-\hyperlink{sreg:7}{S7} & Wait for the call to connect. & 0--255 & s & 60 \\ \hline
+\hyperlink{sreg:7}{S7} & Wait for the call to connect (Japan: 120 at most). & 0--255 & s & 60 \\ \hline
 \hyperlink{sreg:8}{S8} & Pause of the comma. & 0--255 & s & 2 \\ \hline
 \hyperlink{sreg:9}{S9} & Carrier detect time (kept). & 0--255 & 0.1 s & 6 \\ \hline
 \hyperlink{sreg:10}{S10} & Carrier loss before disconnection. & 0--255 & 0.1 s & 7 \\ \hline
-\hyperlink{sreg:11}{S11} & \std{DTMF} tone and gap. & 0--255 & ms & 100 \\ \hline
+\hyperlink{sreg:11}{S11} & \std{DTMF} tone and gap (Australia: 70 at least). & 0--255 & ms & 100 \\ \hline
 \hyperlink{sreg:12}{S12} & Escape guard time (kept). & 0--255 & 20 ms & 50 \\ \hline
 \hyperlink{sreg:13}{S13} & Echo (\cmdl[E]{E}). & 0, 1 & -- & 1 \\ \hline
 \hyperlink{sreg:14}{S14} & Quiet (\cmdl[Q]{Q}). & 0, 1 & -- & 0 \\ \hline
@@ -3671,6 +3732,7 @@ value, but it has no other effect.
 \hyperlink{sreg:62}{S62} & Flow control (kept). & 0--3 & -- & 0 \\ \hline
 \hyperlink{sreg:70}{S70} & \rc{CONNECT}'s lines (\cmdl[ampA]{\&A}). & 0--7 & -- & 0 \\ \hline
 \hyperlink{sreg:71}{S71} & \rc{CONNECT}'s rate (kept). & 0, 1 & -- & 0 \\ \hline
+\hyperlink{sreg:91}{S91} & Data transmit level. & 0, 9--30 & $-$dBm0 & 0 \\ \hline
 \hyperlink{sreg:92}{S92} & Answer delay. & 0--255 & s & 2 \\ \hline
 \hyperlink{sreg:103}{S103} & Error correction (\cmdl[bsN]{\bs N}). & 0--5 & -- & 3 \\ \hline
 \hyperlink{sreg:104}{S104} & Data compression (\cmdl[pctC]{\%C}). & 0--3 & -- & 3 \\ \hline
@@ -3739,7 +3801,9 @@ on, the modem sends back the backspace, a space and the backspace again.
 With \cmdl[X]{X2} or \cmdl[X]{X4}, the time that the modem waits for a
 dial tone before \rc{NO DIALTONE}.  The time is a minimum of 2 s, whatever
 the value.  The modem adds 2 s more while it hears a dial tone in a
-cadence.
+cadence.  With \cmdl[X]{X0}, \cmdl[X]{X1} or \cmdl[X]{X3}, the modem
+dials 2.7 s after it goes off hook (the minimum of \std{TBR 21} and of
+Australia), or after \sreg{6} seconds if \sreg{6} is more than 2.
 \facts{0--255}{2}{seconds}
 
 \sregdef{7}{Connection Completion Time-Out}
@@ -3889,6 +3953,18 @@ The setting of \cmdl[ampA]{\&A}.
 \sregdef{71}{Rate in CONNECT}
 The setting of \cmdl[ampE]{\&E}, kept.
 \facts{0, 1}{0}{none}
+
+\sregdef{91}{Data Transmit Level}
+The transmit level of the data and fax signals, in dB below 0~dBm0.
+The data pumps send at $-9$~dBm0, thus the values are from 9 to 30.
+A value below 9 gives 9, and a value above 30 gives 30.  The value 0
+gives the level of the country: $-10$~dBm0 in France, Spain, the Czech
+Republic and Australia, else $-9$~dBm0.  In Australia the level is
+$-10$~dBm0 or lower (\std{AS/CA S002} 5.4.2.3).  In Spain and the
+Czech Republic the user cannot change the level (\std{ETS 300 001}
+4.4.2.2): the modem uses $-10$~dBm0.  The level does not change the
+\std{DTMF} digits of the dial string.
+\facts{0, 9--30}{0}{dB below 0 dBm0}
 
 \sregdef{92}{Answer Delay}
 The time that the modem waits after it goes off hook to answer, before

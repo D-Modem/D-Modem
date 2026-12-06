@@ -101,13 +101,14 @@ TEST(Dtmf, ThroughG711)
 	EXPECT_EQ(r.got, KEYS);
 }
 
-/* Q.24's twist: the high tone 8 dB below the low one or 4 dB above it
-   passes, 12 dB below or 7 dB above does not */
+/* ES 201 235-4 4.2.1.3's twist, in the two directions: the high tone
+   9.5 dB below or above the low one passes, 12 dB below or above does
+   not */
 TEST(Dtmf, Twist)
 {
 	const double a = 6000;
 	struct { double db; bool ok; } cases[] = {
-		{ -7, true }, { 3.5, true }, { -12, false }, { 7, false },
+		{ -9.5, true }, { 9.5, true }, { -12, false }, { 12, false },
 	};
 	for (const auto &c : cases) {
 		Listener r(8000);
@@ -133,4 +134,60 @@ TEST(Dtmf, LengthAndLevel)
 	tones(c, 0, 360, 8000, 6000, 6000);
 	c.silence(800);
 	EXPECT_EQ(c.got, "1");
+}
+
+/* the amplitude of a sine wave of db dBm0 (0 dBm0: an rms of 16024) */
+static double dbm0(double db)
+{
+	return 16024 * sqrt(2.0) * pow(10, db / 20);
+}
+
+/* ES 201 235-4 4.2.1.4: each tone at -35 dBm0 operates the receiver;
+   each at -41 dBm0 does not */
+TEST(Dtmf, LeastLevel)
+{
+	Listener a(8000);
+	tones(a, 9, 800, 8000, dbm0(-35), dbm0(-35));
+	a.silence(800);
+	EXPECT_EQ(a.got, "8");
+	Listener b(8000);
+	tones(b, 9, 800, 8000, dbm0(-41), dbm0(-41));
+	b.silence(800);
+	EXPECT_EQ(b.got, "");
+}
+
+/* ES 201 235-4 4.2.2, at each start in a block (steps of 1 ms): a
+   signal of 41 ms operates the receiver, one of 18 ms does not; a break
+   of 18 ms in a digit does not end it, one of 41 ms does */
+TEST(Dtmf, Times)
+{
+	const double a = dbm0(-10);
+	for (int off = 0; off < 26; off++) {
+		SCOPED_TRACE(off);
+		Listener r(8000);
+		r.silence(off * 8);
+		tones(r, 2, 41 * 8, 8000, a, a);
+		r.silence(400);
+		EXPECT_EQ(r.got, "3");
+		Listener s(8000);
+		s.silence(off * 8);
+		tones(s, 2, 18 * 8, 8000, a, a);
+		s.silence(400);
+		EXPECT_EQ(s.got, "");
+		Listener b(8000);
+		b.silence(off * 8);
+		tones(b, 2, 400, 8000, a, a);
+		b.silence(18 * 8);
+		tones(b, 2, 400, 8000, a, a);
+		b.silence(400);
+		EXPECT_EQ(b.got, "3");
+		EXPECT_EQ(b.offs, 1);
+		Listener c(8000);
+		c.silence(off * 8);
+		tones(c, 2, 400, 8000, a, a);
+		c.silence(41 * 8);
+		tones(c, 2, 400, 8000, a, a);
+		c.silence(400);
+		EXPECT_EQ(c.got, "33");
+	}
 }

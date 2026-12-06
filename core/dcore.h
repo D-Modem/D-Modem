@@ -32,6 +32,8 @@
 #include "ebcdic.h"
 #include "etc.h"
 #include "modem_homolog.h"
+#include "national.h"
+#include "q850.h"
 #include "v13.h"
 #include "v54.h"
 #include "zyxel_sec.h"
@@ -308,6 +310,11 @@ enum class Result {
 	/* T.31's +FCERROR (8.4.1): +FRM or +FRH found a different signal
 	   (with ATV0 +F4) */
 	FcError = 12,
+	/* the country's rules for repeated call attempts (national.h):
+	   the number must wait, or has had too many unsuccessful calls
+	   (with ATV0 24 and 32, as Conexant's modems have them; ERROR
+	   below ATX4) */
+	Delayed = 13, Blacklisted = 14,
 };
 
 /* the call (for programs that embed the modem) */
@@ -384,6 +391,13 @@ public:
 	   result, the line's line_dropped() to follow) */
 	void line_answered();
 	void line_failed(Result r);
+	/* the line's Q.850 cause of the call's end (q850.h: Q.931's
+	   cause, a SIP Reason header or the value of a SIP status), before
+	   line_failed() or line_dropped(); AT+CEER gives it.  0: none, the
+	   modem's own reason then */
+	void set_line_cause(u8 cause) { line_cause_ = cause; }
+	/* (see set_line_cause()) this call's, 0 for none yet */
+	u8 line_cause() const { return line_cause_; }
 	/* ATA, ATD<number> (adaptive false: no +FAA adaptive answer) */
 	s16 answer(bool adaptive = true);
 	s16 dial(const char *number);
@@ -543,10 +557,9 @@ public:
 	   ones (dp_runtime_set_law: 1 mu-law, 2 A-law, 0 not known) */
 	void set_line_law(s16 law);
 
-	/* S-registers */
-	s16 sreg(u32 num) const {
-		return num < sizeof(sregs_) ? sregs_[num] : -1;
-	}
+	/* S-register num as the pumps use it, -1 if there is none: S7
+	   and S11 kept in the country's limits (national.h) */
+	s16 sreg(u32 num) const;
 	/* sets S-register num (8 bits); -1 if there is none */
 	s16 set_sreg(u32 num, s32 val) {
 		if (num >= sizeof(sregs_))
@@ -580,6 +593,8 @@ public:
 		ST_OK, ST_DP_LINK, ST_PACK_LINK, ST_EC_LINK, ST_EC_RELEASE,
 		ST_EC_ERROR, ST_ERROR, ST_DP_ERROR, ST_NOCARRIER,
 		ST_NODIALTONE, ST_BUSY, ST_NOANSWER,
+		/* a special information tone (call progress) */
+		ST_SIT,
 	};
 	/* what the core does with it */
 	void update_status(Status s);
@@ -644,6 +659,9 @@ private:
 		/* ZyXEL's security (*G3 to *G5): the third wrong
 		   password */
 		Security,
+		/* a special information tone (E.180 6): the network
+		   cannot complete the call */
+		Sit,
 	};
 	enum { EV_RING_CHECK = 0x01, EV_ESCAPE = 0x02 };
 
@@ -823,6 +841,7 @@ private:
 	s16 at_GCI(char *p, s16 *len);
 	/* +GMI, +GMM, +GMR, +GSN, +GOI, +GCAP (see at.cpp) */
 	s16 at_identity(char *p, s16 *len);
+	s16 at_CEER(char *p, s16 *len);
 	s16 at_MS(char *p, s16 *len);
 	s16 at_text(char *p, s16 *len);
 	s16 at_PMH(char *p, s16 *len);
@@ -1000,6 +1019,38 @@ private:
 	/* rings */
 	u16 ring_count_ = 0;
 	u32 ring_first_ = 0, ring_last_ = 0;
+	/* the start of the call's first ring burst (S1 0 then) */
+	u32 call_ring_ms_ = 0;
+	/* the country's least time from the first ring to the auto
+	   answer, ms (0: none) */
+	u32 answer_min_ms() const;
+	/* the country's rules (national.h) */
+	const national::Rules &rules() const;
+	/* the unsuccessful calls of each number (AT*B, AT*D), the number
+	   of this call */
+	national::CallAttempts attempts_;
+	std::string attempt_number_;
+	/* when the last call went on hook (now_ms(), 0: none yet), and
+	   if we answered it; a dial that waits for the country's time on
+	   hook: when it is due (0: none) */
+	u64 onhook_ms_ = 0;
+	/* the Q.850 cause: the line's for this call (set_line_cause()),
+	   the last call's for AT+CEER */
+	u8 line_cause_ = 0, last_cause_ = 0;
+	/* the Q.850 cause of a call that ended for cause (no cause from
+	   the line): the modem's own reasons as a network would give
+	   them */
+	static u8 q850_of(Cause cause);
+	bool onhook_after_in_ = false;
+	u64 dial_wait_at_ms_ = 0;
+	/* ATD's checks of the national rules on number (null: the last
+	   number): 0 to dial now, 1 when the dial waits for the time on
+	   hook, -1 when a result was reported (DELAYED, BLACKLISTED or
+	   ERROR) */
+	s16 dial_rules(const char *number);
+	void dial_wait_poll();
+	/* AT*B and AT*D: the blacklisted or delayed numbers */
+	void list_attempts(national::CallAttempts::Verdict v);
 	u16 cid_requested_ = 0;
 	void *cid_ = nullptr;
 	/* idle_audio()'s receiver */
@@ -1119,6 +1170,8 @@ private:
 	/* the cellular transmit level (a gain on the pump's samples), the
 	   received signal's power (mean square, smoothed) */
 	float tx_gain_ = 1;
+	/* the data transmit level's gain (S91) on this call */
+	float level_gain_ = 1;
 	/* ETC's transmit filter (S116 bit 5, +EF) on this call */
 	EtcFilter etc_filter_;
 	bool etc_tx_ = false;

@@ -190,6 +190,9 @@ enum MODEM_PARAMETER_NAMES {
 				      code (percent) << 17 and the bits a
 				      symbol << 24; 0 for none, -1 from a
 				      core that has none */
+	MDMPRM_ANALOG       = 87,  /* 1: the line is an analogue one
+				      (Host::analog_line()), 0: a digital
+				      one (SIP, ISDN) */
 };
 
 /*

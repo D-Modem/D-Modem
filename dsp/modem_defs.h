@@ -92,6 +92,9 @@ enum S_REGISTER {
 	SREG_FLOW_CONTROL                 = 62,  /* AT&H */
 	SREG_CONNNECT_MSG_FORMAT          = 70,  /* AT&A */
 	SREG_CONNNECT_MSG_SPEED_SRC       = 71,  /* AT&E */
+	SREG_TX_LEVEL                     = 91,  /* the data transmit level,
+						    dB below 0 dBm0 (9 to 30;
+						    0: the country's) */
 	SREG_ANS_DELAY                    = 92,  /* s from ATA to the answering
 						    pump */
 	SREG_EC                           = 103, /* AT\N: error correction */
@@ -321,6 +324,10 @@ enum DP_ID {
 #define DPSTAT_FAX              12  /* answering adaptively
 				       (MDMPRM_ADAPTIVE): the caller is a
 				       fax machine; the pump is done */
+#define DPSTAT_SIT              13  /* call progress: a special information
+				       tone (E.180 6, Q.35), the network's
+				       word that the call cannot be
+				       completed; not a V.250 code */
 
 /*
  *    The call's statistics (AT I11), which the pumps fill in through

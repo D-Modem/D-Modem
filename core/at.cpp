@@ -715,6 +715,8 @@ s16 Modem::at_command(char *cmd)
 			case '%':
 				switch (upper(p[1])) {
 				case 'B':
+					list_attempts(national::CallAttempts::
+						      Verdict::Blacklisted);
 					len = 2;
 					break;
 				case 'C':
@@ -818,10 +820,17 @@ s16 Modem::at_command(char *cmd)
 				}
 				break;
 			case '*':
-				if (upper(p[1]) == 'B')
+				if (upper(p[1]) == 'B') {
+					list_attempts(national::CallAttempts::
+						      Verdict::Blacklisted);
 					len = 2;
-				else
+				} else if (upper(p[1]) == 'D') {
+					list_attempts(national::CallAttempts::
+						      Verdict::Delayed);
+					len = 2;
+				} else {
 					ret = -1;
+				}
 				break;
 			case '\\':
 				switch (upper(p[1])) {
@@ -853,6 +862,10 @@ s16 Modem::at_command(char *cmd)
 					else if ((ret = at_fax(p, &len)) < 0 &&
 						 has_fax2())
 						ret = at_fax2(p, &len);
+					break;
+				case 'C':
+					ret = starts_nocase(p, "+CEER") ?
+						at_CEER(p, &len) : -1;
 					break;
 				case 'G':
 					if (starts_nocase(p, "+GCI")) {
@@ -1119,6 +1132,13 @@ s16 Modem::at_D(char *p, s16 *len)
 	char *s = p + 1, *semi = strchr(s, ';');
 	char number[LINE_CHARS + 1];
 	size_t n;
+	/* a data or fax call to num (null: the last number), after the
+	   country's rules (dial_rules()) */
+	auto go = [this](const char *num) -> s16 {
+		if (dial_rules(num))
+			return 1;
+		return dial(num) ? -1 : 1;
+	};
 
 	*len = static_cast<s16>(strlen(p));
 	/* class 2.0 after +FVO: phase B again, the remote's DIS (T.32
@@ -1138,7 +1158,7 @@ s16 Modem::at_D(char *p, s16 *len)
 				return -1;
 			if (mode_ == MODEM_MODE_VOICE)
 				return voice_dial(stored_[i].c_str());
-			return dial(stored_[i].c_str()) ? -1 : 1;
+			return go(stored_[i].c_str());
 		}
 	}
 	for (char *q = s; *q && q != semi; q++)
@@ -1153,7 +1173,7 @@ s16 Modem::at_D(char *p, s16 *len)
 		}
 		if (mode_ == MODEM_MODE_VOICE)
 			return voice_dial(nullptr);
-		return dial(nullptr) ? -1 : 1;
+		return go(nullptr);
 	}
 	if (upper(*s) == 'T')
 		sregs_[SREG_TONE_OR_PULSE] = 1;
@@ -1174,7 +1194,7 @@ s16 Modem::at_D(char *p, s16 *len)
 	}
 	if (mode_ == MODEM_MODE_VOICE)
 		return voice_dial(number);
-	return dial(number) ? -1 : 1;
+	return go(number);
 }
 
 /* ATD in voice mode (V.253 9.1.1): the line taken as the caller (an
@@ -1227,7 +1247,7 @@ s16 Modem::voice_dial(const char *number)
 std::vector<Modem::VoiceTone> Modem::dtmf_tones(const char *number)
 {
 	std::vector<VoiceTone> tones;
-	u16 d = sregs_[SREG_DTMF_DURATION] / 10;
+	u16 d = static_cast<u16>(sreg(SREG_DTMF_DURATION) / 10);
 
 	for (const char *p = number; *p; p++) {
 		if (!dtmf_digit(*p))
@@ -1817,6 +1837,20 @@ s16 Modem::at_identity(char *p, s16 *len)
 		puts(text);
 		crlf();
 	}
+	return 0;
+}
+
+/* +CEER (3GPP TS 27.007 8.10): the reason of the last call's end, as
+   "+CEER: <Q.850 cause> <text>"; "=?" gives only OK */
+s16 Modem::at_CEER(char *p, s16 *len)
+{
+	*len = 5;
+	if (p[5] == '=' && p[6] == '?') {
+		*len = 7;
+		return 0;
+	}
+	puts("+CEER: " + dec(last_cause_) + " " + q850::text(last_cause_));
+	crlf();
 	return 0;
 }
 
