@@ -701,6 +701,23 @@ static void line(Modem *m, int ms, double f = 0)
 	}
 }
 
+/* ZyXEL's secondary channel: AT*S1 asks the pump for V.34's auxiliary
+   channel (MDMPRM_V34_AUX), *S0 and AT&F do not; *S2 is an ERROR */
+TEST(Core, SecondaryChannel)
+{
+	Line l;
+	Modem *m = make(l, "sec");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	EXPECT_EQ(cmd(m, l, "ATE0*S1\r"), "ATE0*S1\r\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 1);
+	EXPECT_EQ(cmd(m, l, "AT*S0\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	EXPECT_EQ(cmd(m, l, "AT*S2\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT*S1&F\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	delete m;
+}
+
 /* adaptive answer (+FAA=1): answering, a T.38 offer makes the call a
    fax call (FAX, class 1); without +FAA no; from fax mode the data
    answer runs in data mode, fax mode back after the call; and the
@@ -2376,6 +2393,49 @@ TEST(Core, Mnp10Climbs)
 	EXPECT_TRUE(p.a->carrier() && p.b->carrier());
 	dcore::log_level = 0;
 	dcore::log_set_hook(nullptr);
+}
+
+/* the log lines of a call, for the tests that look for one */
+static std::string call_log;
+
+/* the O dial modifier (Microcom's cell side call: MNP reliable, )M1,
+   @M18, *H1) on a caller set for V.42 first: the call is MNP, it starts
+   at V.22 (1200 bit/s) and MNP 10 agrees the cellular mode; then a call
+   with no modifier: no cellular mode */
+TEST(Core, Mnp10DialModifiers)
+{
+	const int old_level = dcore::log_level;
+	dcore::log_level = 2;
+	dcore::log_set_hook([](const char *s) { call_log += s; });
+	{
+		call_log.clear();
+		Pair p("+MS=34+ES=3,0,2");
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial("O"), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		EXPECT_EQ(p.a->tx_rate(), 1200u);
+		EXPECT_NE(call_log.find("(*H1)"), std::string::npos);
+		EXPECT_NE(call_log.find(", cellular"), std::string::npos)
+			<< "no cellular mode with O";
+	}
+	{
+		call_log.clear();
+		Pair p("+MS=34+ES=4,0,2*H1");
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial(""), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		EXPECT_NE(call_log.find("mnp10: agreed"), std::string::npos);
+		EXPECT_EQ(call_log.find(", cellular"), std::string::npos)
+			<< "a cellular mode with no modifier";
+	}
+	dcore::log_set_hook(nullptr);
+	dcore::log_level = old_level;
 }
 
 /* the program's speaker (Options::speaker): the volumes it was told,

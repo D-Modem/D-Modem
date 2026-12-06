@@ -232,6 +232,8 @@ intptr_t Modem::get_param(u32 name)
 		return hst_bps_;
 	case MDMPRM_HST_TURN:
 		return hst_turns_;
+	case MDMPRM_V34_AUX:
+		return sec_channel_;
 
 	/* the settings the S-registers hold */
 	case GetDTMFDialSpeed:

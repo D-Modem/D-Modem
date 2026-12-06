@@ -953,6 +953,9 @@ private:
 	   numbers (AT&Z0= to AT&Z9=), and a call back due: its number,
 	   when (now_ms(), 0: none) */
 	ZyxelSecurity zsec_;
+	/* ZyXEL's secondary channel (AT*S1): V.34's auxiliary channel
+	   asked for in MP (MDMPRM_V34_AUX) */
+	s16 sec_channel_ = 0;
 	std::string stored_[ZyxelSecurity::SLOTS];
 	/* the NVRAM (NULL: none), the setting lines of its stored profile,
 	   and a line of the profile that runs now */
@@ -1036,6 +1039,19 @@ private:
 	   rest of the ATD line, to run then */
 	char dialing_[128] = {};
 	bool dialed_ = false;
+	/* MNP 10's dial modifiers (Microcom's) in the number we dial, for
+	   that call alone: K the cellular mode ()M1), J the start at 1200
+	   bit/s (*H1), O the cell side's call (MNP reliable, )M1, @M18,
+	   *H1); -1 where a modifier sets nothing (the S-register then) */
+	struct DialMods {
+		bool cell = false;
+		bool reliable = false;
+		s16 level = -1;
+		s16 start = -1;
+	};
+	DialMods dial_mods_;
+	static DialMods read_dial_mods(const char *number);
+	s16 mnp10_start_mode() const;
 	char dial_rest_[64] = {};
 	u16 escape_count_ = 0;
 	u32 last_esc_check_ = 0;
