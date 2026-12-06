@@ -5,7 +5,7 @@ clause numbers are the clause numbers of V.42 bis (01/90). The details of
 the D-Modem implementation are on [the data link layer: technical
 details](../link-details.md).
 
-## The parameters (5.1)
+## The parameters – §5.1
 
 | Parameter | Meaning | Range | Default |
 |---|---|---|---|
@@ -30,7 +30,7 @@ details](../link-details.md).
 | C2 | The size of a codeword | 9 bits at the start |
 | C3 | The threshold for STEPUP | 512 at the start |
 
-## The control codewords and the command codes (9)
+## The control codewords and the command codes – §9
 
 | Compressed mode codeword | Function |
 |---|---|
@@ -46,42 +46,42 @@ details](../link-details.md).
 
 - The escape character is 0 at the start. Each time the escape
   character occurs in the data, it increases by 51 (modulo 256), in the
-  two modes (9.2).
+  two modes (§9.2).
 
-## The dictionary (6)
+## The dictionary – §6
 
-1. **Initialization (6.2).** Each of the 256 trees has its root only.
+1. **Initialization – §6.2.** Each of the 256 trees has its root only.
    The codeword of a root is N6 plus the value of the character. C1 is
    N5.
-2. **String matching (6.3).** The encoder adds characters to the string
+2. **String matching – §6.3.** The encoder adds characters to the string
    while the dictionary has the longer string.
-3. **Addition (6.4).** The unmatched character makes a new string from
+3. **Addition – §6.4.** The unmatched character makes a new string from
    the matched string. A new string is not added if it is longer than
    N7, or if it is in the dictionary.
-4. **Recovery (6.5).** After each addition, C1 increases. After N2 − 1,
+4. **Recovery – §6.5.** After each addition, C1 increases. After N2 − 1,
    it goes back to N5. C1 skips an entry that is in use and is not a
    leaf. A leaf at C1 is removed from its parent.
 
-## The encoder (7)
+## The encoder – §7
 
-- **Initial conditions (7.2).** C2 is 9, C3 is 512, transparent mode,
+- **Initial conditions – §7.2.** C2 is 9, C3 is 512, transparent mode,
   escape character 0.
-- **Encoding (7.4).** If a codeword is equal to or more than C3, the
+- **Encoding – §7.4.** If a codeword is equal to or more than C3, the
   encoder sends STEPUP. Then C2 increases by 1, and C3 doubles.
-- **Transfer (7.5).** The codewords are packed, the least significant
+- **Transfer – §7.5.** The codewords are packed, the least significant
   bit first. After FLUSH and after ETM, zero bits fill the octet.
-- **Compressibility test (7.8).** The method is not specified. The
+- **Compressibility test – §7.8.** The method is not specified. The
   encoder compares the number of bits before and after compression.
   - To compressed mode: the dictionary update, then the escape character
     and ECM.
   - To transparent mode: the last codeword, the dictionary update, ETM,
     then zero bits to the octet boundary.
-- **C-FLUSH (7.9).** In compressed mode, the encoder sends the codeword
+- **C-FLUSH – §7.9.** In compressed mode, the encoder sends the codeword
   of the partial string. If the bits do not end on an octet boundary, it
   sends FLUSH and zero bits. In transparent mode, it sends all the
   characters that it holds.
 
-## The decoder (8)
+## The decoder – §8
 
 The decoder keeps its dictionary the same as the dictionary of the far
 encoder. It also does the string matching in transparent mode. In
@@ -106,4 +106,4 @@ character of the string that follows it.
 
 | Item | Before | Now |
 |---|---|---|
-| P1 less than 512, P2 less than 6 (5.1) | The link continued with no compression | A procedural error. The connection stops. |
+| P1 less than 512, P2 less than 6 (§5.1) | The link continued with no compression | A procedural error. The connection stops. |

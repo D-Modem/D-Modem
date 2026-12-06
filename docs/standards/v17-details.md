@@ -3,7 +3,7 @@
 This page gives the technical details for [V.17](v17.md). The clause
 numbers are the clause numbers of V.17 (02/91).
 
-## The signal (2)
+## The signal – §2
 
 | Item | Value |
 |---|---|
@@ -24,16 +24,16 @@ convolutional encoder of Figure 1 makes the redundant bit Y0 from Y1 and
 Y2. Y0, Y1, Y2 and the uncoded bits select the point (Figures 2 to 5).
 The code and the points are the same as in [V.32 bis](v32bis-details.md).
 
-## Interchange circuits (3)
+## Interchange circuits – §3
 
 | Circuit | Rule |
 |---|---|
 | 106 | After the training, it follows circuit 105 in 3.5 ms. |
-| 109, threshold (3.7) | ON above -43 dBm. OFF below -48 dBm. The ON level is at least 2 dB above the OFF level. The levels apply to scrambled ONE bits. |
-| 109, time (3.6) | OFF 30 ms to 50 ms after the level falls. After a dropout, ON 40 ms to 205 ms after the level comes back. The first ON is part of the training. |
-| Clamping (3.8) | While circuit 105 is ON, circuit 104 is ONE and circuit 109 is OFF. Optionally, this continues for 150 ms ± 25 ms after circuit 105 goes OFF. |
+| 109, threshold (§3.7) | ON above -43 dBm. OFF below -48 dBm. The ON level is at least 2 dB above the OFF level. The levels apply to scrambled ONE bits. |
+| 109, time (§3.6) | OFF 30 ms to 50 ms after the level falls. After a dropout, ON 40 ms to 205 ms after the level comes back. The first ON is part of the training. |
+| Clamping (§3.8) | While circuit 105 is ON, circuit 104 is ONE and circuit 109 is OFF. Optionally, this continues for 150 ms ± 25 ms after circuit 105 goes OFF. |
 
-## Scrambler (4)
+## Scrambler – §4
 
 The scrambler is self-synchronizing, with the polynomial 1 +
 x<sup>-18</sup> + x<sup>-23</sup>.
@@ -84,7 +84,7 @@ After circuit 105 goes OFF and the last data is sent, the modem sends:
 The total is 80 symbols (33 ms). If circuit 105 goes ON during the
 turn-off sequence, the modem completes the sequence first.
 
-## TEP (5.3)
+## TEP – §5.3
 
 The talker echo protection signal is optional. It is an unmodulated
 carrier for 185 ms to 200 ms, then silence for 20 ms to 25 ms, before

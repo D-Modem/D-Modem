@@ -5,7 +5,7 @@ numbers are the clause numbers of X.75 (10/96). Only the single link
 procedure (SLP) is on this page. The details of the D-Modem implementation
 are on [ISDN: technical details](../isdn-details.md#x75).
 
-## The frames (2.2, 2.3)
+## The frames – §2.2, §2.3
 
 | Field | Content |
 |---|---|
@@ -16,7 +16,7 @@ are on [ISDN: technical details](../isdn-details.md#x75).
 | FCS | 16 bits |
 
 A frame with fewer than 32 bits, a bad FCS or a different address is
-invalid. The receiver discards it and does nothing more (2.3.5.3).
+invalid. The receiver discards it and does nothing more (§2.3.5.3).
 
 | Frame | Type | Control (P/F 0) | Function |
 |---|---|---|---|
@@ -31,21 +31,21 @@ invalid. The receiver discards it and does nothing more (2.3.5.3).
 | FRMR | Response | `87h` | Frame reject, with 3 octets of information |
 
 The P/F bit is bit 5 (`10h`). A command with P 1 gets a response with F
-1 (2.4.3).
+1 (§2.4.3).
 
-## Addresses (2.4.2)
+## Addresses – §2.4.2
 
 Commands go with the address of the remote end. Responses go with the
 address of the local end. The two ends agree which end is A and which
 end is B.
 
-## The phases (2.4.4)
+## The phases – §2.4.4
 
 1. **Link set-up.** One end sends SABM and starts T1. The other end
    sends UA and sets V(S) and V(R) to 0. An end that cannot start sends
    DM. After N2 SABMs with no answer, the end tells the higher layer.
 2. **Information transfer.** The ends send I frames and S frames. A SABM
-   in this phase resets the link (2.4.8).
+   in this phase resets the link (§2.4.8).
 3. **Disconnection.** One end sends DISC and starts T1. The other end
    sends UA. A UA or a DM ends the link. After N2 DISCs, the higher layer
    recovers.
@@ -53,7 +53,7 @@ end is B.
    answers a DISC with DM. It answers each other command with P 1 with
    DM F 1. It ignores the other frames.
 
-### Commands that cross (2.4.4.5)
+### Commands that cross – §2.4.4.5
 
 | Sent | Received | Action |
 |---|---|---|
@@ -62,7 +62,7 @@ end is B.
 | SABM | DISC | Send DM. Go to the disconnected phase. |
 | DISC | SABM | Send DM. Go to the disconnected phase. |
 
-## Information transfer (2.4.5)
+## Information transfer – §2.4.5
 
 - An I frame has N(S) = V(S) and N(R) = V(R). V(S) then increases by 1.
   T1 starts if it does not run.
@@ -79,21 +79,21 @@ end is B.
   there.
 - An RNR stops the I frames until RR, REJ or a link reset.
 
-### The busy condition (2.4.5.8)
+### The busy condition – §2.4.5.8
 
 A busy end sends RNR. It can discard the I frames that come, but it
 uses their N(R) and their P bit. To end the busy condition, it sends REJ
 if it discarded I frames, and RR if it did not.
 
-### Timer recovery (2.4.5.9)
+### Timer recovery – §2.4.5.9
 
 1. T1 expires. The end adds 1 to its attempt count. It sends the last
    I frame again with P 1, or an RR or RNR command with P 1.
 2. A response with F 1 and a valid N(R) ends timer recovery. The end
    sends again from that N(R).
-3. When the attempt count is N2, the end resets the link (2.4.8.2).
+3. When the attempt count is N2, the end resets the link (§2.4.8.2).
 
-## Frame reject (2.3.4.10, 2.3.5.4, 2.4.8.3)
+## Frame reject – §2.3.4.10, §2.3.5.4, §2.4.8.3
 
 An end sends FRMR for a frame that has a correct FCS, but has one of
 these errors:
@@ -128,9 +128,9 @@ After FRMR, the end is in the frame rejection condition:
   attempts, it resets the link itself.
 - A SABM or a DISC, received or sent, ends the condition.
 
-An end that receives FRMR resets the link with SABM (2.4.7.2).
+An end that receives FRMR resets the link with SABM (§2.4.7.2).
 
-## Link reset (2.4.8)
+## Link reset – §2.4.8
 
 1. The end sends SABM and starts T1.
 2. A UA sets V(S) and V(R) to 0. The link stays in the data phase.
@@ -138,7 +138,7 @@ An end that receives FRMR resets the link with SABM (2.4.7.2).
 4. After N2 SABMs with no answer, the end goes to the disconnected
    phase.
 
-## The parameters (2.4.9)
+## The parameters – §2.4.9
 
 | Parameter | Function |
 |---|---|
@@ -171,11 +171,11 @@ An end that receives FRMR resets the link with SABM (2.4.7.2).
 
 | Item | Before | Now |
 |---|---|---|
-| Frame reject (2.3.4.10, 2.4.8.3) | A frame with an N(R) that is not valid, an unknown control field, a wrong length or too much information was discarded. The two ends did not know about the error. | FRMR with W, X, Y and Z, and the frame rejection condition until the remote end resets the link. After N2 × T1, the modem resets the link itself. |
-| N2 attempts in the data phase (2.4.5.9) | DISC, and the call ended | A link reset with SABM |
-| SABM and DISC that cross (2.4.4.5.2) | The received command was accepted with UA | DM, and the disconnected phase |
-| Two SABMs that cross (2.4.4.5.1) | The data phase started at the received SABM | UA, and the data phase starts at the UA of the remote end |
-| The end of the busy condition (2.4.5.8) | RR, also when I frames were discarded. The remote end waited for T1. | REJ when I frames were discarded |
-| Other commands in the disconnected phase (2.4.4.4.1) | Ignored | DM F 1 for a command with P 1 |
+| Frame reject (§2.3.4.10, §2.4.8.3) | A frame with an N(R) that is not valid, an unknown control field, a wrong length or too much information was discarded. The two ends did not know about the error. | FRMR with W, X, Y and Z, and the frame rejection condition until the remote end resets the link. After N2 × T1, the modem resets the link itself. |
+| N2 attempts in the data phase (§2.4.5.9) | DISC, and the call ended | A link reset with SABM |
+| SABM and DISC that cross (§2.4.4.5.2) | The received command was accepted with UA | DM, and the disconnected phase |
+| Two SABMs that cross (§2.4.4.5.1) | The data phase started at the received SABM | UA, and the data phase starts at the UA of the remote end |
+| The end of the busy condition (§2.4.5.8) | RR, also when I frames were discarded. The remote end waited for T1. | REJ when I frames were discarded |
+| Other commands in the disconnected phase (§2.4.4.4.1) | Ignored | DM F 1 for a command with P 1 |
 | The UA to the DISC of the remote end | The line stopped before the UA went out. The remote end sent DISC again N2 times. | The UA goes out first |
-| A valid N(R) after a go back (2.3.4.10) | After a REJ or the end of timer recovery, an N(R) for an I frame that waited to go again gave FRMR. The link reset, and the data in the I frames was lost. | An N(R) up to the last N(S) that went out is valid |
+| A valid N(R) after a go back (§2.3.4.10) | After a REJ or the end of timer recovery, an N(R) for an I frame that waited to go again gave FRMR. The link reset, and the data in the I frames was lost. | An N(R) up to the last N(S) that went out is valid |

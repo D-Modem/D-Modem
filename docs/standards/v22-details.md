@@ -3,7 +3,7 @@
 This page gives the technical details for [V.22](v22.md). The clause
 numbers are the clause numbers of V.22 (11/1988).
 
-## The signal (2)
+## The signal – §2
 
 | Item | Value |
 |---|---|
@@ -17,7 +17,7 @@ numbers are the clause numbers of V.22 (11/1988).
 | Guard tone | 1800 Hz ± 20 Hz, 6 dB below the data, only from the high channel. A country can disable it or use 550 Hz. |
 | Equalizer | Fixed compromise equalizer, half in the transmitter and half in the receiver |
 
-### The phase changes (2.5.2)
+### The phase changes – §2.5.2
 
 At 1200 bit/s, the scrambled data is divided into dibits. The first bit
 of the dibit is the first bit from the scrambler.
@@ -29,7 +29,7 @@ of the dibit is the first bit from the scrambler.
 | 11 | 1 | +270° | +90° |
 | 10 | | +180° | 0° |
 
-## The scrambler (5)
+## The scrambler – §5
 
 - The scrambler and the descrambler are self-synchronizing, with the
   polynomial 1 + x<sup>-14</sup> + x<sup>-17</sup>.
@@ -39,7 +39,7 @@ of the dibit is the first bit from the scrambler.
   the handshake.
 - The descrambler can do the same in reverse.
 
-## Data modes (4)
+## Data modes – §4
 
 | Alternative | Modes |
 |---|---|
@@ -52,7 +52,7 @@ synchronous bits. In mode v), the line rate is 1205 bit/s (or 1223 bit/s
 as an option). The transmitter samples the input, so data at up to
 300 bit/s goes through with no buffer.
 
-## Circuits 106 and 109 (3.2, 3.3)
+## Circuits 106 and 109 – §3.2, §3.3
 
 | Circuit | Constant carrier | Controlled carrier |
 |---|---|---|
@@ -65,12 +65,12 @@ The carrier detector (circuit 109) turns ON above -43 dBm and OFF below
 -48 dBm. It has at least 2 dB of hysteresis. It must not respond to the
 guard tone or to the answer tone.
 
-## The handshake (6.3)
+## The handshake – §6.3
 
 On the switched network, the call modem sends in the low channel and the
 answer modem sends in the high channel.
 
-### Call modem (6.3.1.1)
+### Call modem – §6.3.1.1
 
 1. Connect to the line and receive in the high channel. Stay silent.
 2. Detect unscrambled ONE bits for 155 ms ± 50 ms.
@@ -79,7 +79,7 @@ answer modem sends in the high channel.
    set circuit 109 ON.
 5. Wait 765 ms ± 10 ms more. Then let circuit 106 follow circuit 105.
 
-### Answer modem (6.3.1.2)
+### Answer modem – §6.3.1.2
 
 1. After the answer tone of V.25, receive in the low channel.
 2. Send unscrambled ONE bits.
@@ -94,14 +94,14 @@ ask for mode v). The answer modem then replies in mode v).
 A loss of the line signal after the handshake must not start a new
 handshake.
 
-### Controlled carrier (6.3.2)
+### Controlled carrier – §6.3.2
 
 The modem sends a ONE pattern when circuit 105 comes ON. Circuit 106
 comes ON 210 ms to 275 ms later. The far modem sets circuit 109 ON after
 105 ms to 205 ms. Do not use controlled carrier on lines with echo
 suppressors.
 
-## Tests (7)
+## Tests – §7
 
 V.22 has the test loops 2 and 3 of V.54, but with its own signals for the
 remote loop 2:
@@ -125,7 +125,7 @@ remote loop 2:
 | Scrambler | `V22Scrambler` (`dsp/dsp_util.cpp`), with the inversion after 64 ONE bits |
 | Handshake | 155 ms of unscrambled ONE bits, 456 ms, 270 ms, 765 ms |
 | Circuit 109 | `Circuit109` (`dsp/dsp.h`): ON above about -43.4 dBm0, OFF below about -47 dBm0. ON to OFF in 11 ms (12 ms to 21 ms in the tests). After a dropout in data, ON after 110 ms. |
-| Remote loop 2 (7.1) | The pump sends and identifies the signals of 7.1 in data (`loop2_cmd()`, `loop2_symbol()`, `loop2_level()`). Modem B identifies 190 ms of unscrambled ONE bits, and closes the loop 20 ms after they stop. Modem A identifies 270 ms of reversals, then 270 ms of its scrambled ONE bits. It stops after 3 s with no answer. To end the loop, modem A sends no signal for 77 ms. Modem B finds the gap after 17 ms at the output of the matched filter (20 dB below the line signal), and opens the loop 110 ms after the signal comes back. Bell 212A does not have this loop. |
+| Remote loop 2 (§7.1) | The pump sends and identifies the signals of 7.1 in data (`loop2_cmd()`, `loop2_symbol()`, `loop2_level()`). Modem B identifies 190 ms of unscrambled ONE bits, and closes the loop 20 ms after they stop. Modem A identifies 270 ms of reversals, then 270 ms of its scrambled ONE bits. It stops after 3 s with no answer. To end the loop, modem A sends no signal for 77 ms. Modem B finds the gap after 17 ms at the output of the matched filter (20 dB below the line signal), and opens the loop 110 ms after the signal comes back. Bell 212A does not have this loop. |
 | Not implemented | 600 bit/s, mode v), controlled carrier |
 
 ### Corrections (2026-11)

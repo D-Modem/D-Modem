@@ -19,7 +19,7 @@ are the clause numbers of V.8 (11/2000).
 | CJ | The end of CM. Three octets of zeros. |
 | sigC, sigA | The first signal of the selected modulation, from the call modem (sigC) and from the answer modem (sigA). |
 
-## The signals (7)
+## The signals – §7
 
 ### ANSam
 
@@ -67,7 +67,7 @@ CJ is three octets of zeros, each with its start bit and its stop bit. The
 call modem sends CJ to stop CM and to tell the answer modem that it
 received JM.
 
-## The procedure (8)
+## The procedure – §8
 
 This is the usual sequence of a V.8 call:
 
@@ -121,7 +121,7 @@ The answer modem makes the JM from the CM that it receives:
 - The answer modem includes a protocol octet only if CM has one.
 - The answer modem includes the PCM octet only if CM has one.
 
-## The octets of information (5, 6)
+## The octets of information – §5, §6
 
 ### Two types of octet
 
@@ -235,7 +235,7 @@ A manufacturer can add its own data after the standard octets. The block
 gives a length, a country code from T.35, a manufacturer code and the
 data. The data goes in extension octets, five bits in each octet.
 
-## Rules for compatibility (10)
+## Rules for compatibility – §10
 
 - A receiver must ignore each category, octet and bit that it does not
   know. Later editions of V.8 can add new codes.
@@ -278,7 +278,7 @@ A check against V.8 found three errors. They are now correct:
 |---|---|
 | The second modulation octet of `v8_fax_msg` was `0x74`. This value set bit b5, which must be ZERO in an extension octet. Also, it did not show V.27ter. | The octet is `0xD4`: V.17, V.29 and V.27ter. |
 | The JM always had a protocol octet (LAPM), also when the CM had no protocol octet. | The JM has the protocol octet only if the CM asks for LAPM (Table 6, 7.4). |
-| Bit b5 of the PSTN access octet in the JM was always ZERO. | The JM copies bit b5 from the CM (7.4). |
+| Bit b5 of the PSTN access octet in the JM was always ZERO. | The JM copies bit b5 from the CM (§7.4). |
 
 The test `Core.V8MenusConform` (`core/test/core_test.cpp`) makes a V.34
 call between two D-Modems. It examines the CM and the JM in `AT#UD`.

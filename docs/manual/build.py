@@ -360,33 +360,34 @@ def table_lines(table):
 def keep_table(m):
     """Return a heading and its table, with a need for space before them.
 
-    A short table (30 lines or fewer) starts on the same page as its
-    heading: the table goes to the next page with the heading, not
-    across the page break. A long table can break across pages, so it
-    needs only the space for its heading, its header and its first row.
+    A very short table (8 lines or fewer) starts on the same page as
+    its heading: the table goes to the next page with the heading, not
+    across the page break. A longer table can break across pages, so it
+    needs only the space for its heading, its header and its first
+    three rows.
     """
     heights = table_lines(m.group(0).split("\\end{longtable}")[0])
-    if sum(heights) <= 30:
-        lines = int(sum(heights)) + 6
+    if sum(heights) <= 8:
+        lines = int(sum(heights)) + 4
     else:
-        lines = int(sum(heights[:2])) + 7
-    lines += 3 if m.group(1) else 0
+        lines = int(sum(heights[:4])) + 5
+    lines += 2 if m.group(1) else 0
     return f"\\Needspace{{{lines}\\baselineskip}}\n" + m.group(0)
 
 
 def keep_short_table(m):
     """Return a table, with a need for space before it.
 
-    A short table (30 lines or fewer) does not break across pages. If
-    there is not sufficient space for all of the table, the table
-    starts on the next page. A long table can break across pages, but
-    its header and its first row stay together.
+    A very short table (8 lines or fewer) does not break across pages.
+    If there is not sufficient space for all of the table, the table
+    starts on the next page. A longer table can break across pages,
+    but its header and its first three rows stay together.
     """
     heights = table_lines(m.group(0))
-    if sum(heights) <= 30:
+    if sum(heights) <= 8:
         lines = int(sum(heights)) + 3
     else:
-        lines = int(sum(heights[:2])) + 3
+        lines = int(sum(heights[:4])) + 3
     return f"\\Needspace{{{lines}\\baselineskip}}\n" + m.group(0)
 
 

@@ -3,7 +3,7 @@
 This page gives the technical details for [V.21](v21.md). The clause
 numbers are the clause numbers of V.21 (11/1988).
 
-## The signal (2, 3)
+## The signal – §2, §3
 
 | Item | Channel 1 | Channel 2 |
 |---|---|---|
@@ -20,26 +20,26 @@ numbers are the clause numbers of V.21 (11/1988).
 - The line can move the frequency by ± 6 Hz more. Thus, the receiver must
   operate with a frequency error of ± 12 Hz.
 
-## Data (4)
+## Data – §4
 
 The modem can send asynchronous characters or synchronous bits. In
 synchronous operation, the modem does not add bits to keep the
 synchronization when there is no data.
 
-## Channels when only one direction sends data (7)
+## Channels when only one direction sends data – §7
 
 The call modem always sends on channel 1. This rule also applies when
 only one modem sends data and the other modem sends only check signals.
 Two persons can agree to use the channels in a different way for a
 special service.
 
-## Level (6)
+## Level – §6
 
 - The maximum power to the line is 1 mW (0 dBm).
 - At the input of an international circuit, the nominal level must not be
   more than -13 dBm0 (refer to V.2).
 
-## The carrier detector: circuit 109 (8.3)
+## The carrier detector: circuit 109 – §8.3
 
 | Received level | Circuit 109 |
 |---|---|
@@ -52,7 +52,7 @@ must be at least 2 dB higher than the level that turns it OFF. An
 operator can make the detector less sensitive (for example, -33 dBm and
 -38 dBm) on a line with known conditions.
 
-## Response times (8.2)
+## Response times – §8.2
 
 On the switched telephone network, these times apply:
 
@@ -64,12 +64,12 @@ On the switched telephone network, these times apply:
 On leased lines without alternate voice, the OFF to ON times are shorter:
 20 ms to 50 ms for circuit 106 and 20 ms or less for circuit 109.
 
-## Echo control (5)
+## Echo control – §5
 
 If the echo suppressors of the network must be disabled, use the
 procedure of [V.25](v25.md).
 
-## Interchange circuits (8, 9)
+## Interchange circuits – §8, §9
 
 V.21 lists the V.24 circuits that the modem must have. For the switched
 network, they are 102 to 107, 108/1 or 108/2, 109 and 125. The electrical
@@ -102,9 +102,9 @@ one error in the call set up:
 
 | Error | Correction |
 |---|---|
-| The detector turned ON at about -40.5 dBm0. V.21 requires ON above -43 dBm (8.3). | The detector turns ON at about -42.7 dBm0 and OFF at about -46.5 dBm0. The hysteresis is about 4 dB. |
-| After the far carrier stopped, the detector stayed ON for up to about 220 ms. V.21 requires ON to OFF in 20 ms to 80 ms (8.2.2). | A second power meter (one bit, 4 ms at most) finds the end of the carrier. The detector turns OFF when this meter stays below the OFF level for 5.4 bits (18 ms at 300 baud). The time is now about 25 ms to 60 ms. |
-| In the call set up, the answer modem set circuit 109 ON (CONNECT) about 170 ms after the mark of the call modem started. V.21 requires 300 ms to 700 ms (8.2.2, Note 2). | The answer modem waits for 300 ms of mark (about 320 ms in total). The call modem stays in its mark for 350 ms. Thus, it sets circuit 109 ON about 500 ms after the mark of the answer modem starts, after the answer modem. |
+| The detector turned ON at about -40.5 dBm0. V.21 requires ON above -43 dBm (§8.3). | The detector turns ON at about -42.7 dBm0 and OFF at about -46.5 dBm0. The hysteresis is about 4 dB. |
+| After the far carrier stopped, the detector stayed ON for up to about 220 ms. V.21 requires ON to OFF in 20 ms to 80 ms (§8.2.2). | A second power meter (one bit, 4 ms at most) finds the end of the carrier. The detector turns OFF when this meter stays below the OFF level for 5.4 bits (18 ms at 300 baud). The time is now about 25 ms to 60 ms. |
+| In the call set up, the answer modem set circuit 109 ON (CONNECT) about 170 ms after the mark of the call modem started. V.21 requires 300 ms to 700 ms (§8.2.2, Note 2). | The answer modem waits for 300 ms of mark (about 320 ms in total). The call modem stays in its mark for 350 ms. Thus, it sets circuit 109 ON about 500 ms after the mark of the answer modem starts, after the answer modem. |
 
 This page takes 0 dBm0 at the codec as 0 dBm at the line. The tests
 `Fsk.CarrierThresholds` and `Fsk.CarrierOffTime`

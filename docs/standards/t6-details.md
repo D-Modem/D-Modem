@@ -3,7 +3,7 @@
 This page gives the MMR code of T.6 (11/88). For a summary, refer to
 [T.6](t6.md).
 
-## The basic coding scheme (2.2)
+## The basic coding scheme – §2.2
 
 - Each line is coded against the line above it (the reference line).
   After a line is coded, it becomes the reference line.
@@ -28,7 +28,7 @@ This page gives the MMR code of T.6 (11/88). For a summary, refer to
 - If b1 or b2 is not on the reference line, it is at the imaginary
   element after the last pel.
 
-## The control functions (2.4)
+## The control functions – §2.4
 
 | Signal | Code |
 |---|---|

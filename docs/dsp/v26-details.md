@@ -10,15 +10,15 @@ Book).
 
 | | |
 |---|---|
-| Carrier | 1800 Hz in the two directions (2.1) |
-| Symbol rate | 1200 baud (2.5.1) |
-| Shaping | 100% raised cosine, divided between transmitter and receiver (2.4): a root raised cosine of roll-off 1 at each end |
+| Carrier | 1800 Hz in the two directions (§2.1) |
+| Symbol rate | 1200 baud (§2.5.1) |
+| Shaping | 100% raised cosine, divided between transmitter and receiver (§2.4): a root raised cosine of roll-off 1 at each end |
 | 2400 bit/s | a dibit for each symbol; the phase change is 0, 90, 180, 270 degrees for 00, 01, 11, 10, the first bit on the left (Table 1) |
 | 1200 bit/s | a bit for each symbol, 0 or 180 degrees (Table 2) |
 | Scrambler | self-synchronizing, 1 + x^-18 + x^-23 (GPC) at the caller, 1 + x^-5 + x^-23 (GPA) at the answerer (5, 6.1.1): `scramble()` in `bits.h`, the scrambler of V.32 |
 | Points | (+-1, +-1); the phase changes are counted in quarter turns between the decided points |
 
-The synchronizing signal (2.7) is 32 symbols of phase reversals, then 64
+The synchronizing signal (§2.7) is 32 symbols of phase reversals, then 64
 bits of scrambled ones at the two rates, from the register that
 Appendix I gives. Thus, its phase changes are the phase changes of
 Table 3 (0, 180, 180, 180, 180, 0 and the subsequent changes). Appendix I
@@ -30,16 +30,16 @@ with the newest bit in bit 0, as `bits.h` keeps them.
 
 | Sequence | Answerer (`A_*` states) | Caller (`C_*` states) |
 |---|---|---|
-| A (6.3.1.1) | 200 ms of silence, ANS (2100 Hz) for 3.3 s, 75 ms of silence | (call progress has heard the answer tone) |
-| B (6.3.1.2), 1200 bit/s, half duplex | The synchronizing signal and 256 bits of its rate pattern, then silence. It starts again after 2 s without the pattern of the caller | On 4 equal octets of the pattern of the answerer: 250 ms of silence, then the synchronizing signal and the pattern of the rate that it selected |
+| A (§6.3.1.1) | 200 ms of silence, ANS (2100 Hz) for 3.3 s, 75 ms of silence | (call progress has heard the answer tone) |
+| B (§6.3.1.2), 1200 bit/s, half duplex | The synchronizing signal and 256 bits of its rate pattern, then silence. It starts again after 2 s without the pattern of the caller | On 4 equal octets of the pattern of the answerer: 250 ms of silence, then the synchronizing signal and the pattern of the rate that it selected |
 | | On the pattern of the caller: 250 ms of silence, 2100 Hz for 500 ms (the echo suppressor disabling tone of G.164), 75 ms of silence. If the answerer does not have the rate, the call stops | Silent |
-| C (6.3.1.3), at the selected rate | Its echo cancelling sequence (scrambled ones) for 1 s, while its canceller learns; 25 ms of silence; the synchronizing signal and scrambled zeros | Silent until 64 zeros in sequence |
+| C (§6.3.1.3), at the selected rate | Its echo cancelling sequence (scrambled ones) for 1 s, while its canceller learns; 25 ms of silence; the synchronizing signal and scrambled zeros | Silent until 64 zeros in sequence |
 | | Silent after the signal of the caller has been present for 50 ms | Its echo cancelling sequence for 1 s (its canceller learns from 150 ms after the start, when the answerer is quiet); 25 ms of silence; the synchronizing signal and scrambled zeros |
 | | On 64 zeros: the synchronizing signal and zeros; the two modems send | |
 | | After 256 zeros sent and 64 more received (or the ones of the caller): ones | On 64 zeros: 109 ON, 128 ones, then data (`CONNECT`) |
 | | After the ones of the caller (64) and 64 of its own ones: 109 ON, data (`CONNECT`) | |
 
-The rate pattern (6.1.3) is an octet sent 32 times, least significant
+The rate pattern (§6.1.3) is an octet sent 32 times, least significant
 bit first, scrambled. The receiver accepts a pattern when the last 32
 descrambled bits repeat each 8 bits and the octet is a rotation of one of
 the octets of Table 7 (6.1.3 lets the receiver do this). The rates of
@@ -91,7 +91,7 @@ have no object (`V.26ter` in 0x0101).
 - Refinement of the echo canceller during data (6.3.1.3 c and e: it
   trains one time, before the data).
 - Test loops 2 and 3 (clause 8, V.54).
-- Leased lines (6.1.2): V.26 ter runs only on the switched network.
+- Leased lines (§6.1.2): V.26 ter runs only on the switched network.
 - Interop with a V.26 ter modem from a different manufacturer.
 
 ## Tests
@@ -112,14 +112,14 @@ In this section, the clause numbers are the clause numbers of V.26 bis
 
 | | |
 |---|---|
-| Forward channel | 1800 Hz carrier (2.1), 1200 baud (2.4.3) |
+| Forward channel | 1800 Hz carrier (§2.1), 1200 baud (§2.4.3) |
 | 2400 bit/s | a dibit for each symbol, the alternative B of V.26: the phase change is 45, 135, 225, 315 degrees for 00, 01, 11, 10, the first bit on the left (Table 1) |
-| 1200 bit/s | a bit for each symbol, 90 degrees for 0 and 270 for 1 (2.5.1) |
+| 1200 bit/s | a bit for each symbol, 90 degrees for 0 and 270 for 1 (§2.5.1) |
 | Scrambler | none |
 | Shaping | V.26 bis does not set it. D-Modem uses a root raised cosine of roll-off 1 at each end, as for V.26 ter. Its spectrum (600 to 3000 Hz) keeps the backward channel clear |
 | Points | 8 at 45 degree steps, radius sqrt(2): the phase changes are odd steps at 2400, even steps at 1200 |
-| Backward channel | FSK at 75 baud, 390 Hz mark, 450 Hz space (4.1), the mark when idle |
-| Synchronizing signal | the continuous dibit 11 (2.4.2), 225 degrees for each symbol. V.26 bis gives none for 1200 bit/s. At that rate, D-Modem sends continuous ones, 270 degrees for each symbol |
+| Backward channel | FSK at 75 baud, 390 Hz mark, 450 Hz space (§4.1), the mark when idle |
+| Synchronizing signal | the continuous dibit 11 (§2.4.2), 225 degrees for each symbol. V.26 bis gives none for 1200 bit/s. At that rate, D-Modem sends continuous ones, 270 degrees for each symbol |
 
 ### The call
 

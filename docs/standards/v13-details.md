@@ -3,7 +3,7 @@
 This page gives the technical details for [V.13](v13.md). The clause and
 note numbers are the numbers of V.13 (03/1993).
 
-## The scrambler (3)
+## The scrambler – §3
 
 The two patterns use the scrambler 1 + x<sup>-3</sup> + x<sup>-7</sup>.
 This is a self-synchronizing scrambler with seven stages. V.13 does not
@@ -20,7 +20,7 @@ bits. Then the idle pattern is not pseudo-random. The transmitter must
 prevent this state. The idle pattern must be a sequence of 127 bits
 (note 6).
 
-## The transmitter (3)
+## The transmitter – §3
 
 1. While circuit 105 is OFF, send the idle pattern in place of data.
 2. When circuit 105 comes ON, send the ON pattern immediately.
@@ -32,7 +32,7 @@ prevent this state. The idle pattern must be a sequence of 127 bits
    intervals. Thus, the far modem receives at least 128 bits of the idle
    pattern (note 5).
 
-## The receiver (3)
+## The receiver – §3
 
 1. Descramble the received bits.
 2. If 48 to 64 bits in a sequence are ONE (the idle pattern), set circuit

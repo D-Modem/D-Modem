@@ -474,7 +474,7 @@ what a call sends (1 grey, 2 colour).
 G3FAX0 entry (version 1997, resolution, JBIG, image type, bits for each
 component), G3FAX3 for a palette (ff e3, a 4-octet length), the ECIH,
 one BIE of all the bit-planes, then ff a9. Grey and colour samples are
-Gray coded (7.3.1). Thus, a small change of a sample changes one plane.
+Gray coded (§7.3.1). Thus, a small change of a sample changes one plane.
 The planes of L* go first (from its most significant bit), then those of
 a* and b*. A palette index goes from its most significant bit. For one
 bit for each colour, the order is red, green, blue (or cyan, magenta,
@@ -719,7 +719,7 @@ Each transmission has these steps:
 4. 100 ms (HDLC) or 60 ms (T.4), then no-signal.
 
 The octets send the bits of the line with the first bit in the top bit
-(7.1.2). This is the opposite of the frames as T.30 writes them.
+(§7.1.2). This is the opposite of the frames as T.30 writes them.
 
 CED is its indicator after 200 ms of no-signal. The calling side sends no
 CNG. The call moved to T.38 because it is already known as a fax call. A

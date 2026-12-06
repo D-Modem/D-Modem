@@ -3,7 +3,7 @@
 This page gives the technical details for [V.253](v253.md). The clause
 numbers are the clause numbers of V.253 (02/98).
 
-## The syntax (6.3)
+## The syntax – §6.3
 
 | Form | Function | Response |
 |---|---|---|
@@ -15,7 +15,7 @@ numbers are the clause numbers of V.253 (02/98).
 
 `+FCLASS=?` is different: its list has no parentheses, as in T.31.
 
-## The voice states (4)
+## The voice states – §4
 
 | State | Start | End |
 |---|---|---|
@@ -24,7 +24,7 @@ numbers are the clause numbers of V.253 (02/98).
 | Receive | `AT+VRX`, then CONNECT | Any character from the computer, or `<DLE>!` |
 | Duplex | `AT+VTR`, then CONNECT | `<DLE>^` from the computer |
 
-## The main commands (9 and 10)
+## The main commands – §9 and §10
 
 | Command | Function | Default |
 |---|---|---|
@@ -44,7 +44,7 @@ numbers are the clause numbers of V.253 (02/98).
 | `+VDR=<enable>,<report>` | The cadence of the ring (`DRON=`, `DROF=`) | 0,0 |
 | `+VDT=<enable>,<report>` | The cadence of the control tones (`CPON=`, `CPOF=`) | 0 |
 
-## The caller ID reports (9.2.3)
+## The caller ID reports – §9.2.3
 
 The formatted report has one tag on each line: `DATE = MMDD`,
 `TIME = HHMM`, `NMBR = <number>` and `NAME = <name>`. `P` is a private
@@ -52,7 +52,7 @@ number or name. `O` is a number or name that is not available. The
 unformatted report gives all of the message in hexadecimal. In voice
 mode, the report goes between `<DLE>X` and `<DLE>.`.
 
-## The `<DLE>` codes (6.3.7, 7.3, 8.3)
+## The `<DLE>` codes – §6.3.7, §7.3, §8.3
 
 | Code | From the modem | From the computer |
 |---|---|---|
@@ -90,7 +90,7 @@ mode, the report goes between `<DLE>X` and `<DLE>.`.
 
 | Item | Before | Now |
 |---|---|---|
-| Read (6.3.3.2.2) | `+VGT=128` | `128` |
-| Test (6.3.3.4.2, 6.3.3.4.3) | `+VGT=0-128`, `0,1,2` for `+VCID=?` | `(0-128)`, `(0-2)` |
-| Test of an action (6.3.3.1.2) | ERROR for `+VIP=?`, `+VTX=?`, `+VRX=?`, `+VTR=?` | OK |
-| `+VRID` (9.1.3) | ERROR | The caller ID of the last call |
+| Read (§6.3.3.2.2) | `+VGT=128` | `128` |
+| Test (§6.3.3.4.2, §6.3.3.4.3) | `+VGT=0-128`, `0,1,2` for `+VCID=?` | `(0-128)`, `(0-2)` |
+| Test of an action (§6.3.3.1.2) | ERROR for `+VIP=?`, `+VTX=?`, `+VRX=?`, `+VTR=?` | OK |
+| `+VRID` (§9.1.3) | ERROR | The caller ID of the last call |

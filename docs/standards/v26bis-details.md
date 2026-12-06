@@ -3,7 +3,7 @@
 This page gives the technical details for [V.26 bis](v26bis.md). The
 clause numbers are the clause numbers of V.26 bis (11/1988).
 
-## The forward channel (2)
+## The forward channel – §2
 
 | Item | Value |
 |---|---|
@@ -15,7 +15,7 @@ clause numbers are the clause numbers of V.26 bis (11/1988).
 | Frequency offset | The receiver must operate with an error of at least ± 7 Hz. |
 | Equalizer | A fixed compromise equalizer in the receiver (10) |
 
-### 2400 bit/s (2.4)
+### 2400 bit/s – §2.4
 
 Each dibit is a phase change from the previous symbol. The first bit of
 the dibit is the first bit of the data. This is alternative B of V.26.
@@ -34,11 +34,11 @@ from circuit 105 ON (or circuit 107 ON) to circuit 106 ON. The receiver
 uses it to find the clock. Users must make sure that the data contains
 many ONE bits, because the dibit 11 helps the clock to stay stable.
 
-### 1200 bit/s (2.5)
+### 1200 bit/s – §2.5
 
 Each bit is a phase change: +90° for ZERO, +270° for ONE.
 
-## The backward channel (4)
+## The backward channel – §4
 
 | Item | Value |
 |---|---|
@@ -50,12 +50,12 @@ Each bit is a phase change: +90° for ZERO, +270° for ONE.
 The tolerances are the tolerances of R.35. The ± 6 Hz drift of the line
 adds distortion. The design must include this distortion.
 
-## Interchange circuits (5)
+## Interchange circuits – §5
 
 Table 2 lists the V.24 circuits for each configuration: one way or
 either way, with or without the backward channel.
 
-### Response times (5.2)
+### Response times – §5.2
 
 The test signal for circuit 109 is the synchronizing signal. The times
 apply from 3 dB above the ON level of the detector to the maximum level.
@@ -72,7 +72,7 @@ and answer, in the call set up. The times are provisional. The short ON
 time of circuit 109 can let parts of the synchronizing signal go to
 circuit 104.
 
-### The detectors: circuits 109 and 122 (5.3)
+### The detectors: circuits 109 and 122 – §5.3
 
 | Received level | Circuits 109 and 122 |
 |---|---|
@@ -84,13 +84,13 @@ The ON level must be at least 2 dB higher than the OFF level. On a line
 with known conditions, the operator can make the detectors less
 sensitive (for example, -33 dBm and -38 dBm).
 
-### Half duplex (5.4)
+### Half duplex – §5.4
 
 When circuit 105 is ON, the modem holds circuit 104 at ONE and circuit
 109 OFF. It can continue for 150 ms ± 25 ms after circuit 105 goes OFF.
 The same rule applies to circuits 119 and 122 when circuit 120 is ON.
 
-### Other items (5.5 to 10)
+### Other items – §5.5 to §10
 
 - The DTE interprets a fault on circuit 107 as OFF. The modem interprets
   a fault on circuits 105 and 108 as OFF.

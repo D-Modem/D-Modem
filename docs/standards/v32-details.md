@@ -3,7 +3,7 @@
 This page gives the technical details for [V.32](v32.md). The clause
 numbers are the clause numbers of V.32 (03/93).
 
-## The signal (2)
+## The signal – §2
 
 | Item | Value |
 |---|---|
@@ -49,7 +49,7 @@ states makes a redundant bit Y0 from Y1 and Y2. Y0 Y1 Y2 Q3 Q4 select one
 of 32 points (Figure 3). The trellis code makes the signal immune to a
 phase error of 90°, 180° or 270°.
 
-## Interchange circuits (3)
+## Interchange circuits – §3
 
 | Circuit | Rule |
 |---|---|
@@ -58,7 +58,7 @@ phase error of 90°, 180° or 270°.
 | 111, 112 | They select the higher rate (ON) or the lower rate (OFF). |
 | 113, 114, 115 | The clocks. The transmit clock can come from the DTE, or follow the receive clock. |
 
-## Scrambler (4)
+## Scrambler – §4
 
 The scrambler is self-synchronizing. Each direction uses a different
 polynomial:
@@ -70,7 +70,7 @@ polynomial:
 
 On a leased circuit, the users select the caller and the answerer.
 
-## The signals of the start-up (5)
+## The signals of the start-up – §5
 
 | Signal | Content |
 |---|---|
@@ -84,9 +84,9 @@ On a leased circuit, the users select the caller and the answerer.
 | E | One 16-bit word after the last complete rate word. It gives the rate of the data. |
 | B1 | Scrambled ONE bits at the rate of the data, for 128 symbols |
 
-S, S-bar and TRN are together the receiver conditioning signal (5.2).
+S, S-bar and TRN are together the receiver conditioning signal (§5.2).
 
-### TRN (5.2.3)
+### TRN – §5.2.3
 
 The scrambler starts at zero, and its input is ONE. For the first 256
 symbols, the first bit of each dibit selects A (ZERO) or C (ONE). The
@@ -144,7 +144,7 @@ A network echo canceller (G.165) needs 650 ms to learn. The TRN
 can be longer for it. The answerer must not disconnect for 3 s after it
 starts AC, for a manual caller.
 
-## Retrain (5.5)
+## Retrain – §5.5
 
 Either modem can start a retrain when its reception is bad:
 
@@ -157,7 +157,7 @@ does a retrain. An answerer that receives AA (1800 Hz) for more than 128
 symbols does a retrain. Circuit 107 stays ON. Circuit 109 stays ON,
 unless AA or the first AC continues for more than 45 s.
 
-## Asynchronous modes (7)
+## Asynchronous modes – §7
 
 The modem can convert start-stop characters with V.14. The rates are
 9600 bit/s and 4800 bit/s, with 8 to 11 bits for each character. The

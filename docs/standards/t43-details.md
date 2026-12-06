@@ -3,7 +3,7 @@
 This page gives the technical details of T.43. For the summary, refer
 to [T.43](t43.md).
 
-## The BCIE (7.2)
+## The BCIE – §7.2
 
 | Part | Octets |
 |---|---|
