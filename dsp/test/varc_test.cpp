@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <set>
 #include <cstring>
 #include <functional>
@@ -664,8 +665,8 @@ TEST(Varc, Points)
 			by_level[static_cast<size_t>((l + m - 1) / 2)] = v;
 		}
 		for (size_t i = 1; i < by_level.size(); i++)
-			EXPECT_EQ(__builtin_popcount(by_level[i] ^
-						     by_level[i - 1]), 1);
+			EXPECT_EQ(std::bitset<32>(by_level[i] ^
+						  by_level[i - 1]).count(), 1u);
 	}
 	for (u8 bits = 1; bits <= 14; bits++) {
 		double p = 0;
