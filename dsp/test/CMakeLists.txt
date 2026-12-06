@@ -579,6 +579,33 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 	set_tests_properties(varc_binmodem_slowed_mulaw_call
 		varc_binmodem_slows_alaw_answer varc_binmodem_again_mulaw_answer
 		PROPERTIES LABELS binmodem SKIP_RETURN_CODE 77 TIMEOUT 400)
+	# V.8 bis first (+A8E, 3.4): D-Modem calls, BinModem's CL has the
+	# V.ARC block and D-Modem's MS selects V.ARC; BinModem calls with
+	# +VARCBIS and D-Modem has +MS=34 with +VARCBIS, and V.8 agrees on
+	# V.ARC
+	dmodem_add_test(varc_binmodem_v8bis_mulaw_call ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		--law mu --dmodem-calls --ms VARCQ
+		--dm-at +A8E=1,1,,1 --bm-at +A8E=1,1,0,1
+		--expect-mode "v8bis: CL: V.ARC at both ends"
+		--expect-mode "V.ARC/QAM loaded"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_v8bis_mulaw_call.log)
+	dmodem_add_test(varc_binmodem_varcbis_alaw_answer ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		--law a --ms V34 --dm-ms 34
+		--dm-at +A8E=1,1,,1+VARCBIS=2
+		--bm-at +A8E=1,1,0,1 --bm-at +VARCBIS=2
+		--expect-mode "v8bis: MS: data"
+		--expect-mode "V.8 agreed on V.ARC"
+		--expect-mode "V.ARC/QAM loaded"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_varcbis_alaw_answer.log)
+	set_tests_properties(varc_binmodem_v8bis_mulaw_call
+		varc_binmodem_varcbis_alaw_answer
+		PROPERTIES LABELS binmodem SKIP_RETURN_CODE 77 TIMEOUT 120)
 	# V.ARC/PCM locked to G.711 (+MS=VARCP at both ends)
 	foreach(_law mu a)
 		foreach(_dir answer call)

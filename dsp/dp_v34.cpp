@@ -5166,8 +5166,13 @@ s16 V34V8<P>::v8_step(s32 c)
 			/* (the analogue modem is the V.34 answerer: the
 			   digital modem's INFO0d comes at 1200 Hz) */
 			self.ccr.init(self.v90a_on ? 1200 : 2400);
-		} else if (c >= ms2samples(5000, self.srate))
+		} else if (c >= ms2samples(self.varc ? 8000 : 5000,
+					   self.srate)) {
+			/* (a CM and JM with V.ARC's block take 0.8 s a
+			   copy: two of each, after V.8 bis too, can take
+			   more than 5 s) */
 			return self.fallback("no JM");
+		}
 		break;
 	case V8C_CJ:
 		if (v8tx.pos >= v8tx.n && fsk.edge()) {
@@ -8140,6 +8145,12 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	   at 8000 Hz (a 9600 Hz line through converters) */
 	vcvm = id == DP_VCVM;
 	varc = DP_IS_VARC(id) ? static_cast<s16>(id) : 0;
+	/* +VARCBIS: V.ARC offered beside the modulation that +MS names */
+	if (!varc && !vcvm) {
+		intptr_t v = modem_get_param(m, MDMPRM_VARC_OFFER);
+		if (DP_IS_VARC(v))
+			varc = static_cast<s16>(v);
+	}
 	vfc = id == DP_VFC;
 	vfc_on = 0;
 	{

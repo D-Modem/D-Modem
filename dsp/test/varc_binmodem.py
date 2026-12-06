@@ -15,7 +15,7 @@
 #                    [--dmodem-calls] [--seconds S] [--log FILE]
 #                    [--after S] [--line codeword|wave] [--pad DB]
 #                    [--expect-mode TEXT]... [--dm-at CMDS]
-#                    [--bm-at CMD]...
+#                    [--bm-at CMD]... [--ms NAME] [--dm-ms NAME]
 #
 # --line wave tells BinModem that its line is not a G.711 call, so the
 # handshake selects V.ARC/DMT. --pad DB puts a digital pad of DB dB on
@@ -24,6 +24,8 @@
 # --expect-mode TEXT: D-Modem's log must have TEXT (each one given).
 # --dm-at CMDS goes into D-Modem's AT command line before +MS (for
 # example +VARCZ=1). --bm-at CMD is an AT command for BinModem.
+# --ms NAME is the +MS of the two modems; --dm-ms NAME is D-Modem's if it
+# is not the same (for example 34 with +VARCBIS).
 #
 # The call passes when the two modems connect and each receives the text
 # of the other. The exit status is 0 for a pass, 1 for a failure and 77
@@ -143,6 +145,8 @@ def main():
                     help="BinModem asks for a retrain S after CONNECT")
     ap.add_argument("--ms", default="VARC",
                     help="the +MS name of both modems: VARC or VARCP")
+    ap.add_argument("--dm-ms", default="",
+                    help="the +MS name of D-Modem, if not --ms")
     o = ap.parse_args()
     for p in (o.half, o.binmodem):
         if not os.access(p, os.X_OK):
@@ -236,7 +240,8 @@ def main():
                 return
             dte += got
 
-    os.write(pty, b"ATE0X3" + o.dm_at.encode() + b"+MS=" + o.ms.encode() +
+    os.write(pty, b"ATE0X3" + o.dm_at.encode() + b"+MS=" +
+             (o.dm_ms or o.ms).encode() +
              b"\r")
     time.sleep(0.3)
     os.write(pty, b"ATD1\r" if o.dmodem_calls else b"ATA\r")

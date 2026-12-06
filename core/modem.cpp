@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include <dsplibs.h>
 #include <link.h>
@@ -3161,6 +3162,20 @@ bool Modem::relay_channel() const
 	Modem &self = const_cast<Modem &>(*this);
 	return srate_ == 8000 && mode_ == MODEM_MODE_DATA &&
 	       host_.relay_line(self);
+}
+
+/* see dcore.h */
+s32 Modem::varc_offer() const
+{
+	static const s32 mode_dp[] = { 0, DP_VARC, DP_VARCQ, DP_VARCP };
+	const u32 id = sregs_[SREG_DP];
+	if (mode_ != MODEM_MODE_DATA || leased() || relay_channel() ||
+	    clear_channel())
+		return 0;
+	if (DP_IS_VARC(id))
+		return static_cast<s32>(id);
+	const u32 *b = kept("+VARCBIS");
+	return b && b[0] < std::size(mode_dp) ? mode_dp[b[0]] : 0;
 }
 
 /* see dcore.h */

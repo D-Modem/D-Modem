@@ -43,7 +43,7 @@ to PCM, and `AT+MS=VARCQ` V.ARC set to QAM. Refer to
 | V.ARC/PCM locked to G.711 | Yes | Yes |
 | V.ARC/PCM and V.ARC/QAM as waveforms | Yes (not the low-density code) | Yes, at 8000 Hz |
 | Compression of the stream (LZ, V.44, V.42bis) | Yes | Yes |
-| The V.ARC block in V.8 bis | Not yet | Not yet |
+| The V.ARC block in V.8 bis | Yes | Yes |
 
 ## Versions
 

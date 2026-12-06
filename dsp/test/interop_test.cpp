@@ -1120,6 +1120,33 @@ std::vector<Call> calls()
 	      "STREAM=10", "EXPECT_A=varc: V.ARC/G.711 loaded",
 	      "EXPECT_B=varc: compression offered: none",
 	      "REJECT_A=varc: compression LZ", "REJECT_B=varc: compression LZ" });
+	/* V.8 bis first (+A8E): +VARCBIS offers V.ARC/QAM beside V.34;
+	   the CL has the V.ARC block, the MS selects V.ARC, V.8 follows
+	   and agrees on V.ARC (3.4) */
+	add("open", "open_varc_bis", "open8", "open8",
+	    "ATX3+A8E=1,1,,1+VARCBIS=2;AT+MS=34",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=(?s)v8bis: CL: V.ARC at both ends.*V.8 agreed on "
+	      "V.ARC.*varc: V.ARC/QAM loaded",
+	      "EXPECT_B=(?s)v8bis: MS: V.ARC, V.8 next.*varc: V.ARC/QAM "
+	      "loaded" });
+	/* +MS=VARCQ with V.8 bis: the same, the mode from +MS */
+	add("open", "open_varcq_v8bis", "open8", "open8",
+	    "ATX3+A8E=1,1,,1;AT+MS=VARCQ",
+	    { "NET=8000:8000:ulaw", "STREAM=5",
+	      "EXPECT_A=(?s)v8bis: CL: V.ARC at both ends.*varc: V.ARC/QAM "
+	      "loaded",
+	      "EXPECT_B=(?s)v8bis: MS: V.ARC, V.8 next.*varc: V.ARC/QAM "
+	      "loaded" });
+	/* +VARCBIS at one end only: no V.ARC block in the MS; V.8 bis and
+	   V.8 go on to V.34 */
+	add("open", "open_varc_bis_one", "open8", "open8",
+	    "ATX3+A8E=1,1,,1;AT+MS=34",
+	    { "NET=8000:8000:ulaw",
+	      "PROTO_B=ATX3+A8E=1,1,,1+VARCBIS=1;AT+MS=34", "STREAM=5",
+	      "EXPECT_B=(?s)v8bis: CL out \\(with V.ARC\\).*"
+	      "v8bis: MS: data", "REJECT_A=varc: start",
+	      "REJECT_B=varc: start" });
 	/* a far modem without V.ARC: V.8 goes on to V.34 (each way) */
 	add("open", "open_varc_v34", "open8", "open8", "ATX3;AT+MS=VARC",
 	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=34", "STREAM=5",

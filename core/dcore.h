@@ -715,6 +715,10 @@ private:
 	/* the call starts with V.8 bis (+A8E's <v8b> 1): a data call that
 	   starts with V.8, not on a leased line */
 	bool v8bis_call() const;
+	/* the V.ARC mode that V.8 bis and V.8 offer (MDMPRM_VARC_OFFER):
+	   the one +MS names, else +VARCBIS's, 0 on a call that is not
+	   data */
+	s32 varc_offer() const;
 	/* and offers V.70's DSVD in it (+DSVD=1) */
 	bool dsvd_offered() const;
 	/* and offers V.61's ASVD in it (+ASVD=1) */

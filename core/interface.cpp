@@ -227,6 +227,8 @@ intptr_t Modem::get_param(u32 name)
 		varcz_coders(&varcz_);
 		return param_address(&varcz_);
 	}
+	case MDMPRM_VARC_OFFER:
+		return varc_offer();
 	case MDMPRM_V8BIS:
 		return v8bis_call() ? 1 | (dsvd_offered() ? 2 : 0) |
 			(asvd_offered() ? 4 : 0) : 0;

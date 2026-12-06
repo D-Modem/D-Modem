@@ -59,6 +59,16 @@ fit. D-Modem asks for fit 0: the far modem sends the carrier as built.
 If the two modems ask for different modulations, the handshake selects
 the multicarrier modulation.
 
+With V.8 bis (`AT+A8E=1,1,,1`), the CL of D-Modem has the V.ARC block
+(section 3.4 of the technical details). If the CL of the far modem has
+the block, the MS of the caller selects V.ARC, and V.8 follows. To offer
+V.ARC when `+MS` gives a different modulation, send `AT+VARCBIS=<mode>`:
+1 multicarrier, 2 QAM, 3 PCM (0, the default, does not offer it). Then
+the V.8 bis CL and the V.8 menus have the V.ARC block too. If the far
+modem has V.ARC, the call is a V.ARC call. If not, the call uses the
+modulation of `+MS`. The second value of `+VARCBIS` (wires) is kept but
+not used.
+
 The link layer of V.ARC corrects the errors. Thus, the modem does not
 use LAPM or MNP on a V.ARC call.
 
@@ -79,6 +89,8 @@ use LAPM or MNP on a V.ARC call.
 | `dsp/varc_hello.h`, `dsp/varc_hello.cpp` | The handshake: the DBPSK transmitter and receiver, and the CL, MS and ACK transaction |
 | `dsp/dp_varc.cpp` | The pump (`DP_VARC` 152, `DP_VARCQ` 153, `DP_VARCP` 154; the id gives the modulation that the modem asks for): the quiet time after V.8, the handshake, then V.ARC/G.711, V.ARC/DMT, V.ARC/PCM locked, V.ARC/QAM or V.ARC/PCM as a waveform. It moves start-stop characters between the core and the link layer |
 | `dsp/dp_v34.cpp` | V.8: the block in CM and JM, and the selection of V.ARC before V.34 |
+| `dsp/v8bis.h`, `dsp/v8bis.cpp`, `dsp/dp_v8bis.cpp` | V.8 bis: the block in the CL and the MS (`add_varc()`, `varc_of()`), and the MS that selects V.ARC |
+| `core/modem.cpp` | `+VARCBIS` and `+MS`: the V.ARC mode to offer (`MDMPRM_VARC_OFFER`) |
 
 The V.ARC/DMT receiver is D-Modem's own. It finds the symbols by the
 match of each guard with the end of its body, and the superframe by a
@@ -144,7 +156,6 @@ While the carrier sends a message, the transmitter of the mode waits.
   BinModem asks for it only on wide lines.
 - V.ARC/DMT runs at 8000 Hz only. D-Modem does not have the wideband
   rates of a sound card.
-- D-Modem does not put the V.ARC block in V.8 bis.
 
 ## Tests
 
@@ -167,6 +178,11 @@ While the carrier sends a message, the transmitter of the mode waits.
   carries a waveform). `open_varc` checks that the two ends use LZ.
   `open_varc_v44`, `open_varc_v42bis` and `open_varc_plain` check V.44,
   V.42bis and no compression.
+- The interop tests `open_varc_bis` and `open_varcq_v8bis` start the
+  call with V.8 bis: the MS selects V.ARC, and V.8 agrees on it.
+  `open_varc_bis_one` has `+VARCBIS` at one end only, so the call is
+  V.34. `dsp/test/v8bis_test.cpp` checks the V.ARC block of a CL and of
+  an MS against BinModem's octets.
 - `dsp/test/varc_binmodem.py` makes a call between D-Modem (`half_open8`)
   and BinModem. The `varc_binmodem_*` tests run it in each law and in each
   direction. They need `binmodem-pipe`, a small program that runs
@@ -182,6 +198,10 @@ While the carrier sends a message, the transmitter of the mode waits.
   `varc_binmodem_slows_alaw_answer` put a low-pass filter on one
   direction, so that one modem asks the other for a slower speed.
   `varc_binmodem_again_mulaw_answer` makes BinModem ask for a retrain.
+  `varc_binmodem_v8bis_mulaw_call` starts with V.8 bis: BinModem's CL
+  has the V.ARC block and D-Modem's MS selects V.ARC.
+  `varc_binmodem_varcbis_alaw_answer` sets the two modems to V.34 with
+  `+VARCBIS=2`, so V.8 agrees on V.ARC.
   `binmodem-pipe` links BinModem, which is GPL-3.0, so
   it is not part of D-Modem. Give its path in the CMake variable
   `DMODEM_BINMODEM_PIPE`. Without it, the tests are skipped.

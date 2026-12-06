@@ -289,6 +289,11 @@ const struct Kept {
 	   allow them, 2 V.ARC's LZ as well; interface.cpp reads it
 	   (MDMPRM_VARCZ) */
 	{ "+VARCZ", 1, { 2 }, "(0-2)" },
+	/* D-Modem's own, as BinModem's: V.ARC offered in V.8 bis and V.8
+	   when +MS names another modulation, <mode> 0 not, 1 multicarrier,
+	   2 QAM, 3 PCM; <wires> 1 one pair of wires (kept, not used);
+	   interface.cpp reads it (MDMPRM_VARC_OFFER) */
+	{ "+VARCBIS", 2, { 0, 0 }, "(0-3),(0,1)" },
 };
 const s16 KEPT_COUNT = static_cast<s16>(std::size(kept_params));
 static_assert(KEPT_COUNT <= Modem::KEPT_PARAMS,

@@ -841,7 +841,7 @@ the terms that are less frequent.
 \cmdl[plusES]{+ES} & Error control. & \cmdl[plusESA]{+ESA} & \std{V.80} synchronous access. \\ \hline
 \cmdl[plusITF]{+ITF} & \std{V.80} transmit buffer. & \cmdl[plusDS]{+DS} & \std{V.42bis}. \\ \hline
 \cmdl[plusDS44]{+DS44} & \std{V.44}. & \cmdl[plusDSZ]{+DSZ} & zstd compression. \\ \hline
-\cmdl[plusVARCZ]{+VARCZ} & \std{V.ARC} compression. & & \\ \hline
+\cmdl[plusVARCZ]{+VARCZ} & \std{V.ARC} compression. & \cmdl[plusVARCBIS]{+VARCBIS} & \std{V.ARC} offered in \std{V.8 bis}. \\ \hline
 \cmdl[plusB2]{+B2, +CBST, +CRC} & B-channel protocol, \std{V.110}, ring type. & \cmdl[plusIFC]{+IFC, +ICF, +IPR} & \std{DTE} interface. \\ \hline
 \cmdl[plusILRR]{+ILRR, +IDSR, +ILSD} & \std{DTE} interface (kept). & \cmdl[plusMR]{+MR, +ER, +DR} & Reports (kept). \\ \hline
 \cmdl[plusPCW]{+PCW, +PIG} & \std{V.92} options (kept). & \cmdl[plusPMH]{+PMH, +PMHT} & Modem-on-hold. \\ \hline
@@ -3162,6 +3162,34 @@ have: the LZ of \std{V.ARC}, then \std{V.44}, then \std{V.42bis}.
 1 & \std{V.42bis} and \std{V.44}, if \cmdl[pctC]{\%C},
   \cmdl[plusDS]{+DS} and \cmdl[plusDS44]{+DS44} allow them. \\ \hline
 2 & The same, and the LZ of \std{V.ARC} (\emph{default}). \\ \hline
+\end{vtable}
+\end{command}
+
+\begin{command}{plusVARCBIS}{+VARCBIS}{V.ARC in V.8 bis and V.8}
+This command is from BinModem.  It offers \std{V.ARC} when
+\cmdl[plusMS]{+MS} selects a different modulation (for example
+\cmd{+MS=34}).  With \p{mode} not 0, the CL of \std{V.8 bis}
+(\cmdl[plusA8E]{+A8E}) and the menu of \std{V.8} have the \std{V.ARC}
+block.  If the far modem has \std{V.ARC}, the call is a \std{V.ARC} call
+in the mode that \p{mode} gives.  If not, the call uses the modulation of
+\cmdl[plusMS]{+MS}.  When \cmdl[plusMS]{+MS} selects a \std{V.ARC} mode,
+the modem offers that mode, and \p{mode} does not apply.  The modem keeps
+\p{wires} but does not use it.
+\begin{syntax}
+\item +VARCBIS=[\p{mode}][,[\p{wires}]]
+\item +VARCBIS? (gives \rc{+VARCBIS: 0,0})
+\item +VARCBIS=? (gives \rc{+VARCBIS: (0-3),(0,1)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For a value outside its range.}
+\end{results}
+\begin{vtable}{2}{|C{0.15\textwidth}|L{0.65\textwidth}|}{+VARCBIS Modes}
+  {\thd{Mode} & \thd{Offer}}
+0 & No \std{V.ARC} (\emph{default}). \\ \hline
+1 & \std{V.ARC}, multicarrier (as \cmd{+MS=VARC}). \\ \hline
+2 & \std{V.ARC/QAM} (as \cmd{+MS=VARCQ}). \\ \hline
+3 & \std{V.ARC/PCM} (as \cmd{+MS=VARCP}). \\ \hline
 \end{vtable}
 \end{command}
 

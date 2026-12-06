@@ -12,7 +12,7 @@ and this document has an error.
 
 This edition specifies these parts:
 
-- The V.ARC block in V.8 (section 3).
+- The V.ARC block in V.8 and in V.8 bis (section 3).
 - The V.ARC handshake (section 4).
 - The framing layer (section 5).
 - The link layer (section 6).
@@ -23,7 +23,7 @@ This edition specifies these parts:
 - The compression of the stream (section 12).
 
 A later edition will specify the low-density parity-check code of
-V.ARC/QAM on wide lines and the V.ARC block in V.8 bis.
+V.ARC/QAM on wide lines.
 
 ## 1. Conventions
 
@@ -43,6 +43,7 @@ V.ARC/QAM on wide lines and the V.ARC block in V.8 bis.
 
 | Step | What occurs | Section |
 |---|---|---|
+| 0 | Optional: V.8 bis. Each modem can say in its CL that it has V.ARC | 3.4 |
 | 1 | V.8: ANSam, CM, JM, CJ. Each modem says in its menu that it has V.ARC | 3 |
 | 2 | Each modem keeps the line quiet for 0.4 s | 3.3 |
 | 3 | The V.ARC handshake: CL, MS, ACK | 4 |
@@ -123,6 +124,53 @@ A modem that does not know the block ignores it (clause 5/V.8).
   received CJ.
 - The modulation in the flags of the block does not select the mode. The
   handshake selects the mode.
+
+### 3.4 The V.ARC block in V.8 bis
+
+A modem that starts the call with V.8 bis (V.8 bis, 9.9.1) can say in its
+CL that it has V.ARC. V.8 follows V.8 bis, as usual.
+
+The block is the block of section 3.1, octet for octet. It goes in the
+non-standard information field of the message (clause 8.5/V.8 bis), after
+the standard information field. When a message has the block:
+
+- Set bit 7 of the first NPar(1) octet of the identification field
+  (non-standard field, Table 5-1/V.8 bis: `0x40` in the octet).
+- If the message has the data mode, set the non-standard bit of the data
+  mode's NPar(2) (bit 6 of its first octet, `0x20`, Table 6-3a/V.8 bis).
+
+Example: a CL with the V.8 start-up, ACK(1), data with transparent, V.42
+and V.34, and the block with flags `0x05` (QAM, two wires):
+
+```
+22 C9 80 80 81 23 D0 09 FF FF 04 42 69 6E 4D 01 05
+```
+
+The rules:
+
+- A modem puts the block in its CL and CLR if it was set to a V.ARC mode.
+- When the CL from the far modem has the block and the modem was set to a
+  V.ARC mode, the MS selects V.ARC. That MS has the data mode with only
+  the transparent bit and the non-standard bit, no modulation, ACK(1)
+  asked for, and the block of the modem that sends the MS. Its
+  identification field does not ask for the V.8 start-up. For example,
+  with flags `0x00`:
+
+  ```
+  21 C8 80 80 81 E1 09 FF FF 04 42 69 6E 4D 01 00
+  ```
+
+- A modem that receives an MS with the block and no modulation, and that
+  was not set to a V.ARC mode, sends NAK(3).
+- After the ACK(1), V.8 starts as after any MS for data. The station that
+  received the MS is the answerer of V.8. Each V.8 menu has the block of
+  section 3.2, and the V.ARC handshake follows V.8 (section 3.3).
+- A modem that does not know the block ignores it (clause 8.5/V.8 bis).
+  Then the MS selects a usual mode, and V.8 can still find V.ARC in the
+  two menus.
+
+Note: an MS that selects V.ARC does not select the mode. The V.ARC
+handshake selects the mode.
 
 ## 4. The V.ARC handshake
 
