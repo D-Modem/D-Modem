@@ -110,6 +110,7 @@ namespace libre {
 }
 
 #include <log.h>
+#include <q850.h>
 #include <str.h>
 
 #include "g711.h"
@@ -3452,6 +3453,21 @@ void on_close(int err, const struct sip_msg *msg, void *arg)
 	c->closed = true;
 	if (c->ringing)
 		ctl_line("CANCEL\n");
+	/* the far end's Q.850 cause (RFC 3326), for AT+CEER */
+	if (msg) {
+		u8 q = 0;
+		sip_msg_hdr_apply(msg, true, SIP_HDR_REASON,
+				  [](const struct sip_hdr *h,
+				     const struct sip_msg *, void *arg) {
+					  u8 *out = static_cast<u8 *>(arg);
+					  *out = dcore::q850::from_reason(
+						  std::string_view(h->val.p,
+								   h->val.l));
+					  return *out != 0;
+				  }, &q);
+		if (q)
+			ctl_line(("CAUSE " + dcore::dec(q) + "\n").c_str());
+	}
 	/* a call we made that never came up: why, ahead of its audio's
 	   end */
 	if (!c->incoming && !c->confirmed) {

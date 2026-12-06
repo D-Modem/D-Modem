@@ -776,6 +776,7 @@ s16 Modem::start_call(bool keep_line)
 		return -1;
 	have_result_ = false;
 	svd_ = false;
+	line_cause_ = 0;
 	stats_ = CallStats();
 	stats_.call = true;
 	/* V.cvm: +CVM's settings kept, this call's figures cleared */
@@ -929,6 +930,10 @@ s16 Modem::stop_call()
 		   stopped is not counted) */
 		onhook_ms_ = host_.now_ms();
 		onhook_after_in_ = !was_caller;
+		last_cause_ = line_cause_ ? line_cause_ :
+			stats_.connected && stats_.cause == Cause::NoCarrier ?
+			static_cast<u8>(q850::NORMAL_UNSPECIFIED) :
+			q850_of(stats_.cause);
 		if (was_caller && !attempt_number_.empty()) {
 			if (stats_.connected)
 				attempts_.succeeded(attempt_number_);
@@ -3111,6 +3116,29 @@ s16 Modem::dial_start()
 	}
 	run_ = Run::Dp;
 	return 0;
+}
+
+/* see dcore.h */
+u8 Modem::q850_of(Cause cause)
+{
+	switch (cause) {
+	case Cause::Busy:
+		return q850::USER_BUSY;
+	case Cause::NoAnswer:
+		return q850::NO_ANSWER;
+	case Cause::NoDialtone:
+		return q850::NETWORK_OUT_OF_ORDER;
+	case Cause::TrainingFailed:
+	case Cause::ProtocolFailure:
+		return q850::INCOMPATIBLE_DESTINATION;
+	case Cause::CarrierLost:
+	case Cause::NoCarrier:
+		return q850::NORMAL_UNSPECIFIED;
+	case Cause::None:
+		return q850::NONE;
+	default:
+		return q850::NORMAL_CLEARING;
+	}
 }
 
 /* see dcore.h */

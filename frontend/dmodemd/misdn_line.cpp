@@ -355,6 +355,8 @@ void MisdnLine::q931_ended(s16 cause)
 	}
 	if (!m_ || !m_->started())
 		return;
+	if (cause > 0 && cause <= 127)
+		m_->set_line_cause(static_cast<u8>(cause));
 	if (m_->caller() && !connected_)
 		m_->line_failed(result_of(cause));
 	m_->line_dropped();

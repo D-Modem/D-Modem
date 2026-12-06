@@ -30,7 +30,7 @@ the clause numbers of Q.931.
 |---|---|---|
 | 5.8.3 | Call reference | A message for an unknown call reference gets RELEASE COMPLETE (cause 81). RELEASE gets RELEASE COMPLETE. RELEASE COMPLETE and STATUS get no answer. |
 | 5.8.4 | Message type | An unknown message type gets STATUS (cause 97). A message that is not correct in the state gets STATUS (cause 101). |
-| 5.8.6, 5.8.7 | Elements | A missing mandatory element: cause 96. An unknown element that needs comprehension: cause 99. |
+| 5.8.6, 5.8.7 | Elements | A missing mandatory element: cause 96. An unknown element: cause 99 (Q.931 Table I-2). If the element needs comprehension (bits 8 to 5 are 0000), the message has no effect. |
 | 5.8.9 | Layer 2 lost | A call not in the active state is cleared internally. For an active call, start T309 and ask layer 2 to come back. When it comes back, send STATUS (cause 31) or STATUS ENQUIRY. When T309 expires, clear the call with cause 27. |
 | 5.8.10, 5.8.11 | Status | Answer STATUS ENQUIRY with STATUS (cause 30). A STATUS that gives the null state clears the call. |
 
@@ -63,7 +63,7 @@ tests it. The status values are the same as on the
 | 5.5 Restart | RESTART ACKNOWLEDGE on the global call reference. Before this audit, it was sent on the dummy call reference (length 0), and each RESTART cleared the call. Now a RESTART for the other B-channel keeps the call. | Obeys |
 | 5.8.3 Call reference | Clause 5.8.3.2 | Obeys |
 | 5.8.4 Message type | STATUS with cause 97 or 101 (added in this audit). INFORMATION, NOTIFY, FACILITY and USER INFORMATION are accepted and ignored. | Obeys |
-| 5.8.6, 5.8.7 Elements | A malformed message is ignored. A SETUP with no bearer capability is ignored. No cause 96 or 99. | Partly |
+| 5.8.6, 5.8.7 Elements | A malformed message is ignored. A DISCONNECT with no cause, or a RELEASE with no cause that starts the clearing, clears the call as with cause 31, and our answer has cause 96. An unknown element that needs comprehension gets STATUS with cause 99, and the message has no effect. Another unknown element gets STATUS with cause 99 after the message. The diagnostic is the identifier of the element (`Q931::known_ie()`, test `Q931.ElementErrors`). A SETUP with no bearer capability, or with an unknown element, is ignored, because other terminals on the bus can take the call. | Obeys |
 | 5.8.9 Layer 2 lost | Added in this audit: a call not active is cleared (cause 41 to the modem). An active call starts T309 (6 s) and asks layer 2 to come back. STATUS (cause 31) when it comes back. Cause 27 when T309 expires. | Obeys |
 | 5.8.10, 5.8.11 Status | STATUS ENQUIRY answered. STATUS with the null state clears the call. D-Modem does not send STATUS ENQUIRY. | Obeys |
 | 9.2 T310 | Not used (note 6 permits this) | Obeys |

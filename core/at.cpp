@@ -841,6 +841,10 @@ s16 Modem::at_command(char *cmd)
 						 has_fax2())
 						ret = at_fax2(p, &len);
 					break;
+				case 'C':
+					ret = starts_nocase(p, "+CEER") ?
+						at_CEER(p, &len) : -1;
+					break;
 				case 'G':
 					if (starts_nocase(p, "+GCI")) {
 						ret = at_GCI(p, &len);
@@ -1794,6 +1798,20 @@ s16 Modem::at_identity(char *p, s16 *len)
 		puts(text);
 		crlf();
 	}
+	return 0;
+}
+
+/* +CEER (3GPP TS 27.007 8.10): the reason of the last call's end, as
+   "+CEER: <Q.850 cause> <text>"; "=?" gives only OK */
+s16 Modem::at_CEER(char *p, s16 *len)
+{
+	*len = 5;
+	if (p[5] == '=' && p[6] == '?') {
+		*len = 7;
+		return 0;
+	}
+	puts("+CEER: " + dec(last_cause_) + " " + q850::text(last_cause_));
+	crlf();
 	return 0;
 }
 

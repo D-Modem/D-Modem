@@ -42,5 +42,5 @@ The status values are the same as on the
 | Coding | ITU-T coding, location 0 (user). Octet 3a is accepted on receive. (`Q931::cause_ie()`) | Obeys |
 | Values sent | 16, 17, 31, 81, 97, 101, 102 in the correct cases | Obeys |
 | Values received | 17 gives `BUSY`. 18 and 19 give `NO ANSWER`. Each other value gives `NO CARRIER`. (`MisdnLine::result_of()`) | Obeys |
-| Report to the DTE | No `+CEER` (3GPP TS 27.007) and no other command that gives the last cause. | Gap |
-| CAPI | `dmodem-capid` gives `0x3490`, `0x3491` or `0x3493` from the result code of the modem, not from the real cause | Partly |
+| Report to the DTE | `AT+CEER` (3GPP TS 27.007 8.10) gives `+CEER: <cause> <text>` for the last call. The cause comes from Q.931, from the SIP `Reason` header (RFC 3326), or from the SIP status code (RFC 3398 8.2.6.1). Without a cause from the line, the modem gives its own reason as a cause (for example 17 for `BUSY`, 88 when no modem answered). Tests `Core.Ceer` and `Core.Q850`. | Obeys |
+| CAPI | After a call that failed, `dmodem-capid` sends `AT+CEER` and gives `0x3480` with the cause in `DISCONNECT_IND`. A modem without `+CEER` gives `0x3490`, `0x3491` or `0x3493` from the result code. Test `Capi.Failures`. | Obeys |

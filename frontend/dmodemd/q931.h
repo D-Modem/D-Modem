@@ -98,7 +98,8 @@ public:
 		NO_ANSWER = 19, CALL_REJECTED = 21,
 		DESTINATION_OUT_OF_ORDER = 27, TEMPORARY_FAILURE = 41,
 		INVALID_CALL_REF = 81, STATUS_ENQUIRY_RESPONSE = 30,
-		NORMAL_UNSPECIFIED = 31, MESSAGE_TYPE_UNKNOWN = 97,
+		NORMAL_UNSPECIFIED = 31, MANDATORY_IE_MISSING = 96,
+		MESSAGE_TYPE_UNKNOWN = 97, IE_NONEXISTENT = 99,
 		WRONG_STATE = 101, TIMER_EXPIRY = 102,
 	};
 	/* the timers, ms (T309: (N200 + 1) x T200 + 2 s with layer 2's
@@ -159,6 +160,11 @@ public:
 		s16 call_state = -1;    /* a STATUS's */
 		s16 restart = -1;       /* a RESTART's class: 0 the
 					   channels named, 7 all */
+		/* the first element of codeset 0 that Q.931 does not
+		   have (-1: none), and whether it must be understood
+		   (bits 8 to 5 of its identifier 0000: Q.931 4.5.1) */
+		s16 unknown_ie = -1;
+		bool unknown_required = false;
 	};
 	/* msg's elements (after its header at off); false if malformed */
 	static bool parse(const u8 *msg, s16 n, s16 off, Info &info);
@@ -171,22 +177,26 @@ private:
 	/* a message for another call reference (cr, flag) */
 	void send_cr(u8 cr, bool flag, u8 t, const u8 *ies, s16 n);
 	/* the cause element of c */
-	static s16 cause_ie(u8 *p, u8 c);
+	static s16 cause_ie(u8 *p, u8 c, s16 ie = -1);
+	/* an element of codeset 0 that Q.931 has (Table 4-3) */
+	static bool known_ie(u8 id);
 	void timer(Timer t, s32 ms, u64 now);
 	/* the network's word on a call of ours: the B-channel it gave */
 	void channel(const Info &info);
 	/* the call is over for the network's reason: told once */
 	void ended(s16 cause);
-	/* our RELEASE (U19, T308) */
-	void release(u8 cause, u64 now);
+	/* our RELEASE (U19, T308) with cause, its diagnostic the element
+	   ie if not -1 */
+	void release(u8 cause, u64 now, s16 ie = -1);
 	/* to U0, no timer */
 	void null();
 	/* a SETUP from the network */
 	void setup(u8 cr, const Info &info);
 	/* a message for a call reference that is not our call's */
 	void stray(u8 cr, bool flag, u8 t);
-	/* STATUS with cause c and our state */
-	void status(u8 c);
+	/* STATUS with cause c (its diagnostic the element ie, if not
+	   -1) and our state */
+	void status(u8 c, s16 ie = -1);
 	/* a message type of Q.931's basic call (known) */
 	static bool known(u8 t);
 

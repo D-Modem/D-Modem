@@ -33,6 +33,7 @@
 #include "etc.h"
 #include "modem_homolog.h"
 #include "national.h"
+#include "q850.h"
 #include "v13.h"
 #include "v54.h"
 #include "zyxel_sec.h"
@@ -384,6 +385,13 @@ public:
 	   result, the line's line_dropped() to follow) */
 	void line_answered();
 	void line_failed(Result r);
+	/* the line's Q.850 cause of the call's end (q850.h: Q.931's
+	   cause, a SIP Reason header or the value of a SIP status), before
+	   line_failed() or line_dropped(); AT+CEER gives it.  0: none, the
+	   modem's own reason then */
+	void set_line_cause(u8 cause) { line_cause_ = cause; }
+	/* (see set_line_cause()) this call's, 0 for none yet */
+	u8 line_cause() const { return line_cause_; }
 	/* ATA, ATD<number> (adaptive false: no +FAA adaptive answer) */
 	s16 answer(bool adaptive = true);
 	s16 dial(const char *number);
@@ -808,6 +816,7 @@ private:
 	s16 at_GCI(char *p, s16 *len);
 	/* +GMI, +GMM, +GMR, +GSN, +GOI, +GCAP (see at.cpp) */
 	s16 at_identity(char *p, s16 *len);
+	s16 at_CEER(char *p, s16 *len);
 	s16 at_MS(char *p, s16 *len);
 	s16 at_text(char *p, s16 *len);
 	s16 at_PMH(char *p, s16 *len);
@@ -989,6 +998,13 @@ private:
 	   if we answered it; a dial that waits for the country's time on
 	   hook: when it is due (0: none) */
 	u64 onhook_ms_ = 0;
+	/* the Q.850 cause: the line's for this call (set_line_cause()),
+	   the last call's for AT+CEER */
+	u8 line_cause_ = 0, last_cause_ = 0;
+	/* the Q.850 cause of a call that ended for cause (no cause from
+	   the line): the modem's own reasons as a network would give
+	   them */
+	static u8 q850_of(Cause cause);
 	bool onhook_after_in_ = false;
 	u64 dial_wait_at_ms_ = 0;
 	/* ATD's checks of the national rules on number (null: the last

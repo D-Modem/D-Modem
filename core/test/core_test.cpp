@@ -589,6 +589,51 @@ TEST(Core, NationalRules)
 	delete m;
 }
 
+/* AT+CEER (27.007 8.10): the Q.850 cause of the last call's end: the
+   line's (a SIP Reason header, Q.931), else the modem's own */
+TEST(Core, Ceer)
+{
+	Line l;
+	Modem *m = make(l, "ceer");
+	EXPECT_EQ(cmd(m, l, "ATE0+CEER\r"),
+		  "ATE0+CEER\r\r\n+CEER: 0 No cause\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+CEER=?\r"), "\r\nOK\r\n");
+	l.fail_start = -1;
+	cmd(m, l, "ATD1\r");
+	EXPECT_EQ(cmd(m, l, "AT+CEER\r"),
+		  "\r\n+CEER: 31 Normal, unspecified\r\n\r\nOK\r\n");
+	l.fail_start = 0;
+	cmd(m, l, "ATD2\r");
+	EXPECT_EQ(m->line_cause(), 0);
+	m->set_line_cause(dcore::q850::USER_BUSY);
+	m->line_failed(dcore::Result::Busy);
+	m->line_dropped();
+	EXPECT_EQ(cmd(m, l, "AT+CEER\r"),
+		  "\r\n+CEER: 17 User busy\r\n\r\nOK\r\n");
+	delete m;
+}
+
+/* the Q.850 cause of a SIP status (RFC 3398) and of a Reason header
+   (RFC 3326) */
+TEST(Core, Q850)
+{
+	using namespace dcore::q850;
+	EXPECT_EQ(from_sip(486), USER_BUSY);
+	EXPECT_EQ(from_sip(404), UNALLOCATED);
+	EXPECT_EQ(from_sip(480), NO_USER_RESPONDING);
+	EXPECT_EQ(from_sip(503), TEMPORARY_FAILURE);
+	EXPECT_EQ(from_sip(699), INTERWORKING);
+	EXPECT_EQ(from_sip(200), NONE);
+	EXPECT_EQ(from_reason("Q.850;cause=16;text=\"Terminated\""), 16);
+	EXPECT_EQ(from_reason("SIP;cause=200;text=\"a, b\", q.850 ; "
+			      "text=\"x\" ; Cause = 34"), 34);
+	EXPECT_EQ(from_reason("SIP;cause=480"), 0);
+	EXPECT_EQ(from_reason("Q.850;cause=300"), 0);
+	EXPECT_EQ(from_reason("Q.850;cause=1x"), 0);
+	EXPECT_STREQ(text(17), "User busy");
+	EXPECT_STREQ(text(45), "Resource unavailable");
+}
+
 /* a line that cannot start or change the hook */
 TEST(Core, FailingLine)
 {

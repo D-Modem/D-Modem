@@ -846,6 +846,7 @@ the terms that are less frequent.
 \cmdl[plusPCW]{+PCW, +PIG} & \std{V.92} options (kept). & \cmdl[plusPMH]{+PMH, +PMHT} & Modem-on-hold. \\ \hline
 \cmdl[plusPMHR]{+PMHR} & Ask for modem-on-hold. & \cmdl[plusCVM]{+CVM} & \std{V.cvm}. \\ \hline
 \cmdl[minusSEC]{-SEC} & \std{MNP~10EC} (kept). & \cmdl[plusFCLASS]{+FCLASS} & Data, fax or voice. \\ \hline
+\cmdl[plusCEER]{+CEER} & Cause of the last call end. & & \\ \hline
 \cmdl[plusEF]{+EF} & \std{ETC} transmit filter. & \cmdl[etc]{\&F5, \&F6} & \std{ETC} settings (S116). \\ \hline
 \cmdl[plusX2UP]{+X2UP} & x2 upgrade host. & \cmdl[plusDEBC]{+DEBC} & EBCDIC \std{DTE}. \\ \hline
 \cmdl[plusFAA]{+FAA} & Adaptive answer. & \cmdl[plusFMI]{+FMI, +FMM, +FMR} & Fax identification. \\ \hline
@@ -3426,6 +3427,23 @@ This command is the bearer service of 27.007: the rate adaption of
 80, 81 & \std{28800}, \std{38400} bit/s (64k). \\ \hline
 83 & \std{56000} bit/s (7 bits in each octet, no frames). \\ \hline
 \end{vtable}
+\end{command}
+
+\begin{command}{plusCEER}{+CEER}{Extended Error Report}
+This command gives the cause of the end of the last call, as a
+\std{Q.850} cause value and its text (\std{3GPP TS 27.007} 8.10):
+\rc{+CEER: 17 User busy}.  The cause comes from the line: the cause
+element of \std{Q.931} (\std{ISDN}), the \texttt{Reason} header of a
+\std{SIP} message (\std{RFC 3326}), or the status code of a \std{SIP}
+response that ended the call (\std{RFC 3398}).  If the line gives no
+cause, the modem gives its own reason as a cause: 16 for a normal end,
+17 for \rc{BUSY}, 19 for \rc{NO ANSWER}, 31 for \rc{NO CARRIER}, 38 for
+\rc{NO DIALTONE} and 88 when the training or the protocol failed.
+Before the first call, the cause is 0 (\rc{No cause}).
+\cmdr{+CEER=?} gives only \rc{OK}.
+\begin{results}
+\res{\rc{OK}}{Always.}
+\end{results}
 \end{command}
 
 \begin{command}{plusCRC}{+CRC}{Cellular Result Codes}

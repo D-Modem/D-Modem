@@ -346,6 +346,51 @@ TEST(Q931, UnexpectedMessages)
 	EXPECT_EQ(u.sent.size(), before);
 }
 
+/* EN 300 403-1 5.8.6 and 5.8.7: an unknown element that must be
+   understood (0000 in bits 8 to 5) gets STATUS (99), the message not
+   acted on; another unknown one STATUS (99) after the message; a
+   DISCONNECT with no cause is taken as cause 31, our RELEASE has
+   cause 96, the element's identifier the diagnostic of each */
+TEST(Q931, ElementErrors)
+{
+	User u;
+	Q931 q(u);
+	ASSERT_EQ(q.dial("1", Q931::Bearer::Audio, 0), 0);
+	rx(q, msg(0x81, Q931::CALL_PROCEEDING, { 0x18, 1, 0x89,
+						 0x0F, 1, 0x00 }));
+	EXPECT_EQ(q.state(), Q931::U1);
+	EXPECT_EQ(u.sent.back(), msg(0x01, Q931::STATUS,
+				     { 0x08, 3, 0x80, 0xE3, 0x0F,
+				       0x14, 1, 1 }));
+	rx(q, msg(0x81, Q931::CALL_PROCEEDING, { 0x18, 1, 0x89,
+						 0x5F, 1, 0x00 }));
+	EXPECT_EQ(q.state(), Q931::U3);
+	EXPECT_EQ(u.sent.back(), msg(0x01, Q931::STATUS,
+				     { 0x08, 3, 0x80, 0xE3, 0x5F,
+				       0x14, 1, 3 }));
+	/* (the elements that Q.931 has are no error) */
+	size_t before = u.sent.size();
+	rx(q, msg(0x81, Q931::ALERTING, { 0x1E, 2, 0x81, 0x88,
+					  0x28, 1, 'x' }));
+	EXPECT_EQ(u.sent.size(), before);
+	EXPECT_EQ(q.state(), Q931::U4);
+	rx(q, msg(0x81, Q931::DISCONNECT));
+	EXPECT_EQ(u.ended, std::vector<s16>{ 31 });
+	EXPECT_EQ(u.sent.back(), msg(0x01, Q931::RELEASE,
+				     { 0x08, 3, 0x80, 0xE0, 0x08 }));
+	EXPECT_EQ(q.state(), Q931::U19);
+
+	/* a RELEASE with no cause: RELEASE COMPLETE with cause 96 */
+	User v;
+	Q931 r(v);
+	ASSERT_EQ(r.dial("1", Q931::Bearer::Audio, 0), 0);
+	rx(r, msg(0x81, Q931::RELEASE));
+	EXPECT_EQ(v.ended, std::vector<s16>{ 31 });
+	EXPECT_EQ(v.sent.back(), msg(0x01, Q931::RELEASE_COMPLETE,
+				     { 0x08, 3, 0x80, 0xE0, 0x08 }));
+	EXPECT_EQ(r.state(), Q931::U0);
+}
+
 /* EN 300 403-1 5.8.9: layer 2 lost: a call not active cleared at
    once; an active one kept for T309, its state told when layer 2 is
    back, or lost (cause 27) when T309 expires */
