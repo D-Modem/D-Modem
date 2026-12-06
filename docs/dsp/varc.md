@@ -17,8 +17,8 @@ D-Modem has five V.ARC modes:
 - V.ARC/QAM, one carrier, at a third of the sample rate in baud: at
   8000 Hz 2667 baud (or 3700 baud with a fit), at about 27000 to 37000
   bit/s in each direction with the trellis code; at 48000 Hz 16000 baud, at about 283 000
-  bit/s with the low-density code (about 290 000 bit/s from D-Modem to
-  BinModem).
+  bit/s with the low-density code (about 346 000 bit/s from D-Modem to
+  BinModem, with the wide fit that BinModem asks for).
 - V.ARC/PCM as a waveform, levels on one axis at two thirds of the sample
   rate in baud: at 8000 Hz 5333 baud, at about 20000 to 22500 bit/s in
   each direction; at 48000 Hz 32000 baud, at about 242 000 bit/s.
@@ -94,14 +94,24 @@ modem, and the call is V.ARC/DMT, V.ARC/QAM or V.ARC/PCM as a waveform
 at the line's rate. The line's rate must be a whole number of times
 8000 Hz.
 
-When the agreement sets the two-wires bit, the two modems take turns on
-the line before the mode starts (section 4.8 of the technical details,
-`varc::Turns` in `dsp/varc_hello.cpp`). BinModem learns its echo in its
-own turn. D-Modem has no echo canceller, but it keeps to the turns, so
-that BinModem does not wait for them. The turns take about 4.5 s
-between two D-Modems. Against BinModem, they start after its probe of
-the line (2 s), and the call is loaded about 8 to 11 s after the
-handshake (before: about 10 to 17 s).
+After the handshake, two sound cards probe the whole band of the line
+(section 4.8 of the technical details, `varc::Survey` in
+`dsp/varc_survey.cpp`). Each modem sends a comb of tones, and listens
+for the comb of the far modem: 1 s when it hears it, 2 s when it does
+not. For V.ARC/QAM, each modem then tells the fit that it wants to
+hear. BinModem usually asks for wide fit 1 (19 200 baud at 48000 Hz),
+and D-Modem sends with it: about 346 000 bit/s from D-Modem to BinModem,
+against 285 000 bit/s with the carrier as built. D-Modem asks for the
+carrier as built, because its receiver loses 10 dB or more at the small
+rolloff of the wide fits.
+
+When the agreement sets the two-wires bit, the two modems then take
+turns on the line before the mode starts (`varc::Turns` in
+`dsp/varc_hello.cpp`). BinModem learns its echo in its own turn.
+D-Modem has no echo canceller, but it keeps to the turns, so that
+BinModem does not wait for them. The probe and the turns take about
+6 s between two D-Modems. Against BinModem, the call is loaded about 7
+to 11 s after the handshake (before: about 10 to 17 s).
 
 The link layer of V.ARC corrects the errors. Thus, the modem does not
 use LAPM or MNP on a V.ARC call. A block of a fast mode can hold many
@@ -122,6 +132,7 @@ the receiving rate, so that the buffer of the DTE does not overflow.
 | `dsp/varc_pace.h`, `dsp/varc_pace.cpp` | A mode at another rate: twice as fast (V.ARC/PCM), slower, or resampled (a fit) |
 | `dsp/varc_lz.h`, `dsp/varc_lz.cpp` | The LZ of V.ARC: matches against 256 KiB of history and a range coder |
 | `dsp/varc_squeeze.h`, `dsp/varc_squeeze.cpp` | The compression of the stream and the SQUEEZE frames that agree on it |
+| `dsp/varc_survey.h`, `dsp/varc_survey.cpp` | The probe of the whole band of a line between two sound cards, and the choice of a fit after it |
 | `core/varcz.h`, `core/varcz.cpp` | The core's V.42bis and V.44 for the stream (`MDMPRM_VARCZ`) |
 | `dsp/varc_hello.h`, `dsp/varc_hello.cpp` | The handshake: the DBPSK transmitter and receiver, and the CL, MS and ACK transaction |
 | `dsp/dp_varc.cpp` | The pump (`DP_VARC` 152, `DP_VARCQ` 153, `DP_VARCP` 154; the id gives the modulation that the modem asks for): the quiet time after V.8, the handshake, then V.ARC/G.711, V.ARC/DMT, V.ARC/PCM locked, V.ARC/QAM or V.ARC/PCM as a waveform. It moves start-stop characters between the core and the link layer |
@@ -229,9 +240,9 @@ character at a time.
 - D-Modem's receiver asks for the low-density parity-check code of
   V.ARC/QAM when the line is good for 13 bits a symbol or more. This
   occurs on a wide line with a high SNR, not on a G.711 line.
-- On a wideband line, BinModem probes the whole band of the line after
-  the handshake (2 s). D-Modem does not send a probe. Thus BinModem
-  uses its carrier as built.
+- D-Modem uses the probe of the whole band only to end the probe, and
+  to find the fit that the far modem asks for. It does not measure the
+  line with it. It asks for the carrier as built.
 - D-Modem keeps to the turns on one pair of wires, but it does not
   learn or cancel its echo. On a line with an echo, the far end's
   signal must be well above the echo.
@@ -251,6 +262,9 @@ character at a time.
   and the agreement of the compression (with lost SQUEEZE frames, with
   the one lost frame that tells a modem that the far modem knows its
   method, with no common method, and with a far modem that has none).
+  `Varc.SurveyBackToBack` checks the probe of the whole band: two ends
+  on one line hear the far comb and the far choice, and an end with no
+  far comb stops after 2 s.
   `Varc.TurnsOnePair` and `Varc.TurnsNoCaller` check the turns on one
   pair of wires: two ends on one line, and an answerer that hears no
   turn of the caller.

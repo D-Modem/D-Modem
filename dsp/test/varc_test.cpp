@@ -29,6 +29,7 @@
 #include "varc.h"
 #include "varc_dmt.h"
 #include "varc_hello.h"
+#include "varc_survey.h"
 #include "varc_ldpc.h"
 #include "varc_locked.h"
 #include "varc_pace.h"
@@ -1381,4 +1382,53 @@ TEST(Varc, TurnsNoCaller)
 	EXPECT_FALSE(a.heard_far());
 	EXPECT_NEAR(static_cast<double>(mine) / fs, 4.05, 0.05);
 	EXPECT_NEAR(static_cast<double>(both - mine) / fs, 2.0, 0.01);
+}
+
+/* The probe of the whole band (4.8): two ends on one line with noise
+   70 dB down hear the far comb, stop after 1 s, and each hears the
+   choice of the other.  An end with no far comb stops after 2 s. */
+TEST(Varc, SurveyBackToBack)
+{
+	const double fs = 48000;
+	Survey s[2];
+	s[0].init(true, fs, SC_LEVEL);
+	s[1].init(false, fs, SC_LEVEL);
+	std::mt19937 rng(3);
+	std::normal_distribution<double> n(0, SC_LEVEL * 3e-4);
+	double y[2] = { 0, 0 };
+	s64 k = 0;
+	for (; k < static_cast<s64>(3 * fs) && !(s[0].done() && s[1].done());
+	     k++) {
+		/* one pair of wires: each end hears both combs */
+		double line = y[0] + y[1] + n(rng);
+		for (int e = 0; e < 2; e++) {
+			s[e].hear(line);
+			y[e] = s[e].say();
+		}
+	}
+	EXPECT_NEAR(static_cast<double>(k) / fs, 1.0, 0.01);
+	for (int e = 0; e < 2; e++) {
+		EXPECT_TRUE(s[e].heard_far()) << e;
+		EXPECT_GT(s[e].clearest_db(), 40) << e;
+	}
+	s[0].choose(0);
+	s[1].choose(5);
+	for (s64 j = 0; j < static_cast<s64>(fs); j++) {
+		double line = y[0] + y[1] + n(rng);
+		for (int e = 0; e < 2; e++) {
+			s[e].hear(line);
+			y[e] = s[e].say();
+		}
+	}
+	EXPECT_EQ(s[0].chosen(), 5);
+	EXPECT_EQ(s[1].chosen(), 0);
+
+	/* no far comb */
+	Survey alone;
+	alone.init(true, fs, SC_LEVEL);
+	k = 0;
+	for (; k < static_cast<s64>(3 * fs) && !alone.done(); k++)
+		alone.hear(n(rng));
+	EXPECT_FALSE(alone.heard_far());
+	EXPECT_NEAR(static_cast<double>(k) / fs, 2.0, 0.01);
 }

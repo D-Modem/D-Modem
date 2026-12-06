@@ -375,6 +375,7 @@ does not send the samples of the mode, and it continues to receive.
 | 1 to 3 | Slowed 2, 4 or 8 times | Slowed 2, 4 or 8 times | Slowed 2, 4 or 8 times |
 | 4 | Not used | Slowed 16 times | Not used |
 | 16 to 18 | Fit 1 to 3 (section 11.8) | Not used | Not used |
+| 32 and 33 | Wide fit 1 and 2 (section 11.8) | Not used | Not used |
 
 A mode slowed `k` times is the mode as built, with `k` samples of the
 line for each sample of the mode (a low-pass interpolation). Each
@@ -390,7 +391,7 @@ has corrected 4 codewords since it started at its speed. If it has never
 read the far modem, it waits for a time, then it changes to the next
 speed and sends SLOWED with that speed:
 
-- From a fit, the next fit. After fit 3, speed 0.
+- From a fit, the next fit. After fit 3, or after wide fit 2, speed 0.
 - Else the speed plus 1, up to 3 (4 for V.ARC/PCM). At the slowest speed,
   the modem sends SLOWED again.
 
@@ -414,17 +415,50 @@ again.
 
 ### 4.8 The steps of a sound card
 
-On a line faster than 16 000 Hz, BinModem 6.3.1 does more steps after the
-handshake and before the mode:
+On a line faster than 16 000 Hz, a modem does more steps after the
+handshake and before the mode (BinModem 6.3.1, and D-Modem):
 
-1. If the two lines are 0 (sound card), it probes the whole band of the
-   line for about 2 s. This edition does not specify the probe. A modem
-   that does not probe does not have to do anything: BinModem notes that
-   the far end sent no probe and uses the carrier as built.
+1. If the two lines are 0 (sound card), each modem probes the whole band
+   of the line with a comb of tones, as follows. For V.ARC/QAM, each
+   modem then tells the fit that it wants to hear.
 2. If the agreement sets the two-wires bit, the two modems take turns on
    the line, as follows. Each modem learns its echo in its own turn.
 
-The turns use the power of the line, `P`, averaged over about 2 ms.
+**The probe.** The band from 0 to `fs / 2` has 256 slots. Slot `s` is at
+`s × fs / 512` Hz. The caller sends a tone in slots 1, 5, 9 and on, the
+answerer in slots 3, 7, 11 and on, up to slot 246. No modem sends in
+the even slots. Thus the two combs can be on one pair of wires at the
+same time. Tone `k` of `n` (from 0) has the phase `π × k² / n` and the
+amplitude `L × sqrt(2 / n)`, where `L` is the level of the mode (0.2 RMS
+of full scale; 6 dB down on two wires). One period of the comb has 512
+samples.
+
+A modem starts its comb when the handshake ends. It looks at the line
+in windows of a sixth of a second or more (a power of 2 samples, with a
+4-term Blackman-Harris window), each window half a window after the
+last. A look is clear when the far tones in slots 31 to 122 have 100
+times (20 dB) more power than as many even slots there. The modem
+stops after 1 s if it had 6 clear looks, else after 2 s. A far modem
+that sent no comb has no clear look: the modem continues with the
+carrier as built.
+
+**The choice of a fit (V.ARC/QAM).** From the probe, the modem selects
+what it wants to hear: 0 for the carrier as built, or a wide fit 1 or 2
+(section 11.8). Then it sends only one eighth of its comb: of its
+tones, the tones `k` with `k mod 8` equal to the choice, each tone twice
+as high, with the phases of a comb of those tones. It finds the far
+choice as the eighth of the far tones that has more than 90% of their
+power and 20 dB more than the even slots, in 3 looks in a row. It
+continues for 0.4 s after it found the far choice, and for 1.5 s at
+most. Then it sends with the far choice. A far modem that tells
+nothing gets the carrier as built in each direction.
+
+BinModem selects the fit that carries most by its probe, which is
+usually wide fit 1 on a good line. D-Modem's receiver loses 10 dB or
+more at the small rolloff of the wide fits. Thus D-Modem asks for the
+carrier as built, and sends with the fit that the far modem asks for.
+
+**The turns.** The turns use the power of the line, `P`, averaged over about 2 ms.
 "Quiet" is less than 1/100 of the power of the far handshake signal.
 At the end of step a, the modem keeps `F`, the smaller of `P` and quiet.
 "A signal" is more than `10 × F`. While it is not its turn, a modem
@@ -434,7 +468,7 @@ step d.)
 
 | Step | Caller | Answerer |
 |---|---|---|
-| a. Quiet | Wait for 0.15 s of quiet, 4 s at most (BinModem: 1.5 s at most). D-Modem also waits 0.5 s at least, for the probe of step 1 to start | Wait for 0.05 s of quiet, 4 s at most |
+| a. Quiet | Wait for 0.15 s of quiet, 4 s at most (BinModem: 1.5 s at most). D-Modem also waits 0.5 s at least, so that the far probe or choice can end | Wait for 0.05 s of quiet, 4 s at most |
 | b. The caller's turn | Send the mode alone for 2 s | Wait for a signal, 4 s at most. Then wait until `P` is less than 1/100 of the highest `P` of the caller, or less than a signal, for 0.1 s (4 s at most). If no signal comes, go to step c |
 | c. The answerer's turn | Wait for 10 ms with no signal (0.5 s at most). Then wait for a signal, 4 s at most, and count 2 s from its start. If no signal comes, go to step d | Send the mode alone for 2 s |
 | d. Both | Start the mode | Start the mode |
@@ -447,10 +481,10 @@ BinModem sends 6 dB below its level on two wires. If it finds no echo
 in its turn, it goes back to its level at step d. D-Modem does not learn
 or cancel its echo.
 
-A modem that does not do the turns can connect to BinModem: BinModem
-waits 4 s for quiet and 4 s for a turn, and then continues. The call is
-then loaded about 10 to 17 s after the handshake, against 8 to 11 s with
-the turns.
+A modem that does not do these steps can connect to BinModem: BinModem
+probes for 2 s, waits 4 s for quiet and 4 s for a turn, and then
+continues. The call is then loaded about 10 to 17 s after the
+handshake, against 7 to 11 s with the steps.
 
 ## 5. The framing layer
 
@@ -1350,6 +1384,19 @@ carrier / baud` Hz at 48 000 Hz) and its rolloff change:
 | 1 | `0.4625 × fs` | `0.25 × fs` | 0.05 | 3700 baud, 58 to 3942 Hz |
 | 2 | `fs × 3 / 7` | `0.25 × fs` | 0.1 | 3429 baud, 114 to 3886 Hz |
 | 3 | `0.375 × fs` | `0.2375 × fs` | 0.2 | 3000 baud, 100 to 3700 Hz |
+
+On a line faster than 16 000 Hz between two sound cards, the probe of
+the whole band (section 4.8) selects a wide fit, or the carrier as
+built:
+
+| Wide fit | Baud | Carrier | Rolloff | At 48 000 Hz |
+|---|---|---|---|---|
+| 1 | `0.4 × fs` | `fs × 43 / 192` | 0.07 | 19 200 baud, 10 750 Hz, 480 to 21 020 Hz |
+| 2 | `0.375 × fs` | `0.215625 × fs` | 0.1 | 18 000 baud, 10 350 Hz, 450 to 20 250 Hz |
+
+D-Modem makes the shaping filter longer at a small rolloff: 24 symbols
+each side of its middle, times `0.2 / rolloff` below rolloff 0.2. Its
+tails then do not put the symbols on each other.
 
 The low-pass filter of V.ARC/PCM has 129 taps:
 `sinc × I0(7 × sqrt(1 - r^2)) / I0(7)`, with a cutoff of 0.2325 of the

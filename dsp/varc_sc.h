@@ -56,6 +56,10 @@ struct Fit {
 /* fits 1 to 3 (4.4) */
 const Fit FITS[3] = { { 0.4625, 0.25, 0.05 }, { 3.0 / 7.0, 0.25, 0.1 },
 		      { 0.375, 0.2375, 0.2 } };
+/* the wide fits 1 and 2, for a line between two sound cards that the
+   probe of the whole band measured (4.8, 11.8) */
+const Fit WIDE_FITS[2] = { { 0.4, 43000.0 / 192000.0, 0.07 },
+			   { 0.375, 0.215625, 0.1 } };
 
 /* The shape of the signal (11.1). */
 struct ScShape {
@@ -73,6 +77,8 @@ struct ScShape {
 	/* V.ARC/QAM with the carrier (Hz at SC_BUILT) and rolloff of a
 	   fit. */
 	static ScShape fitted(double carrier, double rolloff);
+	/* The symbols of the pulse each side of its middle. */
+	s32 half_span() const;
 
 	/* The starting table. */
 	Table start_table() const;

@@ -20,7 +20,9 @@ using cd = std::complex<double>;
 static const double TAU = 6.283185307179586;
 /* the starting table's check octets before checks_for() */
 static const u8 START_CHECK = 32;
-/* the symbols of the pulse each side of its middle, and its window */
+/* the symbols of the pulse each side of its middle at rolloff 0.2 and
+   more (a smaller rolloff has a longer pulse: half_span()), and its
+   window */
 static const s32 HALF_SPAN = 24;
 static const double PULSE_BETA = 8.0;
 /* the groups of a block of the low-density code */
@@ -241,9 +243,21 @@ std::vector<cd> ScShape::sync(u8 m) const
 }
 
 /* See varc_sc.h. */
+s32 ScShape::half_span() const
+{
+	/* the tails of the pulse fall as slowly as the rolloff is small:
+	   cut short, they leave the symbols on each other (about 40 dB
+	   down at rolloff 0.07 with 24 symbols) */
+	if (rolloff >= 0.2)
+		return HALF_SPAN;
+	return static_cast<s32>(std::ceil(HALF_SPAN * 0.2 / rolloff));
+}
+
+/* See varc_sc.h. */
 std::vector<double> ScShape::pulse() const
 {
-	s32 len = static_cast<s32>(std::lround(2 * HALF_SPAN * SC_SPS)) | 1;
+	const s32 half = half_span();
+	s32 len = static_cast<s32>(std::lround(2 * half * SC_SPS)) | 1;
 	double mid = len / 2;
 	std::vector<double> taps;
 	double e = 0;
@@ -254,9 +268,9 @@ std::vector<double> ScShape::pulse() const
 	e = std::sqrt(e);
 	for (double &t : taps)
 		t /= e;
-	taps.resize(static_cast<size_t>(2 * HALF_SPAN * SC_SPS));
+	taps.resize(static_cast<size_t>(2 * half * SC_SPS));
 	/* a Kaiser window */
-	double wmid = HALF_SPAN * SC_SPS;
+	double wmid = half * SC_SPS;
 	double norm = bessel_i0(PULSE_BETA);
 	double energy = 0;
 	for (size_t i = 0; i < taps.size(); i++) {
@@ -297,7 +311,7 @@ u32 ScShape::slice(cd z, u8 bits, cd *p) const
 
 /* See varc_sc.h. */
 ScTx::ScTx(const ScShape &s)
-	: shape_(s), table_(s.start_table()), recent_(2 * HALF_SPAN),
+	: shape_(s), table_(s.start_table()), recent_(2 * s.half_span()),
 	  pulse_(s.pulse())
 {
 	for (u8 m = 0; m < 4; m++)
