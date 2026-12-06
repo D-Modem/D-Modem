@@ -19,9 +19,11 @@ This edition specifies these parts:
 - The two direct modes: V.ARC/G.711 and V.ARC/L16 (section 7).
 - V.ARC/DMT, the multicarrier mode (section 9).
 - V.ARC/PCM locked to G.711 (section 10).
+- V.ARC/QAM and V.ARC/PCM as waveforms (section 11).
 
-A later edition will specify V.ARC/PCM and V.ARC/QAM as waveforms, the LZ
-compression of V.ARC and the V.ARC block in V.8 bis.
+A later edition will specify the low-density parity-check code of
+V.ARC/QAM on wide lines, the LZ compression of V.ARC and the V.ARC block
+in V.8 bis.
 
 ## 1. Conventions
 
@@ -985,3 +987,220 @@ data.
 
 The rules of section 7.5 apply, with the same times. When this mode
 stops, the call continues as V.ARC/PCM, the waveform, at 5333 baud.
+
+## 11. V.ARC/QAM and V.ARC/PCM as waveforms
+
+The handshake selects V.ARC/QAM when the modulation is QAM. It selects
+V.ARC/PCM as a waveform when the modulation is PCM and "locked" is not
+set. V.ARC/PCM locked (section 10) also continues as this waveform when
+it stops (section 10.6).
+
+### 11.1 The shape
+
+The two modes are built for 48 000 samples each second, at 3 samples
+for each symbol (16 000 baud). A modem runs the mode at a different rate
+as section 11.8 specifies.
+
+| Item | V.ARC/QAM | V.ARC/PCM |
+|---|---|---|
+| Carrier at 48 000 Hz | 10 500 Hz | None (baseband) |
+| Points | QAM: the grids of section 9.2 | Levels on one axis: the ladders of section 9.2 |
+| Pulse | Root raised cosine, rolloff 0.2 | The same |
+| Level (RMS against full scale) | 0.2 | 0.2 |
+
+The pulse has 144 taps:
+
+1. Calculate the root raised cosine at `t = (i - 72) / 3` symbols for
+   `i` = 0 to 144 (145 taps). Divide each tap by the square root of the
+   sum of the squares.
+2. Remove the last tap.
+3. Multiply tap `i` by the Kaiser window
+   `I0(8 × sqrt(1 - r^2)) / I0(8)`, with `r = (i - 72) / 72`.
+4. Multiply all the taps by one number, so that the sum of the squares
+   is 3.
+
+The transmitter keeps the last 48 symbols. Sample `p` (0, 1 or 2) of a
+symbol period is `e = Σ s(j) × pulse(3j + p)`, with `s(0)` the newest
+symbol. For PCM the sample is `0.2 × Re(e)`. For QAM the sample is
+`0.2 × sqrt(2) × Re(e × exp(jθ))`, and `θ` increases by
+`2π × carrier / 48000` after each sample. The transmitter clips a sample
+to -1 to 1.
+
+The points have a mean power of 1. A PCM ladder of `b` bits has the odd
+levels of section 9.2 times `sqrt(3 / (4^b - 1))`.
+
+### 11.2 The superframe
+
+| Item | Value |
+|---|---|
+| Superframe | A sync word of 128 symbols, then 16 groups of 248 data symbols (4096 symbols) |
+| Block | 1, 2, 4, 8 or 16 groups: the fewest that hold 200 octets or more |
+
+The transmitter asks the link layer for the octets of a block at the
+first symbol of the block. A new table starts at the next sync word.
+
+### 11.3 The sync word
+
+The sync word of mark `m` and colour `c` (the caller sends colour 0,
+the answerer colour 8):
+
+```
+x = 0x00C0FFEE XOR (c * 0x9E3779B9)      (modulo 2^32)
+for each symbol i = 0 to 127:
+    x = x XOR (x << 13)
+    x = x XOR (x >> 17)
+    x = x XOR (x << 5)                     (all modulo 2^32)
+    a = +1 if bit 8 of x is 1, else -1
+    b = +1 if bit 9 of x is 1, else -1
+    QAM: the point (a + jb) / sqrt(2)
+    PCM: the level a
+```
+
+Multiply the symbols of each quarter (32 symbols) by a sign. The signs
+of the four quarters are `+1, A, B, A × B`. `A` is -1 if bit 0 of the
+mark is 1, else +1. `B` is -1 if bit 1 of the mark is 1, else +1.
+
+### 11.4 Tables
+
+| Entries | Table |
+|---|---|
+| 1: `b` | A plain grid of `b` bits a symbol: QAM 2 to 24, PCM 1 to 16 |
+| 2: `w`, `f` | QAM only: the trellis code of section 11.6, with `8w + (f AND 7)` data bits for each frame of 8 symbols (24 to 196) |
+| 3: `w`, `f`, 1 | QAM only: a low-density parity-check code for wide lines. A later edition will specify it |
+
+The starting table is a plain grid of 2 bits (QAM) or 1 bit (PCM). Its
+`P` is the `P` of section 6.9 for code rate 0.5 and the room of its
+block: `P = 124` for QAM and `P = 109` for PCM.
+
+The data bits of a group:
+
+| Table | Bits a group |
+|---|---|
+| QAM, plain grid of `b` bits | `248 × b` |
+| PCM, plain grid of `b` bits | `31 × (8b - 1)` |
+| Trellis code, `F` bits a frame | `31 × F` |
+
+The room of a block is its data bits divided by 8. For the trellis code
+the data bits of a block of `n` symbols are `(n / 8) × F - 8`.
+
+### 11.5 The symbols of a plain grid
+
+The bits of the block are in order, as in section 9.2. QAM: each symbol
+takes `b` bits, the first bit as bit 0 of the value, and sends the point
+of section 9.2.
+
+PCM: each run of 8 symbols takes `8b - 1` bits. The first symbol takes
+`b - 1` bits, and the other symbols take `b` bits each. Then:
+
+1. Calculate the sum `T` of the 8 levels.
+2. The transmitter keeps the running sum `S` of all the levels that it
+   sent, the sync words included.
+3. If `T × S > 0`, or `T = 0` and `S > 0`, invert the 8 values: change
+   the top bit (bit `b - 1`) of each value. On a Gray ladder this changes
+   the sign of the level.
+4. Send the 8 levels and add them to `S`.
+
+The receiver reads the top bit of the first value. If it is 1, it changes
+the top bit of the 8 values back.
+
+### 11.6 The trellis code
+
+The trellis code uses the points of the grid of odd whole numbers
+`(x, y)`. It has 8 subsets. The subset of a point:
+
+```
+a = floor((x - 1) / 2),  b = floor((y - 1) / 2)
+subset = ((a AND 1) XOR (b AND 1)) + 2 × (a AND 1)
+         + 4 × ((floor(a / 2) + floor(b / 2)) AND 1)
+```
+
+The encoder has 64 states. From state `s`, with the two bits `z1` (bit 0)
+and `z2` (bit 1) that it reads, it adds the bit `z0 = s AND 1`. The next
+state is `s >> 1`, with bit `k - 1` changed by
+`(H0(k) AND z0) XOR (H1(k) AND z1) XOR (H2(k) AND z2)` for `k` = 1 to 6.
+`H0 = 105`, `H1 = 032` and `H2 = 060` in octal, and `H(k)` is bit `k`.
+The subset of the symbol is `z0 + 2 × (z1 + 2 × z2)`.
+
+The grid for `F` data bits a frame:
+
+1. `fine = ceil((F - 100) / 16)` if `F > 100`, else 0. The listed bits
+   are `L = F - 16 × fine`.
+2. `rest = L - 16`. `inner = max(floor(rest / 8) - 3, 0)`.
+   `shell = rest - 8 × inner`.
+3. `rings = 1` if `shell = 0`, else `ceil(1.2 × 2^(shell / 8))`.
+4. For each subset, list the points with `-H ≤ a, b < H`, with
+   `H = (floor(ceil(sqrt(32 × rings × 2^inner / π)) / 2) + 6)` rounded
+   down to an even number. Sort the points by the energy of the middle
+   of their tile, then by `x`, then by `y`. Keep the first
+   `rings × 2^inner` points. Ring `r` is points `r × 2^inner` to
+   `(r + 1) × 2^inner - 1`.
+5. If `fine > 0`, each listed point is a tile of `2^fine × 2^fine`
+   points of its subset, and each symbol has `2 × fine` more bits that
+   select the point in the tile. Refer to D-Modem's
+   `dsp/varc_trellis.cpp` for the arithmetic of the tiles.
+6. Scale the points to a mean power of 1, with the use of each ring that
+   the shell mapper gives.
+
+Each frame of 8 symbols takes `shell` bits first. They are the number
+of the frame. The shell mapper of V.34 (9.4/V.34) changes the number into
+8 rings: the frames of the lowest total of rings come first, and the
+frames of one total are counted by halves. Then each symbol takes, in
+order:
+
+1. Two bits for the encoder (`z1`, `z2`).
+2. `inner` bits: the point in its ring. The rank of the point in its
+   subset is `ring × 2^inner + inner`.
+3. `2 × fine` bits: the point in its tile.
+
+A block starts at state 0. In its last 4 symbols, the encoder does not
+read its two bits. It uses the first of the 256 runs of 4 two-bit values
+(the run number `n`, value `i` = bits `2i` and `2i + 1` of `n`) that
+brings it back to state 0. Those symbols still take their other bits.
+
+### 11.7 The receiver
+
+How the receiver operates is the choice of the implementer. It must do
+these tasks:
+
+1. Find the sync word, the symbol clock and the mark of each superframe.
+2. Measure the signal-to-noise ratio with the starting table.
+3. Select a table: a plain grid, or a trellis code, with the `P` of a
+   code of section 6.9. A receiver does not have to ask for the trellis
+   code. D-Modem asks for plain grids only.
+4. Follow the level of the far transmitter: it can change (section 6.6).
+
+### 11.8 The rate of the line
+
+The mode is built for 48 000 Hz. On a line of `fs` samples each second:
+
+| Mode | How it runs | At 8000 Hz |
+|---|---|---|
+| V.ARC/QAM | Sample for sample: the baud is `fs / 3` | 2667 baud, 150 to 3350 Hz |
+| V.ARC/QAM with fit 1, 2 or 3 | At `3 × baud` samples each second with the carrier and the rolloff of the fit, resampled to `fs` | Refer to the table that follows |
+| V.ARC/PCM | Twice as fast: the transmitter makes 2 samples, low-pass filters them, and sends the second. The baud is `2 × fs / 3` | 5333 baud |
+
+The fits (section 4.4) are for a line of 16 000 Hz or less. The
+modulation in the shape is unchanged. Only its carrier (`16 000 ×
+carrier / baud` Hz at 48 000 Hz) and its rolloff change:
+
+| Fit | Baud | Carrier | Rolloff | At 8000 Hz |
+|---|---|---|---|---|
+| 1 | `0.4625 × fs` | `0.25 × fs` | 0.05 | 3700 baud, 58 to 3942 Hz |
+| 2 | `fs × 3 / 7` | `0.25 × fs` | 0.1 | 3429 baud, 114 to 3886 Hz |
+| 3 | `0.375 × fs` | `0.2375 × fs` | 0.2 | 3000 baud, 100 to 3700 Hz |
+
+The low-pass filter of V.ARC/PCM has 129 taps:
+`sinc × I0(7 × sqrt(1 - r^2)) / I0(7)`, with a cutoff of 0.2325 of the
+faster rate and `r = (i - 64) / 64`. The taps add up to 1.
+
+The resampler of a fit is a windowed sinc (Kaiser, `β = 7`) that
+reaches 72 input samples each side at the input rate, with 256 phases
+between two input samples and a straight line between two phases. A
+receiver can resample as it chooses.
+
+### 11.9 Rates on a G.711 call
+
+| Mode | Starting table | Loaded, G.711 with no other impairment |
+|---|---|---|
+| V.ARC/QAM | 2583 bit/s | about 23 000 bit/s (D-Modem's receiver); 37 000 bit/s with fit 1 and the trellis code (BinModem's receiver) |
+| V.ARC/PCM | 2250 bit/s | about 20 000 to 22 500 bit/s |

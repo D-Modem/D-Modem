@@ -1136,6 +1136,20 @@ std::vector<Call> calls()
 	    { "NET=8000:8000:ulaw", "NET_PAD=6", "NET_RBS_TO=a", "STREAM=10",
 	      "EXPECT_A=varc: V.ARC/PCM locked loaded",
 	      "EXPECT_B=varc: V.ARC/PCM locked loaded" });
+	/* V.ARC/QAM (+MS=VARCQ, 11): the carrier as built each way, both
+	   ends hear with fit 0 */
+	add("open", "open_varcq", "open8", "open8", "ATX3;AT+MS=VARCQ",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*varc: V.ARC/QAM at 2667 "
+	      "baud.*varc: V.ARC/QAM loaded",
+	      "EXPECT_B=varc: V.ARC/QAM loaded" });
+	/* V.ARC/PCM where the handshake does not lock it (both ends say
+	   that their line carries a waveform): the waveform at 5333 baud */
+	add("open", "open_varcp_wave", "open8", "open8", "ATX3;AT+MS=VARCP",
+	    { "NET=8000:8000:ulaw", "DSP_VARC_LINE=wave", "STREAM=10",
+	      "EXPECT_A=(?s)varc: V.ARC/PCM at 5333 baud.*"
+	      "varc: V.ARC/PCM loaded",
+	      "EXPECT_B=varc: V.ARC/PCM loaded" });
 	/* V.cvm on a line without a codec (G.711 alone): zstd from the
 	   dictionary (Annex F), offered in XID by both */
 	add("open", "open_vcvm", "open8", "open8", "ATX3;AT+MS=VCVM",

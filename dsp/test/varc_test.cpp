@@ -14,6 +14,8 @@
  */
 
 #include <algorithm>
+#include <array>
+#include <set>
 #include <cstring>
 #include <functional>
 #include <random>
@@ -27,6 +29,8 @@
 #include "varc_dmt.h"
 #include "varc_hello.h"
 #include "varc_locked.h"
+#include "varc_pace.h"
+#include "varc_sc.h"
 
 using namespace dsp;
 using namespace dsp::varc;
@@ -398,6 +402,154 @@ TEST(Varc, LockedRobbedBit)
 		}
 		return n % 6 == 5 ? static_cast<u8>(c | 1) : c;
 	}, 6, 30000);
+}
+
+/* the trellis grid (11.6): each frame number has its own rings, the
+   quiet frames first; the encoder ends a block in state 0; the points
+   have a mean power of 1 */
+TEST(Varc, TrellisGrid)
+{
+	for (u16 f : { 24, 27, 29, 32 }) {
+		TrellisGrid g(f);
+		std::set<std::array<s32, TRELLIS_FRAME>> seen;
+		s32 last = 0;
+		for (u64 n = 0; n < (1ull << g.shell_bits()); n++) {
+			auto r = g.rings_for(n);
+			s32 total = 0;
+			for (s32 x : r) {
+				EXPECT_LT(x, g.rings());
+				total += x;
+			}
+			EXPECT_TRUE(seen.insert(r).second) << f << " " << n;
+			EXPECT_GE(total, last);
+			last = total;
+		}
+	}
+	EXPECT_EQ((trellis_subset(1, 1) & 1) ^ (trellis_subset(3, 1) & 1), 1);
+	for (u16 f : { 24, 52, 100, 105, 160 }) {
+		TrellisGrid g(f);
+		std::vector<u8> d = stream(f, 4 * 992 / 8 * f / 8 + 64);
+		BitReader r;
+		r.init(d.data(), d.size());
+		double p = 0;
+		s32 n = 0;
+		for (s32 b = 0; b < 4; b++)
+			for (auto z : g.encode(&r, 992)) {
+				p += std::norm(z);
+				n++;
+			}
+		EXPECT_NEAR(p / n, 1.0, 0.15) << f;
+	}
+	/* four reads bring each state home */
+	for (u32 s0 = 0; s0 < 64; s0++) {
+		bool home = false;
+		for (u32 run = 0; run < 256 && !home; run++) {
+			u8 s = static_cast<u8>(s0);
+			for (s32 i = 0; i < 4; i++)
+				trellis_step(s, (run >> (2 * i)) & 3, &s);
+			home = s == 0;
+		}
+		EXPECT_TRUE(home);
+	}
+}
+
+/* two single-carrier ends back to back through mu-law with a delay:
+   make() gives each end's transmitter and receiver; true if each
+   stream arrives and the rates are at least bps */
+void sc_pair(const std::function<void(int, std::unique_ptr<Sender> *,
+				      std::unique_ptr<Receiver> *)> &make,
+	     s32 bps, double seconds)
+{
+	Station s[2];
+	for (int k = 0; k < 2; k++) {
+		std::unique_ptr<Sender> tx;
+		std::unique_ptr<Receiver> rx;
+		make(k, &tx, &rx);
+		s[k].init(std::move(tx), std::move(rx), 8000, LineKind::WAVE);
+	}
+	std::vector<u8> d0 = stream(1, 20000), d1 = stream(2, 15000);
+	std::vector<u8> r0, r1;
+	std::deque<double> delay(29, 0.0);
+	double x[2] = { 0, 0 };
+	auto law = [](double v) {
+		s32 c = static_cast<s32>(std::lround(v * 32767));
+		return g711::ulaw2lin(g711::lin2ulaw(c)) / 32768.0;
+	};
+	u64 loaded_at = 0;
+	for (u64 n = 0; n < static_cast<u64>(8000 * seconds); n++) {
+		if (n == 8000 * 2) {
+			s[0].arq.write(d0.data(), d0.size());
+			s[1].arq.write(d1.data(), d1.size());
+		}
+		double y0 = s[0].step(x[1]);
+		double y1 = s[1].step(x[0]);
+		delay.push_back(law(y0));
+		x[0] = delay.front();
+		delay.pop_front();
+		x[1] = law(y1);
+		s[0].arq.read(&r1);
+		s[1].arq.read(&r0);
+		if (!loaded_at && s[0].loaded() && s[1].loaded())
+			loaded_at = n;
+		if (r0.size() == d0.size() && r1.size() == d1.size())
+			break;
+	}
+	printf("loaded at %.1f s, %d and %d bit/s, SNR %.1f and %.1f dB, "
+	       "%llu failed, %llu lost\n", loaded_at / 8000.0, s[0].tx_bps(),
+	       s[1].tx_bps(), s[0].health().snr_db, s[1].health().snr_db,
+	       static_cast<unsigned long long>(s[0].failed + s[1].failed),
+	       static_cast<unsigned long long>(s[0].lost + s[1].lost));
+	EXPECT_GT(loaded_at, 0u);
+	EXPECT_GE(s[0].tx_bps(), bps);
+	EXPECT_GE(s[1].tx_bps(), bps);
+	EXPECT_EQ(r0, d0);
+	EXPECT_EQ(r1, d1);
+}
+
+/* V.ARC/QAM as built at 8000 Hz: 2667 baud */
+TEST(Varc, QamStations)
+{
+	sc_pair([](int k, std::unique_ptr<Sender> *tx,
+		   std::unique_ptr<Receiver> *rx) {
+		ScShape s = ScShape::qam(), h = s;
+		s.pace = h.pace = 8000 / SC_BUILT;
+		s.colour = k ? 8 : 0;
+		h.colour = k ? 0 : 8;
+		*tx = std::make_unique<ScTx>(s);
+		*rx = std::make_unique<ScRx>(h);
+	}, 18000, 60);
+}
+
+/* V.ARC/PCM as a waveform at 8000 Hz: 5333 baud */
+TEST(Varc, PcmWaveStations)
+{
+	sc_pair([](int k, std::unique_ptr<Sender> *tx,
+		   std::unique_ptr<Receiver> *rx) {
+		ScShape s = ScShape::pcm(), h = s;
+		s.pace = h.pace = 2 * 8000 / SC_BUILT;
+		s.colour = k ? 8 : 0;
+		h.colour = k ? 0 : 8;
+		*tx = std::make_unique<Twice>(std::make_unique<ScTx>(s));
+		*rx = std::make_unique<Half>(std::make_unique<ScRx>(h));
+	}, 18000, 60);
+}
+
+/* V.ARC/QAM fitted (fit 1): 3700 baud */
+TEST(Varc, QamFittedStations)
+{
+	sc_pair([](int k, std::unique_ptr<Sender> *tx,
+		   std::unique_ptr<Receiver> *rx) {
+		const double baud = 0.4625, carrier = 0.25, roll = 0.05;
+		double own = 3 * baud * 8000;
+		ScShape s = ScShape::fitted(SC_BAUD * carrier / baud, roll), h = s;
+		s.pace = h.pace = own / SC_BUILT;
+		s.colour = k ? 8 : 0;
+		h.colour = k ? 0 : 8;
+		*tx = std::make_unique<Fitted>(std::make_unique<ScTx>(s), own,
+					       8000);
+		*rx = std::make_unique<Unfitted>(std::make_unique<ScRx>(h), own,
+						 8000);
+	}, 24000, 60);
 }
 
 /* two handshakes back to back through mu-law: both select

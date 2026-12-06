@@ -17,8 +17,10 @@
  *    path changes the codewords of V.ARC/G.711 (no sync word in 4 s, or
  *    the channel not loaded in 10 s), the call goes on as V.ARC/DMT at
  *    8000 Hz (7.5, 9).  When it selects PCM locked to the codec, the
- *    call is V.ARC/PCM locked (10).  Other modes are not supported yet:
- *    the call then fails.
+ *    call is V.ARC/PCM locked (10); if the path does not carry the
+ *    codewords, the call goes on as V.ARC/PCM, the waveform.  When it
+ *    selects QAM, or PCM not locked, the call is V.ARC/QAM or V.ARC/PCM
+ *    as a waveform (11), QAM with the fit that the far end measured.
  *
  */
 
@@ -35,6 +37,8 @@
 #include "varc_dmt.h"
 #include "varc_hello.h"
 #include "varc_locked.h"
+#include "varc_pace.h"
+#include "varc_sc.h"
 
 namespace dsp {
 
@@ -63,6 +67,7 @@ private:
 	s16 run_block(const s16 *in, s16 *out, s32 cnt);
 	void to_dmt();
 	void to_locked();
+	void to_wave(bool pcm);
 	s32 dte_char();
 	void to_link(const std::vector<u8> &b);
 
@@ -73,6 +78,8 @@ private:
 	bool direct_ = true;            /* the codewords are the samples:
 					   V.ARC/G.711 or V.ARC/PCM locked */
 	bool locked_ = false;           /* V.ARC/PCM locked */
+	u8 fit_ = 0;                    /* the fit that V.ARC/QAM sends
+					   with (4.4) */
 	const char *mode_ = "V.ARC/G.711";
 	bool up_ = false;               /* CONNECT reported */
 	bool moving_ = false;           /* the data moves (a block after
@@ -94,6 +101,10 @@ s16 VarcPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	pump_setup(m, srate_, caller_);
 	alaw_ = rt && rt->law ? rt->law == 2 : env_is("DSP_G711", "alaw");
 	own_.line = alaw_ ? varc::L_ALAW : varc::L_ULAW;
+	/* DSP_VARC_LINE=wave: tell the far end that the line carries a
+	   waveform (a test of the waveform modes on a G.711 call) */
+	if (env_is("DSP_VARC_LINE", "wave"))
+		own_.line = varc::L_WAVE;
 	own_.mod = id == DP_VARCQ ? varc::MOD_QAM : id == DP_VARCP ?
 		varc::MOD_PCM : varc::MOD_DMT;
 	own_.channels = 1;
@@ -198,10 +209,10 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 	u64 t = st_.in_mode();
 	if (!direct_ && t / 16000 != (t - static_cast<u64>(cnt)) / 16000) {
 		varc::Health h = st_.health();
-		DSP_DBG("varc: DMT: %s, SNR %.1f dB, %" PRIu64 " blocks, %"
+		DSP_DBG("varc: %s: %s, SNR %.1f dB, %" PRIu64 " blocks, %"
 			PRIu64 " lost, %" PRIu64 " of %" PRIu64 " codewords "
 			"failed, mark %d, sends mark %d, %.1f dB down\n",
-			h.steady ? "measured" : h.locked ? "in step" : "hunting",
+			mode_ + 6, h.steady ? "measured" : h.locked ? "in step" : "hunting",
 			h.snr_db, st_.blocks, st_.lost, st_.failed, st_.words,
 			st_.rx_mark(), st_.tx_mark(), st_.trim_db());
 	}
@@ -232,14 +243,13 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 	}
 	if (locked_) {
 		/* 10.6: no sync word in 4 s, or not loaded in 10 s: the
-		   PCM waveform, which D-Modem does not have yet */
+		   PCM waveform */
 		if ((!st_.first_sync() && t >= 4 * 8000) || t >= 10 * 8000) {
-			DSP_DBG("varc: %s: the call does not carry a level of "
-				"the codec in each sample\n",
+			DSP_DBG("varc: %s: on as V.ARC/PCM, the waveform\n",
 				st_.first_sync() ?
 				"the channel is not loaded in 10 s" :
 				"no sync word in 4 s");
-			return DPSTAT_ERROR;
+			to_wave(true);
 		}
 	} else if (direct_) {
 		/* 7.5: no sync word in 4 s, or not loaded in 10 s */
@@ -250,8 +260,8 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 				"no sync word in 4 s");
 			to_dmt();
 		}
-	} else if (t >= 40 * 8000) {
-		DSP_DBG("varc: V.ARC/DMT: the channel is not loaded in 40 s\n");
+	} else if (t >= 60 * 8000) {
+		DSP_DBG("varc: %s: the channel is not loaded in 60 s\n", mode_);
 		return DPSTAT_ERROR;
 	}
 	return ret;
@@ -271,6 +281,47 @@ void VarcPump::to_dmt()
 	locked_ = false;
 	mode_ = "V.ARC/DMT";
 	DSP_DBG("varc: V.ARC/DMT\n");
+}
+
+/* V.ARC/QAM (pcm false) or V.ARC/PCM as a waveform from now, on the
+   same link (11): built for 48000 Hz and run at 8000 Hz, PCM twice as
+   fast, QAM with the far end's fit (11.8) */
+void VarcPump::to_wave(bool pcm)
+{
+	const double fs = 8000;
+	varc::ScShape sends = pcm ? varc::ScShape::pcm() : varc::ScShape::qam();
+	varc::ScShape hears = sends;
+	sends.colour = caller ? 0 : 8;
+	hears.colour = caller ? 8 : 0;
+	sends.pace = hears.pace = (pcm ? 2 : 1) * fs / varc::SC_BUILT;
+	std::unique_ptr<varc::Sender> tx;
+	std::unique_ptr<varc::Receiver> rx;
+	if (pcm) {
+		tx = std::make_unique<varc::Twice>(
+			std::make_unique<varc::ScTx>(sends));
+		rx = std::make_unique<varc::Half>(
+			std::make_unique<varc::ScRx>(hears));
+	} else if (fit_ >= 1 && fit_ <= 3) {
+		const varc::Fit &f = varc::FITS[fit_ - 1];
+		double own = 3 * f.baud * fs;
+		u8 colour = sends.colour;
+		sends = varc::ScShape::fitted(varc::SC_BAUD * f.carrier / f.baud,
+					      f.rolloff);
+		sends.colour = colour;
+		sends.pace = own / varc::SC_BUILT;
+		tx = std::make_unique<varc::Fitted>(
+			std::make_unique<varc::ScTx>(sends), own, fs);
+		rx = std::make_unique<varc::ScRx>(hears);
+	} else {
+		tx = std::make_unique<varc::ScTx>(sends);
+		rx = std::make_unique<varc::ScRx>(hears);
+	}
+	st_.change(std::move(tx), std::move(rx), varc::LineKind::WAVE);
+	direct_ = false;
+	locked_ = false;
+	mode_ = pcm ? "V.ARC/PCM" : "V.ARC/QAM";
+	DSP_DBG("varc: %s at %.0f baud%s\n", mode_, sends.baud(),
+		!pcm && fit_ ? ", fitted" : "");
 }
 
 /* V.ARC/PCM locked to G.711 from now, on the same link (10) */
@@ -321,11 +372,9 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 			DSP_DBG("varc: %s; mode %02x\n", hello_.why(), sel);
 			bool locked = (sel & 3) == varc::MOD_PCM &&
 				(sel & varc::SEL_LOCKED);
-			if ((sel & 3) != varc::MOD_DMT && !locked) {
-				DSP_DBG("varc: the selected mode is not "
-					"supported\n");
-				return DPSTAT_ERROR;
-			}
+			/* the far end's fit is what this end sends with
+			   (4.5, rule 7) */
+			fit_ = (sel & 3) == varc::MOD_QAM ? hello_.far().fit : 0;
 			st_.init(alaw_);
 			/* the codewords as they come (no DC removal) */
 			if (rt)
@@ -333,6 +382,10 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 			set_state(VarcSt::RUN);
 			if (locked)
 				to_locked();
+			else if ((sel & 3) == varc::MOD_QAM)
+				to_wave(false);
+			else if ((sel & 3) == varc::MOD_PCM)
+				to_wave(true);
 			else if (sel & varc::SEL_DIRECT)
 				DSP_DBG("varc: V.ARC/G.711\n");
 			else

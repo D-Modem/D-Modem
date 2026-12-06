@@ -160,7 +160,8 @@ dmodem_gtest(rs_test LABELS quick)
 # V.ARC: the examples of its specification, the framing and link layers,
 # V.ARC/G.711, V.ARC/DMT and the handshake back to back
 dmodem_test_exe(varc_test varc_test.cpp ${S}/varc.cpp ${S}/varc_dmt.cpp
-	${S}/varc_locked.cpp ${S}/varc_hello.cpp ${S}/vwb.cpp ${S}/rs.cpp)
+	${S}/varc_locked.cpp ${S}/varc_sc.cpp ${S}/varc_pace.cpp
+	${S}/varc_trellis.cpp ${S}/varc_hello.cpp ${S}/vwb.cpp ${S}/rs.cpp)
 dmodem_gtest(varc_test LABELS quick)
 # jbig.h: T.82's coder test and artificial image (sequential and
 # progressive), its tables, T.85's markers
@@ -486,6 +487,37 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
 		set_tests_properties(${_t} PROPERTIES LABELS binmodem
 			SKIP_RETURN_CODE 77 TIMEOUT 300)
+	endforeach()
+	# V.ARC/QAM (+MS=VARCQ): BinModem measures the probe tones and
+	# asks for a fit; V.ARC/PCM as a waveform: BinModem says that its
+	# line is not a G.711 call, so the handshake does not lock it
+	foreach(_case "q;codeword;mu;answer" "q;codeword;a;call"
+			"p;wave;mu;call" "p;wave;a;answer")
+		list(GET _case 0 _m)
+		list(GET _case 1 _line)
+		list(GET _case 2 _law)
+		list(GET _case 3 _dir)
+		if(_m STREQUAL "q")
+			set(_t varc_binmodem_qam_${_law}law_${_dir})
+			set(_mode "V.ARC/QAM loaded")
+		else()
+			set(_t varc_binmodem_pcmwave_${_law}law_${_dir})
+			set(_mode "V.ARC/PCM loaded")
+		endif()
+		string(TOUPPER "VARC${_m}" _ms)
+		set(_x "")
+		if(_dir STREQUAL "call")
+			set(_x --dmodem-calls)
+		endif()
+		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+			--half $<TARGET_FILE:half_open8>
+			--binmodem "${DMODEM_BINMODEM_PIPE}"
+			--law ${_law} ${_x} --ms ${_ms} --line ${_line}
+			--seconds 120 --expect-mode "${_mode}"
+			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+		set_tests_properties(${_t} PROPERTIES LABELS binmodem
+			SKIP_RETURN_CODE 77 TIMEOUT 400)
 	endforeach()
 	# V.ARC/PCM locked to G.711 (+MS=VARCP at both ends)
 	foreach(_law mu a)
