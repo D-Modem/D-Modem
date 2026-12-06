@@ -373,8 +373,9 @@ void binmodem(bool dmodem_calls, const char *ms)
 		(dmodem_calls ? "" : "S0=1") + "+MS=" + ms + "\r";
 	End d("dmodem", init.c_str(), rate);
 	ASSERT_TRUE(d.m);
-	if (dmodem_calls)
+	if (dmodem_calls) {
 		ASSERT_EQ(dmodem_dial(d.m, ""), 0);
+	}
 	std::mt19937 rng(7);
 	Path to_b(29, 0.5, 1e-4), to_d(31, 0.5, 1e-4);
 	const size_t step = static_cast<size_t>(rate / 1000);
