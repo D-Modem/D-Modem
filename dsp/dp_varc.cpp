@@ -94,6 +94,7 @@ private:
 	void to_link(const std::vector<u8> &b);
 	double alone_sample();
 	void survey_over();
+	u8 best_fit();
 	void to_turns_or_run();
 
 	/* the DTE's bits taken from the core and not yet a whole
@@ -847,12 +848,17 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 				survey_.heard_far() ?
 				"the far end's comb heard" :
 				"no comb of the far end heard");
-			/* V.ARC/QAM: this end asks for the carrier as
-			   built (choice 0).  D-Modem's receiver loses 10 dB
-			   and more at the small rolloff of the wide fits, so
-			   they carry less to it than the carrier as built */
+			/* V.ARC/QAM: this end asks for what carries most
+			   to it by the probe, the carrier as built (choice
+			   0) or a wide fit */
 			if (wave_ == W_QAM && survey_.heard_far()) {
-				survey_.choose(0);
+				u8 c = best_fit();
+				survey_.choose(c);
+				if (c) {
+					hears_speed_ = static_cast<u8>(
+						WIDE_SPEED + c - 1);
+					st_.listen_with(make_rx(hears_speed_));
+				}
 				choosing_ = true;
 				choose_at_ = total;
 				continue;
@@ -921,6 +927,39 @@ void VarcPump::survey_over()
 	}
 	choosing_ = false;
 	to_turns_or_run();
+}
+
+/* the fit that carries most to this end by the probe of the whole
+   band (4.8): 0 for the carrier as built, or wide fit 1 or 2 */
+u8 VarcPump::best_fit()
+{
+	if (!survey_.measure())
+		return 0;
+	const double fs = srate;
+	/* the gap that the choice compares with, dB */
+	const double gap = 6;
+	u8 best = 0;
+	double most = survey_.carries(fs / 3, fs * 10500 / varc::SC_BUILT, gap);
+	double built = most;
+	for (u8 k = 0; k < 2; k++) {
+		const varc::Fit &f = varc::WIDE_FITS[k];
+		double c = survey_.carries(f.baud * fs, f.carrier * fs, gap);
+		if (c > most) {
+			most = c;
+			best = static_cast<u8>(k + 1);
+		}
+	}
+	double lo = 1e9, hi = -1e9;
+	for (size_t k = 0; k < survey_.slots(); k++) {
+		lo = std::min(lo, survey_.snr_db(k));
+		hi = std::max(hi, survey_.snr_db(k));
+	}
+	DSP_DBG("varc: by the probe: SNR %.0f to %.0f dB; the carrier as "
+		"built would carry %.0f bit/s, %s %.0f; asking for %s\n", lo,
+		hi, built, best ? "the best fit" : "a fit no more than", most,
+		best == 0 ? "the carrier as built" :
+		best == 1 ? "wide fit 1" : "wide fit 2");
+	return best;
 }
 
 /* after the handshake (and the probe): a sound card on one pair of

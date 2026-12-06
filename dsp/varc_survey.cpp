@@ -97,6 +97,9 @@ void Survey::init(bool caller, double fs, double level)
 	clearest_ = 0;
 	choosing_ = false;
 	votes_.clear();
+	looks_.clear();
+	hz_.clear();
+	snr_db_.clear();
 }
 
 /* See varc_survey.h. */
@@ -146,6 +149,71 @@ void Survey::look()
 	if (c > PRESENT)
 		clear_++;
 	clearest_ = std::max(clearest_, c);
+	looks_.push_back(p);
+}
+
+/* See varc_survey.h. */
+bool Survey::measure()
+{
+	std::vector<double> clear;
+	for (const auto &p : looks_)
+		clear.push_back(clearness(p));
+	/* a look where a comb started or stopped has its splash in each
+	   slot: only the looks near the clearest */
+	std::vector<const std::vector<double> *> whole;
+	for (size_t i = 0; i < looks_.size(); i++)
+		if (clear[i] > PRESENT && clear[i] > 0.7 * clearest_)
+			whole.push_back(&looks_[i]);
+	hz_.clear();
+	snr_db_.clear();
+	if (whole.size() < 2)
+		return false;
+	auto mean = [&](s32 slot) {
+		double t = 0;
+		for (const auto *p : whole)
+			t += (*p)[static_cast<size_t>(slot)];
+		return t / static_cast<double>(whole.size());
+	};
+	double size = static_cast<double>(window_.size()), w2 = 0;
+	for (double w : window_)
+		w2 += w * w;
+	each_hz_ = 4 * fs_ / (2 * SURVEY_SLOTS);
+	for (s32 slot : slots_of(!caller_)) {
+		/* the noise under a tone: the even slots each side */
+		double under = 0.5 * (mean(slot - 1) + mean(slot + 1));
+		double tone = std::max(mean(slot) - under, 1e-30);
+		/* the tone's amplitude squared, and the noise in one Hz */
+		double a2 = 4 * tone / (size * w2);
+		double noise_hz = std::max(under / (2 * LOBE + 1) / w2 * 2 / fs_,
+					   1e-30);
+		hz_.push_back(slot * fs_ / (2 * SURVEY_SLOTS));
+		/* the tone stands for the signal in its four slots */
+		snr_db_.push_back(10 * std::log10(a2 / 2 / each_hz_ / noise_hz));
+	}
+	return true;
+}
+
+/* See varc_survey.h. */
+double Survey::carries(double baud, double carrier, double gap_db) const
+{
+	double from = carrier - baud / 2, to = carrier + baud / 2;
+	if (from < 0 || snr_db_.empty())
+		return 0;
+	double inverse = 0;
+	s32 used = 0;
+	for (size_t i = 0; i < hz_.size(); i++) {
+		if (hz_[i] + each_hz_ / 2 > from && hz_[i] - each_hz_ / 2 < to) {
+			inverse += std::pow(10.0, -snr_db_[i] / 10);
+			used++;
+		}
+	}
+	if (!used)
+		return 0;
+	/* the power of the comb in the band of the carrier; the noise
+	   that an equaliser leaves is the mean of noise over signal */
+	double denser = each_hz_ * (SURVEY_SLOTS / 4) / baud;
+	double snr = denser / (inverse / used);
+	return baud * std::log2(1 + snr / std::pow(10.0, gap_db / 10));
 }
 
 /* the far tones in the middle of the band over the even slots there,

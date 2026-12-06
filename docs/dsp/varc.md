@@ -17,8 +17,8 @@ D-Modem has five V.ARC modes:
 - V.ARC/QAM, one carrier, at a third of the sample rate in baud: at
   8000 Hz 2667 baud (or 3700 baud with a fit), at about 27000 to 37000
   bit/s in each direction with the trellis code; at 48000 Hz 16000 baud, at about 283 000
-  bit/s with the low-density code (about 346 000 bit/s from D-Modem to
-  BinModem, with the wide fit that BinModem asks for).
+  bit/s with the low-density code, or 19 200 baud with the wide fit that
+  the probe of the band selects, at about 318 000 to 344 000 bit/s.
 - V.ARC/PCM as a waveform, levels on one axis at two thirds of the sample
   rate in baud: at 8000 Hz 5333 baud, at about 20000 to 22500 bit/s in
   each direction; at 48000 Hz 32000 baud, at about 242 000 bit/s.
@@ -99,11 +99,11 @@ After the handshake, two sound cards probe the whole band of the line
 `dsp/varc_survey.cpp`). Each modem sends a comb of tones, and listens
 for the comb of the far modem: 1 s when it hears it, 2 s when it does
 not. For V.ARC/QAM, each modem then tells the fit that it wants to
-hear. BinModem usually asks for wide fit 1 (19 200 baud at 48000 Hz),
-and D-Modem sends with it: about 346 000 bit/s from D-Modem to BinModem,
-against 285 000 bit/s with the carrier as built. D-Modem asks for the
-carrier as built, because its receiver loses 10 dB or more at the small
-rolloff of the wide fits.
+hear: the one that carries most by the probe. On a good line this is
+wide fit 1 (19 200 baud at 48000 Hz) in each direction. V.ARC/QAM at
+48000 Hz then carries about 340 000 bit/s from D-Modem to BinModem and
+318 000 bit/s back (with the carrier as built: about 285 000 bit/s
+each way), and about 344 000 bit/s each way between two D-Modems.
 
 When the agreement sets the two-wires bit, the two modems then take
 turns on the line before the mode starts (`varc::Turns` in
@@ -205,9 +205,15 @@ together, on one core of the build machine:
 | Case | Rate each way | CPU for each second of the line |
 |---|---|---|
 | `varc_g711` | 48 640 bit/s | 8 ms |
-| `varc_dmt48` | 419 000 bit/s | 63 ms |
-| `varc_qam48` | 310 000 bit/s | 66 ms |
-| `varc_pcm48` | 244 000 bit/s | 75 ms |
+| `varc_dmt48` | 419 000 bit/s | 51 ms |
+| `varc_qam48` | 400 000 bit/s (wide fit 1) | 189 ms |
+| `varc_pcm48` | 306 000 bit/s | 82 ms |
+
+V.ARC/QAM with a wide fit costs about three times the carrier as built
+(63 ms at 310 000 bit/s): its pulse is 137 symbols each side, its
+matched filter is moved by a part of a sample and thus uses each tap
+one time, and two resamplers run. The longer equaliser (97 taps) gives
+V.ARC/PCM about 25% more rate for about 15% more CPU time.
 
 The receiver of the handshake carrier (`HelloEar`) listens during each
 modulated mode (section 4.7 of the specification). Above 8000 Hz, it
@@ -240,9 +246,8 @@ character at a time.
 - D-Modem's receiver asks for the low-density parity-check code of
   V.ARC/QAM when the line is good for 13 bits a symbol or more. This
   occurs on a wide line with a high SNR, not on a G.711 line.
-- D-Modem uses the probe of the whole band only to end the probe, and
-  to find the fit that the far modem asks for. It does not measure the
-  line with it. It asks for the carrier as built.
+- D-Modem uses the probe of the whole band only to select a fit of
+  V.ARC/QAM. Its other modes do not use it.
 - D-Modem keeps to the turns on one pair of wires, but it does not
   learn or cancel its echo. On a line with an echo, the far end's
   signal must be well above the echo.

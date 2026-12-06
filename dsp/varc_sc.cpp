@@ -43,7 +43,7 @@ static const u16 LDPC_ASK_LEAST = 104;
 /* the receiver: the samples of the line kept; the equaliser's reach
    each side of a symbol, in samples */
 static const s32 RING = 1 << 14;
-static const s32 REACH = 3 * 8;
+static const s32 REACH = 3 * 16;
 /* the match that finds a sync word, and that keeps one */
 static const double SYNC_FIND = 0.5;
 static const double SYNC_KEEP = 0.4;
@@ -246,15 +246,15 @@ std::vector<cd> ScShape::sync(u8 m) const
 s32 ScShape::half_span() const
 {
 	/* the tails of the pulse fall as slowly as the rolloff is small:
-	   cut short, they leave the symbols on each other (about 40 dB
-	   down at rolloff 0.07 with 24 symbols) */
+	   cut short, they leave the symbols on each other (about 50 dB
+	   down at rolloff 0.07 with 24 symbols, 70 dB with 137) */
 	if (rolloff >= 0.2)
 		return HALF_SPAN;
-	return static_cast<s32>(std::ceil(HALF_SPAN * 0.2 / rolloff));
+	return static_cast<s32>(std::ceil(HALF_SPAN * 0.4 / rolloff));
 }
 
 /* See varc_sc.h. */
-std::vector<double> ScShape::pulse() const
+std::vector<double> ScShape::pulse(double shift) const
 {
 	const s32 half = half_span();
 	s32 len = static_cast<s32>(std::lround(2 * half * SC_SPS)) | 1;
@@ -262,7 +262,7 @@ std::vector<double> ScShape::pulse() const
 	std::vector<double> taps;
 	double e = 0;
 	for (s32 i = 0; i < len; i++) {
-		taps.push_back(rrc_at((i - mid) / SC_SPS, rolloff));
+		taps.push_back(rrc_at((i - mid + shift) / SC_SPS, rolloff));
 		e += taps.back() * taps.back();
 	}
 	e = std::sqrt(e);
@@ -274,7 +274,7 @@ std::vector<double> ScShape::pulse() const
 	double norm = bessel_i0(PULSE_BETA);
 	double energy = 0;
 	for (size_t i = 0; i < taps.size(); i++) {
-		double r = (static_cast<double>(i) - wmid) / wmid;
+		double r = (static_cast<double>(i) - wmid + shift) / wmid;
 		taps[i] *= bessel_i0(PULSE_BETA *
 				     std::sqrt(std::max(0.0, 1 - r * r))) / norm;
 		energy += taps[i] * taps[i];
@@ -503,7 +503,27 @@ void ScRx::feed(double x)
 	   the first and the middle serves two samples */
 	const size_t mid = pulse_.size() / 2;
 	const double *h = &pulse_[mid];
-	if (shape_.real) {
+	if (!even_) {
+		/* a shifted matched filter: each tap once */
+		const size_t len = pulse_.size();
+		if (shape_.real) {
+			mixed_real_.push(x);
+			const double *m = mixed_real_.newest();
+			double yr = 0;
+			for (size_t j = 0; j < len; j++)
+				yr += pulse_[j] * m[j];
+			y = cd(yr, 0);
+		} else {
+			mixed_.push(x * std::conj(carrier_.next()));
+			const cd *m = mixed_.newest();
+			double yr = 0, yi = 0;
+			for (size_t j = 0; j < len; j++) {
+				yr += pulse_[j] * m[j].real();
+				yi += pulse_[j] * m[j].imag();
+			}
+			y = cd(yr, yi);
+		}
+	} else if (shape_.real) {
 		/* PCM: levels on one axis */
 		mixed_real_.push(x);
 		const double *m = mixed_real_.newest();
@@ -537,8 +557,9 @@ void ScRx::feed(double x)
 void ScRx::hunt()
 {
 	s64 t = n_ - 1;
-	if (t < SC_SYNC * SC_SPS + static_cast<s64>(pulse_.size()))
+	if (t < hunt_from_ + SC_SYNC * SC_SPS + static_cast<s64>(pulse_.size()))
 		return;
+	double most = 0;
 	cd q[4];
 	double e = 0;
 	for (s32 i = 0; i < SC_SYNC; i++) {
@@ -553,7 +574,10 @@ void ScRx::hunt()
 			cd c = s[0] * q[0] + s[1] * q[1] + s[2] * q[2] +
 				s[3] * q[3];
 			double match = std::norm(c) / (e * SC_SYNC);
+			most = std::max(most, match);
 			if (match > SYNC_FIND && match > best_) {
+				match_before_ = before_;
+				match_after_ = -1;
 				best_ = match;
 				best_at_ = t;
 				best_gain_ = c / static_cast<double>(SC_SYNC);
@@ -561,8 +585,28 @@ void ScRx::hunt()
 			}
 		}
 	}
+	if (best_at_ >= 0 && t == best_at_ + 1)
+		match_after_ = most;
+	before_ = most;
 	if (best_at_ < 0 || t - best_at_ < 2 * SC_SPS)
 		return;
+	/* the peak of the match between two samples (a parabola through
+	   three): the matched filter shifted to it, and the hunt again */
+	if (shifts_ < 2 && match_before_ >= 0 && match_after_ >= 0) {
+		double a = match_before_, b = best_, c = match_after_;
+		double den = a - 2 * b + c;
+		double d = den < 0 ? 0.5 * (a - c) / den : 0;
+		shifts_++;
+		if (std::fabs(d) > 0.02 && std::fabs(d) < 1) {
+			shift_ += d;
+			pulse_ = shape_.pulse(shift_);
+			even_ = false;
+			hunt_from_ = n_;
+			best_ = 0;
+			best_at_ = -1;
+			return;
+		}
+	}
 	/* in step: the next symbol is the first of the data */
 	locked_ = true;
 	id_ = best_mark_;
@@ -813,6 +857,7 @@ void ScRx::lose()
 	heard_block_.clear();
 	best_ = 0;
 	best_at_ = -1;
+	shifts_ = 0;
 	losses++;
 	Arrived a;
 	a.lost = true;

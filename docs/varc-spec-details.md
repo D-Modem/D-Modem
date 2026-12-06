@@ -453,10 +453,11 @@ continues for 0.4 s after it found the far choice, and for 1.5 s at
 most. Then it sends with the far choice. A far modem that tells
 nothing gets the carrier as built in each direction.
 
-BinModem selects the fit that carries most by its probe, which is
-usually wide fit 1 on a good line. D-Modem's receiver loses 10 dB or
-more at the small rolloff of the wide fits. Thus D-Modem asks for the
-carrier as built, and sends with the fit that the far modem asks for.
+Each modem selects the choice that carries most by its probe. For
+each choice it finds the slots of the far comb in the band of the
+carrier, and the mean of their noise-to-signal ratios after an
+equaliser. Then it compares `baud × log2(1 + SNR / gap)` with a gap of
+6 dB. On a good line, this is usually wide fit 1.
 
 **The turns.** The turns use the power of the line, `P`, averaged over about 2 ms.
 "Quiet" is less than 1/100 of the power of the far handshake signal.
@@ -1365,6 +1366,14 @@ these tasks:
    the limit of `F / 8` bits a symbol.
 4. Follow the level of the far transmitter: it can change (section 6.6).
 
+D-Modem finds the time of the sync word between two samples: a parabola
+through the match of the sync word at the best sample and at the
+samples each side of it. It then moves its matched filter by that part
+of a sample and finds the sync word again (two times at most). Its
+equaliser has 97 taps, at a third of a symbol each. A fit with a small
+rolloff needs these: without them, the receiver lost 6 to 20 dB at wide
+fit 1, by the part of a sample that the line delayed the signal.
+
 ### 11.8 The rate of the line
 
 The mode is built for 48 000 Hz. On a line of `fs` samples each second:
@@ -1395,8 +1404,9 @@ built:
 | 2 | `0.375 × fs` | `0.215625 × fs` | 0.1 | 18 000 baud, 10 350 Hz, 450 to 20 250 Hz |
 
 D-Modem makes the shaping filter longer at a small rolloff: 24 symbols
-each side of its middle, times `0.2 / rolloff` below rolloff 0.2. Its
-tails then do not put the symbols on each other.
+each side of its middle, times `0.4 / rolloff` below rolloff 0.2. Its
+tails then do not put the symbols on each other: a clean loop through a
+D-Modem transmitter and receiver gives about 71 dB at wide fit 1.
 
 The low-pass filter of V.ARC/PCM has 129 taps:
 `sinc × I0(7 × sqrt(1 - r^2)) / I0(7)`, with a cutoff of 0.2325 of the

@@ -107,8 +107,9 @@ struct ScShape {
 	/* The sync word of mark m: SC_SYNC unit-power symbols. */
 	std::vector<std::complex<double>> sync(u8 m) const;
 	/* The shaping filter: 144 taps at SC_SPS a symbol, unit power out
-	   for unit-power symbols in. */
-	std::vector<double> pulse() const;
+	   for unit-power symbols in; for a receiver, shift samples later
+	   (its matched filter then gives the line shift samples on). */
+	std::vector<double> pulse(double shift = 0) const;
 	/* The unit-power point of value on a grid of bits bits. */
 	std::complex<double> point(u32 value, u8 bits) const;
 	/* The value of the point of a grid of bits bits nearest to z, and
@@ -240,6 +241,14 @@ private:
 	s64 best_at_ = -1;
 	cd best_gain_;
 	u8 best_mark_ = 0;
+	/* the timing of the sync word between two samples: the best match
+	   of the sample before, at and after the best one, and the shift
+	   of the matched filter (samples); hunting starts at hunt_from_ */
+	double before_ = 0, match_before_ = -1, match_after_ = -1;
+	double shift_ = 0;
+	s32 shifts_ = 0;
+	s64 hunt_from_ = 0;
+	bool even_ = true;      /* the matched filter is even (no shift) */
 	/* in step */
 	bool locked_ = false;
 	s16 id_ = 0;

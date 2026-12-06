@@ -46,6 +46,20 @@ public:
 	/* The far comb's tones above the empty slots between them in the
 	   middle of the band, dB (the clearest look). */
 	double clearest_db() const;
+	/* What a single carrier of baud (Hz) about carrier (Hz) would
+	   carry by the probe, bit/s, with a code gap_db from the limit
+	   after an equaliser that flattens the line; 0 if the far comb
+	   was not heard. */
+	double carries(double baud, double carrier, double gap_db) const;
+	/* The signal to noise of a signal at the level of the mode over
+	   the whole band, at slot k of the far comb (dB); measure()
+	   first. */
+	double snr_db(size_t k) const { return snr_db_[k]; }
+	/* The number of slots of the far comb that measure() gave. */
+	size_t slots() const { return snr_db_.size(); }
+	/* The signal to noise of each slot of the far comb, from the
+	   clearest looks: false if fewer than two. */
+	bool measure();
 	/* From now, send only the eighth of the comb that says choice, and
 	   find which eighth the far end sends. */
 	void choose(u8 choice);
@@ -72,6 +86,10 @@ private:
 	double clearest_ = 0;
 	bool choosing_ = false;
 	std::vector<s32> votes_;
+	/* the looks before the choice: the power in each slot */
+	std::vector<std::vector<double>> looks_;
+	std::vector<double> hz_, snr_db_;
+	double each_hz_ = 0;
 };
 
 } // namespace varc

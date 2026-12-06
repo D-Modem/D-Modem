@@ -18,6 +18,7 @@
 #include <bitset>
 #include <set>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <random>
 #include <string>
@@ -1431,4 +1432,39 @@ TEST(Varc, SurveyBackToBack)
 		alone.hear(n(rng));
 	EXPECT_FALSE(alone.heard_far());
 	EXPECT_NEAR(static_cast<double>(k) / fs, 2.0, 0.01);
+}
+
+/* V.ARC/QAM with wide fit 1 at 48000 Hz on a clean line, delayed by 0
+   to 3 samples (a part of a symbol of the fit): the receiver finds the
+   time between two samples, and measures 65 dB and more (4.8, 11.7) */
+TEST(Varc, QamWideFitTiming)
+{
+	const Fit &f = WIDE_FITS[0];
+	const double fs = 48000, own = 3 * f.baud * fs;
+	for (int delay = 0; delay <= 3; delay++) {
+		ScShape s = ScShape::fitted(SC_BAUD * f.carrier / f.baud,
+					    f.rolloff);
+		s.pace = own / SC_BUILT;
+		Fitted tx(std::make_unique<ScTx>(s), own, fs);
+		Unfitted rx(std::make_unique<ScRx>(s), own, fs);
+		std::mt19937 rng(11);
+		std::deque<double> q(static_cast<size_t>(delay), 0.0);
+		double snr = 0;
+		for (s64 n = 0; n < 48000 * 3 && snr == 0; n++) {
+			Layout l;
+			if (tx.wants(&l)) {
+				std::vector<u8> line(static_cast<size_t>(l.room));
+				for (u8 &o : line)
+					o = static_cast<u8>(rng());
+				tx.give(line.data());
+			}
+			q.push_back(tx.next());
+			rx.feed(q.front());
+			q.pop_front();
+			Table t;
+			if (rx.proposal(&t))
+				snr = rx.health().snr_db;
+		}
+		EXPECT_GT(snr, 65) << delay;
+	}
 }
