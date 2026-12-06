@@ -39,6 +39,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "dm_types.h"
 #include "hw/bcm4212.hpp"
 #include "hw/codec_line.hpp"
 #include "hw/pci.hpp"
@@ -138,7 +139,7 @@ void Broadcom::io_out(unsigned a, u32 v, int size)
    way through the DMA); then the kernel's time (its timers, the ISR) */
 short Broadcom::line_sample(short in)
 {
-	short out = codec_line_sample(in, (double)line_rate / si3034_rate,
+	short out = codec_line_sample(in, (f64)line_rate / si3034_rate,
 				      [this](short adc) { return bcm_sample(adc); });
 	line_n++;
 	win_tick();

@@ -21,7 +21,7 @@ struct Def {
 	s16 event;
 	const char *name;
 	EventPlayer::Kind kind;
-	double f1, f2;
+	f64 f1, f2;
 	bool mod, rev;
 	s16 dbm0;
 };
@@ -70,8 +70,8 @@ const Def DEFS[] = {
 	{ 63, "V.32 AA", EventPlayer::NOT_PLAYED, 0, 0, false, false, 0 },
 };
 
-const double DTMF_LO[] = { 697, 770, 852, 941 };
-const double DTMF_HI[] = { 1209, 1336, 1477, 1633 };
+const f64 DTMF_LO[] = { 697, 770, 852, 941 };
+const f64 DTMF_HI[] = { 1209, 1336, 1477, 1633 };
 /* the key's row and column in RFC 4733's order 0-9 * # A-D */
 const s16 ROW[] = { 3, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 0, 1, 2, 3 };
 const s16 COL[] = { 1, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 2, 3, 3, 3, 3 };
@@ -83,7 +83,7 @@ const char *const DIGIT_NAMES[] = {
 
 /* a sine's peak (16 bit linear) at dbm0: 0 dBm0 is 3.14 dB below the
    G.711 laws' full scale */
-double peak(double dbm0)
+f64 peak(f64 dbm0)
 {
 	return 22764.0 * pow(10.0, dbm0 / 20.0);
 }
@@ -96,9 +96,9 @@ const s32 HOLD_TONE_MS = 300;
 } // namespace
 
 /* the oscillator's sample, its phase on by inc */
-double EventPlayer::Osc::next()
+f64 EventPlayer::Osc::next()
 {
-	double s = sin(2 * M_PI * phase);
+	f64 s = sin(2 * M_PI * phase);
 	phase += inc;
 	phase -= floor(phase);
 	return s;
@@ -173,7 +173,7 @@ EventPlayer::Began EventPlayer::packet(const u8 *p, size_t n,
 	ended_ = end;
 	b.event = event;
 
-	double f1 = 0, f2 = 0;
+	f64 f1 = 0, f2 = 0;
 	bool mod = false, rev = false;
 	s16 dbm0 = 10;
 	if (event < 16) {
@@ -197,7 +197,7 @@ EventPlayer::Began EventPlayer::packet(const u8 *p, size_t n,
 	/* two tones share the power; a tone of the same frequency as the
 	   one before goes on in its phase (reversed now if this is the
 	   form after a reversal) */
-	double a = peak(-static_cast<double>(dbm0) - (f2 > 0 ? 3.0103 : 0.0));
+	f64 a = peak(-static_cast<f64>(dbm0) - (f2 > 0 ? 3.0103 : 0.0));
 	if (f1 != f1_) {
 		o1_ = Osc();
 		am_.phase = 0;
@@ -227,7 +227,7 @@ bool EventPlayer::fill(s16 *x, u32 n)
 		return false;
 	const s32 rev_every = 450 * static_cast<s32>(rate_) / 1000;
 	for (u32 i = 0; i < n; i++) {
-		double y = a1_ * o1_.next() + a2_ * o2_.next();
+		f64 y = a1_ * o1_.next() + a2_ * o2_.next();
 		if (mod_)
 			y *= 1.0 + 0.2 * am_.next();
 		if (rev_ && ++rev_count_ >= rev_every) {

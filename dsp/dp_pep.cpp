@@ -45,25 +45,25 @@ private:
 	bool idle(u8 v);
 	void sink(const u8 *d, s32 n);
 	void log_lines();
-	void run8k(float x);
+	void run8k(f32 x);
 	void stats_pep(bool tables);
-	s16 watch(float x);
+	s16 watch(f32 x);
 	s16 not_pep(const char *why, enum DP_ID id);
 
 	PepModem mdm_;
 	bool up_ = false;               /* CONNECT reported */
 	bool resample_ = false;         /* 9600 Hz */
 	Resampler down_, up_rs_;
-	std::deque<float> tx_;          /* at srate, to send */
+	std::deque<f32> tx_;          /* at srate, to send */
 	std::string pending_;
 	/* the link's bits kept for PEP: the ones they end with, the
 	   last octet and how many of it in a row */
 	static constexpr s16 FLAGS_KEPT = 16;
 	static constexpr s32 TXQ_TURNS = 2;
 	std::deque<u8> txq_;
-	double credit_ = 0;             /* pace()'s bits due */
+	f64 credit_ = 0;             /* pace()'s bits due */
 	std::deque<u8> rxq_;            /* received, for the link */
-	double rx_credit_ = 0;          /* deliver()'s bits due */
+	f64 rx_credit_ = 0;          /* deliver()'s bits due */
 	s16 ones_ = 0;
 	u8 last_ = 0;
 	s16 same_ = 0;
@@ -74,17 +74,17 @@ private:
 	   the power in 2100 Hz (an answer tone), in PEP's two tones */
 	Goertzel g2100_, g1437_, g1687_;
 	s32 blk_n_ = 0;
-	double blk_e_ = 0;
+	f64 blk_e_ = 0;
 	s32 ans_ = 0;                   /* blocks of the answer tone */
 	bool ans_over_ = false;         /* it ended */
 	s32 after_ = 0;                 /* blocks since */
 	s32 other_ = 0;                 /* blocks of neither, in a row */
 	s32 gap_ = 0;                   /* of the answer tone's, in a row */
-	std::vector<float> env_;        /* the answer tone's amplitude */
+	std::vector<f32> env_;        /* the answer tone's amplitude */
 	/* the answerer's V.25 answer tone before PEP, as the T2000's
 	   (DSP_PEP_ANS=1): samples of it, then of silence, still to send */
 	s32 ans_tone_ = 0, ans_gap_ = 0;
-	double ans_ph_ = 0;
+	f64 ans_ph_ = 0;
 };
 
 /* the pump at srate_ (8000 or 9600 Hz), calling or answering; S7 the
@@ -146,7 +146,7 @@ void PepPump::pace()
 {
 	if (!up_ || !rt || !rt->framed)
 		return;
-	credit_ += static_cast<double>(mdm_.duplex_rate(false)) / srate;
+	credit_ += static_cast<f64>(mdm_.duplex_rate(false)) / srate;
 	size_t cap = static_cast<size_t>(TXQ_TURNS) *
 		static_cast<size_t>(mdm_.turn_octets());
 	while (credit_ >= 8) {
@@ -240,7 +240,7 @@ void PepPump::deliver()
 		rx_credit_ = 0;
 		return;
 	}
-	rx_credit_ += static_cast<double>(mdm_.rx_rate()) / srate;
+	rx_credit_ += static_cast<f64>(mdm_.rx_rate()) / srate;
 	while (rx_credit_ >= 8 && !rxq_.empty()) {
 		rx_credit_ -= 8;
 		u8 b[8];
@@ -278,7 +278,7 @@ void PepPump::stats_pep(bool tables)
 		stats->pep_noise[i] = mdm_.noise_dbm0(k);
 	}
 	/* its samples 1 / r long in ours: r - 1 shorter */
-	stat_timing_offset(static_cast<float>(-mdm_.clock_ppm() * 1e-6), 1);
+	stat_timing_offset(static_cast<f32>(-mdm_.clock_ppm() * 1e-6), 1);
 }
 
 /* the modem's log lines to the DSP's log */
@@ -298,7 +298,7 @@ void PepPump::log_lines()
 
 /* one 8000 Hz sample through the modem, what it sends to tx_ (at
    srate) */
-void PepPump::run8k(float x)
+void PepPump::run8k(f32 x)
 {
 	s16 i = dsp_clip16(x), o = 0;
 	mdm_.process(&i, &o, 1);
@@ -306,7 +306,7 @@ void PepPump::run8k(float x)
 		tx_.push_back(o);
 		return;
 	}
-	float y[2];
+	f32 y[2];
 	s16 n = up_rs_.run(o, y);
 	for (s16 k = 0; k < n; k++)
 		tx_.push_back(y[k]);
@@ -332,18 +332,18 @@ s16 PepPump::not_pep(const char *why, enum DP_ID id)
    before its PEP (S92=2, the T2000's), so after it ends: 150 ms of a
    signal that is neither, or 1.5 s of nothing, is an older modem's,
    V.32bis's automode chain's.  DPSTAT_CHANGEDP then, else DPSTAT_OK */
-s16 PepPump::watch(float x)
+s16 PepPump::watch(f32 x)
 {
-	blk_e_ += static_cast<double>(x) * x;
+	blk_e_ += static_cast<f64>(x) * x;
 	s16 done = g2100_.run(x);
 	g1437_.run(x);
 	g1687_.run(x);
 	if (!done)
 		return DPSTAT_OK;
-	float e = static_cast<float>(blk_e_ / (srate / 100));
+	f32 e = static_cast<f32>(blk_e_ / (srate / 100));
 	blk_e_ = 0;
 	blk_n_++;
-	const float min = DP_DBM0_POWER * 5e-5f;        /* -43 dBm0 */
+	const f32 min = DP_DBM0_POWER * 5e-5f;        /* -43 dBm0 */
 	bool on = e > min;
 	bool ans = on && g2100_.power > 0.5f * e;
 	bool tones = on && g1437_.power + g1687_.power > 0.5f * e;
@@ -357,17 +357,17 @@ s16 PepPump::watch(float x)
 		/* 400 ms of it (6 periods of 15 Hz): its modulation at
 		   15 Hz against its mean */
 		if (env_.size() == 40) {
-			double m = 0;
-			for (float v : env_)
+			f64 m = 0;
+			for (f32 v : env_)
 				m += v;
-			m /= static_cast<double>(env_.size());
-			std::complex<double> c(0, 0);
+			m /= static_cast<f64>(env_.size());
+			std::complex<f64> c(0, 0);
 			for (size_t i = 0; i < env_.size(); i++)
 				c += (env_[i] - m) * std::polar(1.0,
 					-2 * M_PI * 15 * 0.01 *
-					static_cast<double>(i));
-			double depth = 2 * std::abs(c) /
-				(static_cast<double>(env_.size()) *
+					static_cast<f64>(i));
+			f64 depth = 2 * std::abs(c) /
+				(static_cast<f64>(env_.size()) *
 				 std::max(m, 1e-9));
 			DSP_DBG("pep: answer tone, its AM depth %.2f\n",
 				depth);
@@ -403,11 +403,11 @@ s16 PepPump::process(void *in, void *out, s32 cnt)
 		/* the T2000's 3.1 s of 2100 Hz at -12 dBm0, 70 ms of
 		   silence, then PEP */
 		if (ans_tone_ > 0 || ans_gap_ > 0) {
-			float y = 0;
+			f32 y = 0;
 			if (ans_tone_ > 0) {
 				ans_tone_--;
 				y = std::sqrt(2 * DP_DBM0_POWER * 0.063f) *
-					static_cast<float>(std::sin(ans_ph_));
+					static_cast<f32>(std::sin(ans_ph_));
 				ans_ph_ += 2 * M_PI * 2100 / srate;
 			} else
 				ans_gap_--;
@@ -420,7 +420,7 @@ s16 PepPump::process(void *in, void *out, s32 cnt)
 				return r;
 		}
 		if (resample_) {
-			float y[2];
+			f32 y[2];
 			s16 n = down_.run(src[i], y);
 			for (s16 k = 0; k < n; k++)
 				run8k(y[k]);
@@ -428,7 +428,7 @@ s16 PepPump::process(void *in, void *out, s32 cnt)
 			run8k(src[i]);
 		pace();
 		deliver();
-		float y = 0;
+		f32 y = 0;
 		if (!tx_.empty()) {
 			y = tx_.front();
 			tx_.pop_front();

@@ -38,20 +38,20 @@ const u8 DMT_LOADED_CHECK = 16;
 /* the octets that a group of symbols holds at least */
 const s32 DMT_GROUP_OCTETS = 200;
 /* the level: RMS against full scale */
-const double DMT_LEVEL = 0.16;
+const f64 DMT_LEVEL = 0.16;
 /* the margin under the Shannon bound, dB */
-const double DMT_GAP_DB = 8.0;
+const f64 DMT_GAP_DB = 8.0;
 
 /* The shape of the signal at one sample rate (9.1). */
 struct DmtPlan {
-	double fs = 8000;
+	f64 fs = 8000;
 	s32 n = 512;            /* samples of a symbol's body */
 	s32 cp = 32;            /* samples of its guard */
 	s32 symbols = 32;       /* data symbols in a superframe */
 	u8 colour = 0;          /* the set of known points */
 
 	/* The plan for fs samples a second. */
-	static DmtPlan for_rate(double fs);
+	static DmtPlan for_rate(f64 fs);
 	/* The carriers there are numbers for (0 is DC). */
 	s32 half() const { return n / 2; }
 	/* Samples from one symbol to the next. */
@@ -75,7 +75,7 @@ struct DmtPlan {
 	s32 net(const Table &t) const;
 	/* The known points: a row for each sync sequence (DMT_TABLES),
 	   then a row for each data symbol; half() points a row. */
-	std::vector<std::vector<std::complex<double>>> known() const;
+	std::vector<std::vector<std::complex<f64>>> known() const;
 };
 
 /* The bits of all the carriers of a table. */
@@ -91,7 +91,7 @@ public:
 	/* See Sender. */
 	void give(const u8 *line) override;
 	/* See Sender: a level. */
-	double next() override;
+	f64 next() override;
 	/* See Sender. */
 	void adopt(u8 mark, const Table &t) override;
 	/* See Sender. */
@@ -106,7 +106,7 @@ public:
 		return plan_.net(next_ >= 0 ? next_table_ : table_);
 	}
 	/* See Sender. */
-	void trim(double db) override;
+	void trim(f64 db) override;
 	/* See Sender. */
 	u64 clipped() const override { return clipped_; }
 
@@ -115,7 +115,7 @@ private:
 
 	DmtPlan plan_;
 	VwbFft fft_;
-	std::vector<std::vector<std::complex<double>>> known_;
+	std::vector<std::vector<std::complex<f64>>> known_;
 	std::vector<s16> spread_;
 	Table table_;
 	u8 id_ = 0;
@@ -125,9 +125,9 @@ private:
 	BitReader reader_;
 	bool wanting_ = true;
 	Layout layout_;
-	std::vector<double> out_;
+	std::vector<f64> out_;
 	size_t cursor_ = 0;
-	double scale_ = 0, trim_ = 1;
+	f64 scale_ = 0, trim_ = 1;
 	std::vector<cf> buf_;
 	u64 clipped_ = 0;
 };
@@ -138,7 +138,7 @@ public:
 	/* A receiver of plan p. */
 	explicit DmtRx(const DmtPlan &p);
 	/* See Receiver: a level. */
-	void feed(double x) override;
+	void feed(f64 x) override;
 	/* See Receiver. */
 	bool take(Arrived *a) override;
 	/* See Receiver. */
@@ -148,9 +148,9 @@ public:
 	/* See Receiver. */
 	s16 id() const override { return locked_ ? id_ : -1; }
 	/* See Receiver. */
-	void back_off(double db) override;
+	void back_off(f64 db) override;
 	/* See Receiver. */
-	void remeasure(double db) override;
+	void remeasure(f64 db) override;
 	/* See Receiver. */
 	Health health() const override;
 	/* See Receiver. */
@@ -158,9 +158,9 @@ public:
 	/* The table that the line bears, from what was measured. */
 	Table load() const;
 	/* The SNR of carrier k, dB. */
-	double snr_db(s32 k) const;
+	f64 snr_db(s32 k) const;
 	/* See Receiver: by the slope of the phase of each sync symbol. */
-	bool late(double *samples) override;
+	bool late(f64 *samples) override;
 	/* See Receiver: the window moves only for 4 samples or more. */
 	void steer(bool found) override
 	{
@@ -175,7 +175,7 @@ private:
 
 	void hunt_again();
 	void hunt(s64 at);
-	double sync_match(const cf *y, s32 row) const;
+	f64 sync_match(const cf *y, s32 row) const;
 	void symbol();
 	void demodulate(const cf *y);
 	bool track(const cf *y, s32 row);
@@ -184,14 +184,14 @@ private:
 
 	DmtPlan plan_;
 	VwbFft fft_;
-	std::vector<std::vector<std::complex<double>>> known_;
+	std::vector<std::vector<std::complex<f64>>> known_;
 	std::vector<s16> spread_;
 	VwbHistory hist_;
 	Stage stage_ = HUNT;
 	/* hunting: the guard against the end of its body, a guard's sum,
 	   folded onto a span */
-	std::vector<double> prod_, pow_, fold_c_, fold_p_;
-	double sum_c_ = 0, sum_p_ = 0;
+	std::vector<f64> prod_, pow_, fold_c_, fold_p_;
+	f64 sum_c_ = 0, sum_p_ = 0;
 	s64 hunted_ = 0;
 	/* framing and after */
 	s64 next_start_ = 0;
@@ -200,10 +200,10 @@ private:
 	bool locked_ = false;
 	bool refined_ = false;  /* the window placed by the channel */
 	s16 id_ = 0;
-	std::vector<std::complex<double>> h_, h0_;
-	std::vector<double> noise_, measured_;
+	std::vector<std::complex<f64>> h_, h0_;
+	std::vector<f64> noise_, measured_;
 	s32 trained_ = 0, measured_n_ = 0;
-	std::vector<std::vector<double>> rows_; /* each symbol measured */
+	std::vector<std::vector<f64>> rows_; /* each symbol measured */
 	Table tables_[DMT_TABLES];
 	bool have_[DMT_TABLES] = { true, false, false, false };
 	BitWriter writer_;
@@ -211,14 +211,14 @@ private:
 	std::deque<Arrived> arrived_;
 	bool have_proposal_ = false;
 	Table proposal_;
-	double gap_db_ = DMT_GAP_DB;
+	f64 gap_db_ = DMT_GAP_DB;
 	bool remeasure_ = false;
-	double mean_snr_db_ = 0;
+	f64 mean_snr_db_ = 0;
 	s32 proposed_ = 0, better_ = 0;     /* bits of the last proposal */
 	std::vector<cf> buf_;
 	/* the measure of late() that waits */
 	bool late_owed_ = false, steered_ = false, finding_ = false;
-	double late_ = 0;
+	f64 late_ = 0;
 };
 
 } // namespace varc

@@ -50,12 +50,12 @@ public:
 private:
 	static constexpr s32 K = 88;    /* filter half length, samples */
 	s32 den_ = 30;                  /* baud / 100 */
-	std::vector<float> h_;          /* den_ phases of 2K+1 taps */
+	std::vector<f32> h_;          /* den_ phases of 2K+1 taps */
 	std::vector<cplx> hist_;        /* mixed samples by number, ring */
 	s64 nin_ = 0;                   /* samples pushed */
 	s64 pos_ = 0;                   /* next symbol's position, 1/den_
 					   samples */
-	double w_ = 0;                  /* audio carrier, cycles a sample */
+	f64 w_ = 0;                  /* audio carrier, cycles a sample */
 };
 
 /* the symbols back to speech */
@@ -70,11 +70,11 @@ public:
 private:
 	static constexpr s32 K = 16;    /* filter half length, symbols */
 	s32 den_ = 30;
-	std::vector<float> g_;          /* 80 phases of 2K+1 taps */
+	std::vector<f32> g_;          /* 80 phases of 2K+1 taps */
 	std::vector<cplx> hist_;        /* symbols by number, ring */
 	s64 nsym_ = 0;                  /* symbols pushed */
 	s64 out_ = 0;                   /* next output sample's number */
-	double w_ = 0;
+	f64 w_ = 0;
 };
 
 } // namespace dsp

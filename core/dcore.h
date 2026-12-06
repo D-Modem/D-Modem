@@ -524,8 +524,8 @@ public:
 		u32 dp_have;             /* DP_STATS_* */
 		u32 have;                /* SNAP_* */
 		struct dp_stats dp;
-		float rx_level, tx_level;        /* dBm0, while online */
-		float train_peak;                /* dBm0, before CONNECT */
+		f32 rx_level, tx_level;        /* dBm0, while online */
+		f32 train_peak;                /* dBm0, before CONNECT */
 		u32 tx_chars, rx_chars, tx_frames, tx_resent;
 		u32 rx_frames, rx_errors, timeouts, naks, rx_lost, tx_lost;
 	};
@@ -1169,9 +1169,9 @@ private:
 	u32 shift_dp_ = 0;
 	/* the cellular transmit level (a gain on the pump's samples), the
 	   received signal's power (mean square, smoothed) */
-	float tx_gain_ = 1;
+	f32 tx_gain_ = 1;
 	/* the data transmit level's gain (S91) on this call */
-	float level_gain_ = 1;
+	f32 level_gain_ = 1;
 	/* ETC's transmit filter (S116 bit 5, +EF) on this call */
 	EtcFilter etc_filter_;
 	bool etc_tx_ = false;
@@ -1180,7 +1180,7 @@ private:
 	EtcToneDetector etc_det_;
 	s32 etc_listen_ = 0;
 	bool etc_peer_ = false;
-	float rx_pow_ = 0;
+	f32 rx_pow_ = 0;
 	void shift_tick();
 	void shift_end(bool ok);
 	void shift_pump();
@@ -1226,11 +1226,11 @@ private:
 		   buffer (lost) */
 		u32 tx_lost;
 		Cause cause;
-		double rx_pow, tx_pow;
+		f64 rx_pow, tx_pow;
 		u64 samples;
 		/* the transmit power in the first second of data, and its
 		   samples (V.59's initialTxPower) */
-		double tx_pow0;
+		f64 tx_pow0;
 		u64 samples0;
 		/* the rates each way from CONNECT on, as they changed (the
 		   last RATE_HISTORY) */
@@ -1242,7 +1242,7 @@ private:
 		   before CONNECT (dBm0; -99 if none): they tell how far a
 		   call that failed came */
 		char tried[96];
-		float train_peak;
+		f32 train_peak;
 #endif
 	} stats_ = {};
 	/* the last +TMO's arguments (+TMO alone repeats it) */

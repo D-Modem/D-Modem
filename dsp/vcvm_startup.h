@@ -154,7 +154,7 @@ struct VcvmLoading {
 	s16 tones = 0;          /* the comb's tones (N) */
 	VcvmLoad load{};
 
-	double sym_ms() const;
+	f64 sym_ms() const;
 	s16 bits() const;               /* a symbol's */
 	s32 raw_bps() const;
 	s32 coded_bps() const;          /* the raw rate times k / 32 */
@@ -190,15 +190,15 @@ public:
 	s16 init(s32 fs, bool param, bool calling);
 	/* a message (its octets) appended to out: P20's preamble, or
 	   flags, then its frame twice and flags */
-	void send(const u8 *m, s16 n, std::vector<float> &out);
+	void send(const u8 *m, s16 n, std::vector<f32> &out);
 
 private:
 	s32 fs_ = 8000;
 	bool param_ = true;
 	bool calling_ = true;
 	VcvmParamTx ptx_;
-	double ph_ = 0;                 /* the FSK's phase */
-	double clk_ = 0;                /* its bit clock */
+	f64 ph_ = 0;                 /* the FSK's phase */
+	f64 clk_ = 0;                /* its bit clock */
 };
 
 /* V.21's FSK as the message mode receives it: two filters matched over
@@ -206,22 +206,22 @@ private:
    zero crossings of the difference of their magnitudes */
 class VcvmFskRx {
 public:
-	void init(float mark, float space, s32 fs);
+	void init(f32 mark, f32 space, s32 fs);
 	/* a sample in: the bit decided at its centre, or -1 */
-	s16 run(float x);
+	s16 run(f32 x);
 	/* a signal begins: the bit clock acquired anew */
 	void resync() { acq_ = 0; }
 
 private:
 	s32 fs_ = 8000;
 	s16 w_ = 0;
-	double wm_ = 0, ws_ = 0;        /* rad a sample */
-	double pm_ = 0, ps_ = 0;        /* the mixers' phases */
-	std::vector<double> buf_;       /* the products, 4 a sample */
+	f64 wm_ = 0, ws_ = 0;        /* rad a sample */
+	f64 pm_ = 0, ps_ = 0;        /* the mixers' phases */
+	std::vector<f64> buf_;       /* the products, 4 a sample */
 	size_t pos_ = 0;
-	double sum_[4] = {};
-	double phase_ = 0, inc_ = 0;    /* the bit clock: a bit at 1 */
-	double last_ = 0;
+	f64 sum_[4] = {};
+	f64 phase_ = 0, inc_ = 0;    /* the bit clock: a bit at 1 */
+	f64 last_ = 0;
 	u32 n_ = 0;
 	s16 acq_ = 0;                   /* crossings since the resync */
 };
@@ -239,7 +239,7 @@ public:
 	/* nothing received (nor kept): the next sample pushed is sample
 	   at */
 	void restart(s32 at);
-	void push(const float *x, s32 n);
+	void push(const f32 *x, s32 n);
 	/* a transmission received, once its signal has ended */
 	bool get(VcvmMsg *m);
 	/* the samples received: the index of the next one pushed */
@@ -263,8 +263,8 @@ private:
 	s32 n_ = 0;                     /* samples received */
 	bool active_ = false;           /* a signal is being received */
 	s32 start_ = 0;
-	std::vector<double> win_;       /* the last 10 ms, squared */
-	double wsum_ = 0;
+	std::vector<f64> win_;       /* the last 10 ms, squared */
+	f64 wsum_ = 0;
 	size_t wpos_ = 0;
 	s32 quiet_ = 0;                 /* samples quiet in a row */
 	s32 loud_ = 0;                  /* and loud */
@@ -272,7 +272,7 @@ private:
 	std::vector<u8> first_;         /* this transmission's first copy */
 	struct Sym {
 		u8 idx, second;
-		float margin;
+		f32 margin;
 	};
 	std::vector<Sym> syms_;         /* P20's, this transmission's */
 	bool chase();
@@ -300,7 +300,7 @@ struct VcvmProbe {
 u16 vcvm_probe_combs(s32 fs, s16 allowed);
 
 /* the probing's transmitter: L1, L2, L3 appended to out */
-void vcvm_probe_send(const VcvmProbe &p, std::vector<float> &out);
+void vcvm_probe_send(const VcvmProbe &p, std::vector<f32> &out);
 
 /* what the receiver measured of a comb (Annex B.2) */
 struct VcvmCombMeas {
@@ -309,11 +309,11 @@ struct VcvmCombMeas {
 	bool sym22 = false;
 	s16 tones = 0;
 	s16 n = 0;              /* the symbols measured */
-	float sigma[VCVM_TONES];        /* the phase error, degrees rms
+	f32 sigma[VCVM_TONES];        /* the phase error, degrees rms
 					   about its mean */
-	float level_db[VCVM_TONES];     /* the mean level, dB below the
+	f32 level_db[VCVM_TONES];     /* the mean level, dB below the
 					   strongest tone's */
-	float sigma_a[VCVM_TONES];      /* the magnitude's change, dB rms */
+	f32 sigma_a[VCVM_TONES];      /* the magnitude's change, dB rms */
 	s16 errs[VCVM_TONES];           /* DQPSK decisions in error */
 };
 
@@ -325,7 +325,7 @@ struct VcvmProbeMeas {
 				   where P10's was not found) */
 	s16 n20 = 0, e20 = 0;   /* P20's symbols measured, in error */
 	s16 n10 = 0, e10 = 0;
-	float cbar = 0;         /* P20's mean c */
+	f32 cbar = 0;         /* P20's mean c */
 };
 
 /* the loading of clause 9.3 from the measurements, of the modes
@@ -339,7 +339,7 @@ public:
 	/* L1's onset looked for from sample from */
 	void start(s32 from);
 	/* samples from the line, the next being sample received() */
-	void push(const float *x, s32 n);
+	void push(const f32 *x, s32 n);
 	/* the index of the next sample pushed */
 	s32 received() const
 	{
@@ -372,7 +372,7 @@ private:
 	VcvmProbeMeas m_{};
 	std::vector<Part> parts_;       /* L1's combs, then L2 */
 	St st_ = IDLE;
-	std::vector<float> hist_;       /* what came, from hbase_ */
+	std::vector<f32> hist_;       /* what came, from hbase_ */
 	s32 hbase_ = 0;
 	s32 scan_ = 0;                  /* the onset's search */
 	s32 first_ = 0;                 /* the part's expected start */
@@ -391,11 +391,11 @@ private:
 	bool resolve_ = false;          /* the first comb's symbol still to
 					   be told by its known steps */
 	s16 n_ = 0;                     /* the symbols measured */
-	double se_[VCVM_TONES], see_[VCVM_TONES], sa_[VCVM_TONES],
+	f64 se_[VCVM_TONES], see_[VCVM_TONES], sa_[VCVM_TONES],
 		lv_[VCVM_TONES], err_[VCVM_TONES];
 	/* L3 */
 	VcvmParamRx prx_;
-	double csum_ = 0;
+	f64 csum_ = 0;
 };
 
 /*
@@ -421,7 +421,7 @@ public:
 
 	s16 init(const Config &c);
 	/* n samples from the line in, n to it out */
-	void process(const float *in, float *out, s32 n);
+	void process(const f32 *in, f32 *out, s32 n);
 
 	/* the state */
 	State state() const { return state_; }
@@ -480,9 +480,9 @@ private:
 	VcvmProbeRx prx_;
 	VcvmInfo0 info0_{}, peer0_{};
 	VcvmLoading rxl_{}, txl_{};
-	std::vector<float> txq_;
+	std::vector<f32> txq_;
 	size_t txpos_ = 0;
-	std::vector<float> hist_;       /* received, from hbase_ */
+	std::vector<f32> hist_;       /* received, from hbase_ */
 	s32 hbase_ = 0;
 	s32 t_ = 0;                     /* samples so far, both ways */
 	s32 probe_end_tx_ = -1;         /* our L3's end, sent */

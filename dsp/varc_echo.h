@@ -26,12 +26,12 @@ namespace varc {
 class Echo {
 public:
 	/* A canceller for a line of fs samples a second, off. */
-	void init(double fs);
+	void init(f64 fs);
 	/* One sample heard (before the sample sent at the same time):
 	   the sample less the echo. */
-	double clean(double heard);
+	f64 clean(f64 heard);
 	/* The sample sent after the sample heard. */
-	void said(double sent);
+	void said(f64 sent);
 	/* While on, keep what is sent and heard (this end alone on the
 	   line) for fit(). */
 	void record(bool on) { recording_ = on; }
@@ -44,26 +44,26 @@ public:
 	   once found. */
 	s32 delay() const { return delay_; }
 	/* How far down the fit took the echo over the samples kept, dB. */
-	double down_db() const { return down_db_; }
+	f64 down_db() const { return down_db_; }
 
 private:
-	double fs_ = 48000;
+	f64 fs_ = 48000;
 	s32 taps_ = 0, furthest_ = 0, first_ = 0, delay_ = 0;
 	bool on_ = false, recording_ = false;
-	double down_db_ = 0;
+	f64 down_db_ = 0;
 	/* the filter: tap k for the sample sent first_ + k ago */
-	std::vector<double> g_;
+	std::vector<f64> g_;
 	/* what was sent, a ring of a power of two */
-	std::vector<double> ring_;
+	std::vector<f64> ring_;
 	size_t at_ = 0, mask_ = 0;
 	/* kept for fit(): sample j heard, then sample j sent */
-	std::vector<double> heard_, sent_;
+	std::vector<f64> heard_, sent_;
 };
 
 /* The solution of T g = b, T the symmetric Toeplitz matrix of r (r[0]
    on the diagonal): Levinson's recursion. False if T is singular. */
-bool toeplitz_solve(const std::vector<double> &r,
-		    const std::vector<double> &b, std::vector<double> *g);
+bool toeplitz_solve(const std::vector<f64> &r,
+		    const std::vector<f64> &b, std::vector<f64> *g);
 
 } // namespace varc
 } // namespace dsp

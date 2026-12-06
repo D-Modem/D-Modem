@@ -112,6 +112,7 @@ separate test, with the name `<suite>/<Test>.<case>/<parameters>`, for example
 `Line/PumpLoopback.DataBothWays/v34_echoes`. The names of the interop
 calls are `<label>.<call>`, for example `agere.agere_v92_qc`. The other tests are
 scripts and commands added directly to ctest (`doc_check`,
+`float_check`,
 `v44_preset_check`, `compress_bench_check`, the `dmodemd_*` Python
 tests, and other items).
 

@@ -355,13 +355,13 @@ struct dp_stats {
 					   again (not the call's end) */
 	unsigned have;                  /* DP_STATS_*: which of the
 					   measures below are valid */
-	float snr;                      /* the receiver's SNR, dB */
-	float nmse;                     /* DP_STATS_NMSE: its mean squared
+	f32 snr;                      /* the receiver's SNR, dB */
+	f32 nmse;                     /* DP_STATS_NMSE: its mean squared
 					   error over the square of the
 					   points' minimum distance */
 	int rtd;                        /* round trip delay, ms */
-	float near_echo;                /* echo levels the canceller */
-	float far_echo;                 /* removed, dBm0 */
+	f32 near_echo;                /* echo levels the canceller */
+	f32 far_echo;                 /* removed, dBm0 */
 	int far_echo_delay;             /* DP_STATS_FAR_DELAY: the far
 					   echo's delay, ms */
 	unsigned info_bits;             /* DP_STATS_INFO: V.34's INFO bits
@@ -372,21 +372,21 @@ struct dp_stats {
 	int v8_cm_n, v8_jm_n;
 	/* DP_STATS_LINE: each direction's symbol rate (symbols/s) and
 	   carrier (Hz); a PCM direction (V.90, V.91, V.92) 8000 and 0 */
-	float sym_tx, sym_rx;
-	float carrier_tx, carrier_rx;
+	f32 sym_tx, sym_rx;
+	f32 carrier_tx, carrier_rx;
 	/* DP_STATS_CODING_TX / _RX: V.34's coding of each direction */
 	struct dp_coding coding_tx, coding_rx;
 	/* DP_STATS_FREQ_OFFSET: the receiver's carrier off its nominal,
 	   Hz; DP_STATS_TIMING_OFFSET: the remote's symbol clock off ours,
 	   ppm */
-	float freq_offset;
-	float timing_offset;
+	f32 freq_offset;
+	f32 timing_offset;
 	/* DP_STATS_PCM: the network's G.711 law (1 A-law); DP_STATS_DIL:
 	   what the V.90 / V.92 analogue modem's DIL showed of it, its
 	   digital loss (dB) and the frame intervals (bit 0: the first of
 	   6) whose least significant bit is robbed */
 	int pcm_alaw;
-	float digital_loss;
+	f32 digital_loss;
 	int robbed_bits;
 	int cleardown;                  /* the remote ended the call with
 					   V.34's cleardown (11.7/V.34) */
@@ -398,7 +398,7 @@ struct dp_stats {
 	int pep_tx_rate, pep_rx_rate;
 	unsigned char pep_tx_bits[DP_STATS_PEP_BINS];
 	unsigned char pep_rx_bits[DP_STATS_PEP_BINS];
-	float pep_noise[DP_STATS_PEP_BINS];
+	f32 pep_noise[DP_STATS_PEP_BINS];
 	unsigned long pep_bad, pep_good;
 	unsigned long pep_micro_tx, pep_micro_rx;   /* micro turns sent, taken */
 	/* DP_STATS_V92: V.92's quick connect (bit 0 on, bit 1 this call

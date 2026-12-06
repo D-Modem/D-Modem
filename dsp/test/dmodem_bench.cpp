@@ -92,7 +92,7 @@ struct BenchCase {
 	int fax_modems;                 /* DMODEM_FAX_V17 ... (fax only) */
 	int fax_bps = 0;                /* the fax's maximum rate (0: its
 					   default) */
-	float noise_dbm0 = -999;        /* white noise on the line each
+	f32 noise_dbm0 = -999;        /* white noise on the line each
 					   way, dBm0 (below -100: none) */
 	int rate = 8000;                /* the line's sample rate, Hz
 					   (linear only) */
@@ -164,7 +164,7 @@ static std::vector<BenchCase> matrix_cases(void)
 				 "V.92" : "V.90", nz < -100 ? "none" :
 				 (std::to_string(nz) + " dBm0").c_str());
 			BenchCase c = { n, w, a, b, BNET_G711, 30, false, 0 };
-			c.noise_dbm0 = (float)nz;
+			c.noise_dbm0 = (f32)nz;
 			m.push_back(c);
 		}
 	for (int r : { 33600, 28800, 24000, 19200, 14400, 9600, 4800,
@@ -214,9 +214,9 @@ static std::vector<BenchCase> matrix_cases(void)
 
 /* the result of one case */
 struct BenchResult {
-	double line_s = 0;              /* line time */
-	double cpu_s = 0;               /* CPU time of the thread */
-	double hs_s = 0, hs_cpu = 0;    /* line time and CPU time to
+	f64 line_s = 0;              /* line time */
+	f64 cpu_s = 0;               /* CPU time of the thread */
+	f64 hs_s = 0, hs_cpu = 0;    /* line time and CPU time to
 					   online (the handshake) */
 	unsigned tx_rate = 0, rx_rate = 0;
 	long rx_a = 0, rx_b = 0;        /* bytes that each side received */
@@ -242,7 +242,7 @@ static const uint64_t FNV_START = 14695981039346656037ull;
 /* the CPU time of this thread, in seconds: GetThreadTimes() on
    Windows (NT and later; Windows 9x has none, then the process's
    clock()), CLOCK_THREAD_CPUTIME_ID where POSIX has it, else clock() */
-static double cpu_now(void)
+static f64 cpu_now(void)
 {
 #if defined(_WIN32)
 	FILETIME c, e, k, u;
@@ -254,13 +254,13 @@ static double cpu_now(void)
 		b.HighPart = u.dwHighDateTime;
 		return (a.QuadPart + b.QuadPart) * 1e-7;
 	}
-	return (double)clock() / CLOCKS_PER_SEC;
+	return (f64)clock() / CLOCKS_PER_SEC;
 #elif defined(CLOCK_THREAD_CPUTIME_ID)
 	struct timespec t;
 	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
 	return t.tv_sec + t.tv_nsec * 1e-9;
 #else
-	return (double)clock() / CLOCKS_PER_SEC;
+	return (f64)clock() / CLOCKS_PER_SEC;
 #endif
 }
 
@@ -311,25 +311,25 @@ static void take(int fd, long *in, uint64_t *h, long *bad, unsigned seed)
 static bool phase_dump = false;
 /* -n: line noise for each data call in place of the noise of the case
    (below -100: the noise of the case); -S: the seed of the noise */
-static float noise_all = -999;
+static f32 noise_all = -999;
 static uint64_t noise_seed = 0x9e3779b97f4a7c15ull;
 
 /* white Gaussian noise on the line, from a fixed seed (the same noise
    in each run) */
 struct LineNoise {
 	uint64_t st = 0x9e3779b97f4a7c15ull;
-	float rms = 0;
+	f32 rms = 0;
 	bool have = false;              /* a second value is ready */
-	float spare = 0;
+	f32 spare = 0;
 
 	/* the noise at dbm0 (below -100: none) */
-	explicit LineNoise(float dbm0)
+	explicit LineNoise(f32 dbm0)
 	{
 		if (dbm0 >= -100)
-			rms = (float)sqrt(2.49e8 * pow(10.0, dbm0 / 10.0));
+			rms = (f32)sqrt(2.49e8 * pow(10.0, dbm0 / 10.0));
 	}
 	/* a uniform value in (0, 1] (xorshift64*) */
-	double uniform()
+	f64 uniform()
 	{
 		st ^= st >> 12;
 		st ^= st << 25;
@@ -338,21 +338,21 @@ struct LineNoise {
 			(1.0 / 9007199254740992.0) + 1e-300;
 	}
 	/* the next noise sample (Box-Muller, two at a time) */
-	float next()
+	f32 next()
 	{
 		if (have) {
 			have = false;
 			return spare;
 		}
-		double r = sqrt(-2 * log(uniform())), a = 2 * M_PI * uniform();
-		spare = (float)(r * sin(a)) * rms;
+		f64 r = sqrt(-2 * log(uniform())), a = 2 * M_PI * uniform();
+		spare = (f32)(r * sin(a)) * rms;
 		have = true;
-		return (float)(r * cos(a)) * rms;
+		return (f32)(r * cos(a)) * rms;
 	}
 	/* a 16 bit sample with the noise added, clipped */
 	short add(short x)
 	{
-		float v = x + next();
+		f32 v = x + next();
 		return (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 	}
 };
@@ -373,7 +373,7 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 	long out_a = 0, out_b = 0, in_a = 0, in_b = 0, bad = 0;
 	int frames = seconds * 50, online = -1;
 	uint64_t h = FNV_START;
-	double t0;
+	f64 t0;
 	LineNoise noise(noise_all >= -100 ? noise_all : bc.noise_dbm0);
 
 	noise.st = noise_seed;
@@ -498,7 +498,7 @@ static BenchResult run_fax(const BenchCase &bc, int seconds)
 	std::string out = "bench_" + tag + "_out.tif";
 	uint64_t h = FNV_START;
 	int i;
-	double t0;
+	f64 t0;
 
 	if (!write_test_doc(in, false)) {
 		r.note = "cannot write " + in;
@@ -570,7 +570,7 @@ int main(int argc, char **argv)
 	std::vector<BenchCase> set(std::begin(std_cases), std::end(std_cases));
 	std::vector<const char *> names;
 	std::vector<const BenchCase *> run;
-	double cpu_all = 0, line_all = 0;
+	f64 cpu_all = 0, line_all = 0;
 	bool fail = false;
 
 	for (int i = 1; i < argc; i++) {
@@ -579,7 +579,7 @@ int main(int argc, char **argv)
 		} else if (!strcmp(argv[i], "-r") && i + 1 < argc) {
 			repeats = atoi(argv[++i]);
 		} else if (!strcmp(argv[i], "-n") && i + 1 < argc) {
-			noise_all = (float)atof(argv[++i]);
+			noise_all = (f32)atof(argv[++i]);
 		} else if (!strcmp(argv[i], "-S") && i + 1 < argc) {
 			/* (0 would stop xorshift) */
 			noise_seed = strtoull(argv[++i], nullptr, 0) |
@@ -642,9 +642,9 @@ int main(int argc, char **argv)
 			 best.rx_rate);
 		/* the handshake's and the data mode's ms of CPU for each
 		   second of their line time (data calls only) */
-		double ds = best.line_s - best.hs_s;
-		double hs_ms = best.hs_s > 0 ? best.hs_cpu * 1000 / best.hs_s : 0;
-		double dat_ms = !bc->fax && ds > 0 ?
+		f64 ds = best.line_s - best.hs_s;
+		f64 hs_ms = best.hs_s > 0 ? best.hs_cpu * 1000 / best.hs_s : 0;
+		f64 dat_ms = !bc->fax && ds > 0 ?
 			(best.cpu_s - best.hs_cpu) * 1000 / ds : 0;
 		printf("%-14s %7.1f %8.3f %8.1f %9.2f %5.1f %6.2f %6.2f %13s %9ld "
 		       "%9ld  %016llx%s%s\n", bc->name.c_str(), best.line_s,

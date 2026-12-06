@@ -14,24 +14,24 @@
 namespace dsp {
 namespace varc {
 
-using cd = std::complex<double>;
+using cd = std::complex<f64>;
 
-static const double TAU = 6.283185307179586;
+static const f64 TAU = 6.283185307179586;
 
 /* symbols after the first sync before the receiver measures, and the
    symbols that it measures over */
 static const s32 SETTLE = 12;
 static const s32 MEASURE = 64;
 /* the sync symbol: the match that finds it, and that keeps it */
-static const double SYNC_FIND = 0.5;
-static const double SYNC_KEEP = 0.35;
+static const f64 SYNC_FIND = 0.5;
+static const f64 SYNC_KEEP = 0.35;
 /* superframes of missed sync symbols before the receiver hunts again */
 static const s32 SYNC_MISSES = 3;
 /* superframes in a row that a better table must look good for */
 static const s32 BETTER = 4;
 
 /* See varc_dmt.h. */
-DmtPlan DmtPlan::for_rate(double fs)
+DmtPlan DmtPlan::for_rate(f64 fs)
 {
 	DmtPlan p;
 	p.fs = fs;
@@ -102,7 +102,7 @@ s32 DmtPlan::net(const Table &t) const
 	Layout l;
 	if (!layout(t, &l))
 		return 0;
-	double groups = symbols / group(t);
+	f64 groups = symbols / group(t);
 	return static_cast<s32>(groups * l.payload * 8 * fs / superframe());
 }
 
@@ -110,7 +110,7 @@ s32 DmtPlan::net(const Table &t) const
 std::vector<std::vector<cd>> DmtPlan::known() const
 {
 	u32 x = 0x5EEDA5C1u ^ (colour * 0x9E3779B9u);
-	const double r = std::sqrt(0.5);
+	const f64 r = std::sqrt(0.5);
 	std::vector<std::vector<cd>> rows(static_cast<size_t>(DMT_TABLES +
 							      symbols));
 	for (auto &row : rows) {
@@ -179,8 +179,8 @@ void DmtTx::build()
 			x = qam_point(reader_.take(bits), bits);
 		else
 			x = known_[row][kk];
-		buf_[kk] = cf(static_cast<float>(x.real()),
-			      static_cast<float>(x.imag()));
+		buf_[kk] = cf(static_cast<f32>(x.real()),
+			      static_cast<f32>(x.imag()));
 		buf_[static_cast<size_t>(n - k)] = std::conj(buf_[kk]);
 	}
 	fft_.inverse(buf_.data());
@@ -190,7 +190,7 @@ void DmtTx::build()
 		out_.push_back(buf_[static_cast<size_t>(i)].real());
 	for (s32 i = 0; i < n; i++)
 		out_.push_back(buf_[static_cast<size_t>(i)].real());
-	for (double &s : out_) {
+	for (f64 &s : out_) {
 		s *= scale_ * trim_;
 		if (std::fabs(s) >= 1) {
 			clipped_++;
@@ -216,7 +216,7 @@ void DmtTx::build()
 }
 
 /* See varc_dmt.h. */
-double DmtTx::next()
+f64 DmtTx::next()
 {
 	if (cursor_ >= out_.size())
 		build();
@@ -245,7 +245,7 @@ void DmtTx::reset()
 }
 
 /* See varc_dmt.h. */
-void DmtTx::trim(double db)
+void DmtTx::trim(f64 db)
 {
 	trim_ = std::pow(10.0, -std::max(0.0, db) / 20);
 }
@@ -292,9 +292,9 @@ void DmtRx::hunt_again()
 void DmtRx::hunt(s64 at)
 {
 	const s32 n = plan_.n, cp = plan_.cp, span = plan_.span();
-	double x = hist_(at), y = hist_(at - n);
+	f64 x = hist_(at), y = hist_(at - n);
 	size_t j = static_cast<size_t>(at % cp);
-	double c = x * y, p = (x * x + y * y) / 2;
+	f64 c = x * y, p = (x * x + y * y) / 2;
 	sum_c_ += c - prod_[j];
 	sum_p_ += p - pow_[j];
 	prod_[j] = c;
@@ -323,11 +323,11 @@ void DmtRx::hunt(s64 at)
 
 /* how well the n carriers at y match sync row (0 to 1), by the
    change from each carrier to the next, which a smooth channel keeps */
-double DmtRx::sync_match(const cf *y, s32 row) const
+f64 DmtRx::sync_match(const cf *y, s32 row) const
 {
 	const auto &k_ = known_[static_cast<size_t>(row)];
 	cd num(0, 0);
-	double den = 0;
+	f64 den = 0;
 	cd prev(0, 0);
 	for (s32 k = 1; k <= plan_.top(); k++) {
 		size_t kk = static_cast<size_t>(k);
@@ -343,7 +343,7 @@ double DmtRx::sync_match(const cf *y, s32 row) const
 
 /* the samples that a channel z is late against a channel h, by the
    turn from each carrier to the next: good to half a symbol */
-static double drift(const std::vector<cd> &z, const std::vector<cd> &h,
+static f64 drift(const std::vector<cd> &z, const std::vector<cd> &h,
 		    s32 top, s32 n)
 {
 	cd turn(0, 0);
@@ -372,8 +372,8 @@ bool DmtRx::track(const cf *y, s32 row)
 		z[kk] = cd(y[kk].real(), y[kk].imag()) / kn[kk];
 	}
 	/* the move since the last sync, on the channel held */
-	double moved = drift(z, h_, top, plan_.n);
-	double miss = 0, held = 0;
+	f64 moved = drift(z, h_, top, plan_.n);
+	f64 miss = 0, held = 0;
 	cd turn(0, 0);
 	for (s32 k = 1; k < half; k++) {
 		size_t kk = static_cast<size_t>(k);
@@ -385,7 +385,7 @@ bool DmtRx::track(const cf *y, s32 row)
 		}
 	}
 	if (miss > 0.1 * held) {
-		double delay = -std::arg(turn) * plan_.n / TAU;
+		f64 delay = -std::arg(turn) * plan_.n / TAU;
 		s64 shift = std::lround(delay - plan_.cp / 3.0);
 		next_start_ += shift;
 		for (s32 k = 1; k < half; k++) {
@@ -403,17 +403,17 @@ bool DmtRx::track(const cf *y, s32 row)
 	}
 	/* against the first channel: roughly by the turns, then by the
 	   slope of what is left */
-	double rough = drift(h_, h0_, top, plan_.n);
-	double num = 0, den = 0;
+	f64 rough = drift(h_, h0_, top, plan_.n);
+	f64 num = 0, den = 0;
 	for (s32 k = 2; k <= top; k++) {
 		size_t kk = static_cast<size_t>(k);
-		double w = std::norm(h_[kk]) / noise_[kk];
+		f64 w = std::norm(h_[kk]) / noise_[kk];
 		num += w * k * std::arg(h_[kk] * std::conj(h0_[kk]) *
 					std::polar(1.0, TAU * k * rough /
 						   plan_.n));
 		den += w * k * k;
 	}
-	double late = rough + (den > 0 ? -num / den * plan_.n / TAU : 0);
+	f64 late = rough + (den > 0 ? -num / den * plan_.n / TAU : 0);
 	late_owed_ = true;
 	late_ = late;
 	/* a loop outside moves the line for less than 4 samples */
@@ -440,9 +440,9 @@ void DmtRx::symbol()
 	const cf *y = buf_.data();
 	if (stage_ == FRAME) {
 		s32 best = 0;
-		double m = 0;
+		f64 m = 0;
 		for (s32 r = 0; r < DMT_TABLES; r++) {
-			double v = sync_match(y, r);
+			f64 v = sync_match(y, r);
 			if (v > m) {
 				m = v;
 				best = r;
@@ -450,9 +450,9 @@ void DmtRx::symbol()
 		}
 		/* a sync symbol has power on all its carriers: a tone, with
 		   an eighth of the power on one carrier, is not one */
-		double total = 0, most = 0;
+		f64 total = 0, most = 0;
 		for (s32 k = 1; k < plan_.half(); k++) {
-			double p = std::norm(buf_[static_cast<size_t>(k)]);
+			f64 p = std::norm(buf_[static_cast<size_t>(k)]);
 			total += p;
 			most = std::max(most, p);
 		}
@@ -462,7 +462,7 @@ void DmtRx::symbol()
 			return;
 		}
 		const auto &kn = known_[static_cast<size_t>(best)];
-		double mean = 0;
+		f64 mean = 0;
 		cd turn(0, 0);
 		for (s32 k = 1; k < plan_.half(); k++) {
 			size_t kk = static_cast<size_t>(k);
@@ -477,7 +477,7 @@ void DmtRx::symbol()
 		   of a guard into it */
 		if (!refined_) {
 			refined_ = true;
-			double delay = -std::arg(turn) * n / TAU;
+			f64 delay = -std::arg(turn) * n / TAU;
 			s64 shift = std::lround(delay - plan_.cp / 3.0);
 			if (shift && start + shift > hist_.end() - 3 * plan_.span()) {
 				next_start_ = start + shift;
@@ -502,9 +502,9 @@ void DmtRx::symbol()
 	}
 	if (symbol_ == 0) {
 		s32 best = 0;
-		double m = 0;
+		f64 m = 0;
 		for (s32 r = 0; r < DMT_TABLES; r++) {
-			double v = sync_match(y, r);
+			f64 v = sync_match(y, r);
 			if (v > m) {
 				m = v;
 				best = r;
@@ -576,7 +576,7 @@ void DmtRx::demodulate(const cf *y)
 	std::vector<cd> x(static_cast<size_t>(half), cd(0, 0));
 	if (spreading) {
 		cd acc[DMT_SPREAD];
-		double nrm[DMT_SPREAD] = {};
+		f64 nrm[DMT_SPREAD] = {};
 		for (s32 k = 1; k < half; k++) {
 			size_t kk = static_cast<size_t>(k);
 			if (spread_[kk] < 0)
@@ -614,14 +614,14 @@ void DmtRx::demodulate(const cf *y)
 	/* the noise and the channel, by the points decided */
 	bool measuring = stage_ == TRAIN && have && !finding_ &&
 		++trained_ > SETTLE;
-	double snr_sum = 0;
+	f64 snr_sum = 0;
 	s32 snr_n = 0;
-	std::vector<double> row_eq;
+	std::vector<f64> row_eq;
 	if (measuring)
 		row_eq.assign(static_cast<size_t>(half), 0.0);
 	/* a symbol that was not read (a click, the far end starting
 	   again) does not move the channel or the noise */
-	double err = 0, sig = 0;
+	f64 err = 0, sig = 0;
 	for (s32 k = 2; k <= plan_.top(); k++) {
 		size_t kk = static_cast<size_t>(k);
 		cd yy(y[kk].real(), y[kk].imag());
@@ -633,14 +633,14 @@ void DmtRx::demodulate(const cf *y)
 		size_t kk = static_cast<size_t>(k);
 		cd yy(y[kk].real(), y[kk].imag());
 		cd e = yy - h_[kk] * x[kk];
-		double en = std::norm(e);
+		f64 en = std::norm(e);
 		if (read)
 			noise_[kk] = std::max(1e-15, 0.9 * noise_[kk] +
 					      0.1 * en);
 		if (have && read)
 			h_[kk] += 0.05 * e * std::conj(x[kk]);
-		double g = std::norm(h_[kk]);
-		double eq = g > 0 ? en / g : 1;
+		f64 g = std::norm(h_[kk]);
+		f64 eq = g > 0 ? en / g : 1;
 		if (measuring)
 			row_eq[kk] = eq;
 		else if (stage_ == STEADY && have && read)
@@ -683,9 +683,9 @@ void DmtRx::demodulate(const cf *y)
 }
 
 /* See varc_dmt.h. */
-void DmtRx::feed(double x)
+void DmtRx::feed(f64 x)
 {
-	hist_.push(static_cast<float>(x));
+	hist_.push(static_cast<f32>(x));
 	s64 at = hist_.end() - 1;
 	if (stage_ == HUNT) {
 		hunt(at);
@@ -706,13 +706,13 @@ bool DmtRx::take(Arrived *a)
 }
 
 /* See varc_dmt.h. */
-double DmtRx::snr_db(s32 k) const
+f64 DmtRx::snr_db(s32 k) const
 {
 	return -10 * std::log10(measured_[static_cast<size_t>(k)]);
 }
 
 /* See varc_dmt.h. */
-bool DmtRx::late(double *samples)
+bool DmtRx::late(f64 *samples)
 {
 	if (!late_owed_)
 		return false;
@@ -724,21 +724,21 @@ bool DmtRx::late(double *samples)
 /* See varc_dmt.h. */
 Table DmtRx::load() const
 {
-	double extra = gap_db_ - DMT_GAP_DB;
+	f64 extra = gap_db_ - DMT_GAP_DB;
 	Table best;
 	s32 most = -1;
 	for (const Code &c : CODES) {
-		double gap = std::pow(10.0, (c.gap_db + extra) / 10);
+		f64 gap = std::pow(10.0, (c.gap_db + extra) / 10);
 		Table t;
 		t.check = DMT_LOADED_CHECK;
 		t.entries.assign(static_cast<size_t>(plan_.half()), 0);
 		for (s32 k = 1; k <= plan_.top() && k < plan_.half(); k++) {
 			if (DmtPlan::is_pilot(k))
 				continue;
-			double snr = 1 / measured_[static_cast<size_t>(k)];
-			double b = std::floor(std::log2(1 + snr / gap));
+			f64 snr = 1 / measured_[static_cast<size_t>(k)];
+			f64 b = std::floor(std::log2(1 + snr / gap));
 			t.entries[static_cast<size_t>(k)] = static_cast<u8>(
-				std::max(0.0, std::min<double>(b, MAX_BITS)));
+				std::max(0.0, std::min<f64>(b, MAX_BITS)));
 		}
 		if (c.rate > 0)
 			t.check = checks_for(c.rate, plan_.group(t) *
@@ -758,9 +758,9 @@ Table DmtRx::load() const
    (9.5) */
 void DmtRx::finish_measure()
 {
-	std::vector<std::pair<double, size_t>> by;
+	std::vector<std::pair<f64, size_t>> by;
 	for (size_t i = 0; i < rows_.size(); i++) {
-		double sum = 0;
+		f64 sum = 0;
 		for (s32 k = 2; k <= plan_.top(); k++)
 			sum += rows_[i][static_cast<size_t>(k)];
 		by.push_back({ sum, i });
@@ -771,8 +771,8 @@ void DmtRx::finish_measure()
 	for (size_t j = 0; j < keep; j++)
 		for (size_t k = 0; k < measured_.size(); k++)
 			measured_[k] += rows_[by[j].second][k];
-	for (double &m : measured_)
-		m = std::max(1e-12, m / static_cast<double>(keep));
+	for (f64 &m : measured_)
+		m = std::max(1e-12, m / static_cast<f64>(keep));
 	rows_.clear();
 	stage_ = STEADY;
 	propose();
@@ -809,7 +809,7 @@ void DmtRx::expect(u8 mark, const Table &t)
 }
 
 /* See varc_dmt.h. */
-void DmtRx::back_off(double db)
+void DmtRx::back_off(f64 db)
 {
 	gap_db_ += db;
 	if (stage_ == STEADY)
@@ -817,7 +817,7 @@ void DmtRx::back_off(double db)
 }
 
 /* See varc_dmt.h. */
-void DmtRx::remeasure(double db)
+void DmtRx::remeasure(f64 db)
 {
 	gap_db_ += db;
 	remeasure_ = true;

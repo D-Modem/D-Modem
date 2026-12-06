@@ -199,7 +199,7 @@ public:
 			stats->dp = id;
 	}
 	/* (see stat_retrain()) */
-	void stat_snr(float db)
+	void stat_snr(f32 db)
 	{
 		if (!stats)
 			return;
@@ -221,7 +221,7 @@ public:
 	}
 	/* (see stat_retrain()) the receiver's mean squared error over the
 	   square of its points' minimum distance */
-	void stat_nmse(float nmse)
+	void stat_nmse(f32 nmse)
 	{
 		if (!stats)
 			return;
@@ -239,8 +239,8 @@ public:
 
 	/* (see stat_retrain()) each direction's symbol rate (symbols/s)
 	   and carrier (Hz): 8000 and 0 for PCM */
-	void stat_line(float sym_tx, float carrier_tx, float sym_rx,
-		       float carrier_rx)
+	void stat_line(f32 sym_tx, f32 carrier_tx, f32 sym_rx,
+		       f32 carrier_rx)
 	{
 		if (!stats)
 			return;
@@ -272,18 +272,18 @@ public:
 	}
 	/* (see stat_retrain()) the receiver's carrier offset from its
 	   phase loop: dtheta radians a symbol at baud symbols/s */
-	void stat_freq_offset(float dtheta, float baud)
+	void stat_freq_offset(f32 dtheta, f32 baud)
 	{
 		if (!stats)
 			return;
 		stats->freq_offset = dtheta * baud /
-			(2 * static_cast<float>(M_PI));
+			(2 * static_cast<f32>(M_PI));
 		stats->have |= DP_STATS_FREQ_OFFSET;
 	}
 	/* (see stat_retrain()) the remote's symbol clock against ours
 	   (fast: more than 0): its symbols dt samples longer than sps of
 	   ours */
-	void stat_timing_offset(float dt, float sps)
+	void stat_timing_offset(f32 dt, f32 sps)
 	{
 		if (!stats || sps <= 0)
 			return;
@@ -361,7 +361,7 @@ public:
 		if (ret != DPSTAT_OK)
 			return ret;
 		for (i = 0; i < cnt; i++) {
-			float y = 0;
+			f32 y = 0;
 
 			r = host().sample(src[i], &y);
 			if (r == DPSTAT_CHANGEDP || r == DPSTAT_ERROR)

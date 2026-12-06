@@ -7,6 +7,7 @@
  *                    VisualOn's libraries, frame by frame
  *
  */
+#include "dm_types.h"
 #include "codec_sim.h"
 
 #include <stdio.h>
@@ -25,7 +26,7 @@ namespace dsp {
 /* the half band low pass of the 2:1 resampling at 16000 Hz: 63 taps,
    -1 dB at 3400 Hz, -6 dB at 3700 Hz, -20 dB at 4000 Hz (windowed
    sinc, Blackman) */
-const float SpeechCodec::taps_[Fir::TAPS] = {
+const f32 SpeechCodec::taps_[Fir::TAPS] = {
 	-1.24328108e-19f, -3.76694278e-06f, -3.96326110e-05f, 1.52787582e-05f,
 	1.84222322e-04f, 2.41517394e-05f, -4.67072405e-04f, -2.16131828e-04f,
 	8.98182989e-04f, 7.09825047e-04f, -1.43182437e-03f, -1.69747297e-03f,
@@ -45,9 +46,9 @@ const float SpeechCodec::taps_[Fir::TAPS] = {
 };
 
 /* x into the history (a ring), the filter's output */
-float SpeechCodec::Fir::run(float x)
+f32 SpeechCodec::Fir::run(f32 x)
 {
-	float y = 0;
+	f32 y = 0;
 	int i, k;
 	hist[pos] = x;
 	for (i = 0, k = pos; i < TAPS; i++) {
@@ -63,7 +64,7 @@ float SpeechCodec::Fir::run(float x)
 /* the modes of each codec, kbit/s */
 static const struct {
 	const char *name;
-	float rates[9];
+	f32 rates[9];
 	int n;
 } codecs[] = {
 	{ "amr", { 4.75f, 5.15f, 5.9f, 6.7f, 7.4f, 7.95f, 10.2f, 12.2f }, 8 },
@@ -72,7 +73,7 @@ static const struct {
 };
 
 /* see codec_sim.h */
-int SpeechCodec::init(const char *spec, double loss, unsigned seed,
+int SpeechCodec::init(const char *spec, f64 loss, unsigned seed,
 		      const char **err, int rate)
 {
 	char name[16];
@@ -94,7 +95,7 @@ int SpeechCodec::init(const char *spec, double loss, unsigned seed,
 		*err = "codecs: amr, amrwb";
 		return -1;
 	}
-	float kbps = (float)atof(p + 1);
+	f32 kbps = (f32)atof(p + 1);
 	for (int i = 0; i < codecs[c].n; i++)
 		if (kbps > codecs[c].rates[i] - 0.01f &&
 		    kbps < codecs[c].rates[i] + 0.01f)
@@ -122,7 +123,7 @@ int SpeechCodec::init(const char *spec, double loss, unsigned seed,
 	loss_ = loss / 100;
 	rnd_ = seed ? seed : 1;
 	snprintf(name_, sizeof(name_), "%s %g kbit/s%s", wb_ ? "AMR-WB" :
-		 "AMR", (double)codecs[c].rates[m], dtx_ ? " DTX" : "");
+		 "AMR", (f64)codecs[c].rates[m], dtx_ ? " DTX" : "");
 #ifdef DMODEM_HAVE_AMR
 	if (wb_) {
 		state_ = E_IF_init();
@@ -204,7 +205,7 @@ void SpeechCodec::frame()
 	}
 	for (i = 0; i < FRAME; i++) {
 		/* zero stuffing, the filter at twice the gain */
-		float a = up_.run(2.0f * in_[i]), b = up_.run(0);
+		f32 a = up_.run(2.0f * in_[i]), b = up_.run(0);
 		wide[2 * i] = (short)(a > 32767 ? 32767 : a < -32768 ? -32768 :
 				      a);
 		wide[2 * i + 1] = (short)(b > 32767 ? 32767 : b < -32768 ?
@@ -213,7 +214,7 @@ void SpeechCodec::frame()
 	E_IF_encode(state_, mode_, wide, bits, dtx_);
 	D_IF_decode(dec_, bits, synth, bfi);
 	for (i = 0; i < FRAME; i++) {
-		float y = down_.run(synth[2 * i]);
+		f32 y = down_.run(synth[2 * i]);
 		down_.run(synth[2 * i + 1]);
 		out_[i] = (short)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
 	}

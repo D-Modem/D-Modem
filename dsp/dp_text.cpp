@@ -368,8 +368,8 @@ struct BitUart {
    edges of the last character after its start edge, measured against
    the bit lengths of the two rates */
 struct RateFind {
-	float len[2];           /* samples a bit at each rate */
-	double err[2];          /* the edges' squared distances from the
+	f32 len[2];           /* samples a bit at each rate */
+	f64 err[2];          /* the edges' squared distances from the
 				   bits' edges, in bits */
 	s32 edges;
 	s32 t, t0;
@@ -377,7 +377,7 @@ struct RateFind {
 	s16 prev;
 
 	/* the rates r0 and r1 (bit/s) at srate */
-	void init(float r0, float r1, s32 srate)
+	void init(f32 r0, f32 r1, s32 srate)
 	{
 		*this = RateFind();
 		len[0] = srate / r0;
@@ -402,8 +402,8 @@ struct RateFind {
 			}
 		} else if (dec != prev) {
 			for (s16 k = 0; k < 2; k++) {
-				double q = (t - t0) / len[k];
-				double e = q - std::floor(q + 0.5);
+				f64 q = (t - t0) / len[k];
+				f64 e = q - std::floor(q + 0.5);
 				err[k] += e * e;
 			}
 			edges++;
@@ -434,7 +434,7 @@ struct TextPump : PumpBase<TextPump, text_state> {
 
 	/* the 5-bit mode's and EDT's transmitter: half bits at its rate */
 	FskMod mod;
-	float tx_phase, tx_inc;
+	f32 tx_phase, tx_inc;
 	u8 halves[48];          /* the half bits to go, marks for 1 */
 	s16 h_n, h_at;
 	s16 cur;                /* the half bit going out */
@@ -517,12 +517,12 @@ struct TextPump : PumpBase<TextPump, text_state> {
 				   the silence after it still to go */
 	s32 v23b_blocks, v23f_blocks, b2225_blocks, ans_blocks, b1270_blocks;
 	s32 ans_gone;           /* blocks without the answer tone */
-	float blk_energy;       /* of the tones' block so far */
+	f32 blk_energy;       /* of the tones' block so far */
 	enum text_probe probe;
-	float baud_probe;       /* the 5-bit probe's rate (0: the mode's) */
+	f32 baud_probe;       /* the 5-bit probe's rate (0: the mode's) */
 	Osc tone;               /* a mark probe's, the answer tone */
 	Osc ansam_am;           /* a carrier probe's ANSam: 15 Hz */
-	float ansam_sign;       /* its phase, reversed each 450 ms */
+	f32 ansam_sign;       /* its phase, reversed each 450 ms */
 	/* the caller's CI and XCI, the TXPs */
 	FskBitTx sig;
 	s32 sig_bit;            /* the signal's next bit */
@@ -559,7 +559,7 @@ struct TextPump : PumpBase<TextPump, text_state> {
 	bool in_data() const { return state == TXT_DATA; }
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -571,7 +571,7 @@ struct TextPump : PumpBase<TextPump, text_state> {
 	void set_mode(enum text_mode m_, bool low_ = false);
 	/* the mode's rate, bit/s: the carrierless modes' both ways, a
 	   carrier mode's (V.23's) one way */
-	float baud(bool rx = false) const;
+	f32 baud(bool rx = false) const;
 	void push_halves(s16 bit, s16 n);
 	void frame(u16 code);
 	s32 next_code();
@@ -582,26 +582,26 @@ struct TextPump : PumpBase<TextPump, text_state> {
 	char baudot_char(s16 code, s16 *shift) const;
 	void to_link(char c);
 	void rx_char(char c);
-	float tx_sample();
-	float dtmf_tx_sample();
-	float carrier_tx_sample();
+	f32 tx_sample();
+	f32 dtmf_tx_sample();
+	f32 carrier_tx_sample();
 	void dtmf_digit(char d, bool detecting);
-	void rx_sample(float x);
-	s16 detect(float x);
+	void rx_sample(f32 x);
+	s16 detect(f32 x);
 	enum DP_ID report_id() const;
 	void pre_put(enum text_rx ch, s32 c);
-	void chan_run(FskDemod &d, BitUart &u, enum text_rx ch, float x,
+	void chan_run(FskDemod &d, BitUart &u, enum text_rx ch, f32 x,
 		      bool on);
 	s16 found(enum text_mode m_, bool low_);
-	float probe_sample(s16 *done);
-	float ansam_sample(s32 n);
-	float call_sample();
-	float sig_sample(const float *f, s32 bits);
+	f32 probe_sample(s16 *done);
+	f32 ansam_sample(s32 n);
+	f32 call_sample();
+	f32 sig_sample(const f32 *f, s32 bits);
 	s16 connect_now();
 };
 
 /* the mode's rate (see the declaration) */
-float TextPump::baud(bool rx) const
+f32 TextPump::baud(bool rx) const
 {
 	switch (mode) {
 	case TM_BAUDOT: return baud_probe > 0 ? baud_probe :
@@ -618,7 +618,7 @@ float TextPump::baud(bool rx) const
    carrier mode sends in the low channel if low_ */
 void TextPump::set_mode(enum text_mode m_, bool low_)
 {
-	float mark, space, b;
+	f32 mark, space, b;
 
 	mode = m_;
 	low = low_;
@@ -635,14 +635,14 @@ void TextPump::set_mode(enum text_mode m_, bool low_)
 	c_bits = 0;
 	if (carrier()) {
 		/* (mark, space) of the low channel, then the high one */
-		static const float ch[3][4] = {
+		static const f32 ch[3][4] = {
 			{ 980, 1180, 1650, 1850 },      /* V.21 */
 			{ 1270, 1070, 2225, 2025 },     /* Bell 103 */
 			{ 390, 450, 1300, 2100 },       /* V.23 */
 		};
-		const float *f = ch[mode == TM_B103 ? 1 :
+		const f32 *f = ch[mode == TM_B103 ? 1 :
 				   mode == TM_V23 ? 2 : 0];
-		const float *t = low ? f : f + 2, *r = low ? f + 2 : f;
+		const f32 *t = low ? f : f + 2, *r = low ? f + 2 : f;
 		ctx.init(t[0], t[1], DSP_TX_AMPLITUDE, baud(false), srate);
 		crx.init(r[0], r[1], baud(true), srate);
 		cuart = BitUart();
@@ -655,8 +655,8 @@ void TextPump::set_mode(enum text_mode m_, bool low_)
 		return;
 	}
 	if (mode == TM_BAUDOT) {
-		mark = static_cast<float>(set.mark);
-		space = static_cast<float>(set.space);
+		mark = static_cast<f32>(set.mark);
+		space = static_cast<f32>(set.space);
 		uart.init(b, 5, srate);
 	} else {
 		mark = 980;
@@ -708,9 +708,9 @@ s16 TextPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	if (!automode && carrier())
 		stat_dp(report_id());
 	if (automode) {
-		float b = set.baud100 / 100.0f;
-		d_baudot.init(static_cast<float>(set.mark),
-			      static_cast<float>(set.space), b, srate);
+		f32 b = set.baud100 / 100.0f;
+		d_baudot.init(static_cast<f32>(set.mark),
+			      static_cast<f32>(set.space), b, srate);
 		u_baudot.init(b, 5, srate);
 		/* V.18's two rates: the one set, and the other */
 		rate_alt = std::abs(set.baud100 - 4545) <= 20 ? 5000 :
@@ -964,7 +964,7 @@ void TextPump::rx_char(char c)
 /* a DTMF character's samples: each of its digits for DTMF_ON_MS and
    DTMF_OFF_MS of silence after it, the receiver deaf DTMF_DEAF_MS
    after the last (B.1/V.18) */
-float TextPump::dtmf_tx_sample()
+f32 TextPump::dtmf_tx_sample()
 {
 	if (d_left <= 0) {
 		if (d_tone) {
@@ -999,7 +999,7 @@ float TextPump::dtmf_tx_sample()
 /* a carrier mode's sample: at each bit the frame's next, a new
    character's frame (7 bits and even parity, or V.18's 8 bits), or a
    mark */
-float TextPump::carrier_tx_sample()
+f32 TextPump::carrier_tx_sample()
 {
 	return ctx.sample([&]() -> s16 {
 		if (!c_bits) {
@@ -1022,7 +1022,7 @@ float TextPump::carrier_tx_sample()
    bit the frame's next, a new character's frame after the lead's
    marks if the carrier was off, or the hang's marks and then
    silence) */
-float TextPump::tx_sample()
+f32 TextPump::tx_sample()
 {
 	if (carrier())
 		return carrier_tx_sample();
@@ -1093,7 +1093,7 @@ void TextPump::dtmf_digit(char d, bool detecting)
 
 /* a received sample in data: the characters to the link (in the
    carrierless modes none while we send and just after) */
-void TextPump::rx_sample(float x)
+void TextPump::rx_sample(f32 x)
 {
 	if (carrier()) {
 		if (txp_skip > 0)
@@ -1235,7 +1235,7 @@ void TextPump::pre_put(enum text_rx ch, s32 c)
 
 /* x into channel ch's demodulator d and its characters' receiver u
    while on (and its carrier is there) */
-void TextPump::chan_run(FskDemod &d, BitUart &u, enum text_rx ch, float x,
+void TextPump::chan_run(FskDemod &d, BitUart &u, enum text_rx ch, f32 x,
 			bool on)
 {
 	s16 b = d.run(x);
@@ -1252,7 +1252,7 @@ void TextPump::chan_run(FskDemod &d, BitUart &u, enum text_rx ch, float x,
    after) they decide nothing (its echo is no remote); a mark probe
    hears only its answer; our own CI, TXP and XCI make their channels
    deaf. */
-s16 TextPump::detect(float x)
+s16 TextPump::detect(f32 x)
 {
 	bool probing_tone = state == TXT_PROBE && probe >= PR_V21;
 	bool own_text = tx_on || deaf > 0;
@@ -1460,7 +1460,7 @@ s16 TextPump::detect(float x)
 	if (g390.run(x)) {
 		/* a tone has the most of its block's power (another's
 		   leaks some into its filter) */
-		const float level = std::max(tone_power(100),
+		const f32 level = std::max(tone_power(100),
 					     0.5f * blk_energy / g390.len);
 		const bool silent = blk_energy / g390.len < tone_power(100);
 		blk_energy = 0;
@@ -1541,7 +1541,7 @@ s16 TextPump::detect(float x)
 
 /* ANSam's sample n (V.8: 2100 Hz, 15 Hz amplitude modulation of 20
    per cent, its phase reversed each 450 ms), for a probe (5.2.12) */
-float TextPump::ansam_sample(s32 n)
+f32 TextPump::ansam_sample(s32 n)
 {
 	if (!n) {
 		ansam_sign = 1;
@@ -1556,9 +1556,9 @@ float TextPump::ansam_sample(s32 n)
 
 /* a message probe's sample: its text, then *done when it has gone
    out and the listening after it is over */
-float TextPump::probe_sample(s16 *done)
+f32 TextPump::probe_sample(s16 *done)
 {
-	float y = tx_sample();
+	f32 y = tx_sample();
 
 	*done = 0;
 	if (!tx_on && c_at >= c_n && h_at >= h_n && !d_seq) {
@@ -1574,7 +1574,7 @@ float TextPump::probe_sample(s16 *done)
 /* a V.18 signal's sample on its own bit clock (FSK on mark f[0] and
    space f[1] at f[2] bit/s): the bits of CI, TXP or XCI by sig_bit,
    bits of them in all */
-float TextPump::sig_sample(const float *f, s32 bits)
+f32 TextPump::sig_sample(const f32 *f, s32 bits)
 {
 	if (!sig_on && !xci_on) {
 		sig.init(f[0], f[1], DSP_TX_AMPLITUDE, f[2], srate, 1);
@@ -1592,11 +1592,11 @@ float TextPump::sig_sample(const float *f, s32 bits)
 /* the calling V.18's sample while it listens: CI and XCI in their
    cycle (5.1.1); XCI's mark kept on while a 390 Hz answer lasts
    (5.1.7) */
-float TextPump::call_sample()
+f32 TextPump::call_sample()
 {
-	static const float ci[3] = { 980, 1180, 300 };
-	static const float xci[3] = { 1300, 2100, 1200 };
-	float y = 0;
+	static const f32 ci[3] = { 980, 1180, 300 };
+	static const f32 xci[3] = { 1300, 2100, 1200 };
+	f32 y = 0;
 
 	switch (call_cycle[seg].sig) {
 	case CS_SILENCE:
@@ -1625,7 +1625,7 @@ float TextPump::call_sample()
 
 /* a sample x in, *y out: automoding's listening, signals and probes,
    then the text mode's data */
-s16 TextPump::sample(float x, float *y)
+s16 TextPump::sample(f32 x, f32 *y)
 {
 	s16 r;
 
@@ -1669,7 +1669,7 @@ s16 TextPump::sample(float x, float *y)
 			/* ANSam, a silence, then the carrier (5.2.12.2) */
 			const s32 ans = ms2samples(PROBE_ANSAM_MS, srate);
 			const s32 gap = ans + ms2samples(PROBE_GAP_MS, srate);
-			float f;
+			f32 f;
 			switch (probe) {
 			case PR_V21:  f = 1650; break;
 			case PR_B103: f = 2225; break;
@@ -1729,7 +1729,7 @@ s16 TextPump::sample(float x, float *y)
 		break;
 	case TXT_TXP_OUT: {
 		/* 5.2.2.2: three TXPs in V.21's channel 2, then V.18 */
-		static const float ch2[3] = { 1650, 1850, 300 };
+		static const f32 ch2[3] = { 1650, 1850, 300 };
 		*y = sig_sample(ch2, TXP_BITS);
 		sig_on = true;
 		if (sig_bit >= 3 * TXP_BITS && sig.edge())
@@ -1751,7 +1751,7 @@ s16 TextPump::sample(float x, float *y)
 		/* 5.1.3, 5.1.3.1: TXP in V.21's channel 1 while the answer
 		   tone lasts (the one going out finished), listening for
 		   the answerer's TXP, 1650 Hz and 1300 Hz */
-		static const float ch1[3] = { 980, 1180, 300 };
+		static const f32 ch1[3] = { 980, 1180, 300 };
 		if (!txp_done) {
 			if (!sig_on || ans_gone < 2 ||
 			    sig_bit % TXP_BITS != 0) {

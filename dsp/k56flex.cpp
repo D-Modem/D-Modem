@@ -295,10 +295,10 @@ s16 K56Dec::frame(const unsigned char code[8], unsigned char *bits)
 }
 
 /* see k56flex.h */
-float k56_rbs_value(const s16 *lin, s16 alaw, unsigned char m, s16 pad,
+f32 k56_rbs_value(const s16 *lin, s16 alaw, unsigned char m, s16 pad,
 		    s16 a, s16 b, s16 neg)
 {
-	static const float loss[3] = { 1.0f, 0.70794578f, 0.50118723f };
+	static const f32 loss[3] = { 1.0f, 0.70794578f, 0.50118723f };
 	unsigned char q = m & 0x7f;
 	if (a == 1)
 		q &= 0x7e;

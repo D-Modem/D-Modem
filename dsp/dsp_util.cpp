@@ -25,16 +25,16 @@ namespace dsp {
 
 /* freq Hz at srate samples/s: only the increment changes, so the phase
    is continuous */
-void Osc::set_freq(float freq, s32 srate)
+void Osc::set_freq(f32 freq, s32 srate)
 {
-	inc = static_cast<double>(freq) / srate;
+	inc = static_cast<f64>(freq) / srate;
 }
 
 /* sin(x) and cos(x) for |x| <= pi/4, as polynomials (Taylor series to
    x^15 and x^14: the error is below 1e-16, far below a float's step) */
-static constexpr void sincos_small(double x, double *s, double *c)
+static constexpr void sincos_small(f64 x, f64 *s, f64 *c)
 {
-	const double x2 = x * x;
+	const f64 x2 = x * x;
 	*s = x * (1 + x2 * (-1.0 / 6 + x2 * (1.0 / 120 + x2 * (-1.0 / 5040 +
 	     x2 * (1.0 / 362880 + x2 * (-1.0 / 39916800 +
 	     x2 * (1.0 / 6227020800.0 + x2 * (-1.0 / 1307674368000.0))))))));
@@ -50,7 +50,7 @@ static constexpr void sincos_small(double x, double *s, double *c)
    OSC_TABLE, from sincos_small() at compile time (thus the same on all
    platforms, with no C library call) */
 struct OscTable {
-	double s[OSC_TABLE + 1]{}, c[OSC_TABLE + 1]{};
+	f64 s[OSC_TABLE + 1]{}, c[OSC_TABLE + 1]{};
 
 	/* fills the table: the quadrant, then an angle of at most pi/4
 	   from its nearer edge */
@@ -58,7 +58,7 @@ struct OscTable {
 	{
 		for (s32 k = 0; k <= OSC_TABLE; k++) {
 			s32 q = k / (OSC_TABLE / 4), r = k % (OSC_TABLE / 4);
-			double s0 = 0, c0 = 0, cs = 0, sn = 0;
+			f64 s0 = 0, c0 = 0, cs = 0, sn = 0;
 			if (2 * r <= OSC_TABLE / 4)
 				sincos_small(r * (2 * M_PI / OSC_TABLE), &s0, &c0);
 			else
@@ -84,16 +84,16 @@ static constexpr OscTable osc_table;
    (at most 2 pi / OSC_TABLE) by sin(a + d) = sin a cos d + cos a sin d,
    with sin d and cos d to d^4 (the error is below 1e-10, far below a
    float's step).  It needs no SIMD and no C library call */
-static inline void sincos_cycles(double ph, float *c, float *s)
+static inline void sincos_cycles(f64 ph, f32 *c, f32 *s)
 {
-	const double t = ph * OSC_TABLE;
+	const f64 t = ph * OSC_TABLE;
 	const s32 k = static_cast<s32>(t) & (OSC_TABLE - 1);
-	const double d = (t - k) * (2 * M_PI / OSC_TABLE), d2 = d * d;
-	const double sd = d * (1 - d2 * (1.0 / 6));
-	const double cd = 1 - d2 * (0.5 - d2 * (1.0 / 24));
-	const double a = osc_table.s[k], b = osc_table.c[k];
-	*c = static_cast<float>(b * cd - a * sd);
-	*s = static_cast<float>(a * cd + b * sd);
+	const f64 d = (t - k) * (2 * M_PI / OSC_TABLE), d2 = d * d;
+	const f64 sd = d * (1 - d2 * (1.0 / 6));
+	const f64 cd = 1 - d2 * (0.5 - d2 * (1.0 / 24));
+	const f64 a = osc_table.s[k], b = osc_table.c[k];
+	*c = static_cast<f32>(b * cd - a * sd);
+	*s = static_cast<f32>(a * cd + b * sd);
 }
 
 /* points of the arctangent table over 0 to 1 */
@@ -106,10 +106,10 @@ static inline void sincos_cycles(double ph, float *c, float *s)
  *    less than half the one before, thus 64 terms reach far below a
  *    double's step.  It is plain arithmetic: the compiler can run it.
  */
-static constexpr double atan_series(double x)
+static constexpr f64 atan_series(f64 x)
 {
-	const double q = x * x / (1 + x * x);
-	double term = 1, sum = 1;
+	const f64 q = x * x / (1 + x * x);
+	f64 term = 1, sum = 1;
 	for (s32 k = 1; k <= 64; k++) {
 		term *= 2.0 * k / (2.0 * k + 1) * q;
 		sum += term;
@@ -119,13 +119,13 @@ static constexpr double atan_series(double x)
 
 /* atan(k / ATAN_TABLE) for k = 0 to ATAN_TABLE */
 struct AtanTable {
-	double a[ATAN_TABLE + 1]{};
+	f64 a[ATAN_TABLE + 1]{};
 
 	/* fills the table from atan_series() */
 	constexpr AtanTable()
 	{
 		for (s32 k = 0; k <= ATAN_TABLE; k++)
-			a[k] = atan_series(static_cast<double>(k) / ATAN_TABLE);
+			a[k] = atan_series(static_cast<f64>(k) / ATAN_TABLE);
 	}
 };
 
@@ -139,10 +139,10 @@ static constexpr AtanTable atan_table;
  *    |t| <= 1 / (2 N); atan(t) to t^5 (the error is below 1e-16).  The
  *    octant then gives the angle.
  */
-double dsp_atan2(double y, double x)
+f64 dsp_atan2(f64 y, f64 x)
 {
-	const double ax = fabs(x), ay = fabs(y);
-	double r, a, rk, t, t2;
+	const f64 ax = fabs(x), ay = fabs(y);
+	f64 r, a, rk, t, t2;
 	s32 k;
 	bool swap = ay > ax;
 
@@ -152,7 +152,7 @@ double dsp_atan2(double y, double x)
 	}
 	r = swap ? ax / ay : ay / ax;
 	k = static_cast<s32>(r * ATAN_TABLE + 0.5);
-	rk = static_cast<double>(k) / ATAN_TABLE;
+	rk = static_cast<f64>(k) / ATAN_TABLE;
 	t = (r - rk) / (1 + r * rk);
 	t2 = t * t;
 	a = atan_table.a[k] + t * (1 - t2 * (1.0 / 3 - t2 * (1.0 / 5)));
@@ -164,9 +164,9 @@ double dsp_atan2(double y, double x)
 }
 
 /* sin(2 pi phase), then one sample on */
-float Osc::next()
+f32 Osc::next()
 {
-	float c, v;
+	f32 c, v;
 	sincos_cycles(phase, &c, &v);
 	phase += inc;
 	/* (floor() only when the phase leaves 0 .. 1: once a cycle) */
@@ -193,8 +193,8 @@ cplx Osc::next_cplx()
  */
 
 /* stores the coefficients divided by a0 and clears the state */
-void Biquad::set(double nb0, double nb1, double nb2, double a0, double na1,
-		 double na2)
+void Biquad::set(f64 nb0, f64 nb1, f64 nb2, f64 a0, f64 na1,
+		 f64 na2)
 {
 	b0 = nb0 / a0;
 	b1 = nb1 / a0;
@@ -205,28 +205,28 @@ void Biquad::set(double nb0, double nb1, double nb2, double a0, double na1,
 }
 
 /* band pass, 0 dB peak gain at freq Hz, bandwidth freq / q */
-void Biquad::bandpass(float freq, float q, s32 srate)
+void Biquad::bandpass(f32 freq, f32 q, s32 srate)
 {
-	double w = 2 * M_PI * freq / srate;
-	double alpha = sin(w) / (2 * q);
+	f64 w = 2 * M_PI * freq / srate;
+	f64 alpha = sin(w) / (2 * q);
 	set(alpha, 0, -alpha, 1 + alpha, -2 * cos(w), 1 - alpha);
 }
 
 /* low pass with its corner at freq Hz (q 0.707: Butterworth) */
-void Biquad::lowpass(float freq, float q, s32 srate)
+void Biquad::lowpass(f32 freq, f32 q, s32 srate)
 {
-	double w = 2 * M_PI * freq / srate;
-	double alpha = sin(w) / (2 * q);
-	double c = cos(w);
+	f64 w = 2 * M_PI * freq / srate;
+	f64 alpha = sin(w) / (2 * q);
+	f64 c = cos(w);
 	set((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + alpha, -2 * c, 1 - alpha);
 }
 
 /* high pass with its corner at freq Hz (q 0.707: Butterworth) */
-void Biquad::highpass(float freq, float q, s32 srate)
+void Biquad::highpass(f32 freq, f32 q, s32 srate)
 {
-	double w = 2 * M_PI * freq / srate;
-	double alpha = sin(w) / (2 * q);
-	double c = cos(w);
+	f64 w = 2 * M_PI * freq / srate;
+	f64 alpha = sin(w) / (2 * q);
+	f64 c = cos(w);
 	set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + alpha, -2 * c, 1 - alpha);
 }
 
@@ -236,7 +236,7 @@ void Biquad::highpass(float freq, float q, s32 srate)
  */
 
 /* a detector for freq Hz over blocks of block samples, state cleared */
-void Goertzel::init(float freq, s16 block, s32 srate)
+void Goertzel::init(f32 freq, s16 block, s32 srate)
 {
 	*this = Goertzel();
 	coef = 2 * cos(2 * M_PI * freq / srate);
@@ -246,16 +246,16 @@ void Goertzel::init(float freq, s16 block, s32 srate)
 /* one sample in; at the end of a block power gets the tone's mean
    square (A^2 / 2 for a sine of amplitude A at freq), the filter starts
    over and 1 is returned, else 0 */
-s16 Goertzel::run(float x)
+s16 Goertzel::run(f32 x)
 {
-	float s = x + coef * s1 - s2;
+	f32 s = x + coef * s1 - s2;
 	s2 = s1;
 	s1 = s;
 	if (++n < len)
 		return 0;
 	/* |X(k)|^2 scaled so that a sine of amplitude A gives A^2/2 */
 	power = (s1 * s1 + s2 * s2 - coef * s1 * s2) * 2 /
-		(static_cast<float>(len) * len);
+		(static_cast<f32>(len) * len);
 	s1 = s2 = 0;
 	n = 0;
 	return 1;
@@ -264,7 +264,7 @@ s16 Goertzel::run(float x)
 
 /* single pole smoothing with a time constant of time_const_sec at
    srate (one sample at the least), power back to 0 */
-void PowerMeter::init(float time_const_sec, s32 srate)
+void PowerMeter::init(f32 time_const_sec, s32 srate)
 {
 	alpha = 1.0f / (time_const_sec * srate);
 	if (alpha > 1)
@@ -313,9 +313,9 @@ s16 V22Scrambler::descramble(s16 bit)
 
 /* t in symbol periods, alpha the roll off; the closed form, with its
    limits at t = 0 and |t| = 1 / (4 alpha) */
-float rrc_pulse(float t, float alpha)
+f32 rrc_pulse(f32 t, f32 alpha)
 {
-	double x;
+	f64 x;
 	if (fabs(t) < 1e-6)
 		return 1 - alpha + 4 * alpha / M_PI;
 	if (alpha > 0 && fabs(fabs(4 * alpha * t) - 1) < 1e-6) {
@@ -334,8 +334,8 @@ float rrc_pulse(float t, float alpha)
  */
 
 static const char dtmf_keys[] = "123A456B789C*0#D";
-static const float dtmf_lo[] = { 697, 770, 852, 941 };
-static const float dtmf_hi[] = { 1209, 1336, 1477, 1633 };
+static const f32 dtmf_lo[] = { 697, 770, 852, 941 };
+static const f32 dtmf_hi[] = { 1209, 1336, 1477, 1633 };
 
 /* the tone pair of digit (0-9, *, #, A-D, a-d) at srate, from phase 0;
    0, or -1 (state unchanged) when it is no DTMF digit */
@@ -362,7 +362,7 @@ s16 DtmfGen::set(char digit, s32 srate, bool digital)
 
 
 /* the next sample of the low and high group tones together */
-float DtmfGen::next()
+f32 DtmfGen::next()
 {
 	return amp_lo * lo.next() + amp_hi * hi.next();
 }
@@ -379,9 +379,9 @@ void DtmfDetect::init(s32 srate, s16 block8k)
 	n_block = static_cast<s16>((block8k * srate + 4000) / 8000);
 	n[1] = static_cast<s16>(-(n_block / 2));
 	for (s16 k = 0; k < 4; k++) {
-		coef[k] = 2 * cosf(2 * static_cast<float>(M_PI) * dtmf_lo[k] /
+		coef[k] = 2 * cosf(2 * static_cast<f32>(M_PI) * dtmf_lo[k] /
 				   srate);
-		coef[4 + k] = 2 * cosf(2 * static_cast<float>(M_PI) *
+		coef[4 + k] = 2 * cosf(2 * static_cast<f32>(M_PI) *
 				       dtmf_hi[k] / srate);
 	}
 }
@@ -393,16 +393,16 @@ void DtmfDetect::init(s32 srate, s16 block8k)
    noise spread theirs), and the high one is within 10.5 dB of the low
    one, in the two directions (ES 201 235-4 4.2.1.3: 6 dB on a digital
    line, 10 dB on an analogue one) */
-char DtmfDetect::classify(float e, const float *p, bool hold) const
+char DtmfDetect::classify(f32 e, const f32 *p, bool hold) const
 {
 	static const char keys[] = "123A456B789C*0#D";
 	/* -40 dBm0 (0 dBm0: an rms of 16024): a Goertzel power of
 	   (rms * n)^2 / 2 for a sine wave on the filter's frequency */
-	const float rms40 = 160.24f;
-	const float floor40 = 0.5f * rms40 * rms40 * n_block * n_block;
+	const f32 rms40 = 160.24f;
+	const f32 floor40 = 0.5f * rms40 * rms40 * n_block * n_block;
 	s16 lo = 0, hi = 4;
 
-	if (!hold && e < static_cast<float>(n_block) * 100.0f * 100.0f)
+	if (!hold && e < static_cast<f32>(n_block) * 100.0f * 100.0f)
 		return 0;
 	for (s16 k = 1; k < 4; k++) {
 		if (p[k] > p[lo])
@@ -426,9 +426,9 @@ char DtmfDetect::classify(float e, const float *p, bool hold) const
 }
 
 /* see dsp.h */
-DtmfDetect::Event DtmfDetect::sample(float x)
+DtmfDetect::Event DtmfDetect::sample(f32 x)
 {
-	float p[8];
+	f32 p[8];
 	Event ev = NONE;
 
 	for (s16 b = 0; b < 2; b++) {
@@ -437,7 +437,7 @@ DtmfDetect::Event DtmfDetect::sample(float x)
 			continue;
 		}
 		for (s16 k = 0; k < 8; k++) {
-			float s = x + coef[k] * s1[b][k] - s2[b][k];
+			f32 s = x + coef[k] * s1[b][k] - s2[b][k];
 			s2[b][k] = s1[b][k];
 			s1[b][k] = s;
 		}
@@ -485,7 +485,7 @@ DtmfDetect::Event DtmfDetect::sample(float x)
 /* see dsp.h */
 void CallToneDetect::init(s32 srate)
 {
-	static const float f[5] = { 400, 425, 440, 450, 480 };
+	static const f32 f[5] = { 400, 425, 440, 450, 480 };
 
 	*this = CallToneDetect();
 	len = srate * CT_BLOCK_MS / 1000;
@@ -499,9 +499,9 @@ void CallToneDetect::init(s32 srate)
 }
 
 /* see dsp.h */
-void CallToneDetect::sample(float x)
+void CallToneDetect::sample(f32 x)
 {
-	float b = band.run(x);
+	f32 b = band.run(x);
 
 	energy += x * x;
 	band_energy += b * b;
@@ -527,7 +527,7 @@ void CallToneDetect::sample(float x)
    reversals may cost a block or two), once until it has gone. */
 void CallToneDetect::block()
 {
-	float e = energy / len, t = 0;
+	f32 e = energy / len, t = 0;
 	bool on, b;
 
 	for (s16 k = 0; k < 5; k++)
@@ -607,7 +607,7 @@ void CngDetect::init(s32 srate, s16 freq)
 }
 
 /* see dsp.h */
-void CngDetect::sample(float x)
+void CngDetect::sample(f32 x)
 {
 	energy += x * x;
 	for (auto &t : tone)
@@ -623,8 +623,8 @@ void CngDetect::sample(float x)
 /* see dsp.h: a run ends on its second block off (one is a dropout) */
 void CngDetect::block()
 {
-	float e = energy / len, rest = e - ans.power;
-	float t = std::max(tone[0].power, std::max(tone[1].power,
+	f32 e = energy / len, rest = e - ans.power;
+	f32 t = std::max(tone[0].power, std::max(tone[1].power,
 						   tone[2].power));
 	bool on = rest > 100.0f * 100.0f && t > 0.6f * rest;
 
@@ -650,7 +650,7 @@ void CngDetect::block()
 
 /* the tones: CT, CI's two, CNG, V.8 bis's CRe (two), its others, V.21's
    high channel, the answer tones */
-static const float CALLER_TONES[CallerListen::NTONES] = {
+static const f32 CALLER_TONES[CallerListen::NTONES] = {
 	1300, 980, 1030, 1080, 1130, 1180, 1100, 1375, 2002, 400, 650, 1529,
 	1650, 1850, 2100, 2150, 2225,
 };
@@ -670,7 +670,7 @@ void CallerListen::init(s32 srate)
 }
 
 /* see dsp.h */
-void CallerListen::sample(float x)
+void CallerListen::sample(f32 x)
 {
 	energy += x * x;
 	for (auto &t : g)
@@ -685,7 +685,7 @@ void CallerListen::sample(float x)
 /* see dsp.h */
 void CallerListen::block()
 {
-	float e = energy / len, top = 0, second = 0;
+	f32 e = energy / len, top = 0, second = 0;
 
 	for (const auto &t : g) {
 		if (t.power > top) {
@@ -697,7 +697,7 @@ void CallerListen::block()
 	}
 	bool loud = e > CL_SPEECH_MIN;
 	run_ct = loud && g[CL_CT].power > 0.6f * e ? run_ct + 1 : 0;
-	float ci = 0;
+	f32 ci = 0;
 	for (s16 k = CL_CI0; k < CL_CI0 + 5; k++)
 		ci += g[k].power;
 	run_ci = loud && ci > 0.6f * e ? run_ci + 1 : 0;
@@ -727,9 +727,9 @@ void RingDetect::init(s32 srate_)
 }
 
 /* see dsp.h */
-bool RingDetect::sample(float x)
+bool RingDetect::sample(f32 x)
 {
-	float y = lp[1].run(lp[0].run(x)), a = fabsf(y);
+	f32 y = lp[1].run(lp[0].run(x)), a = fabsf(y);
 	bool pulse = false;
 
 	if (a > env)
@@ -767,13 +767,13 @@ bool RingDetect::sample(float x)
  */
 #define RS_LEN  480     /* prototype taps at 48 kHz */
 
-static float rs_h6[RS_LEN], rs_h5[RS_LEN], rs_h3[RS_LEN];
+static f32 rs_h6[RS_LEN], rs_h5[RS_LEN], rs_h3[RS_LEN];
 
 /* the modified Bessel function I0(x), by its power series (40 terms),
    for the Kaiser window */
-static double bessel_i0(double x)
+static f64 bessel_i0(f64 x)
 {
-	double s = 1, t = 1;
+	f64 s = 1, t = 1;
 	s16 k;
 	for (k = 1; k < 40; k++) {
 		t *= (x / (2 * k)) * (x / (2 * k));
@@ -784,17 +784,17 @@ static double bessel_i0(double x)
 
 /* the low pass prototype at 48 kHz, cut off at 3870 Hz, Kaiser window
    (beta 7: about 70 dB), sorted into L phases of RS_LEN / L taps */
-static void rs_design(float *h, s16 L)
+static void rs_design(f32 *h, s16 L)
 {
-	const double fc = 3870.0 / 48000, beta = 7.0;
+	const f64 fc = 3870.0 / 48000, beta = 7.0;
 	s16 n, taps = RS_LEN / L;
 	for (n = 0; n < RS_LEN; n++) {
-		double m = n - (RS_LEN - 1) / 2.0, r = 2 * m / (RS_LEN - 1);
-		double s = m == 0 ? 2 * fc : sin(2 * M_PI * fc * m) / (M_PI * m);
-		double w = bessel_i0(beta * sqrt(1 - r * r)) / bessel_i0(beta);
+		f64 m = n - (RS_LEN - 1) / 2.0, r = 2 * m / (RS_LEN - 1);
+		f64 s = m == 0 ? 2 * fc : sin(2 * M_PI * fc * m) / (M_PI * m);
+		f64 w = bessel_i0(beta * sqrt(1 - r * r)) / bessel_i0(beta);
 		/* gain L: each output sees one phase of the zero stuffed
 		   input */
-		h[(n % L) * taps + n / L] = static_cast<float>(L * s * w);
+		h[(n % L) * taps + n / L] = static_cast<f32>(L * s * w);
 	}
 }
 
@@ -827,7 +827,7 @@ s16 Resampler::init(s16 up, s16 down)
 
 /* one output: phase hp of the filter on the history b (newest first),
    as four partial sums (vec4.h; taps is a multiple of 4) */
-static inline float rs_dot(const float *hp, const float *b, s16 taps)
+static inline f32 rs_dot(const f32 *hp, const f32 *b, s16 taps)
 {
 	vec4 y = vec4_splat(0);
 	const s32 n = taps;
@@ -840,7 +840,7 @@ static inline float rs_dot(const float *hp, const float *b, s16 taps)
    phase t of the polyphase filter, t stepping by M modulo L.  (Two
    outputs of one input are summed side by side; a history all of zeros
    gives +0 without the sums, as they would.) */
-s16 Resampler::run(float x, float out[2])
+s16 Resampler::run(f32 x, f32 out[2])
 {
 	s16 n = 0;
 	/* the history twice over, so that it reads as one block */
@@ -852,7 +852,7 @@ s16 Resampler::run(float x, float out[2])
 			zeros++;
 	} else
 		zeros = 0;
-	const float *b = hist + pos;
+	const f32 *b = hist + pos;
 	if (zeros >= taps) {
 		/* each product +-0, the sum from +0: +0 */
 		while (t < L) {
@@ -860,7 +860,7 @@ s16 Resampler::run(float x, float out[2])
 			t += M;
 		}
 	} else if (t < L && t + M < L) {
-		const float *h0 = h + t * taps, *h1 = h + (t + M) * taps;
+		const f32 *h0 = h + t * taps, *h1 = h + (t + M) * taps;
 		vec4 y0 = vec4_splat(0), y1 = y0;
 		const s32 nt = taps;
 		for (s32 k = 0; k < nt; k += 4) {

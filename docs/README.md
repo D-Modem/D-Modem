@@ -8,6 +8,8 @@ give more information:
 - [What the modem does](features.md): all the standards that it implements.
 - [How it works](how-it-works.md): how a softmodem operates on a SIP call.
 - [Source layout](layout.md): what each folder has.
+- [Floating point numbers](floating-point.md): the `f32` and `f64` types
+  and what makes results the same on all systems.
 - [Known issues](known-issues.md): the problems that are not fixed yet.
 
 This folder tells how each part operates.

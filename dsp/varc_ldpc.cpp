@@ -21,7 +21,7 @@ namespace varc {
 
 namespace {
 
-using cd = std::complex<double>;
+using cd = std::complex<f64>;
 
 /* the check matrix of 11.10: for each row of squares, the column and
    the turn of each square */
@@ -53,7 +53,7 @@ const s32 FIRST_CHECK = LDPC_COLUMNS - LDPC_ROWS;
 /* the turns a reading is given, and what the least of the others is
    multiplied by (min-sum) */
 const s32 TURNS = 40;
-const float SCALE = 0.8f;
+const f32 SCALE = 0.8f;
 
 /* the kind (0 to 3) along an axis of the two bits b (first bit as bit
    1), and the two bits of a kind: neighbours differ in one bit */
@@ -85,23 +85,23 @@ inline s32 floor_div(s32 a, s32 d)
 /* how sure the receiver is of the two bits of an axis (the first as
    [0]): t is where the symbol fell in steps between points, sharp what
    a squared step is worth; positive for a 0 */
-void axis_sure(double t, double sharp, float *out)
+void axis_sure(f64 t, f64 sharp, f32 *out)
 {
-	double off[4];
+	f64 off[4];
 	for (s32 k = 0; k < 4; k++) {
 		/* t - k to -2 ... 2 (mod 4) */
-		double d = t - k + 2;
+		f64 d = t - k + 2;
 		d -= 4 * std::floor(d / 4);
 		d -= 2;
 		off[k] = d * d;
 	}
 	for (s32 bit = 1; bit >= 0; bit--) {
-		double least[2] = { DBL_MAX, DBL_MAX };
+		f64 least[2] = { DBL_MAX, DBL_MAX };
 		for (s32 k = 0; k < 4; k++) {
 			s32 v = (LABEL[k] >> bit) & 1;
 			least[v] = std::min(least[v], off[k]);
 		}
-		out[1 - bit] = static_cast<float>(sharp *
+		out[1 - bit] = static_cast<f32>(sharp *
 						  (least[1] - least[0]));
 	}
 }
@@ -165,28 +165,28 @@ bool ldpc_holds(const std::vector<u8> &word)
 }
 
 /* See varc_ldpc.h. */
-bool ldpc_decode(const std::vector<float> &sure, std::vector<u8> *word)
+bool ldpc_decode(const std::vector<f32> &sure, std::vector<u8> *word)
 {
 	/* layered min-sum: each check of a row in turn tells each of its
 	   bits the least sure of the others */
-	std::vector<float> total(sure.begin(), sure.end());
-	std::vector<std::vector<float>> told(LDPC_ROWS);
+	std::vector<f32> total(sure.begin(), sure.end());
+	std::vector<std::vector<f32>> told(LDPC_ROWS);
 	for (s32 r = 0; r < LDPC_ROWS; r++)
 		told[r].assign(MATRIX[r].size() * LDPC_SIDE, 0.0f);
-	std::vector<float> q(LDPC_COLUMNS);
+	std::vector<f32> q(LDPC_COLUMNS);
 	word->assign(LDPC_LENGTH, 0);
 	for (s32 turn = 0; turn < TURNS; turn++) {
 		for (s32 r = 0; r < LDPC_ROWS; r++) {
 			const std::vector<LdpcSquare> &row = MATRIX[r];
 			size_t width = row.size();
 			for (s32 z = 0; z < LDPC_SIDE; z++) {
-				float *t = &told[r][static_cast<size_t>(z) * width];
-				float least = FLT_MAX, next = FLT_MAX;
+				f32 *t = &told[r][static_cast<size_t>(z) * width];
+				f32 least = FLT_MAX, next = FLT_MAX;
 				size_t where = 0;
 				bool odd = false;
 				for (size_t e = 0; e < width; e++) {
 					q[e] = total[bit_of(row[e], z)] - t[e];
-					float m = std::fabs(q[e]);
+					f32 m = std::fabs(q[e]);
 					if (m < least) {
 						next = least;
 						least = m;
@@ -197,7 +197,7 @@ bool ldpc_decode(const std::vector<float> &sure, std::vector<u8> *word)
 					odd ^= q[e] < 0;
 				}
 				for (size_t e = 0; e < width; e++) {
-					float m = SCALE * (e == where ? next : least);
+					f32 m = SCALE * (e == where ? next : least);
 					t[e] = odd ^ (q[e] < 0) ? -m : m;
 					total[bit_of(row[e], z)] = q[e] + t[e];
 				}
@@ -268,16 +268,16 @@ CellGrid::CellGrid(u16 frame_bits)
 		if (below_[t] < frames)
 			last = t;
 	last = std::min(last, g8_.size() - 1);
-	double part = static_cast<double>(frames - below_[last]) /
-		static_cast<double>(g8_[last]);
-	std::vector<double> used(static_cast<size_t>(rings_), 0.0);
-	double all = 0;
+	f64 part = static_cast<f64>(frames - below_[last]) /
+		static_cast<f64>(g8_[last]);
+	std::vector<f64> used(static_cast<size_t>(rings_), 0.0);
+	f64 all = 0;
 	for (s32 ring = 0; ring < rings_; ring++) {
 		for (size_t total = static_cast<size_t>(ring); total <= last;
 		     total++) {
 			size_t at = total - static_cast<size_t>(ring);
-			double ways = at < g7.size() ?
-				static_cast<double>(g7[at]) : 0;
+			f64 ways = at < g7.size() ?
+				static_cast<f64>(g7[at]) : 0;
 			used[static_cast<size_t>(ring)] += total == last ?
 				part * ways : ways;
 		}
@@ -285,20 +285,20 @@ CellGrid::CellGrid(u16 frame_bits)
 	}
 	/* a tile's points are the odd numbers across it each way: their
 	   energy is that of its middle and their spread about it */
-	double across = static_cast<double>(4u << fine_);
-	double spread = 2 * (across * across - 1) / 3;
-	double grown = static_cast<double>(1u << (2 * fine_));
-	double power = 0;
+	f64 across = static_cast<f64>(4u << fine_);
+	f64 spread = 2 * (across * across - 1) / 3;
+	f64 grown = static_cast<f64>(1u << (2 * fine_));
+	f64 power = 0;
 	for (s32 ring = 0; ring < rings_; ring++) {
-		double energy = 0;
+		f64 energy = 0;
 		for (s32 i = ring << inner_bits_;
 		     i < (ring + 1) << inner_bits_; i++) {
 			const auto &c = cells_[static_cast<size_t>(i)];
-			double x = 8 * c.first + 4, y = 8 * c.second + 4;
+			f64 x = 8 * c.first + 4, y = 8 * c.second + 4;
 			energy += grown * (x * x + y * y) + spread;
 		}
 		power += used[static_cast<size_t>(ring)] / all * energy /
-			static_cast<double>(1u << inner_bits_);
+			static_cast<f64>(1u << inner_bits_);
 	}
 	scale_ = 1 / std::sqrt(power);
 }
@@ -423,12 +423,12 @@ s32 CellGrid::rank_at(s32 a, s32 b) const
 }
 
 /* See varc_ldpc.h. */
-bool CellGrid::decode(const std::vector<cd> &heard, double noise,
+bool CellGrid::decode(const std::vector<cd> &heard, f64 noise,
 		      BitWriter *w) const
 {
 	/* a step between points is twice the scale */
-	double sharp = 4 * scale_ * scale_ / std::max(noise, 1e-30);
-	std::vector<float> sure(LDPC_LENGTH);
+	f64 sharp = 4 * scale_ * scale_ / std::max(noise, 1e-30);
+	std::vector<f32> sure(LDPC_LENGTH);
 	for (s32 i = 0; i < CELLS_BLOCK; i++) {
 		const cd &z = heard[static_cast<size_t>(i)];
 		axis_sure((z.real() / scale_ - 1) / 2, sharp, &sure[4 * i]);
@@ -440,7 +440,7 @@ bool CellGrid::decode(const std::vector<cd> &heard, double noise,
 		w->put(word[static_cast<size_t>(i)], 1);
 	u32 mask = (1u << inner_bits_) - 1;
 	s32 places = (1 << fine_) - 1;
-	double grown = static_cast<double>(1 << fine_);
+	f64 grown = static_cast<f64>(1 << fine_);
 	for (s32 f = 0; f < CELLS_FRAMES; f++) {
 		std::array<s32, CELLS_FRAME> ranks{}, rings{};
 		std::array<u32, CELLS_FRAME> tiles{};
@@ -448,8 +448,8 @@ bool CellGrid::decode(const std::vector<cd> &heard, double noise,
 			s32 at = f * CELLS_FRAME + i;
 			const u8 *wd = &word[static_cast<size_t>(4 * at)];
 			s32 ka = KIND[wd[0] << 1 | wd[1]], kb = KIND[wd[2] << 1 | wd[3]];
-			double u = heard[static_cast<size_t>(at)].real() / scale_;
-			double v = heard[static_cast<size_t>(at)].imag() / scale_;
+			f64 u = heard[static_cast<size_t>(at)].real() / scale_;
+			f64 v = heard[static_cast<size_t>(at)].imag() / scale_;
 			/* the nearest point of this kind, by its cell */
 			s32 a = static_cast<s32>(std::lround((u - (2 * ka + 1)) / 8));
 			s32 b = static_cast<s32>(std::lround((v - (2 * kb + 1)) / 8));
@@ -458,10 +458,10 @@ bool CellGrid::decode(const std::vector<cd> &heard, double noise,
 			if (rank < 0) {
 				/* outside: the nearest listed cell, and the
 				   nearest place in its tile */
-				double best = DBL_MAX;
+				f64 best = DBL_MAX;
 				for (size_t k = 0; k < cells_.size(); k++) {
-					double du = u - grown * (8 * cells_[k].first + 4);
-					double dv = v - grown * (8 * cells_[k].second + 4);
+					f64 du = u - grown * (8 * cells_[k].first + 4);
+					f64 dv = v - grown * (8 * cells_[k].second + 4);
 					if (du * du + dv * dv < best) {
 						best = du * du + dv * dv;
 						rank = static_cast<s32>(k);

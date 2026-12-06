@@ -503,7 +503,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 			dmodem_add_test(${_t} ${Python3_EXECUTABLE}
 				${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 				--half $<TARGET_FILE:half_open8>
-				--binmodem "${DMODEM_BINMODEM_PIPE}"
+				"--binmodem=${DMODEM_BINMODEM_PIPE}"
 				--law ${_law} ${_x}
 				--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
 			set_tests_properties(${_t} PROPERTIES LABELS binmodem
@@ -531,7 +531,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 			--half $<TARGET_FILE:half_open8>
-			--binmodem "${DMODEM_BINMODEM_PIPE}"
+			"--binmodem=${DMODEM_BINMODEM_PIPE}"
 			--law ${_law} ${_x} --seconds 90
 			--expect-mode "V.ARC/DMT loaded"
 			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
@@ -562,7 +562,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 			--half $<TARGET_FILE:half_open8>
-			--binmodem "${DMODEM_BINMODEM_PIPE}"
+			"--binmodem=${DMODEM_BINMODEM_PIPE}"
 			--law ${_law} ${_x} --ms ${_ms} --line ${_line}
 			--seconds 120 --expect-mode "${_mode}"
 			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
@@ -589,7 +589,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 			--half $<TARGET_FILE:half_open8>
-			--binmodem "${DMODEM_BINMODEM_PIPE}"
+			"--binmodem=${DMODEM_BINMODEM_PIPE}"
 			--law ${_law} ${_x}
 			--expect-mode "compression ${_name} out, ${_name} in"
 			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
@@ -602,7 +602,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 	dmodem_add_test(varc_binmodem_slowed_mulaw_call ${Python3_EXECUTABLE}
 		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 		--half $<TARGET_FILE:half_open8>
-		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
 		--law mu --dmodem-calls --ms VARCQ --seconds 120
 		--lowpass-to-bm 2000
 		--expect-mode "the far end cannot hear this end: SLOWED 1"
@@ -610,14 +610,14 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 	dmodem_add_test(varc_binmodem_slows_alaw_answer ${Python3_EXECUTABLE}
 		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 		--half $<TARGET_FILE:half_open8>
-		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
 		--law a --ms VARCQ --seconds 150 --lowpass-to-dm 1400
 		--expect-mode "nothing read of the far end: SLOWED 1"
 		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_slows_alaw_answer.log)
 	dmodem_add_test(varc_binmodem_again_mulaw_answer ${Python3_EXECUTABLE}
 		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 		--half $<TARGET_FILE:half_open8>
-		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
 		--law mu --ms VARCQ --seconds 120 --after 6
 		--bm-retrain-after 2
 		--expect-mode "trains again (the far end asked)"
@@ -632,7 +632,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 	dmodem_add_test(varc_binmodem_v8bis_mulaw_call ${Python3_EXECUTABLE}
 		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 		--half $<TARGET_FILE:half_open8>
-		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
 		--law mu --dmodem-calls --ms VARCQ
 		--dm-at +A8E=1,1,,1 --bm-at +A8E=1,1,0,1
 		--expect-mode "v8bis: CL: V.ARC at both ends"
@@ -641,7 +641,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 	dmodem_add_test(varc_binmodem_varcbis_alaw_answer ${Python3_EXECUTABLE}
 		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 		--half $<TARGET_FILE:half_open8>
-		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
 		--law a --ms V34 --dm-ms 34
 		--dm-at +A8E=1,1,,1+VARCBIS=2
 		--bm-at +A8E=1,1,0,1 --bm-at +VARCBIS=2
@@ -665,7 +665,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 			--half $<TARGET_FILE:half_open8>
-			--binmodem "${DMODEM_BINMODEM_PIPE}"
+			"--binmodem=${DMODEM_BINMODEM_PIPE}"
 			--law l16 ${_x}
 			--expect-mode "V.ARC/L16 loaded"
 			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
@@ -683,7 +683,7 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 			dmodem_add_test(${_t} ${Python3_EXECUTABLE}
 				${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
 				--half $<TARGET_FILE:half_open8>
-				--binmodem "${DMODEM_BINMODEM_PIPE}"
+				"--binmodem=${DMODEM_BINMODEM_PIPE}"
 				--law ${_law} ${_x} --ms VARCP
 				--expect-mode "V.ARC/PCM locked loaded"
 				--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)

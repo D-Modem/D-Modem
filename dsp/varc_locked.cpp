@@ -34,7 +34,7 @@ static const u32 SLACK = 4;
 static const s32 LEARNT = 8;
 static const u32 SEEN = 3;
 /* how far apart two codewords of a set arrive, against their spread */
-static const double CLEAR = 3.0;
+static const f64 CLEAR = 3.0;
 /* the most levels that one codeword arrives as before it "moves" */
 static const size_t WAYS = 4;
 
@@ -201,7 +201,7 @@ s32 LockedTx::bps() const
 }
 
 /* See varc_locked.h. */
-void LockedRx::Seen::add(double x)
+void LockedRx::Seen::add(f64 x)
 {
 	if (!times)
 		least = most = x;
@@ -259,7 +259,7 @@ void LockedRx::found(u8 mark)
 std::vector<u8> LockedRx::select() const
 {
 	struct Heard {
-		double least, most, spread;
+		f64 least, most, spread;
 		u8 c;
 	};
 	std::vector<Heard> heard;
@@ -285,7 +285,7 @@ std::vector<u8> LockedRx::select() const
 	if (kept.size() < want)
 		want = kept.empty() ? 0 : static_cast<size_t>(1) <<
 			bits_of(kept.size());
-	const double far = std::numeric_limits<double>::max();
+	const f64 far = std::numeric_limits<f64>::max();
 	auto gap = [&](size_t i) {
 		return i + 1 < kept.size() ? kept[i + 1].least - kept[i].most :
 			far;
@@ -297,8 +297,8 @@ std::vector<u8> LockedRx::select() const
 		for (size_t i = 1; i + 1 < kept.size(); i++)
 			if (gap(i) < gap(closest))
 				closest = i;
-		double below = closest > 0 ? gap(closest - 1) : far;
-		double above = gap(closest + 1);
+		f64 below = closest > 0 ? gap(closest - 1) : far;
+		f64 above = gap(closest + 1);
 		kept.erase(kept.begin() + static_cast<long>(below < above ?
 							    closest :
 							    closest + 1));
@@ -362,7 +362,7 @@ void LockedRx::finish()
 	a.erased.assign(a.line.size(), 0);
 	u64 bad = 0;
 	for (s32 place = 0; place < LOCKED_BLOCK; place++) {
-		double x = block_[static_cast<size_t>(place)];
+		f64 x = block_[static_cast<size_t>(place)];
 		bool gone = hole[static_cast<size_t>(place)];
 		u32 which;
 		bool wrong;
@@ -379,10 +379,10 @@ void LockedRx::finish()
 		} else {
 			auto it = std::partition_point(
 				sl.at.begin(), sl.at.end(),
-				[x](const std::pair<double, s32> &p) {
+				[x](const std::pair<f64, s32> &p) {
 					return p.first < x;
 				});
-			std::pair<double, s32> near(0.0, 0);
+			std::pair<f64, s32> near(0.0, 0);
 			if (it != sl.at.end() && it != sl.at.begin())
 				near = x - (it - 1)->first < it->first - x ?
 					*(it - 1) : *it;
@@ -420,7 +420,7 @@ void LockedRx::finish()
 /* See varc_locked.h. */
 void LockedRx::feed_octet(u8 octet)
 {
-	double x = levels_[octet];
+	f64 x = levels_[octet];
 	signs_ = signs_ << 1 | (x >= 0 ? 1u : 0u);
 	if (in_block_) {
 		block_.push_back(x);
@@ -487,23 +487,23 @@ void LockedRx::expect(u8 mark, const Table &t)
 	if (!mark || s.empty())
 		return;
 	Slicer sl;
-	double spread = 0;
+	f64 spread = 0;
 	for (size_t w = 0; w < s.size(); w++) {
 		const Seen &seen = seen_[s[w]];
 		spread = std::max(spread, seen.spread());
 		if (seen.moves)
 			sl.at.emplace_back(seen.mean(), static_cast<s32>(w));
 		else
-			for (double x : seen.ways)
+			for (f64 x : seen.ways)
 				sl.at.emplace_back(x, static_cast<s32>(w));
 	}
 	std::sort(sl.at.begin(), sl.at.end(),
-		  [](const std::pair<double, s32> &a,
-		     const std::pair<double, s32> &b) {
+		  [](const std::pair<f64, s32> &a,
+		     const std::pair<f64, s32> &b) {
 			  return a.first < b.first;
 		  });
 	/* a sample further than this from its codeword is an erasure */
-	double gap = std::numeric_limits<double>::max();
+	f64 gap = std::numeric_limits<f64>::max();
 	for (size_t i = 0; i + 1 < sl.at.size(); i++)
 		if (sl.at[i].second != sl.at[i + 1].second)
 			gap = std::min(gap, sl.at[i + 1].first - sl.at[i].first);
@@ -514,7 +514,7 @@ void LockedRx::expect(u8 mark, const Table &t)
 }
 
 /* See varc_locked.h. */
-void LockedRx::back_off(double db)
+void LockedRx::back_off(f64 db)
 {
 	/* the full code first, then a bit a sample less */
 	if (asked_ != FULL) {
@@ -527,7 +527,7 @@ void LockedRx::back_off(double db)
 }
 
 /* See varc_locked.h. */
-void LockedRx::remeasure(double db)
+void LockedRx::remeasure(f64 db)
 {
 	if (db > 0 && !asked_set_.empty())
 		most_ = static_cast<u8>(std::max(asked_bits() - 1, 1));

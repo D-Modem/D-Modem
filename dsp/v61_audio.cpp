@@ -13,9 +13,9 @@
 namespace dsp {
 
 /* the zeroth order modified Bessel function (Kaiser's window) */
-static double bessel_i0(double x)
+static f64 bessel_i0(f64 x)
 {
-	double s = 1, t = 1;
+	f64 s = 1, t = 1;
 	for (int k = 1; k < 30; k++) {
 		t *= (x / (2 * k)) * (x / (2 * k));
 		s += t;
@@ -25,19 +25,19 @@ static double bessel_i0(double x)
 
 /* a low pass of cut off fc (of the sample rate) at t samples from its
    centre, Kaiser windowed (beta 5.65, about 60 dB) over +-half */
-static double kaiser_sinc(double t, double fc, double half)
+static f64 kaiser_sinc(f64 t, f64 fc, f64 half)
 {
-	const double beta = 5.65;
-	double r = t / half;
+	const f64 beta = 5.65;
+	f64 r = t / half;
 	if (r <= -1 || r >= 1)
 		return 0;
-	double x = 2 * M_PI * fc * t;
-	double s = t == 0 ? 2 * fc : sin(x) / (M_PI * t);
+	f64 x = 2 * M_PI * fc * t;
+	f64 s = t == 0 ? 2 * fc : sin(x) / (M_PI * t);
 	return s * bessel_i0(beta * sqrt(1 - r * r)) / bessel_i0(beta);
 }
 
 /* the audio carrier (5.5.1.3) and Table 4's band, by symbol rate */
-static double audio_carrier(s32 baud)
+static f64 audio_carrier(s32 baud)
 {
 	return baud == 2800 ? 1493.333 : 1600;
 }
@@ -48,15 +48,15 @@ void V61AudioTx::init(s32 baud)
 	den_ = baud / 100;
 	w_ = audio_carrier(baud) / 8000;
 	/* half the symbol rate less Table 4's margin: A to B */
-	const double fc = (baud == 2800 ? 1330.0 : 1425.0) / 8000;
+	const f64 fc = (baud == 2800 ? 1330.0 : 1425.0) / 8000;
 	h_.assign(static_cast<size_t>(den_) * (2 * K + 1), 0);
 	for (s32 r = 0; r < den_; r++) {
-		double sum = 0;
+		f64 sum = 0;
 		for (s32 k = -K; k <= K; k++)
 			sum += kaiser_sinc(k, fc, K + 1);
 		for (s32 k = -K; k <= K; k++)
-			h_[r * (2 * K + 1) + k + K] = static_cast<float>(
-				kaiser_sinc(static_cast<double>(r) / den_ - k,
+			h_[r * (2 * K + 1) + k + K] = static_cast<f32>(
+				kaiser_sinc(static_cast<f64>(r) / den_ - k,
 					    fc, K + 1) / sum);
 	}
 	hist_.assign(1024, cplx_make(0, 0));
@@ -67,10 +67,10 @@ void V61AudioTx::init(s32 baud)
 /* (see the header) */
 void V61AudioTx::push(s16 x)
 {
-	double ph = 2 * M_PI * fmod(w_ * static_cast<double>(nin_), 1.0);
-	float v = x / 16384.0f;
-	hist_[nin_ & 1023] = cplx_make(v * static_cast<float>(cos(ph)),
-				       v * static_cast<float>(sin(ph)));
+	f64 ph = 2 * M_PI * fmod(w_ * static_cast<f64>(nin_), 1.0);
+	f32 v = x / 16384.0f;
+	hist_[nin_ & 1023] = cplx_make(v * static_cast<f32>(cos(ph)),
+				       v * static_cast<f32>(sin(ph)));
 	nin_++;
 }
 
@@ -87,7 +87,7 @@ cplx V61AudioTx::next()
 {
 	s64 c = pos_ / den_;
 	s32 r = static_cast<s32>(pos_ % den_);
-	const float *h = &h_[r * (2 * K + 1)];
+	const f32 *h = &h_[r * (2 * K + 1)];
 	cplx s = cplx_make(0, 0);
 	pos_ += 80;
 	for (s32 k = -K; k <= K; k++) {
@@ -105,14 +105,14 @@ void V61AudioRx::init(s32 baud)
 {
 	den_ = baud / 100;
 	w_ = audio_carrier(baud) / 8000;
-	const double fc = 0.5;  /* of the symbol rate */
+	const f64 fc = 0.5;  /* of the symbol rate */
 	g_.assign(80 * (2 * K + 1), 0);
 	for (s32 r = 0; r < 80; r++) {
-		double sum = 0;
+		f64 sum = 0;
 		for (s32 k = -K; k <= K; k++)
 			sum += kaiser_sinc(k, fc * 0.95, K + 1);
 		for (s32 k = -K; k <= K; k++)
-			g_[r * (2 * K + 1) + k + K] = static_cast<float>(
+			g_[r * (2 * K + 1) + k + K] = static_cast<f32>(
 				kaiser_sinc(r / 80.0 - k, fc * 0.95, K + 1) /
 				sum);
 	}
@@ -133,7 +133,7 @@ s16 V61AudioRx::push(cplx a, s16 *out)
 		s32 r = static_cast<s32>(t % 80);
 		if (c + K >= nsym_ || n >= 4)
 			break;
-		const float *g = &g_[r * (2 * K + 1)];
+		const f32 *g = &g_[r * (2 * K + 1)];
 		cplx s = cplx_make(0, 0);
 		for (s32 k = -K; k <= K; k++) {
 			s64 i = c + k;
@@ -142,9 +142,9 @@ s16 V61AudioRx::push(cplx a, s16 *out)
 			s.re += g[k + K] * hist_[i & 63].re;
 			s.im += g[k + K] * hist_[i & 63].im;
 		}
-		double ph = 2 * M_PI * fmod(w_ * static_cast<double>(out_),
+		f64 ph = 2 * M_PI * fmod(w_ * static_cast<f64>(out_),
 					    1.0);
-		double y = 2 * 16384.0 * (s.re * cos(ph) + s.im * sin(ph));
+		f64 y = 2 * 16384.0 * (s.re * cos(ph) + s.im * sin(ph));
 		out[n++] = static_cast<s16>(y > 32767 ? 32767 :
 					    y < -32768 ? -32768 : lrint(y));
 		out_++;

@@ -17,35 +17,35 @@ namespace dsp {
 namespace varc {
 
 /* the level at the centre of a symbol (4.1) */
-static const float LEVEL = 0.25f;
+static const f32 LEVEL = 0.25f;
 /* the roll-off, and the symbols of the pulse each side of its centre */
-static const double ROLLOFF = 0.5;
+static const f64 ROLLOFF = 0.5;
 static const s16 HALF = 5;
 /* the probe tones (4.2), as fractions of the sample rate */
-static const float PROBE[7] = { 0.225f, 0.375f, 0.0125f, 0.025f, 0.45f,
+static const f32 PROBE[7] = { 0.225f, 0.375f, 0.0125f, 0.025f, 0.45f,
 				0.475f, 0.4875f };
-static const float PROBE_LEVEL = 0.04f;
+static const f32 PROBE_LEVEL = 0.04f;
 /* the answerer's patience for the ACK, s (4.6) */
-static const float PATIENCE = 4;
+static const f32 PATIENCE = 4;
 /* the far carrier heard this long with no probe under it: the far end
    sends none, s; the most that an end waits for the probe, s (4.2) */
-static const float BARE = 0.8f, UNPROBED = 6;
+static const f32 BARE = 0.8f, UNPROBED = 6;
 /* an edge tone this far down from the middle still passes (6 dB, as
    powers) */
-static const double PASSES = 0.25;
+static const f64 PASSES = 0.25;
 /* a frequency with no tone, a fraction of the rate; how far the middle
    tones stand above the line there (20 dB, as powers) */
-static const double QUIET = 0.4, ABOVE = 100;
+static const f64 QUIET = 0.4, ABOVE = 100;
 
 /* The root raised cosine pulse x symbols from its centre, tapered with a
    raised cosine over its last 2 symbols each side (4.1). */
-static double pulse(double x)
+static f64 pulse(f64 x)
 {
-	const double a = ROLLOFF, pi = M_PI;
-	double t = std::fabs(x);
+	const f64 a = ROLLOFF, pi = M_PI;
+	f64 t = std::fabs(x);
 	if (t >= HALF)
 		return 0;
-	double r;
+	f64 r;
 	if (t < 1e-9)
 		r = 1 - a + 4 * a / pi;
 	else if (std::fabs(t - 1 / (4 * a)) < 1e-9)
@@ -55,16 +55,16 @@ static double pulse(double x)
 		r = (std::sin(pi * t * (1 - a)) +
 		     4 * a * t * std::cos(pi * t * (1 + a))) /
 			(pi * t * (1 - (4 * a * t) * (4 * a * t)));
-	double taper = t <= HALF - 2 ? 1 :
+	f64 taper = t <= HALF - 2 ? 1 :
 		0.5 + 0.5 * std::cos(pi * (t - (HALF - 2)) / 2);
 	return r * taper;
 }
 
 /* See varc_hello.h. */
-void HelloVoice::init(float fs, float fc)
+void HelloVoice::init(f32 fs, f32 fc)
 {
 	*this = HelloVoice();
-	step_ = static_cast<float>(2 * M_PI * fc / fs);
+	step_ = static_cast<f32>(2 * M_PI * fc / fs);
 	pace_ = HELLO_BAUD / fs;
 }
 
@@ -105,14 +105,14 @@ void HelloVoice::frame(const std::vector<u8> &octets)
 }
 
 /* See varc_hello.h. */
-float HelloVoice::sample()
+f32 HelloVoice::sample()
 {
 	if (silent())
 		return 0;
 	into_ += pace_;
 	if (into_ >= 1) {
 		into_ -= 1;
-		float s = 0;
+		f32 s = 0;
 		if (!bits_.empty()) {
 			if (!bits_.front())
 				sign_ = -sign_;
@@ -127,18 +127,18 @@ float HelloVoice::sample()
 		if (s != 0)
 			live_++;
 	}
-	double v = 0;
+	f64 v = 0;
 	for (s16 k = 0; k < SPAN; k++)
 		if (past_[k] != 0)
 			v += past_[k] * pulse(into_ + k - HALF);
 	turn_ += step_;
 	if (turn_ > 2 * M_PI)
-		turn_ -= static_cast<float>(2 * M_PI);
-	return LEVEL * static_cast<float>(v) * std::sin(turn_);
+		turn_ -= static_cast<f32>(2 * M_PI);
+	return LEVEL * static_cast<f32>(v) * std::sin(turn_);
 }
 
 /* See varc_hello.h. */
-void HelloEar::init(float fs, float fc)
+void HelloEar::init(f32 fs, f32 fc)
 {
 	*this = HelloEar();
 	/* above 8000 samples/s: the mean of each `down_` samples turned
@@ -150,12 +150,12 @@ void HelloEar::init(float fs, float fc)
 	}
 	fs_ = fs;
 	sps_ = fs / down_ / HELLO_BAUD;
-	dc_ = static_cast<float>(std::cos(2 * M_PI * fc / fs));
-	ds_ = static_cast<float>(std::sin(2 * M_PI * fc / fs));
+	dc_ = static_cast<f32>(std::cos(2 * M_PI * fc / fs));
+	ds_ = static_cast<f32>(std::sin(2 * M_PI * fc / fs));
 	/* the pulse over 3 symbols each side, as the matched filter */
 	s32 l = static_cast<s32>(std::ceil(3 * sps_));
 	for (s32 i = -l; i <= l; i++)
-		h_.push_back(static_cast<float>(pulse(i / sps_)));
+		h_.push_back(static_cast<f32>(pulse(i / sps_)));
 	zr_.assign(h_.size(), 0);
 	zi_.assign(h_.size(), 0);
 	size_t ny = static_cast<size_t>(sps_) + 4;
@@ -217,14 +217,14 @@ bool HelloEar::Hdlc::bit(u8 b, std::vector<u8> *f, u32 *nflags)
 }
 
 /* See varc_hello.h. */
-bool HelloEar::sample(float x, std::vector<u8> *f)
+bool HelloEar::sample(f32 x, std::vector<u8> *f)
 {
 	/* turned down by the carrier */
-	float c = cs_, s = sn_;
+	f32 c = cs_, s = sn_;
 	cs_ = c * dc_ - s * ds_;
 	sn_ = s * dc_ + c * ds_;
 	if ((n_ & 1023) == 0) {
-		float g = 1 / std::sqrt(cs_ * cs_ + sn_ * sn_);
+		f32 g = 1 / std::sqrt(cs_ * cs_ + sn_ * sn_);
 		cs_ *= g;
 		sn_ *= g;
 	}
@@ -244,7 +244,7 @@ bool HelloEar::sample(float x, std::vector<u8> *f)
 	}
 	at_ = (at_ + 1) % nh;
 	/* the pulse's filter */
-	float yr = 0, yi = 0;
+	f32 yr = 0, yi = 0;
 	for (size_t i = 0, k = at_; i < nh; i++, k = k + 1 == nh ? 0 : k + 1) {
 		yr += h_[i] * zr_[k];
 		yi += h_[i] * zi_[k];
@@ -253,23 +253,23 @@ bool HelloEar::sample(float x, std::vector<u8> *f)
 	yr_[yat_] = yr;
 	yi_[yat_] = yi;
 	/* the filtered value one symbol before, between two samples */
-	double back = sps_;
+	f64 back = sps_;
 	size_t b0 = static_cast<size_t>(back);
-	float fr = static_cast<float>(back - b0);
-	auto past = [&](size_t d, float *r, float *i) {
+	f32 fr = static_cast<f32>(back - b0);
+	auto past = [&](size_t d, f32 *r, f32 *i) {
 		size_t k = (yat_ + ny - d) % ny;
 		*r = yr_[k];
 		*i = yi_[k];
 	};
-	float ar, ai, br, bi;
+	f32 ar, ai, br, bi;
 	past(b0, &ar, &ai);
 	past(b0 + 1, &br, &bi);
-	float pr = ar + (br - ar) * fr, pi = ai + (bi - ai) * fr;
-	float d = yr * pr + yi * pi;
+	f32 pr = ar + (br - ar) * fr, pi = ai + (bi - ai) * fr;
+	f32 d = yr * pr + yi * pi;
 	yat_ = (yat_ + 1) % ny;
 	bool got = false;
 	for (s16 p = 0; p < PHASES; p++) {
-		if (static_cast<double>(n_) < next_[p])
+		if (static_cast<f64>(n_) < next_[p])
 			continue;
 		next_[p] += sps_;
 		std::vector<u8> o;
@@ -288,7 +288,7 @@ bool HelloEar::sample(float x, std::vector<u8> *f)
 }
 
 /* See varc_hello.h. */
-void Hello::init(bool caller, float fs, const Caps &own)
+void Hello::init(bool caller, f32 fs, const Caps &own)
 {
 	*this = Hello();
 	caller_ = caller;
@@ -310,7 +310,7 @@ void Hello::init(bool caller, float fs, const Caps &own)
 }
 
 /* See varc_hello.h. */
-void ProbeEar::init(float fs)
+void ProbeEar::init(f32 fs)
 {
 	block_ = std::max<s32>(1, static_cast<s32>(std::lround(fs / 10)));
 	in_ = 0;
@@ -320,13 +320,13 @@ void ProbeEar::init(float fs)
 		at_[k] = re_[k] = im_[k] = 0;
 	}
 	for (auto &b : last_)
-		for (double &p : b)
+		for (f64 &p : b)
 			p = 0;
 	fit_ = -1;
 }
 
 /* See varc_hello.h. */
-void ProbeEar::sample(float x)
+void ProbeEar::sample(f32 x)
 {
 	for (s16 k = 0; k < 8; k++) {
 		re_[k] += x * std::cos(at_[k]);
@@ -355,15 +355,15 @@ void ProbeEar::block()
 		return;
 	/* the middle of the band in each of the three, there and steady:
 	   the far probe whole */
-	double least = 1e300, most = 0;
+	f64 least = 1e300, most = 0;
 	for (auto &b : last_) {
-		double m = (b[0] + b[1]) / 2;
+		f64 m = (b[0] + b[1]) / 2;
 		least = std::min(least, m);
 		most = std::max(most, m);
 	}
 	/* 90 dB under a tone of the probe's level, as these powers */
-	double tone = 0.5 * PROBE_LEVEL * block_;
-	double floor = 1e-9 * tone * tone;
+	f64 tone = 0.5 * PROBE_LEVEL * block_;
+	f64 floor = 1e-9 * tone * tone;
 	if (least < floor || most > 2 * least)
 		return;
 	auto mean = [this](s16 k) {
@@ -374,16 +374,16 @@ void ProbeEar::block()
 	if (mean(0) > 8 * mean(1) || mean(1) > 8 * mean(0) ||
 	    mean(0) + mean(1) < 2 * ABOVE * mean(7))
 		return;
-	double ref = (mean(0) + mean(1)) / 2;
+	f64 ref = (mean(0) + mean(1)) / 2;
 	auto passes = [&](s16 k) { return mean(k) >= PASSES * ref; };
 	fit_ = passes(2) && passes(6) ? 1 : passes(3) && passes(5) ? 2 :
 		passes(3) && passes(4) ? 3 : 0;
 }
 
 /* See varc_hello.h. */
-double ProbeEar::level_db(s16 k) const
+f64 ProbeEar::level_db(s16 k) const
 {
-	double m = 0, ref = 0;
+	f64 m = 0, ref = 0;
 	for (auto &b : last_) {
 		m += b[k];
 		ref += (b[0] + b[1]) / 2;
@@ -436,7 +436,7 @@ void Hello::received(const std::vector<u8> &m)
 }
 
 /* See varc_hello.h. */
-float Hello::sample(float x)
+f32 Hello::sample(f32 x)
 {
 	if (state_ != RUNNING)
 		return 0;
@@ -499,7 +499,7 @@ float Hello::sample(float x)
 			voice_.flags(1);
 		}
 	}
-	float y = voice_.sample();
+	f32 y = voice_.sample();
 	if (stage_ == CLOSING && voice_.silent()) {
 		if (refused_ || sel_ == NO_MODE || !have_far_) {
 			state_ = FAILED;
@@ -516,23 +516,23 @@ float Hello::sample(float x)
 	}
 	if (probe_on_)
 		for (s16 i = 0; i < 7; i++) {
-			probe_[i] += static_cast<float>(2 * M_PI) * PROBE[i];
+			probe_[i] += static_cast<f32>(2 * M_PI) * PROBE[i];
 			if (probe_[i] > 2 * M_PI)
-				probe_[i] -= static_cast<float>(2 * M_PI);
+				probe_[i] -= static_cast<f32>(2 * M_PI);
 			y += PROBE_LEVEL * std::sin(probe_[i]);
 		}
 	return y;
 }
 
 /* See varc_hello.h. */
-void Watch::init(bool caller, float fs)
+void Watch::init(bool caller, f32 fs)
 {
 	ear_.init(fs, caller ? ANSWERER_HZ : CALLER_HZ);
 	voice_.init(fs, caller ? CALLER_HZ : ANSWERER_HZ);
 }
 
 /* See varc_hello.h. */
-Watch::Said Watch::hear(float x, u8 *speed)
+Watch::Said Watch::hear(f32 x, u8 *speed)
 {
 	std::vector<u8> f;
 	if (!ear_.sample(x, &f) || f.empty() || f[0] >> 4 != 1)
@@ -574,18 +574,18 @@ void Watch::tell_again()
 
 namespace {
 /* a turn alone on the line, s */
-const double ALONE_S = 2.0;
+const f64 ALONE_S = 2.0;
 /* the quiet that ends the handshake, s: the caller, the answerer; the
    least time before the caller's turn (the far end's probe of the
    line starts after the handshake); the most time */
-const double QUIET_CALLER_S = 0.15, QUIET_ANSWERER_S = 0.05;
-const double QUIET_LEAST_S = 0.5, QUIET_MOST_S = 4.0;
+const f64 QUIET_CALLER_S = 0.15, QUIET_ANSWERER_S = 0.05;
+const f64 QUIET_LEAST_S = 0.5, QUIET_MOST_S = 4.0;
 /* the far end's turn: the most time to wait for it, s */
-const double THEIRS_MOST_S = 4.0;
+const f64 THEIRS_MOST_S = 4.0;
 } // namespace
 
 /* See varc_hello.h. */
-void Turns::init(bool caller, double fs, double spoke)
+void Turns::init(bool caller, f64 fs, f64 spoke)
 {
 	caller_ = caller;
 	fs_ = fs;
@@ -606,19 +606,19 @@ void Turns::to(Step s)
 }
 
 /* See varc_hello.h. */
-Turns::Step Turns::hear(double x)
+Turns::Step Turns::hear(f64 x)
 {
 	/* the power over about 2 ms */
 	loud_ += (x * x - loud_) / (0.002 * fs_);
 	/* quiet: a hundredth of the handshake; a signal: ten times the
 	   line with no one on it */
-	double quiet = std::max(0.01 * spoke_, 1e-9);
-	double signal = std::max(10 * floor_, 1e-8);
+	f64 quiet = std::max(0.01 * spoke_, 1e-9);
+	f64 signal = std::max(10 * floor_, 1e-8);
 	switch (step_) {
 	case QUIET: {
 		still_ = loud_ < quiet ? still_ + 1 : 0;
 		waited_++;
-		double enough = (caller_ ? QUIET_CALLER_S : QUIET_ANSWERER_S) *
+		f64 enough = (caller_ ? QUIET_CALLER_S : QUIET_ANSWERER_S) *
 			fs_;
 		bool least = !caller_ || waited_ > QUIET_LEAST_S * fs_;
 		if ((least && still_ > enough) || waited_ > QUIET_MOST_S * fs_) {

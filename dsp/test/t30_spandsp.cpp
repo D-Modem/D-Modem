@@ -59,7 +59,7 @@ static void phase_e(t30_state_t *s, void *user, int result)
 struct Call {
 	bool to;        /* spandsp sends, we receive; else the other way */
 	bool ecm;       /* both offer error correction mode */
-	double hits;    /* line hits a minute */
+	f64 hits;    /* line hits a minute */
 	bool wide;      /* the A3, B4 and A4 document (write_wide_doc()),
 			   both taking A3 and B4 */
 };
@@ -91,7 +91,7 @@ TEST_P(T30Spandsp, SendsTheDocument)
 	short ab[160] = { 0 }, ba[160] = { 0 }, oa[160];
 	int16_t sp_in[160], sp_out[160];
 	int to = call.to, ecm = call.ecm, i, k;
-	double hits = call.hits;
+	f64 hits = call.hits;
 	long n, hit = 0;
 
 	if (call.wide)
@@ -159,7 +159,7 @@ TEST_P(T30Spandsp, SendsTheDocument)
 			sp_out[i] = 0;
 		t30_process(ours, ba, oa, 160);
 		for (i = 0; i < 160; i++) {
-			double x = 0;
+			f64 x = 0;
 			if (hit > 0) {
 				hit--;
 				x = 3000 * gauss();

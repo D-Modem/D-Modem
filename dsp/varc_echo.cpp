@@ -29,19 +29,19 @@ namespace varc {
 namespace {
 
 /* the span of the filter and the furthest echo, s */
-const double SPAN_S = 0.004, FURTHEST_S = 0.34;
+const f64 SPAN_S = 0.004, FURTHEST_S = 0.34;
 /* the line that the lags are found on, s, and the line that the filter
    is fitted to, s (the newest kept) */
-const double FIND_S = 0.25, FIT_S = 0.5;
+const f64 FIND_S = 0.25, FIT_S = 0.5;
 /* the strongest lag against the mean of all, as powers, for an echo */
-const double SURE = 40.0;
+const f64 SURE = 40.0;
 /* the part of the filter before the strongest lag */
 const s32 BEFORE = 8;
 /* added to the diagonal, against it: the parts of the band with no
    signal leave the filter free there */
-const double FLOOR = 1e-6;
+const f64 FLOOR = 1e-6;
 /* the least that the fit must take the echo down, dB */
-const double LEAST_DB = 3.0;
+const f64 LEAST_DB = 3.0;
 
 /* the smallest power of two that is n or more */
 size_t pow2(size_t n)
@@ -55,36 +55,36 @@ size_t pow2(size_t n)
 } // namespace
 
 /* See varc_echo.h. */
-bool toeplitz_solve(const std::vector<double> &r,
-		    const std::vector<double> &b, std::vector<double> *g)
+bool toeplitz_solve(const std::vector<f64> &r,
+		    const std::vector<f64> &b, std::vector<f64> *g)
 {
 	const size_t n = b.size();
 	if (n == 0 || r.size() < n || r[0] <= 0)
 		return false;
-	std::vector<double> f(1, 1 / r[0]), x(1, b[0] / r[0]);
+	std::vector<f64> f(1, 1 / r[0]), x(1, b[0] / r[0]);
 	f.reserve(n);
 	x.reserve(n);
 	for (size_t m = 1; m < n; m++) {
 		/* the error of the step before in the new last row */
-		double ef = 0, ex = 0;
+		f64 ef = 0, ex = 0;
 		for (size_t i = 0; i < m; i++) {
 			ef += r[m - i] * f[i];
 			ex += r[m - i] * x[i];
 		}
-		double d = 1 - ef * ef;
+		f64 d = 1 - ef * ef;
 		if (std::fabs(d) < 1e-15)
 			return false;
 		/* the forward vector of order m + 1; the backward vector is
 		   the same reversed (T is symmetric) */
-		std::vector<double> nf(m + 1);
+		std::vector<f64> nf(m + 1);
 		for (size_t i = 0; i <= m; i++) {
-			double fwd = i < m ? f[i] : 0;
-			double bwd = i > 0 ? f[m - i] : 0;
+			f64 fwd = i < m ? f[i] : 0;
+			f64 bwd = i > 0 ? f[m - i] : 0;
 			nf[i] = (fwd - ef * bwd) / d;
 		}
 		f.swap(nf);
 		x.push_back(0);
-		double c = b[m] - ex;
+		f64 c = b[m] - ex;
 		for (size_t i = 0; i <= m; i++)
 			x[i] += c * f[m - i];
 	}
@@ -93,7 +93,7 @@ bool toeplitz_solve(const std::vector<double> &r,
 }
 
 /* See varc_echo.h. */
-void Echo::init(double fs)
+void Echo::init(f64 fs)
 {
 	fs_ = fs;
 	taps_ = std::max<s32>(8, static_cast<s32>(std::lround(SPAN_S * fs)));
@@ -111,7 +111,7 @@ void Echo::init(double fs)
 }
 
 /* See varc_echo.h. */
-double Echo::clean(double heard)
+f64 Echo::clean(f64 heard)
 {
 	if (recording_)
 		heard_.push_back(heard);
@@ -120,10 +120,10 @@ double Echo::clean(double heard)
 	/* at_ is where the next sample sent goes: the one sent l ago is
 	   at at_ - l */
 	/* two sums at once: the processor need not wait for each add */
-	double e0 = 0, e1 = 0;
+	f64 e0 = 0, e1 = 0;
 	size_t from = at_ - static_cast<size_t>(first_);
-	const double *g = g_.data();
-	const double *ring = ring_.data();
+	const f64 *g = g_.data();
+	const f64 *ring = ring_.data();
 	s32 k = 0;
 	for (; k + 2 <= taps_; k += 2) {
 		size_t a = from - static_cast<size_t>(k);
@@ -136,7 +136,7 @@ double Echo::clean(double heard)
 }
 
 /* See varc_echo.h. */
-void Echo::said(double sent)
+void Echo::said(f64 sent)
 {
 	ring_[at_ & mask_] = sent;
 	at_++;
@@ -148,7 +148,7 @@ void Echo::said(double sent)
 bool Echo::fit()
 {
 	recording_ = false;
-	std::vector<double> heard, sent;
+	std::vector<f64> heard, sent;
 	heard.swap(heard_);
 	sent.swap(sent_);
 	/* heard[j] is heard before sent[j]: its echo is of sent[j - l],
@@ -167,25 +167,25 @@ bool Echo::fit()
 	fft.init(static_cast<s32>(m));
 	std::vector<cf> s(m, cf(0, 0)), h(m, cf(0, 0));
 	for (size_t i = 0; i < find + lmax; i++)
-		s[i] = cf(static_cast<float>(sent[t0 - lmax + i]), 0);
+		s[i] = cf(static_cast<f32>(sent[t0 - lmax + i]), 0);
 	for (size_t j = 0; j < find; j++)
-		h[lmax + j] = cf(static_cast<float>(heard[t0 + j]), 0);
+		h[lmax + j] = cf(static_cast<f32>(heard[t0 + j]), 0);
 	fft.forward(s.data());
 	fft.forward(h.data());
 	for (size_t i = 0; i < m; i++)
 		h[i] *= std::conj(s[i]);
 	fft.inverse(h.data());
-	double best = 0, all = 0;
+	f64 best = 0, all = 0;
 	size_t at = 0;
 	for (size_t l = 1; l <= lmax; l++) {
-		double p = std::norm(h[l]);
+		f64 p = std::norm(h[l]);
 		all += p;
 		if (p > best) {
 			best = p;
 			at = l;
 		}
 	}
-	all /= static_cast<double>(lmax);
+	all /= static_cast<f64>(lmax);
 	if (at == 0 || best < SURE * all)
 		return false;
 
@@ -197,31 +197,31 @@ bool Echo::fit()
 	const size_t n = static_cast<size_t>(taps_);
 	/* the normal equations, with the sent line's own match taken as
 	   one for each lag apart (Toeplitz) */
-	std::vector<double> r(n, 0.0), b(n, 0.0);
+	std::vector<f64> r(n, 0.0), b(n, 0.0);
 	for (size_t j = f0; j < kept; j++) {
-		const double *x = &sent[j - static_cast<size_t>(first)];
-		double y = heard[j];
+		const f64 *x = &sent[j - static_cast<size_t>(first)];
+		f64 y = heard[j];
 		for (size_t k = 0; k < n; k++) {
 			r[k] += x[0] * *(x - k);
 			b[k] += y * *(x - k);
 		}
 	}
 	r[0] *= 1 + FLOOR;
-	std::vector<double> g;
+	std::vector<f64> g;
 	if (!toeplitz_solve(r, b, &g))
 		return false;
 
 	/* how far down the echo is over the same line */
-	double before = 0, after = 0;
+	f64 before = 0, after = 0;
 	for (size_t j = f0; j < kept; j++) {
-		const double *x = &sent[j - static_cast<size_t>(first)];
-		double e = heard[j];
+		const f64 *x = &sent[j - static_cast<size_t>(first)];
+		f64 e = heard[j];
 		for (size_t k = 0; k < n; k++)
 			e -= g[k] * *(x - k);
 		before += heard[j] * heard[j];
 		after += e * e;
 	}
-	double down = 10 * std::log10(std::max(before, 1e-30) /
+	f64 down = 10 * std::log10(std::max(before, 1e-30) /
 				      std::max(after, 1e-30));
 	if (down < LEAST_DB)
 		return false;

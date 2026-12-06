@@ -57,12 +57,12 @@ struct VcvmComb {
 	   together */
 	s16 init(s16 code, s32 fs, bool sym22 = false);
 	/* tone i's frequency, Hz */
-	double freq(s16 i) const
+	f64 freq(s16 i) const
 	{
-		return static_cast<double>(kmin + i) * spacing;
+		return static_cast<f64>(kmin + i) * spacing;
 	}
 	/* the symbol period in ms */
-	double ms() const { return 1000.0 * sps / fs; }
+	f64 ms() const { return 1000.0 * sps / fs; }
 };
 
 /* a loading: per tone (the lowest first) the phase bits (0 not loaded,
@@ -84,7 +84,7 @@ public:
 	/* the comb, the level over the loaded tones (dBFS rms, 10.11's
 	   -12) */
 	s16 init(s16 code, s32 fs, bool sym22 = false,
-		 double dbfs = -12);
+		 f64 dbfs = -12);
 	void set_load(const VcvmLoad &l);
 	/* the comb */
 	const VcvmComb &comb() const { return c_; }
@@ -95,25 +95,25 @@ public:
 
 	/* the phase reference (10.5): the tones as they are, the rings at
 	   0 */
-	void reference(float *out);
+	void reference(f32 *out);
 	/* a data symbol from bits() bits (0/1, the first the lowest tone's
 	   first phase bit), Gray coded onto the phase and ring steps */
-	void data(const u8 *bits, float *out);
+	void data(const u8 *bits, f32 *out);
 	/* a symbol of the steps themselves: per tone the phase step in
 	   eighths of a turn and the ring step (the probing's known steps,
 	   the control sequence's half turns) */
-	void steps(const u8 *ph8, const u8 *rs, float *out);
+	void steps(const u8 *ph8, const u8 *rs, f32 *out);
 
 private:
-	void emit(float *out);
+	void emit(f32 *out);
 
 	VcvmComb c_{};
 	VcvmLoad load_{};
-	double rms_ = 0;                /* the level */
-	double amp_[VCVM_TONES] = {};   /* the tone's amplitude now */
-	double ph_[VCVM_TONES] = {};    /* its phase now */
+	f64 rms_ = 0;                /* the level */
+	f64 amp_[VCVM_TONES] = {};   /* the tone's amplitude now */
+	f64 ph_[VCVM_TONES] = {};    /* its phase now */
 	s16 ring_[VCVM_TONES] = {};
-	std::vector<float> cos_, sin_;  /* [tone][t] over the useful part */
+	std::vector<f32> cos_, sin_;  /* [tone][t] over the useful part */
 };
 
 /* one received comb symbol */
@@ -121,17 +121,17 @@ struct VcvmCombSym {
 	s32 start;                      /* its prefix's first sample */
 	s16 nbits;
 	u8 bits[VCVM_TONES * 5];        /* the decisions, as data() takes */
-	float rel[VCVM_TONES * 5];      /* each bit's reliability, 0..1 */
-	float dphi[VCVM_TONES];         /* the phase step, radians, the
+	f32 rel[VCVM_TONES * 5];      /* each bit's reliability, 0..1 */
+	f32 dphi[VCVM_TONES];         /* the phase step, radians, the
 					   clock's rotation taken off */
-	float ratio_db[VCVM_TONES];     /* the magnitude's step, dB */
-	float level[VCVM_TONES];        /* |r|, 16 bit scale */
+	f32 ratio_db[VCVM_TONES];     /* the magnitude's step, dB */
+	f32 level[VCVM_TONES];        /* |r|, 16 bit scale */
 	u8 ph8[VCVM_TONES];             /* the decided phase step, eighths */
 	u8 rs[VCVM_TONES];              /* the decided ring step */
-	float perr[VCVM_TONES];         /* the phase error of the decision */
-	float tau;                      /* the timing, samples past the
+	f32 perr[VCVM_TONES];         /* the phase error of the decision */
+	f32 tau;                      /* the timing, samples past the
 					   window */
-	float drift;                    /* samples a symbol */
+	f32 drift;                    /* samples a symbol */
 };
 
 /* the comb's receiver: samples in (push()), symbols out (next()) */
@@ -143,7 +143,7 @@ public:
 	const VcvmComb &comb() const { return c_; }
 
 	/* samples from the line (16 bit scale) */
-	void push(const float *x, s32 n);
+	void push(const f32 *x, s32 n);
 	/* the samples received: the index of the next one pushed */
 	s32 received() const
 	{
@@ -167,7 +167,7 @@ public:
 	s32 base() const { return base_; }
 	/* the signal's onset: the first sample from `from` at which 5 ms
 	   of it reach dbfs (rms); -1 if none yet */
-	s32 onset(s32 from, double dbfs = -45) const;
+	s32 onset(s32 from, f64 dbfs = -45) const;
 	/* the next symbol (the first after acquire() is the reference,
 	   which gives only its levels): true if there was one.  known
 	   (optional): the transmitted phase steps in eighths, for the
@@ -178,21 +178,21 @@ public:
 	bool locked() const { return locked_; }
 
 private:
-	std::complex<double> tone(s32 u, s16 k) const;
-	float at(s32 i) const;
+	std::complex<f64> tone(s32 u, s16 k) const;
+	f32 at(s32 i) const;
 	void trim();
 
 	VcvmComb c_{};
 	VcvmLoad load_{};
-	std::vector<float> buf_;
+	std::vector<f32> buf_;
 	s32 base_ = 0;                  /* the absolute index of buf_[0] */
 	bool locked_ = false;
 	bool have_prev_ = false;
 	s32 next_ = 0;                  /* the next symbol's prefix */
-	double tau_ = 0, drift_ = 0;    /* timing, samples */
-	double rot_ = 0;                /* common rotation a symbol */
-	std::complex<double> prev_[VCVM_TONES];
-	std::vector<float> cos_, sin_;
+	f64 tau_ = 0, drift_ = 0;    /* timing, samples */
+	f64 rot_ = 0;                /* common rotation a symbol */
+	std::complex<f64> prev_[VCVM_TONES];
+	std::vector<f32> cos_, sin_;
 };
 
 /* the parametric mode's alphabets (Table 10-3) */
@@ -209,33 +209,33 @@ struct VcvmParam {
 class VcvmParamTx {
 public:
 	/* the alphabet, the level (dBFS rms over a symbol, -15) */
-	s16 init(s32 fs, bool p10, double dbfs = -15);
+	s16 init(s32 fs, bool p10, f64 dbfs = -15);
 	/* a symbol, samples */
 	s16 sps() const { return p_.sps; }
 	/* a symbol of index i (0-15) */
-	void symbol(s16 i, float *out);
+	void symbol(s16 i, f32 *out);
 	/* the symbol of 4 bits (the first the most significant), Gray
 	   coded onto the index */
-	void data(const u8 *bits, float *out);
+	void data(const u8 *bits, f32 *out);
 	/* the preamble: 8 symbols, index 0 and 15 alternately */
-	void preamble(float *out);
+	void preamble(f32 *out);
 
 private:
-	float step(float e);
+	f32 step(f32 e);
 
 	VcvmParam p_{};
-	std::vector<float> h_;          /* the band-pass pulse */
-	std::vector<float> fir_;        /* its delay line */
+	std::vector<f32> h_;          /* the band-pass pulse */
+	std::vector<f32> fir_;        /* its delay line */
 	s16 pos_ = 0;
-	float tilt_ = 0;                /* the one-pole's state */
-	float gain_[16] = {};
+	f32 tilt_ = 0;                /* the one-pole's state */
+	f32 gain_[16] = {};
 };
 
 /* the parametric receiver */
 class VcvmParamRx {
 public:
 	s16 init(s32 fs, bool p10);
-	void push(const float *x, s32 n);
+	void push(const f32 *x, s32 n);
 	/* the samples received: the index of the next one pushed */
 	s32 received() const
 	{
@@ -257,31 +257,31 @@ public:
 	   autocorrelation and its margin over the next lag's; true if
 	   there was one; rms the symbol's level (16 bit scale), second the
 	   next best lag's index */
-	bool next(s16 *idx, float *c = nullptr, float *margin = nullptr,
-		  float *rms = nullptr, s16 *second = nullptr);
+	bool next(s16 *idx, f32 *c = nullptr, f32 *margin = nullptr,
+		  f32 *rms = nullptr, s16 *second = nullptr);
 	/* the symbol's 4 bits (Gray decoded) */
 	static void bits(s16 idx, u8 *b);
 	/* c-bar: the decided c's mean over the last 2 s (0 before any) */
-	float cbar() const;
+	f32 cbar() const;
 	/* the next symbol's first sample (once locked) */
 	s32 next_start() const { return next_; }
 
 private:
-	float corr(s32 a, s32 b, s16 lag) const;
-	s16 decide(s32 a, float *c, float *margin,
+	f32 corr(s32 a, s32 b, s16 lag) const;
+	s16 decide(s32 a, f32 *c, f32 *margin,
 		   s16 *second = nullptr) const;
-	float at(s32 i) const;
+	f32 at(s32 i) const;
 	void trim();
 
 	VcvmParam p_{};
-	std::vector<float> buf_;
+	std::vector<f32> buf_;
 	s32 base_ = 0;
 	bool locked_ = false;
 	s32 next_ = 0;
 	s32 searched_ = 0;
-	std::vector<float> cs_;         /* the last 2 s of c */
+	std::vector<f32> cs_;         /* the last 2 s of c */
 	s16 csn_ = 0, csi_ = 0;
-	float fit_[3] = {};             /* the timing's fit at -1, 0, +1 */
+	f32 fit_[3] = {};             /* the timing's fit at -1, 0, +1 */
 	s16 fitn_ = 0;
 };
 

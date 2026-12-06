@@ -60,7 +60,7 @@ public:
 	/* See Sender. */
 	void give(const u8 *line) override;
 	/* See Sender: the next codeword. */
-	double next() override { return next_octet(); }
+	f64 next() override { return next_octet(); }
 	/* The next codeword. */
 	u8 next_octet();
 	/* See Sender. */
@@ -95,7 +95,7 @@ public:
 	/* The receiver of a line in A-law (alaw) or mu-law. */
 	explicit LockedRx(bool alaw);
 	/* See Receiver: the codeword. */
-	void feed(double x) override { feed_octet(static_cast<u8>(x)); }
+	void feed(f64 x) override { feed_octet(static_cast<u8>(x)); }
 	/* One codeword off the line. */
 	void feed_octet(u8 octet);
 	/* See Receiver. */
@@ -108,9 +108,9 @@ public:
 	s16 id() const override { return id_; }
 	/* See Receiver: db 0 asks for the full code, more than 0 for a bit
 	   a sample less. */
-	void back_off(double db) override;
+	void back_off(f64 db) override;
 	/* See Receiver. */
-	void remeasure(double db) override;
+	void remeasure(f64 db) override;
 	/* See Receiver. */
 	Health health() const override;
 	/* See Receiver. */
@@ -129,22 +129,22 @@ private:
 	/* what one codeword of the far end arrived as */
 	struct Seen {
 		u32 times = 0;
-		double sum = 0, least = 0, most = 0;
-		std::vector<double> ways;
+		f64 sum = 0, least = 0, most = 0;
+		std::vector<f64> ways;
 		bool moves = false;
 
 		/* One more arrival at level x. */
-		void add(double x);
+		void add(f64 x);
 		/* The mean level. */
-		double mean() const { return times ? sum / times : 0; }
+		f64 mean() const { return times ? sum / times : 0; }
 		/* How far it moves: 0 for one of a few levels. */
-		double spread() const { return moves ? (most - least) / 2 : 0; }
+		f64 spread() const { return moves ? (most - least) / 2 : 0; }
 	};
 	/* where each codeword of a set arrives, and how near a sample must
 	   be */
 	struct Slicer {
-		std::vector<std::pair<double, s32>> at;
-		double near = 0;
+		std::vector<std::pair<f64, s32>> at;
+		f64 near = 0;
 		s32 bits = 0;
 	};
 
@@ -155,11 +155,11 @@ private:
 	void code(u8 check);
 	void finish();
 
-	double levels_[256] = {};
-	double quiet_ = 0;
+	f64 levels_[256] = {};
+	f64 quiet_ = 0;
 	u64 signs_ = 0;
 	bool in_block_ = false;
-	std::vector<double> block_;
+	std::vector<f64> block_;
 	s32 between_ = 0;
 	s16 id_ = -1;
 	s32 missed_ = 0;

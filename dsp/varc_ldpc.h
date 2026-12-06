@@ -56,7 +56,7 @@ bool ldpc_holds(const std::vector<u8> &word);
 /* The codeword nearest to sure (LDPC_LENGTH values: how sure the
    receiver is of each bit, positive for a 0) in *word: true if it meets
    every check. */
-bool ldpc_decode(const std::vector<float> &sure, std::vector<u8> *word);
+bool ldpc_decode(const std::vector<f32> &sure, std::vector<u8> *word);
 
 /* the symbols of a shell mapper's frame, and of a block (one codeword
    at four bits a symbol), and the frames of a block */
@@ -84,12 +84,12 @@ public:
 	}
 	/* The CELLS_BLOCK symbols of a block from the bits of r: the
 	   code's data first, then frame by frame the cells. */
-	std::vector<std::complex<double>> encode(BitReader *r) const;
+	std::vector<std::complex<f64>> encode(BitReader *r) const;
 	/* The bits of a block from its symbols heard (CELLS_BLOCK, at unit
 	   power, with noise of power noise) to w: true if the codeword met
 	   every check. */
-	bool decode(const std::vector<std::complex<double>> &heard,
-		    double noise, BitWriter *w) const;
+	bool decode(const std::vector<std::complex<f64>> &heard,
+		    f64 noise, BitWriter *w) const;
 	/* The rings of the frame of number n. */
 	std::array<s32, CELLS_FRAME> rings_for(u64 n) const;
 	/* The number of the frame of rings r (rings_for() in reverse). */
@@ -100,7 +100,7 @@ public:
 	s32 rings() const { return rings_; }
 	/* What a point of whole odd numbers is multiplied by for unit
 	   power. */
-	double scale() const { return scale_; }
+	f64 scale() const { return scale_; }
 
 private:
 	void halve(const std::vector<u64> &ways, s32 total, u64 n, s32 half,
@@ -114,7 +114,7 @@ private:
 	std::vector<std::pair<s16, s16>> cells_;
 	std::vector<s32> rank_;
 	s32 half_ = 0;
-	double scale_ = 1;
+	f64 scale_ = 1;
 	std::vector<u64> g2_, g4_, g8_, below_;
 };
 

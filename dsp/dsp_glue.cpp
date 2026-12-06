@@ -212,7 +212,7 @@ s16 DcRemover::process(void *buf, s32 len)
 		ret = 1;
 	if (flags & DCR_SUBTRACT && dc)
 		for (i = 0; i < len; i++)
-			s[i] = dsp_clip16(static_cast<float>(s[i]) - dc);
+			s[i] = dsp_clip16(static_cast<f32>(s[i]) - dc);
 	return ret;
 }
 
@@ -366,12 +366,12 @@ struct CidFsk {
 	s16 len;
 
 	/* mark and space in Hz at rate */
-	void init(float mark, float space, s32 rate)
+	void init(f32 mark, f32 space, s32 rate)
 	{
 		fsk.init(mark, space, 1200, rate);
 	}
 	s16 byte(u8 b);
-	s16 sample(float x);
+	s16 sample(f32 x);
 };
 
 struct CallerId {
@@ -587,7 +587,7 @@ s16 CidFsk::byte(u8 b)
 /* one sample through the demodulator and an async 8N1 receiver (a start
    bit only after 10 marks before the first octet, octets with framing
    errors dropped): as byte() */
-s16 CidFsk::sample(float x)
+s16 CidFsk::sample(f32 x)
 {
 	s16 bit = fsk.run(x);
 
@@ -796,11 +796,11 @@ struct Voice {
 	/* resampling between srate and vsr: the DTE's samples, the next
 	   decoded ones waiting; the line's last sample and where the next
 	   DTE sample falls after it, in line samples */
-	double tx_pos;
-	float tx_prev, tx_cur;
+	f64 tx_pos;
+	f32 tx_prev, tx_cur;
 	s16 tx_more[voice::Codec::MAX_SAMPLES], tx_nmore, tx_next;
-	double rx_t;
-	float rx_prev;
+	f64 rx_t;
+	f32 rx_prev;
 	/* this process()'s characters to the DTE */
 	std::string rxbuf;
 	s16 dle;
@@ -832,7 +832,7 @@ struct Voice {
 	   samples of it left; then the caller ID receiver for 1 s, the
 	   samples left, the line's audio to the DTE silent meanwhile */
 	Goertzel cas[2];
-	float cas_energy;
+	f32 cas_energy;
 	s16 cas_blocks;
 	DtmfGen ack;
 	s32 ack_left;
@@ -841,10 +841,10 @@ struct Voice {
 
 	struct voice_info *info();
 	void set_format();
-	s16 get_tx_sample(float *x);
+	s16 get_tx_sample(f32 *x);
 	void tx_done();
 	s16 command(enum VOICE_CMD cmd);
-	float type2(float x);
+	f32 type2(f32 x);
 	s16 process(void *in, void *out, s32 count);
 };
 
@@ -973,7 +973,7 @@ void Voice::set_format()
    ignored (V.253 10.1.4.1): tx_end), decoded from +VSM's format as a
    16 bit level in *x; returns 1 for a sample, 0 when there is none (yet
    or any more) */
-s16 Voice::get_tx_sample(float *x)
+s16 Voice::get_tx_sample(f32 *x)
 {
 	char ch;
 
@@ -1024,10 +1024,10 @@ void Voice::tx_done()
    acknowledgement (DTMF A, GR-30's for a CPE without ADSI), then the
    caller ID receiver (its report a <DLE>X packet).  Returns our
    acknowledgement's sample, 0 when none. */
-float Voice::type2(float x)
+f32 Voice::type2(f32 x)
 {
 	struct voice_info *vi = info();
-	float y = 0;
+	f32 y = 0;
 
 	if (ack_left > 0) {
 		y = ack.next();
@@ -1054,7 +1054,7 @@ float Voice::type2(float x)
 	cas[1].run(x);
 	if (!cas[0].run(x))
 		return 0;
-	float ms = cas_energy / cas[0].len;
+	f32 ms = cas_energy / cas[0].len;
 	cas_energy = 0;
 	if (ms > 30000.0f && cas[0].power + cas[1].power > 0.6f * ms &&
 	    cas[0].power > 0.2f * ms && cas[1].power > 0.2f * ms) {
@@ -1087,8 +1087,8 @@ float Voice::type2(float x)
 s16 Voice::process(void *in, void *out, s32 count)
 {
 	s16 *src = static_cast<s16*>(in), *dst = static_cast<s16*>(out);
-	const double step = static_cast<double>(vsr) / srate;
-	const double rx_step = static_cast<double>(srate) / vsr;
+	const f64 step = static_cast<f64>(vsr) / srate;
+	const f64 rx_step = static_cast<f64>(srate) / vsr;
 	s16 status;
 	s32 i;
 	const long repeat = static_cast<long>(srate) * 70 / 1000;
@@ -1097,7 +1097,7 @@ s16 Voice::process(void *in, void *out, s32 count)
 		rxbuf += c;
 	};
 	/* a sample to the DTE in its format, <DLE> doubled */
-	auto to_dte = [&](float y) {
+	auto to_dte = [&](f32 y) {
 		u8 b[2];
 		int n = rx_codec.encode(dsp_clip16(y), b);
 		for (int k = 0; k < n; k++) {
@@ -1110,7 +1110,7 @@ s16 Voice::process(void *in, void *out, s32 count)
 	rxbuf.clear();
 
 	for (i = 0; i < count; i++) {
-		float y = 0;
+		f32 y = 0;
 		s16 x_in = src[i];
 
 		if (tone_left > 0) {
@@ -1129,7 +1129,7 @@ s16 Voice::process(void *in, void *out, s32 count)
 			/* linear interpolation from vsr */
 			tx_pos += step;
 			while (tx_pos >= 1) {
-				float x;
+				f32 x;
 				tx_pos -= 1;
 				tx_prev = tx_cur;
 				if (get_tx_sample(&x))
@@ -1144,13 +1144,13 @@ s16 Voice::process(void *in, void *out, s32 count)
 				}
 			}
 			y = tx_prev +
-			    static_cast<float>(tx_pos) * (tx_cur - tx_prev);
+			    static_cast<f32>(tx_pos) * (tx_cur - tx_prev);
 		}
 		{
 			/* Type II caller ID: our acknowledgement out, the
 			   line's audio to the DTE silent while it is on */
 			bool was = ack_left > 0 || cid2;
-			float a = type2(src[i]);
+			f32 a = type2(src[i]);
 			if (was || ack_left > 0 || cid2) {
 				y = a;
 				x_in = 0;
@@ -1220,9 +1220,9 @@ s16 Voice::process(void *in, void *out, s32 count)
 		if ((state & VOICE_STATE_RX) && pending != VOICE_STATUS_CONNECT) {
 			/* the DTE's samples between the last line sample and
 			   this one, interpolated (this one's own at rx_t 1) */
-			float cur = rx_dtmf.digit ? 0.0f : x_in;
+			f32 cur = rx_dtmf.digit ? 0.0f : x_in;
 			while (rx_t <= 1 + 1e-9) {
-				to_dte(rx_prev + static_cast<float>(rx_t) *
+				to_dte(rx_prev + static_cast<f32>(rx_t) *
 				       (cur - rx_prev));
 				rx_t += rx_step;
 			}

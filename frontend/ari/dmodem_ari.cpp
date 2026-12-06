@@ -1672,7 +1672,7 @@ bool run_detect(Call &c)
 {
 	bool cng_only, t38_only, no_answer, ringing, no_jump;
 	enum dmodem_law law = call_law(c, DMODEM_LAW_UNKNOWN);
-	double secs = c.file.empty() ? 4 : atof(c.file.c_str());
+	f64 secs = c.file.empty() ? 4 : atof(c.file.c_str());
 	std::string what = "NONE", playback;
 	struct dmodem_faxdetect *d;
 	u8 in[MAX_SAMPLES];
@@ -1852,7 +1852,7 @@ void gw_listen(GwSide &s, const u8 *in, s16 n)
 /* the called leg for dialstring on a channel of ours, dialled, the
    caller ringing until it answers (seconds at most): its id, or "" with
    *status the dial status (CANCEL: the caller hung up) */
-std::string gw_dial(Call &c, const std::string &dialstring, double seconds,
+std::string gw_dial(Call &c, const std::string &dialstring, f64 seconds,
 		    const char **status)
 {
 	std::string id = new_id("gw");
@@ -1928,7 +1928,7 @@ void run_gateway(Call &c)
 	Call b;
 	u8 in[MAX_SAMPLES], out[MAX_SAMPLES];
 	const char *status = "AUDIO", *t38_who = "no";
-	double secs = c.ident.empty() ? 60 : atof(c.ident.c_str());
+	f64 secs = c.ident.empty() ? 60 : atof(c.ident.c_str());
 	bool no_ask = false, debug = false, any_t38 = false;
 	int t38 = -1;
 	s64 audio_at = 0;

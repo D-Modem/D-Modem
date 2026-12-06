@@ -105,7 +105,7 @@ static int l16;         /* the law is l16: no G.711 on the line */
 /* NET_DROP=<at s>:<ms>: the line goes silent both ways for a while (a
    hit) */
 struct Drop {
-	float drop_at = -1, drop_ms = 0;
+	f32 drop_at = -1, drop_ms = 0;
 
 	/* NET_DROP's value e: the drop's start and length */
 	void drop_init(const char *e)
@@ -113,7 +113,7 @@ struct Drop {
 		sscanf(e, "%f:%f", &drop_at, &drop_ms);
 	}
 	/* silent at t */
-	bool drop_on(float t) const
+	bool drop_on(f32 t) const
 	{
 		return drop_at >= 0 && t >= drop_at &&
 			t < drop_at + drop_ms / 1000;
@@ -125,7 +125,7 @@ struct Drop {
    count) or samples left out (a negative count), once.  This is what a
    SIP jitter buffer does when it starts over (dmodemd's sip.cpp) */
 struct Slip {
-	float slip_at = -1;
+	f32 slip_at = -1;
 	int slip_n = 0, slip_to_b = 0, slip_done = 0;
 	int slip_skip = 0;      /* samples still to leave out */
 
@@ -139,7 +139,7 @@ struct Slip {
 	/* at t in the direction toward A (to_a) or B: the samples of
 	   silence to put in before this one (0 if none); with skip set,
 	   this sample is left out */
-	int slip_run(float t, int to_a, int *skip)
+	int slip_run(f32 t, int to_a, int *skip)
 	{
 		int put = 0;
 		*skip = 0;
@@ -162,17 +162,17 @@ struct Slip {
 
 /* NET_STEP=<at s>:<dB>: its loss changes for good (a reroute) */
 struct Step {
-	float step_at = -1, step_g = 1;
+	f32 step_at = -1, step_g = 1;
 
 	/* NET_STEP's value e: the step's time and its gain */
 	void step_init(const char *e)
 	{
-		float db = 0;
+		f32 db = 0;
 		sscanf(e, "%f:%f", &step_at, &db);
 		step_g = powf(10, db / 20);
 	}
 	/* x at t */
-	short step(short x, float t) const
+	short step(short x, f32 t) const
 	{
 		return step_at >= 0 && t >= step_at ?
 			(short)lrintf(x * step_g) : x;
@@ -182,10 +182,10 @@ struct Step {
 /* Gaussian (Box-Muller), the second uniform from [0, 1): not
    test_util.h's gauss(), so that the interop tests' noise stays the
    same */
-static double noise_gauss()
+static f64 noise_gauss()
 {
-	double u1 = (rand() + 1.0) / (RAND_MAX + 2.0);
-	double u2 = rand() / (RAND_MAX + 1.0);
+	f64 u1 = (rand() + 1.0) / (RAND_MAX + 2.0);
+	f64 u2 = rand() / (RAND_MAX + 1.0);
 	return sqrt(-2 * log(u1)) * cos(2 * M_PI * u2);
 }
 
@@ -197,12 +197,12 @@ static double noise_gauss()
    NET_NOISE_DIR: ab A -> B only, ba B -> A, bacodes B -> A on the codes.
    NET_FLOOR=<rms>: white noise all the time (NET_NOISE adds to it) */
 struct Noise {
-	float noise_at = -1, noise_rms, noise_ramp, noise_end = -1;
-	float noise_quiet_ms;
+	f32 noise_at = -1, noise_rms, noise_ramp, noise_end = -1;
+	f32 noise_quiet_ms;
 	long noise_quiet_n;
 	int noise_dir;          /* 1 A -> B only, 2 B -> A, 3 B -> A on
 				   the codes */
-	float floor_rms;
+	f32 floor_rms;
 
 	/* the noise's settings from NET_NOISE, NET_NOISE_QUIET, NET_NOISE_DIR
 	   and NET_FLOOR */
@@ -222,14 +222,14 @@ struct Noise {
 			floor_rms = atof(getenv("NET_FLOOR"));
 	}
 	/* NET_NOISE's at t */
-	bool noisy(float t) const
+	bool noisy(f32 t) const
 	{
 		return noise_at >= 0 && t >= noise_at &&
 			(noise_end < 0 || t < noise_end);
 	}
 	/* the noise's rms at t (noisy: noisy(t)) A -> B (a_out) or B -> A;
 	   0 if none */
-	float noise_level(float t, int noisy, int a_out) const
+	f32 noise_level(f32 t, int noisy, int a_out) const
 	{
 		return ((noisy || floor_rms) &&
 			!(noise_dir == 1 && !a_out) &&
@@ -244,7 +244,7 @@ struct Noise {
 	}
 	/* NET_NOISE_QUIET: x, at t of a signal at rate, is the noise's last
 	   sample if it ends a silence that long */
-	void noise_quiet(short x, float t, int rate)
+	void noise_quiet(short x, f32 t, int rate)
 	{
 		noise_quiet_n = abs(x) <= 8 ? noise_quiet_n + 1 : 0;
 		if (noise_quiet_n >= noise_quiet_ms * rate / 1000) {
@@ -260,29 +260,29 @@ struct Noise {
    G.711 values as they are */
 struct Loop {
 	enum { LOOP_TAPS = 32 };
-	float loop_h[LOOP_TAPS], loop_hist[2 * LOOP_TAPS];
+	f32 loop_h[LOOP_TAPS], loop_hist[2 * LOOP_TAPS];
 	int loop_on, loop_pos;
-	float loop_hp_x, loop_hp_y;
+	f32 loop_hp_x, loop_hp_y;
 
 	/* the fractional delay: LOOP_TAPS of Hann windowed sinc, frac of a
 	   sample later than its middle */
-	void loop_init(float frac)
+	void loop_init(f32 frac)
 	{
 		int n;
 		for (n = 0; n < LOOP_TAPS; n++) {
-			double t = n - LOOP_TAPS / 2 + 1 - frac;
-			double h = fabs(t) < 1e-9 ? 1 :
+			f64 t = n - LOOP_TAPS / 2 + 1 - frac;
+			f64 h = fabs(t) < 1e-9 ? 1 :
 				sin(M_PI * t) / (M_PI * t);
 			h *= 0.5 - 0.5 * cos(2 * M_PI * (n + 0.5) / LOOP_TAPS);
-			loop_h[n] = (float)h;
+			loop_h[n] = (f32)h;
 		}
 		loop_on = 1;
 	}
 	/* a sample of B's through the loop: the fractional delay, then the
 	   high pass */
-	float loop_run(float x)
+	f32 loop_run(f32 x)
 	{
-		float y = 0, a = 0.79f;  /* exp(-2 pi 300 / 8000) */
+		f32 y = 0, a = 0.79f;  /* exp(-2 pi 300 / 8000) */
 		int k;
 		if (--loop_pos < 0)
 			loop_pos = LOOP_TAPS - 1;
@@ -304,7 +304,7 @@ struct Loop {
    NET_ECHO_B: the same at B's line (Net's echo_b; "A" here is then B) */
 struct Echo {
 	enum { ECHO_MAX = 16384 };
-	float echo_g, echo_buf[ECHO_MAX];
+	f32 echo_g, echo_buf[ECHO_MAX];
 	long echo_d, echo_w, echo_r;    /* samples to A, from A */
 	long echo_early;                /* of A's without their echo */
 	char echo_who = 'A';            /* the modem at its line (A or B) */
@@ -312,7 +312,7 @@ struct Echo {
 	/* the gain and delay; ra: A's rate */
 	void echo_init(const char *e, int ra)
 	{
-		float db = 0, ms = 0;
+		f32 db = 0, ms = 0;
 		sscanf(e, "%f:%f", &db, &ms);
 		echo_g = powf(10, db / 20);
 		echo_d = (int)(ms * ra / 1000);
@@ -342,7 +342,7 @@ struct Echo {
 		return x;
 	}
 	/* n samples A received (on the line) */
-	void echo_received(const float *l, int n)
+	void echo_received(const f32 *l, int n)
 	{
 		for (int i = 0; i < n; i++)
 			echo_buf[echo_w++ % ECHO_MAX] = l[i];
@@ -377,8 +377,8 @@ static int g711_line(int x)
    dsp_util cuts below 4000 Hz, which takes away part of the PCM signal */
 #define RC_TAPS 240             /* per phase, 6 phases: 30 ms */
 struct rc_up {
-	float h[6][RC_TAPS];
-	float hist[2 * RC_TAPS];
+	f32 h[6][RC_TAPS];
+	f32 hist[2 * RC_TAPS];
 	int pos, t;
 };
 
@@ -386,31 +386,31 @@ struct rc_up {
    windowed, as 6 phases of RC_TAPS taps; the history cleared */
 static void rc_init(struct rc_up *r)
 {
-	const double a = getenv("NET_RC") ? atof(getenv("NET_RC")) : 0.15;
-	const double fs = 8000;
+	const f64 a = getenv("NET_RC") ? atof(getenv("NET_RC")) : 0.15;
+	const f64 fs = 8000;
 	int n, len = 6 * RC_TAPS;
 	memset(r, 0, sizeof(*r));
 	for (n = 0; n < len; n++) {
-		double t = (n - len / 2) / 48000.0, x = fs * t, h;
-		double d = 1 - (2 * a * x) * (2 * a * x);
+		f64 t = (n - len / 2) / 48000.0, x = fs * t, h;
+		f64 d = 1 - (2 * a * x) * (2 * a * x);
 		h = x == 0 ? 1 : sin(M_PI * x) / (M_PI * x);
 		h *= fabs(d) < 1e-9 ? M_PI / 4 : cos(M_PI * a * x) / d;
 		/* Hann window */
 		h *= 0.5 - 0.5 * cos(2 * M_PI * (n + 0.5) / len);
-		r->h[n % 6][n / 6] = (float)h;
+		r->h[n % 6][n / 6] = (f32)h;
 	}
 }
 
 /* one 8000 Hz sample in, 1 or 2 samples at 9600 Hz out */
-static int rc_run(struct rc_up *r, float x, float *out)
+static int rc_run(struct rc_up *r, f32 x, f32 *out)
 {
 	int n = 0;
 	if (--r->pos < 0)
 		r->pos = RC_TAPS - 1;
 	r->hist[r->pos] = r->hist[r->pos + RC_TAPS] = x;
 	while (r->t < 6) {
-		const float *h = r->h[r->t], *b = r->hist + r->pos;
-		float y = 0;
+		const f32 *h = r->h[r->t], *b = r->hist + r->pos;
+		f32 y = 0;
 		int k;
 		for (k = 0; k < RC_TAPS; k++)
 			y += h[k] * b[k];
@@ -432,41 +432,41 @@ static int rc_run(struct rc_up *r, float x, float *out)
 #define FRAC_T  64
 #define FRAC_P  256
 struct frac_rs {
-	float g[FRAC_P + 1][2 * FRAC_T];
-	float hist[4 * FRAC_T];
+	f32 g[FRAC_P + 1][2 * FRAC_T];
+	f32 hist[4 * FRAC_T];
 	long nin;               /* inputs so far */
-	double t, step;         /* the next output's input time */
+	f64 t, step;         /* the next output's input time */
 };
 
 /* the converter: up (from the network's 8000 Hz to a codec, the raised
    cosine) or down (a codec's rate_in to 8000 Hz, its low pass); ratio:
    output samples per input sample, phase the first output's input
    time */
-static void frac_init(struct frac_rs *r, int up, double ratio,
-		      double phase, int rate_in)
+static void frac_init(struct frac_rs *r, int up, f64 ratio,
+		      f64 phase, int rate_in)
 {
-	const double a = getenv("NET_RC") ? atof(getenv("NET_RC")) : 0.15;
+	const f64 a = getenv("NET_RC") ? atof(getenv("NET_RC")) : 0.15;
 	int p, j;
 	memset(r, 0, sizeof(*r));
 	for (p = 0; p <= FRAC_P; p++)
 		for (j = 0; j < 2 * FRAC_T; j++) {
 			/* the output's time less the input's: g[p][j] for
 			   input FRAC_T - 1 - j after the output's floor */
-			double u = (double)p / FRAC_P + j - FRAC_T, h;
-			double w = fabs(u) >= FRAC_T ? 0 :
+			f64 u = (f64)p / FRAC_P + j - FRAC_T, h;
+			f64 w = fabs(u) >= FRAC_T ? 0 :
 				0.5 + 0.5 * cos(M_PI * u / FRAC_T);
 			if (up) {
-				double d = 1 - (2 * a * u) * (2 * a * u);
+				f64 d = 1 - (2 * a * u) * (2 * a * u);
 				h = fabs(u) < 1e-12 ? 1 :
 					sin(M_PI * u) / (M_PI * u);
 				h *= fabs(d) < 1e-9 ? M_PI / 4 :
 					cos(M_PI * a * u) / d;
 			} else {
-				double f = 2 * 3900.0 / rate_in, x = f * u;
+				f64 f = 2 * 3900.0 / rate_in, x = f * u;
 				h = f * (fabs(x) < 1e-12 ? 1 :
 					 sin(M_PI * x) / (M_PI * x));
 			}
-			r->g[p][j] = (float)(h * w);
+			r->g[p][j] = (f32)(h * w);
 		}
 	r->step = 1 / ratio;
 	/* as if 2 FRAC_T zeros had come before: the first input gives
@@ -477,7 +477,7 @@ static void frac_init(struct frac_rs *r, int up, double ratio,
 }
 
 /* one input sample in; the outputs it completes into out (at most 3) */
-static int frac_run(struct frac_rs *r, float x, float *out)
+static int frac_run(struct frac_rs *r, f32 x, f32 *out)
 {
 	int m = 0;
 	r->hist[r->nin % (2 * FRAC_T)] = x;
@@ -486,17 +486,17 @@ static int frac_run(struct frac_rs *r, float x, float *out)
 	/* output at t needs the inputs up to floor(t) + FRAC_T */
 	while (r->t + FRAC_T <= r->nin - 1 && m < 3) {
 		long n0 = (long)floor(r->t);
-		double f = r->t - n0, fp = f * FRAC_P, y = 0;
+		f64 f = r->t - n0, fp = f * FRAC_P, y = 0;
 		int p = (int)fp, j;
-		float w = (float)(fp - p);
+		f32 w = (f32)(fp - p);
 		/* inputs n0 - FRAC_T + 1 .. n0 + FRAC_T */
-		const float *b = r->hist + (n0 - FRAC_T + 1) % (2 * FRAC_T);
+		const f32 *b = r->hist + (n0 - FRAC_T + 1) % (2 * FRAC_T);
 		for (j = 0; j < 2 * FRAC_T; j++) {
-			float g = r->g[p][2 * FRAC_T - 1 - j] * (1 - w) +
+			f32 g = r->g[p][2 * FRAC_T - 1 - j] * (1 - w) +
 				r->g[p + 1][2 * FRAC_T - 1 - j] * w;
 			y += g * b[j];
 		}
-		out[m++] = (float)y;
+		out[m++] = (f32)y;
 		r->t += r->step;
 	}
 	return m;
@@ -516,7 +516,7 @@ struct dir {
 	Resampler rs;
 	struct rc_up rc;
 	short obuf[8192];
-	float lbuf[8192];        /* the same on the line: the hybrid's echo
+	f32 lbuf[8192];        /* the same on the line: the hybrid's echo
 				   (before A's codec clips it) */
 	int on;
 	long nin;               /* input samples so far */
@@ -621,17 +621,17 @@ static void on_wav(int sig)
    silence, and A gets the line back with B's ANSam. */
 struct Moh {
 	int moh_mode;           /* 0 off, 1 MHack, 2 MHnack */
-	float moh_at;
+	f32 moh_at;
 	int moh_t1 = 1;
 	int moh_st;             /* 0 watching, 1 answering, 2 silent,
 				   3 done */
 	int moh_tone, moh_quiet, moh_ans, moh_blk;
-	float moh_e, moh_g1200[3], moh_g2100[3];
+	f32 moh_e, moh_g1200[3], moh_g2100[3];
 	QamTx moh_tx;
 	unsigned char moh_bits[40];
 	int moh_pos, moh_n;
 	long moh_syms;
-	float moh_sym = 1;
+	f32 moh_sym = 1;
 
 	/* the answer and when; ra: A's rate */
 	void moh_init(const char *e, int ra)
@@ -697,31 +697,31 @@ struct Moh {
 	}
 
 	/* a Goertzel step at f; g: s1, s2, coefficient */
-	static void moh_goertzel(float *g, float x)
+	static void moh_goertzel(f32 *g, f32 x)
 	{
-		float s0 = x + g[2] * g[0] - g[1];
+		f32 s0 = x + g[2] * g[0] - g[1];
 		g[1] = g[0];
 		g[0] = s0;
 	}
 
 	/* the power at the Goertzel's frequency over its block; s1, s2
 	   reset */
-	static float moh_power(float *g)
+	static f32 moh_power(f32 *g)
 	{
-		float p = g[0] * g[0] + g[1] * g[1] - g[2] * g[0] * g[1];
+		f32 p = g[0] * g[0] + g[1] * g[1] - g[2] * g[0] * g[1];
 		g[0] = g[1] = 0;
 		return p;
 	}
 
 	/* B's signal, on its way to A: what it does about the request */
-	void moh_watch(float x, int rate, float t)
+	void moh_watch(f32 x, int rate, f32 t)
 	{
 		if (t < moh_at)
 			return;
 		int n = rate / 100;     /* 10 ms blocks */
 		if (!moh_g1200[2]) {
-			moh_g1200[2] = 2 * cosf(2 * (float)M_PI * 1200 / rate);
-			moh_g2100[2] = 2 * cosf(2 * (float)M_PI * 2100 / rate);
+			moh_g1200[2] = 2 * cosf(2 * (f32)M_PI * 1200 / rate);
+			moh_g2100[2] = 2 * cosf(2 * (f32)M_PI * 2100 / rate);
 		}
 		moh_e += x * x;
 		moh_goertzel(moh_g1200, x);
@@ -729,7 +729,7 @@ struct Moh {
 		if (++moh_blk < n)
 			return;
 		/* the share of the block's energy at the tone */
-		float e = moh_e, t1200 = 2 * moh_power(moh_g1200) / n,
+		f32 e = moh_e, t1200 = 2 * moh_power(moh_g1200) / n,
 			t2100 = 2 * moh_power(moh_g2100) / n;
 		moh_blk = 0;
 		moh_e = 0;
@@ -765,12 +765,12 @@ struct Ring {
 	       CONGESTION } ring_st = IDLE;
 	bool ring_busy = false;         /* NET_BUSY: B's line busy */
 	bool ring_congestion = false;   /* NET_CONGESTION: no way to it */
-	double ring_delay = 2;          /* s from the last digit to ringing */
-	double ring_timeout = 4;        /* s of dial tone with no digit */
-	double ring_now = 0;            /* s: A -> B's samples out */
-	double ring_at = 0;             /* the state's start */
-	double ring_digit_at = 0;       /* the last digit's (or pulse's) */
-	double ring_a_on = -1;          /* since when A is on hook (its
+	f64 ring_delay = 2;          /* s from the last digit to ringing */
+	f64 ring_timeout = 4;        /* s of dial tone with no digit */
+	f64 ring_now = 0;            /* s: A -> B's samples out */
+	f64 ring_at = 0;             /* the state's start */
+	f64 ring_digit_at = 0;       /* the last digit's (or pulse's) */
+	f64 ring_a_on = -1;          /* since when A is on hook (its
 					   dial pulses and flashes, shorter
 					   than 0.5 s, end no call) */
 	int ring_pulses = 0;            /* of the digit being pulsed */
@@ -918,11 +918,11 @@ struct Ring {
 				ring_digit(ring_dtmf.digit);
 	}
 	/* a sample of tone t, at t s of it, peak level a */
-	static short ring_tone(const tones::Tone &c, double t, double a)
+	static short ring_tone(const tones::Tone &c, f64 t, f64 a)
 	{
 		if (!tones::on_at(c, t))
 			return 0;
-		double x = sin(2 * M_PI * c.f1 * t);
+		f64 x = sin(2 * M_PI * c.f1 * t);
 		if (c.f2)
 			x = (x + sin(2 * M_PI * c.f2 * t)) / 2;
 		if (c.mod > 0)
@@ -930,7 +930,7 @@ struct Ring {
 		return (short)lrint(a * x);
 	}
 	/* the ring signal at t s of it, on B's line on hook */
-	short ring_signal(double t) const
+	short ring_signal(f64 t) const
 	{
 		if (!tones::on_at(ring_c->ringing, t))
 			return 0;
@@ -942,7 +942,7 @@ struct Ring {
 	{
 		int k = a_out ? 0 : 1;
 		for (int i = 0; i < n; i++) {
-			double t = (double)ring_n[k]++ / rate;
+			f64 t = (f64)ring_n[k]++ / rate;
 			if (a_out) {
 				ring_now = t;
 				if ((i & 63) == 0)
@@ -950,7 +950,7 @@ struct Ring {
 			}
 			if (ring_st == ANSWERED)
 				continue;
-			double r = t - ring_at;
+			f64 r = t - ring_at;
 			if (a_out)
 				s[i] = ring_st == RINGING && !ring_off[1] ?
 					ring_signal(r) : 0;
@@ -974,16 +974,16 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 	int plain;      /* NET_PLAIN=1: 8000 -> 9600 Hz with the short
 			   resampler of dsp_util, not the raised cosine (the
 			   law still on the 8000 Hz samples) */
-	float gain = 1;
-	float loss = 1;         /* NET_LOSS: each direction's samples, before
+	f32 gain = 1;
+	f32 loss = 1;         /* NET_LOSS: each direction's samples, before
 				   the noise and the rest */
-	float gain_up = 1;      /* NET_GAIN_UP: on the way up from a 9600 Hz
+	f32 gain_up = 1;      /* NET_GAIN_UP: on the way up from a 9600 Hz
 				   modem */
 	long clipped;           /* samples at the far codec */
 	const char *codec_spec = nullptr;       /* NET_CODEC */
-	double codec_loss = 0;                  /* NET_CODEC_LOSS, percent */
+	f64 codec_loss = 0;                  /* NET_CODEC_LOSS, percent */
 	unsigned codec_seed = 1;                /* NET_CODEC_SEED */
-	double pad = 1;         /* NET_PAD: the digital loss, a factor */
+	f64 pad = 1;         /* NET_PAD: the digital loss, a factor */
 	int rbs = 0;            /* NET_RBS: the robbed positions mod 6 */
 	Echo echo_b;            /* NET_ECHO_B: the hybrid at B's line */
 	/* (line_impair.h) NET_FREQ and NET_JITTER, A's to B and B's to A;
@@ -995,7 +995,7 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 	impair::Tones tones;
 	int impulse_dir = 0, hum_dir = 0, tones_dir = 0;
 	/* NET_PHASE_HIT: its time (s, NET_SYNC's) and degrees, done */
-	double hit_at = -1, hit_deg = 0;
+	f64 hit_at = -1, hit_deg = 0;
 	bool hit_done[2] = { false, false };
 
 	/* NET_..._DIR's value e: 1 ab, 2 ba, 0 both */
@@ -1011,7 +1011,7 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 		/* the line's rate: 8000 Hz between a 9600 Hz modem's codec
 		   and the other modem */
 		int rate = ra < rb ? ra : rb;
-		double hz[2] = { 0, 0 }, deg = 0, jhz = 0;
+		f64 hz[2] = { 0, 0 }, deg = 0, jhz = 0;
 		if (getenv("NET_FREQ") &&
 		    sscanf(getenv("NET_FREQ"), "%lf:%lf", &hz[0], &hz[1]) == 1)
 			hz[1] = hz[0];
@@ -1058,10 +1058,10 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 	/* NET_HUM, NET_IMPULSE and NET_TONE on a direction (A's to B:
 	   a_out): their sum at abs s of the line (the hum) and at t s by
 	   NET_SYNC's time (the impulses, the tones) */
-	float analog_add(int a_out, double abs, double t) const
+	f32 analog_add(int a_out, f64 abs, f64 t) const
 	{
 		int dir = a_out ? 1 : 2;
-		float x = 0;
+		f32 x = 0;
 		if (hum.on() && (!hum_dir || hum_dir == dir))
 			x += hum.at(abs);
 		if (impulse.on() && (!impulse_dir || impulse_dir == dir))
@@ -1077,7 +1077,7 @@ struct Net : Drop, Slip, Step, Noise, Loop, Echo, Moh, Ring {
 		impair::Carrier &c = carrier[a_out ? 0 : 1];
 		if (!c.on())
 			return x;
-		long y = lrintf(c.run((float)x));
+		long y = lrintf(c.run((f32)x));
 		return (int)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
 	}
 	/* from the environment; ra: A's rate */
@@ -1139,9 +1139,9 @@ static SpeechCodec codecs[2];
 int Net::run(struct dir *d, int a_out, int a_in)
 {
 	short ibuf[2048];
-	float noise;
+	f32 noise;
 	int n = read(d->in, ibuf, sizeof(ibuf)), i, k, m, o = 0;
-	float y[3];
+	f32 y[3];
 	if (n <= 0)
 		return n == 0 || errno != EINTR ? -1 : 0;
 	n /= 2;
@@ -1149,16 +1149,16 @@ int Net::run(struct dir *d, int a_out, int a_in)
 	if (ring_c && a_out)
 		ring_listen(ibuf, n);
 	for (i = 0; i < n; i++) {
-		float t = (float)d->nin++ / d->rate_in;
+		f32 t = (f32)d->nin++ / d->rate_in;
 		/* (the same times with all their digits, for the hum and the
 		   impulses) */
-		double t_abs = (double)(d->nin - 1) / d->rate_in, t_sync = t_abs;
+		f64 t_abs = (f64)(d->nin - 1) / d->rate_in, t_sync = t_abs;
 		if (sync_on) {
 			if (synced && d->t0 < 0)
 				d->t0 = d->nin;
-			t = d->t0 < 0 ? -1e9f : (float)(d->nin - d->t0) /
+			t = d->t0 < 0 ? -1e9f : (f32)(d->nin - d->t0) /
 				d->rate_in;
-			t_sync = d->t0 < 0 ? -1e9 : (double)(d->nin - d->t0) /
+			t_sync = d->t0 < 0 ? -1e9 : (f64)(d->nin - d->t0) /
 				d->rate_in;
 		}
 		if (drop_on(t))
@@ -1179,7 +1179,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 		if (noise && is_noisy && noise_quiet_ms > 0)
 			noise_quiet(ibuf[i], t, d->rate_in);
 		if (noise && (noise_dir == 3 || !d->to_codec)) {
-			double x = ibuf[i] + noise * noise_gauss();
+			f64 x = ibuf[i] + noise * noise_gauss();
 			ibuf[i] = (short)(x > 32767 ? 32767 : x < -32768 ?
 					  -32768 : lrint(x));
 		}
@@ -1191,7 +1191,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			carrier[a_out ? 0 : 1].hit(hit_deg);
 		}
 		if (extra && !d->to_codec) {
-			double x = ibuf[i] + analog_add(a_out, t_abs, t_sync);
+			f64 x = ibuf[i] + analog_add(a_out, t_abs, t_sync);
 			ibuf[i] = (short)(x > 32767 ? 32767 : x < -32768 ?
 					  -32768 : lrint(x));
 		}
@@ -1212,7 +1212,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			int skip, put = slip_run(t, a_in, &skip);
 			for (; put > 0 && o < 8192; put--) {
 				int z = line_sample(d, 0);
-				d->lbuf[o] = (float)z;
+				d->lbuf[o] = (f32)z;
 				d->obuf[o++] = (short)z;
 				wav_put(!a_out, z);
 			}
@@ -1222,12 +1222,12 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			if (d->rbs_pad && !d->codec)
 				s = digital(s, d->nin - 1);
 			if (loop_on && a_in) {
-				float v = loop_run((float)s);
+				f32 v = loop_run((f32)s);
 				d->lbuf[o] = v;
 				d->obuf[o++] = (short)(v > 32767 ? 32767 :
 						       v < -32768 ? -32768 : v);
 			} else {
-				d->lbuf[o] = (float)s;
+				d->lbuf[o] = (f32)s;
 				d->obuf[o++] = (short)s;
 			}
 			wav_put(!a_out, s);
@@ -1238,7 +1238,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			   analogue loss or gain NET_GAIN on the way): the
 			   raised cosine, or NET_PLAIN's short resampler */
 			int s = line_sample(d, carried(a_out, ibuf[i]));
-			float x;
+			f32 x;
 			if (!d->codec)
 				s = digital(s, d->nin - 1);
 			x = s * gain;
@@ -1247,11 +1247,11 @@ int Net::run(struct dir *d, int a_out, int a_in)
 				plain ? d->rs.run(x, y) : rc_run(&d->rc, x, y);
 			for (k = 0; k < m; k++) {
 				if (noise && noise_dir != 3)
-					y[k] += noise * (float)noise_gauss();
+					y[k] += noise * (f32)noise_gauss();
 				if (extra)
 					y[k] += analog_add(a_out, t_abs +
-						(double)k / d->rate_out, t_sync +
-						(double)k / d->rate_out);
+						(f64)k / d->rate_out, t_sync +
+						(f64)k / d->rate_out);
 				if ((y[k] > 32767 || y[k] < -32768) &&
 				    ++clipped && !(clipped & (clipped - 1)))
 					fprintf(stderr, "netsim: %ld samples "
@@ -1429,11 +1429,11 @@ int main(int argc, char **argv)
 			   late (in network samples); NET_ANALOG's at 8000 Hz
 			   always this way (rc_run and the resampler are
 			   for 9600) */
-			double ppm = getenv("NET_PPM") ?
+			f64 ppm = getenv("NET_PPM") ?
 				atof(getenv("NET_PPM")) : 0;
-			double ph = getenv("NET_PHASE") ?
+			f64 ph = getenv("NET_PHASE") ?
 				atof(getenv("NET_PHASE")) : 0;
-			double r = (analog ? 1.0 : 1.2) * (1 + ppm * 1e-6);
+			f64 r = (analog ? 1.0 : 1.2) * (1 + ppm * 1e-6);
 			int up = d[k].to_codec;
 			d[k].frac = static_cast<struct frac_rs *>(
 				calloc(1, sizeof(struct frac_rs)));

@@ -291,6 +291,13 @@ if(DMODEM_TESTS)
 			${PROJECT_SOURCE_DIR})
 		set_tests_properties(doc_check PROPERTIES LABELS quick
 			TIMEOUT 120)
+		# the floating point types are f32 and f64 (dm_types.h),
+		# not float and double (docs/floating-point.md)
+		dmodem_add_test(float_check ${Python3_EXECUTABLE}
+			${PROJECT_SOURCE_DIR}/cmake/float_check.py
+			${PROJECT_SOURCE_DIR})
+		set_tests_properties(float_check PROPERTIES LABELS quick
+			TIMEOUT 120)
 		# V.cvm's preset dictionary for V.44: the code's text is
 		# the Recommendation's Annex E
 		dmodem_add_test(v44_preset_check ${Python3_EXECUTABLE}

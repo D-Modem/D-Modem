@@ -410,7 +410,7 @@ void HdaModem::period(u32 pos)
    streams; the periods captured to the modem */
 short HdaModem::line_sample(short in)
 {
-	short out = codec_line_sample(in, (double)line_rate / si3054_rate(),
+	short out = codec_line_sample(in, (f64)line_rate / si3054_rate(),
 		[this](short line) {
 			short adc, dac = 0;
 			hda_dma(OUT, si3054_out_tag(), &dac);

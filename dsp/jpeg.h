@@ -117,7 +117,7 @@ s16 jpeg_decode(const unsigned char *data, size_t len, u32 max_rows, JpegImage *
    D65 as T.42 gives them, the others from CIE 15; a colour temperature
    on the CIE daylight locus from 4000 K, on the Planckian locus from
    1667 K to 4000 K); false when it is not one of these */
-bool t42_white(u32 illuminant, double xyz[3]);
+bool t42_white(u32 illuminant, f64 xyz[3]);
 
 /* n pels of sRGB (3 octets each) to T.42 samples of colour c, and back;
    false (and nothing) when c is not one that we convert (bits not 1 to

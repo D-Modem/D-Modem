@@ -38,7 +38,7 @@ inline s32 env_int(const char *var, s32 def = 0)
 }
 
 /* var as a real number, def when it is not set */
-inline double env_double(const char *var, double def = 0)
+inline f64 env_double(const char *var, f64 def = 0)
 {
 	const char *e = env(var);
 	return e ? std::strtod(e, nullptr) : def;

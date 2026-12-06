@@ -83,7 +83,7 @@ s16 wb_fifo_samples(u32 rate)
 }
 
 /* db in half dB steps, within lo..hi */
-s16 half_db(double db, s16 lo, s16 hi)
+s16 half_db(f64 db, s16 lo, s16 hi)
 {
 	long v = std::lround(db * 2);
 	return static_cast<s16>(v < lo ? lo : v > hi ? hi : v);

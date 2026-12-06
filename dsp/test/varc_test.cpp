@@ -312,7 +312,7 @@ TEST(Varc, L16Stations)
 		       8000, LineKind::WAVE);
 	std::vector<u8> d0 = stream(3, 120000), d1 = stream(4, 90000);
 	std::vector<u8> r0, r1;
-	double x[2] = { 0, 0 };
+	f64 x[2] = { 0, 0 };
 	std::mt19937 g(7);
 	s32 drop[2] = { 0, 0 };
 	bool loaded = false;
@@ -324,7 +324,7 @@ TEST(Varc, L16Stations)
 		}
 		if (n > 8000 * 12)
 			least = std::min(least, s[0].tx_bps());
-		double y0 = s[0].step(x[1]), y1 = s[1].step(x[0]);
+		f64 y0 = s[0].step(x[1]), y1 = s[1].step(x[0]);
 		for (int k = 0; k < 2; k++)
 			if (n > 8000 * 12 && n % 160 == 0 && g() % 200 == 0)
 				drop[k] = 160;
@@ -503,7 +503,7 @@ TEST(Varc, TrellisGrid)
 		std::vector<u8> d = stream(f, 4 * 992 / 8 * f / 8 + 64);
 		BitReader r;
 		r.init(d.data(), d.size());
-		double p = 0;
+		f64 p = 0;
 		s32 n = 0;
 		for (s32 b = 0; b < 4; b++)
 			for (auto z : g.encode(&r, 992)) {
@@ -537,7 +537,7 @@ TEST(Varc, TrellisDecode)
 			EXPECT_EQ(g.number_of(g.rings_for(n)), n) << f;
 	}
 	std::mt19937 rng(9);
-	std::normal_distribution<double> gauss(0, 1);
+	std::normal_distribution<f64> gauss(0, 1);
 	for (u16 f : { 24, 48, 64, 100, 105, 130, 160 }) {
 		TrellisGrid g(f);
 		const s32 symbols = 992;
@@ -549,13 +549,13 @@ TEST(Varc, TrellisDecode)
 				o = static_cast<u8>(rng());
 			BitReader r;
 			r.init(d.data(), d.size());
-			std::vector<std::complex<double>> z = g.encode(&r, symbols);
+			std::vector<std::complex<f64>> z = g.encode(&r, symbols);
 			if (k == 1) {
-				double snr = 10 * std::log10(std::pow(
+				f64 snr = 10 * std::log10(std::pow(
 					2.0, f / 8.0) - 1) + 4.5;
-				double sigma = std::sqrt(std::pow(10.0, -snr / 10) / 2);
+				f64 sigma = std::sqrt(std::pow(10.0, -snr / 10) / 2);
 				for (auto &v : z)
-					v += std::complex<double>(sigma * gauss(rng),
+					v += std::complex<f64>(sigma * gauss(rng),
 								  sigma * gauss(rng));
 			}
 			BitWriter w;
@@ -570,7 +570,7 @@ TEST(Varc, TrellisDecode)
    stream arrives and the rates are at least bps */
 void sc_pair(const std::function<void(int, std::unique_ptr<Sender> *,
 				      std::unique_ptr<Receiver> *)> &make,
-	     s32 bps, double seconds)
+	     s32 bps, f64 seconds)
 {
 	Station s[2];
 	for (int k = 0; k < 2; k++) {
@@ -581,9 +581,9 @@ void sc_pair(const std::function<void(int, std::unique_ptr<Sender> *,
 	}
 	std::vector<u8> d0 = stream(1, 20000), d1 = stream(2, 15000);
 	std::vector<u8> r0, r1;
-	std::deque<double> delay(29, 0.0);
-	double x[2] = { 0, 0 };
-	auto law = [](double v) {
+	std::deque<f64> delay(29, 0.0);
+	f64 x[2] = { 0, 0 };
+	auto law = [](f64 v) {
 		s32 c = static_cast<s32>(std::lround(v * 32767));
 		return g711::ulaw2lin(g711::lin2ulaw(c)) / 32768.0;
 	};
@@ -593,8 +593,8 @@ void sc_pair(const std::function<void(int, std::unique_ptr<Sender> *,
 			s[0].arq.write(d0.data(), d0.size());
 			s[1].arq.write(d1.data(), d1.size());
 		}
-		double y0 = s[0].step(x[1]);
-		double y1 = s[1].step(x[0]);
+		f64 y0 = s[0].step(x[1]);
+		f64 y1 = s[1].step(x[0]);
 		delay.push_back(law(y0));
 		x[0] = delay.front();
 		delay.pop_front();
@@ -638,7 +638,7 @@ TEST(Varc, ScPulseEven)
 {
 	for (const ScShape &s : { ScShape::qam(), ScShape::pcm(),
 				  ScShape::fitted(10500, 0.05) }) {
-		std::vector<double> h = s.pulse();
+		std::vector<f64> h = s.pulse();
 		ASSERT_EQ(h.size() % 2, 0u);
 		size_t mid = h.size() / 2;
 		for (size_t j = 1; j < mid; j++)
@@ -655,9 +655,9 @@ TEST(Varc, QamLdpcReceiver)
 	ScRx rx(s);
 	tx.reset();
 	std::mt19937 rng(11);
-	std::normal_distribution<double> gauss(0, 1);
+	std::normal_distribution<f64> gauss(0, 1);
 	std::set<std::vector<u8>> given;
-	double sigma = SC_LEVEL * std::pow(10.0, -50.0 / 20);
+	f64 sigma = SC_LEVEL * std::pow(10.0, -50.0 / 20);
 	bool asked = false;
 	s32 after = 0, read = 0, unread = 0;
 	for (s64 n = 0; n < 48000 * 8 && after < 48000 * 3; n++) {
@@ -720,8 +720,8 @@ TEST(Varc, QamFittedStations)
 {
 	sc_pair([](int k, std::unique_ptr<Sender> *tx,
 		   std::unique_ptr<Receiver> *rx) {
-		const double baud = 0.4625, carrier = 0.25, roll = 0.05;
-		double own = 3 * baud * 8000;
+		const f64 baud = 0.4625, carrier = 0.25, roll = 0.05;
+		f64 own = 3 * baud * 8000;
 		ScShape s = ScShape::fitted(SC_BAUD * carrier / baud, roll), h = s;
 		s.pace = h.pace = own / SC_BUILT;
 		s.colour = k ? 8 : 0;
@@ -742,10 +742,10 @@ TEST(Varc, Hello)
 	Hello h[2];
 	h[0].init(true, 8000, c);
 	h[1].init(false, 8000, c);
-	float x[2] = { 0, 0 };
+	f32 x[2] = { 0, 0 };
 	int n;
 	for (n = 0; n < 8000 * 10; n++) {
-		float y0 = h[0].sample(x[1]), y1 = h[1].sample(x[0]);
+		f32 y0 = h[0].sample(x[1]), y1 = h[1].sample(x[0]);
 		x[0] = g711::ulaw2lin(g711::lin2ulaw(
 			static_cast<s32>(y0 * 32767))) / 32768.0f;
 		x[1] = g711::ulaw2lin(g711::lin2ulaw(
@@ -780,9 +780,9 @@ TEST(Varc, Points)
 						  by_level[i - 1]).count(), 1u);
 	}
 	for (u8 bits = 1; bits <= 14; bits++) {
-		double p = 0;
+		f64 p = 0;
 		for (u32 v = 0; v < (1u << bits); v++) {
-			std::complex<double> z = qam_point(v, bits);
+			std::complex<f64> z = qam_point(v, bits);
 			p += std::norm(z);
 			EXPECT_EQ(qam_slice(z, bits), v);
 		}
@@ -816,7 +816,7 @@ TEST(Varc, DmtPlan)
 	EXPECT_EQ(l.payload, 256);
 	EXPECT_EQ(p.net(t), 912);
 	/* the signs of carriers 0 to 7 of rows 0 and 1, colours 0 and 8 */
-	auto signs = [](const std::vector<std::complex<double>> &row) {
+	auto signs = [](const std::vector<std::complex<f64>> &row) {
 		std::string o;
 		for (size_t i = 0; i < 8; i++) {
 			o += row[i].real() > 0 ? '+' : '-';
@@ -849,9 +849,9 @@ TEST(Varc, DmtStations)
 			std::make_unique<DmtRx>(plan), 8000, LineKind::WAVE);
 	std::vector<u8> d0 = stream(1, 20000), d1 = stream(2, 15000);
 	std::vector<u8> r0, r1;
-	std::deque<double> delay(37, 0.0);
-	double x[2] = { 0, 0 };
-	auto law = [](double v) {
+	std::deque<f64> delay(37, 0.0);
+	f64 x[2] = { 0, 0 };
+	auto law = [](f64 v) {
 		s32 c = static_cast<s32>(std::lround(v * 32767));
 		return g711::ulaw2lin(g711::lin2ulaw(c)) / 32768.0;
 	};
@@ -861,8 +861,8 @@ TEST(Varc, DmtStations)
 			s[0].arq.write(d0.data(), d0.size());
 			s[1].arq.write(d1.data(), d1.size());
 		}
-		double y0 = s[0].step(x[1]);
-		double y1 = s[1].step(x[0]);
+		f64 y0 = s[0].step(x[1]);
+		f64 y1 = s[1].step(x[0]);
 		delay.push_back(law(y0));
 		x[0] = delay.front();
 		delay.pop_front();
@@ -1231,8 +1231,8 @@ TEST(Varc, LdpcCode)
 						<< c1 << " " << c2;
 				}
 	std::mt19937 rng(3);
-	std::normal_distribution<double> g(0, 1);
-	const double rate = static_cast<double>(LDPC_DATA) / LDPC_LENGTH;
+	std::normal_distribution<f64> g(0, 1);
+	const f64 rate = static_cast<f64>(LDPC_DATA) / LDPC_LENGTH;
 	for (s32 k = 0; k < 6; k++) {
 		std::vector<u8> data(LDPC_DATA);
 		for (u8 &b : data)
@@ -1246,13 +1246,13 @@ TEST(Varc, LdpcCode)
 		EXPECT_FALSE(ldpc_holds(wrong));
 		/* two levels through noise at Eb/N0 3.7 dB (k < 4), and at
 		   1 dB */
-		double ebn0 = k < 4 ? 3.7 : 1.0;
-		double sigma = std::sqrt(1 / (2 * rate *
+		f64 ebn0 = k < 4 ? 3.7 : 1.0;
+		f64 sigma = std::sqrt(1 / (2 * rate *
 					      std::pow(10.0, ebn0 / 10)));
-		std::vector<float> sure(LDPC_LENGTH);
+		std::vector<f32> sure(LDPC_LENGTH);
 		for (s32 i = 0; i < LDPC_LENGTH; i++) {
-			double x = (word[i] ? -1.0 : 1.0) + sigma * g(rng);
-			sure[i] = static_cast<float>(2 * x / (sigma * sigma));
+			f64 x = (word[i] ? -1.0 : 1.0) + sigma * g(rng);
+			sure[i] = static_cast<f32>(2 * x / (sigma * sigma));
 		}
 		std::vector<u8> got;
 		bool read = ldpc_decode(sure, &got);
@@ -1285,7 +1285,7 @@ TEST(Varc, LdpcCells)
 		}
 	}
 	std::mt19937 rng(5);
-	std::normal_distribution<double> gauss(0, 1);
+	std::normal_distribution<f64> gauss(0, 1);
 	for (u16 f : { 36, 64, 104, 123, 160, 181, 203 }) {
 		CellGrid g(f);
 		size_t octets = static_cast<size_t>(CellGrid::block_bits(f) / 8);
@@ -1295,23 +1295,23 @@ TEST(Varc, LdpcCells)
 				o = static_cast<u8>(rng());
 			BitReader r;
 			r.init(d.data(), d.size());
-			std::vector<std::complex<double>> z = g.encode(&r);
+			std::vector<std::complex<f64>> z = g.encode(&r);
 			ASSERT_EQ(z.size(), static_cast<size_t>(CELLS_BLOCK));
-			double p = 0;
+			f64 p = 0;
 			for (auto &v : z)
 				p += std::norm(v);
 			EXPECT_NEAR(10 * std::log10(p / CELLS_BLOCK), 0, 0.3) << f;
 			/* k 1: noise 2.6 dB above the limit of f / 8 bits a
 			   symbol */
-			double noise = 1e-12;
+			f64 noise = 1e-12;
 			if (k == 1 && f < 104)
 				continue;
 			if (k == 1)
 				noise = std::pow(10.0, -(10 * std::log10(
 					std::pow(2.0, f / 8.0) - 1) + 2.6) / 10);
-			double sigma = std::sqrt(noise / 2);
+			f64 sigma = std::sqrt(noise / 2);
 			for (auto &v : z)
-				v += std::complex<double>(sigma * gauss(rng),
+				v += std::complex<f64>(sigma * gauss(rng),
 							  sigma * gauss(rng));
 			BitWriter w;
 			EXPECT_TRUE(g.decode(z, noise, &w)) << f << " " << k;
@@ -1325,19 +1325,19 @@ TEST(Varc, LdpcCells)
    alone at once.  The line adds the two ends, and a little noise. */
 TEST(Varc, TurnsOnePair)
 {
-	const double fs = 48000;
+	const f64 fs = 48000;
 	varc::Turns c, a;
 	/* the handshake's power: a tone at 0.3 */
 	c.init(true, fs, 0.045);
 	a.init(false, fs, 0.045);
 	std::mt19937 rng(7);
-	std::normal_distribution<double> n(0, 1e-4);
-	double sc = 0, sa = 0;
+	std::normal_distribution<f64> n(0, 1e-4);
+	f64 sc = 0, sa = 0;
 	s64 c_mine = -1, a_mine = -1, c_both = -1, a_both = -1;
 	for (s64 k = 0; k < static_cast<s64>(20 * fs); k++) {
-		double tone = 0.3 * std::sin(2 * M_PI * 1800 * k / fs);
+		f64 tone = 0.3 * std::sin(2 * M_PI * 1800 * k / fs);
 		/* what each end sent at the last sample */
-		double line = sc + sa + n(rng);
+		f64 line = sc + sa + n(rng);
 		varc::Turns::Step s1 = c.hear(line);
 		varc::Turns::Step s2 = a.hear(line);
 		EXPECT_FALSE(s1 == varc::Turns::MINE &&
@@ -1358,18 +1358,18 @@ TEST(Varc, TurnsOnePair)
 	EXPECT_TRUE(c.heard_far());
 	EXPECT_TRUE(a.heard_far());
 	/* the caller's turn is 2 s; the answerer's starts 0.1 s after */
-	EXPECT_NEAR(static_cast<double>(a_mine - c_mine) / fs, 2.1, 0.05);
+	EXPECT_NEAR(static_cast<f64>(a_mine - c_mine) / fs, 2.1, 0.05);
 	/* the two go on together within 50 ms, 4 s after the turns
 	   start */
-	EXPECT_NEAR(static_cast<double>(c_both - a_both) / fs, 0, 0.05);
-	EXPECT_LT(static_cast<double>(a_both) / fs, 5.0);
+	EXPECT_NEAR(static_cast<f64>(c_both - a_both) / fs, 0, 0.05);
+	EXPECT_LT(static_cast<f64>(a_both) / fs, 5.0);
 }
 
 /* An answerer that hears no turn of the caller takes its own after
    4 s, then goes on (4.8). */
 TEST(Varc, TurnsNoCaller)
 {
-	const double fs = 48000;
+	const f64 fs = 48000;
 	varc::Turns a;
 	a.init(false, fs, 0.045);
 	s64 mine = -1, both = -1;
@@ -1381,28 +1381,28 @@ TEST(Varc, TurnsNoCaller)
 			both = k;
 	}
 	EXPECT_FALSE(a.heard_far());
-	EXPECT_NEAR(static_cast<double>(mine) / fs, 4.05, 0.05);
-	EXPECT_NEAR(static_cast<double>(both - mine) / fs, 2.0, 0.01);
+	EXPECT_NEAR(static_cast<f64>(mine) / fs, 4.05, 0.05);
+	EXPECT_NEAR(static_cast<f64>(both - mine) / fs, 2.0, 0.01);
 }
 
 /* the ear of the probe tones (4.2) on lines of different bands: the
    tones at 0.04 each, the gain of each as the line passes it */
 TEST(Varc, ProbeFit)
 {
-	const double fr[7] = { 0.225, 0.375, 0.0125, 0.025, 0.45, 0.475,
+	const f64 fr[7] = { 0.225, 0.375, 0.0125, 0.025, 0.45, 0.475,
 			       0.4875 };
 	/* the fit of a line with these gains (amplitude) of the 7 tones */
-	auto fit = [&](std::array<double, 7> g, double noise) {
+	auto fit = [&](std::array<f64, 7> g, f64 noise) {
 		dsp::varc::ProbeEar e;
 		e.init(8000);
 		std::mt19937 rng(3);
-		std::normal_distribution<double> n(0, noise);
+		std::normal_distribution<f64> n(0, noise);
 		for (int t = 0; t < 8000; t++) {
-			double x = noise > 0 ? n(rng) : 0;
+			f64 x = noise > 0 ? n(rng) : 0;
 			for (int k = 0; k < 7; k++)
 				x += g[k] * 0.04 * std::sin(2 * M_PI * fr[k] * t +
 							    k);
-			e.sample(static_cast<float>(x));
+			e.sample(static_cast<f32>(x));
 		}
 		return e.fit();
 	};
@@ -1425,24 +1425,24 @@ TEST(Varc, ProbeFit)
    choice of the other.  An end with no far comb stops after 2 s. */
 TEST(Varc, SurveyBackToBack)
 {
-	const double fs = 48000;
+	const f64 fs = 48000;
 	Survey s[2];
 	s[0].init(true, fs, SC_LEVEL);
 	s[1].init(false, fs, SC_LEVEL);
 	std::mt19937 rng(3);
-	std::normal_distribution<double> n(0, SC_LEVEL * 3e-4);
-	double y[2] = { 0, 0 };
+	std::normal_distribution<f64> n(0, SC_LEVEL * 3e-4);
+	f64 y[2] = { 0, 0 };
 	s64 k = 0;
 	for (; k < static_cast<s64>(3 * fs) && !(s[0].done() && s[1].done());
 	     k++) {
 		/* one pair of wires: each end hears both combs */
-		double line = y[0] + y[1] + n(rng);
+		f64 line = y[0] + y[1] + n(rng);
 		for (int e = 0; e < 2; e++) {
 			s[e].hear(line);
 			y[e] = s[e].say();
 		}
 	}
-	EXPECT_NEAR(static_cast<double>(k) / fs, 1.0, 0.01);
+	EXPECT_NEAR(static_cast<f64>(k) / fs, 1.0, 0.01);
 	for (int e = 0; e < 2; e++) {
 		EXPECT_TRUE(s[e].heard_far()) << e;
 		EXPECT_GT(s[e].clearest_db(), 40) << e;
@@ -1450,7 +1450,7 @@ TEST(Varc, SurveyBackToBack)
 	s[0].choose(0);
 	s[1].choose(5);
 	for (s64 j = 0; j < static_cast<s64>(fs); j++) {
-		double line = y[0] + y[1] + n(rng);
+		f64 line = y[0] + y[1] + n(rng);
 		for (int e = 0; e < 2; e++) {
 			s[e].hear(line);
 			y[e] = s[e].say();
@@ -1466,7 +1466,7 @@ TEST(Varc, SurveyBackToBack)
 	for (; k < static_cast<s64>(3 * fs) && !alone.done(); k++)
 		alone.hear(n(rng));
 	EXPECT_FALSE(alone.heard_far());
-	EXPECT_NEAR(static_cast<double>(k) / fs, 2.0, 0.01);
+	EXPECT_NEAR(static_cast<f64>(k) / fs, 2.0, 0.01);
 }
 
 /* V.ARC/QAM with wide fit 1 at 48000 Hz on a clean line, delayed by 0
@@ -1475,7 +1475,7 @@ TEST(Varc, SurveyBackToBack)
 TEST(Varc, QamWideFitTiming)
 {
 	const Fit &f = WIDE_FITS[0];
-	const double fs = 48000, own = 3 * f.baud * fs;
+	const f64 fs = 48000, own = 3 * f.baud * fs;
 	for (int delay = 0; delay <= 3; delay++) {
 		ScShape s = ScShape::fitted(SC_BAUD * f.carrier / f.baud,
 					    f.rolloff);
@@ -1483,8 +1483,8 @@ TEST(Varc, QamWideFitTiming)
 		Fitted tx(std::make_unique<ScTx>(s), own, fs);
 		Unfitted rx(std::make_unique<ScRx>(s), own, fs);
 		std::mt19937 rng(11);
-		std::deque<double> q(static_cast<size_t>(delay), 0.0);
-		double snr = 0;
+		std::deque<f64> q(static_cast<size_t>(delay), 0.0);
+		f64 snr = 0;
 		for (s64 n = 0; n < 48000 * 3 && snr == 0; n++) {
 			Layout l;
 			if (tx.wants(&l)) {

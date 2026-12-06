@@ -334,9 +334,9 @@ static constexpr cplx v32t_warp(s8 gx, s8 gy, s32 unit)
 	s32 b = (c * s) >> 15;
 	s32 e = (s * 2731 + 137 * c + 3 * b) >> 12;
 	s32 g = ((e * 15027) >> 17) + 15027;
-	float k = 128.0f / (18724.0f * 14.0f) / 16384.0f;
-	return cplx{ static_cast<float>(x * g) * k,
-		     static_cast<float>(y * g) * k };
+	f32 k = 128.0f / (18724.0f * 14.0f) / 16384.0f;
+	return cplx{ static_cast<f32>(x * g) * k,
+		     static_cast<f32>(y * g) * k };
 }
 
 /* the N point constellation grid (unit as for v32t_warp) warped */

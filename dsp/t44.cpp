@@ -1058,7 +1058,7 @@ void base_in(const PageColour &pc, bool ycc, unsigned char *c)
 			/* 9.2.2.3: NY = (255 / (Q / 1000)) Y + P; to the
 			   full range of T.42 6.2.2 */
 			for (int i = 0; i < 3; i++) {
-				const double v = (c[i] - pc.ycc_off[i]) * (pc.ycc_range[i] / 1000.0) / 255;
+				const f64 v = (c[i] - pc.ycc_off[i]) * (pc.ycc_range[i] / 1000.0) / 255;
 				const long n = lrint(v * 255 + (i ? 128 : 0));
 				y[i] = (unsigned char)(n < 0 ? 0 : n > 255 ? 255 : n);
 			}
@@ -1118,7 +1118,7 @@ void oms_scan(const unsigned char *data, size_t len, size_t pos, PageColour *pc)
 					memcpy(pc->ycc_range, range, sizeof(range));
 				}
 			} else if (id == ID_OMSI && q + 4 <= gend) {
-				double w[3];
+				f64 w[3];
 				const u32 code = get32(data + q);
 				if (t42_white(code, w))
 					pc->lab.illuminant = code;

@@ -78,7 +78,7 @@ const Codec codecs[] = {
    back as it went */
 struct Result {
 	size_t out = 0;
-	double enc_s = 0, dec_s = 0;
+	f64 enc_s = 0, dec_s = 0;
 	bool ok = true;
 };
 
@@ -90,9 +90,9 @@ Bytes slurp(const char *p)
 }
 
 /* the seconds since t0 */
-double since(Clock::time_point t0)
+f64 since(Clock::time_point t0)
 {
-	return std::chrono::duration<double>(Clock::now() - t0).count();
+	return std::chrono::duration<f64>(Clock::now() - t0).count();
 }
 
 /* c's output so far appended to o */
@@ -312,7 +312,7 @@ Result measure(Kind k, const Bytes &in, size_t flush, size_t session)
 }
 
 /* MB/s of n characters in s seconds (0 when too quick to tell) */
-double mbps(size_t n, double s)
+f64 mbps(size_t n, f64 s)
 {
 	return s > 0 ? n / 1e6 / s : 0;
 }
@@ -328,7 +328,7 @@ bool bench(const char *name, const Bytes &in,
 			Result r = measure(c.kind, in, f, session);
 			printf("%s,%zu,%zu,%s,%zu,%zu,%.3f,%.2f,%.2f,%s\n", name,
 			       in.size(), session, c.name, f, r.out,
-			       r.out ? (double)in.size() / r.out : 0,
+			       r.out ? (f64)in.size() / r.out : 0,
 			       mbps(in.size(), r.enc_s),
 			       mbps(in.size(), r.dec_s),
 			       r.ok ? "ok" : "MISMATCH");

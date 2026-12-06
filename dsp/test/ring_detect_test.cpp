@@ -25,8 +25,8 @@ namespace {
 /* the pulses for ms of a wave of f Hz at amplitude a (clipped to
    +-clip), on and off ms at a time (off 0: steady), at srate; the ms of
    each pulse into *at if given */
-unsigned pulses(double f, double a, int on, int off, int ms, int srate,
-		double clip = 32767, std::vector<long> *at = nullptr)
+unsigned pulses(f64 f, f64 a, int on, int off, int ms, int srate,
+		f64 clip = 32767, std::vector<long> *at = nullptr)
 {
 	RingDetect d;
 	unsigned n = 0;
@@ -34,11 +34,11 @@ unsigned pulses(double f, double a, int on, int off, int ms, int srate,
 	d.init(srate);
 	for (long i = 0; i < (long)ms * srate / 1000; i++) {
 		long t = i * 1000 / srate;
-		double x = 0;
+		f64 x = 0;
 		if (!off || t % (on + off) < on)
 			x = a * sin(2 * M_PI * f * i / srate);
 		x = x > clip ? clip : x < -clip ? -clip : x;
-		if (d.sample((float)x)) {
+		if (d.sample((f32)x)) {
 			n++;
 			if (at)
 				at->push_back(t);
@@ -53,7 +53,7 @@ unsigned pulses(double f, double a, int on, int off, int ms, int srate,
    cycle, less the first 50 ms, in each burst and none between */
 TEST(RingDetect, Frequencies)
 {
-	for (double f : { 16.0, 20.0, 25.0, 50.0 }) {
+	for (f64 f : { 16.0, 20.0, 25.0, 50.0 }) {
 		std::vector<long> at;
 		unsigned n = pulses(f, 20000, 2000, 4000, 12000, 8000, 32767,
 				    &at);
@@ -86,7 +86,7 @@ TEST(RingDetect, NotRings)
 	unsigned seed = 3, n = 0;
 	for (long i = 0; i < 8000L * 5; i++) {
 		seed = seed * 1103515245 + 12345;
-		n += d.sample((float)((int)(seed >> 16 & 0x7fff) - 16384));
+		n += d.sample((f32)((int)(seed >> 16 & 0x7fff) - 16384));
 	}
 	EXPECT_EQ(n, 0u);
 }

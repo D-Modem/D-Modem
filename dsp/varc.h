@@ -220,14 +220,14 @@ struct Table {
 /* A code and its margin (6.9): the rate of the code (0 for the table's
    own check octets) and the margin under the Shannon bound, dB. */
 struct Code {
-	double rate;
-	double gap_db;
+	f64 rate;
+	f64 gap_db;
 };
 /* The codes that a receiver of a modulated mode tries (6.9). */
 extern const Code CODES[7];
 /* The check octets of a codeword for a code of rate on a block of
    capacity octets (6.9). */
-u8 checks_for(double rate, s32 capacity);
+u8 checks_for(f64 rate, s32 capacity);
 
 /* Selective repeat of the stream (6.5): DATA and ACK frames. */
 class Arq {
@@ -252,9 +252,9 @@ public:
 	/* An ACK frame's body arrived at now (samples). */
 	void on_ack(u64 now, const std::vector<u8> &body);
 	/* The smoothed round trip, in samples. */
-	double srtt() const { return srtt_; }
+	f64 srtt() const { return srtt_; }
 	/* The samples a second (for the timers). */
-	void set_rate(double fs) { fs_ = fs; srtt_ = fs; }
+	void set_rate(f64 fs) { fs_ = fs; srtt_ = fs; }
 
 	u64 resent = 0;         /* DATA frames sent again */
 	/* the compression of the stream (none until offered) */
@@ -268,7 +268,7 @@ private:
 		u32 sends;
 		bool acked, overtaken;
 	};
-	double fs_ = 8000, srtt_ = 8000;
+	f64 fs_ = 8000, srtt_ = 8000;
 	std::deque<u8> outbox_;
 	std::deque<Sent> unacked_;
 	u32 next_seq_ = 0;
@@ -308,16 +308,16 @@ private:
 class Turning {
 public:
 	/* From e^0, step radians a sample. */
-	void init(double step)
+	void init(f64 step)
 	{
 		by_ = std::polar(1.0, step);
 		at_ = 1;
 		n_ = 0;
 	}
 	/* The value now, then one step on. */
-	std::complex<double> next()
+	std::complex<f64> next()
 	{
-		std::complex<double> c = at_;
+		std::complex<f64> c = at_;
 		at_ *= by_;
 		/* the turns keep the length 1 */
 		if ((++n_ & 1023) == 0)
@@ -326,7 +326,7 @@ public:
 	}
 
 private:
-	std::complex<double> at_ = 1, by_ = 1;
+	std::complex<f64> at_ = 1, by_ = 1;
 	u32 n_ = 0;
 };
 
@@ -340,7 +340,7 @@ struct Arrived {
 struct Health {
 	bool locked = false;    /* in step with the far transmitter */
 	bool steady = false;    /* the line is measured */
-	double snr_db = 0;      /* the SNR in the band in use, when steady */
+	f64 snr_db = 0;      /* the SNR in the band in use, when steady */
 };
 
 /* The transmitter of a mode: it gives the line its samples, and takes
@@ -356,7 +356,7 @@ public:
 	virtual void give(const u8 *line) = 0;
 	/* The next sample: a level (-1 to 1), or in a direct mode the
 	   number that the line carries. */
-	virtual double next() = 0;
+	virtual f64 next() = 0;
 	/* Use table t under mark from the next sync. */
 	virtual void adopt(u8 mark, const Table &t) = 0;
 	/* Go back to mark 0 from the next sync. */
@@ -366,7 +366,7 @@ public:
 	/* The payload bit/s of the table in use. */
 	virtual s32 bps() const = 0;
 	/* Send db below the level of the mode (0 or more). */
-	virtual void trim(double db) { (void)db; }
+	virtual void trim(f64 db) { (void)db; }
 	/* Samples that were at full scale. */
 	virtual u64 clipped() const { return 0; }
 };
@@ -378,7 +378,7 @@ public:
 	/* (an interface) */
 	virtual ~Receiver() = default;
 	/* One sample off the line (see Sender::next()). */
-	virtual void feed(double x) = 0;
+	virtual void feed(f64 x) = 0;
 	/* The next block found (or lost): true and *a. */
 	virtual bool take(Arrived *a) = 0;
 	/* The table that the receiver asks for: true, once, and *t. */
@@ -388,10 +388,10 @@ public:
 	/* The mark of the last sync, -1 when hunting. */
 	virtual s16 id() const = 0;
 	/* Codewords failed: ask for a table with db more margin. */
-	virtual void back_off(double db) = 0;
+	virtual void back_off(f64 db) = 0;
 	/* Measure the line again, then ask for a table with db more
 	   margin. */
-	virtual void remeasure(double db) = 0;
+	virtual void remeasure(f64 db) = 0;
 	/* What it knows of the line. */
 	virtual Health health() const = 0;
 	/* The payload bit/s of the table that the far end uses, 0 when
@@ -404,7 +404,7 @@ public:
 	   the receiver looks for it, in the receiver's samples (a part of
 	   a sample, or more): true, once for each measure (at each sync).
 	   A loop on the far clock uses it (Clocked). */
-	virtual bool late(double *samples)
+	virtual bool late(f64 *samples)
 	{
 		(void)samples;
 		return false;
@@ -447,16 +447,16 @@ public:
 	/* An end of transmitter tx and receiver rx, at fs samples a second
 	   on a line of kind line. */
 	void init(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
-		  double fs, LineKind line);
+		  f64 fs, LineKind line);
 	/* Another mode on the same link, on a line of kind line: the stream
 	   and its numbers stay. */
 	void change(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
 		    LineKind line);
 	/* One sample in, one out (see Sender::next()). */
-	double step(double in);
+	f64 step(f64 in);
 	/* One sample in, and none out: the transmitter waits (while the
 	   handshake's carrier has the line, 4.7). */
-	void listen(double in);
+	void listen(f64 in);
 	/* Send with tx from now, at the level of the link; the frames in
 	   hand go on (SLOWED, 4.7). */
 	void send_with(std::unique_ptr<Sender> tx);
@@ -496,11 +496,11 @@ public:
 	/* The mark that the transmitter uses. */
 	u8 tx_mark() const { return tx_->id(); }
 	/* The reduction of the level, dB. */
-	double trim_db() const { return trim_db_; }
+	f64 trim_db() const { return trim_db_; }
 	/* The level stays db or more down from now (6 dB on one pair of
 	   wires, 4.8); a lower floor gives back the level held by the floor
 	   before. */
-	void trim_at_least(double db);
+	void trim_at_least(f64 db);
 	/* The receiver of the mode. */
 	const Receiver &receiver() const { return *rx_; }
 
@@ -515,14 +515,14 @@ protected:
 	Receiver &rx() { return *rx_; }
 
 private:
-	void measure(double in);
-	void hear(double in);
-	double speak();
+	void measure(f64 in);
+	void hear(f64 in);
+	f64 speak();
 	void mind_level(const Report &r);
 
 	std::unique_ptr<Sender> tx_;
 	std::unique_ptr<Receiver> rx_;
-	double fs_ = 8000;
+	f64 fs_ = 8000;
 	LineKind line_ = LineKind::WAVE;
 	Packer packer_;
 	Unpacker unpacker_;
@@ -539,12 +539,12 @@ private:
 	u64 words_lately_ = 0, failed_lately_ = 0;
 	u64 proposed_at_ = 0, weighed_at_ = 0;
 	/* the level: the reduction, when it last changed, LEVEL to send */
-	double trim_db_ = 0, floor_db_ = 0;
+	f64 trim_db_ = 0, floor_db_ = 0;
 	u64 trimmed_at_ = 0;
 	bool level_owed_ = false;
 	/* the second being measured: sum of squares, peak, at full scale,
 	   samples */
-	double sq_ = 0, peak_ = 0;
+	f64 sq_ = 0, peak_ = 0;
 	u32 clip_ = 0, heard_ = 0;
 	bool report_owed_ = false;
 	Report here_;
@@ -573,7 +573,7 @@ public:
 	/* See Sender: G711_BLOCK octets. */
 	void give(const u8 *line) override;
 	/* See Sender: the next codeword. */
-	double next() override { return next_octet(); }
+	f64 next() override { return next_octet(); }
 	/* The next codeword. */
 	u8 next_octet();
 	/* See Sender. */
@@ -605,7 +605,7 @@ public:
 	/* The receiver of a line in A-law (alaw) or mu-law. */
 	void init(bool alaw);
 	/* See Receiver: the codeword. */
-	void feed(double x) override { feed_octet(static_cast<u8>(x)); }
+	void feed(f64 x) override { feed_octet(static_cast<u8>(x)); }
 	/* One codeword off the line. */
 	void feed_octet(u8 octet);
 	/* See Receiver. */
@@ -617,10 +617,10 @@ public:
 	/* See Receiver. */
 	s16 id() const override { return id_; }
 	/* See Receiver: ask for the full code again. */
-	void back_off(double) override { strong(); }
+	void back_off(f64) override { strong(); }
 	/* See Receiver: the light code is not asked for until the blocks
 	   are clean again. */
-	void remeasure(double) override
+	void remeasure(f64) override
 	{
 		asked_ = light_;
 		strong();
@@ -666,7 +666,7 @@ public:
 	/* An end on a line in A-law (alaw) or mu-law, at fs samples a
 	   second (8000 on a G.711 line; the link's timers follow it when
 	   the end changes to a waveform mode on a wider line). */
-	void init(bool alaw, double fs = 8000);
+	void init(bool alaw, f64 fs = 8000);
 	/* One codeword in, one out. */
 	u8 step(u8 in) { return static_cast<u8>(Station::step(in)); }
 	/* The receiver, for its counts. */
@@ -698,7 +698,7 @@ public:
 	/* See Sender: L16_OCTETS octets. */
 	void give(const u8 *line) override;
 	/* See Sender: the next sample (full scale 1.0). */
-	double next() override { return next_sample() / 32768.0; }
+	f64 next() override { return next_sample() / 32768.0; }
 	/* The next sample. */
 	s16 next_sample();
 	/* See Sender. */
@@ -729,7 +729,7 @@ public:
 	/* A receiver at the start. */
 	L16Rx();
 	/* See Receiver: the sample (full scale 1.0). */
-	void feed(double x) override;
+	void feed(f64 x) override;
 	/* One sample off the line. */
 	void feed_sample(s16 v);
 	/* See Receiver. */
@@ -741,10 +741,10 @@ public:
 	/* See Receiver. */
 	s16 id() const override { return id_; }
 	/* See Receiver: ask for the full code again. */
-	void back_off(double) override { strong(); }
+	void back_off(f64) override { strong(); }
 	/* See Receiver: the light code is not asked for until the blocks
 	   are clean again. */
-	void remeasure(double) override
+	void remeasure(f64) override
 	{
 		asked_ = L16_LIGHT;
 		strong();

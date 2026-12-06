@@ -95,7 +95,7 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 
 	/* tone detectors on BLOCK_MS blocks */
 	s16 block_len, block_n;
-	float block_energy;
+	f32 block_energy;
 	struct cp_tone dialtone[DT_N];  /* 330, 440, 425, 480 Hz */
 	struct cp_tone ans2100, ans2225, usb1;
 	/* the special information tone: its three detectors, the tone
@@ -132,7 +132,7 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 	Biquad cpt_bp;
 	/* the high pass of the samples whose energy is the block's */
 	Biquad energy_hp[2];
-	float cpt_energy;
+	f32 cpt_energy;
 	s16 cpt_on;
 	s32 cpt_run;            /* blocks in the current on/off run */
 	s16 busy_cycles;
@@ -158,9 +158,9 @@ struct CallProgPump : PumpBase<CallProgPump, cp_state> {
 	/* its name in the log */
 	const char *tag() const { return "callprog"; }
 	s16 block();
-	bool sit_block(float bp, float min);
+	bool sit_block(f32 bp, f32 min);
 	bool busy_part(bool on, s32 len) const;
-	float dial_sample();
+	f32 dial_sample();
 	bool pulse_digit(char ch);
 	void pulse_dialling_now(s16 on);
 	void hook_pulse(s16 broken);
@@ -179,7 +179,7 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 {
 	const char *dial_;
 	s16 i, v;
-	static const float dt_freq[DT_N] = { 330, 440, 425, 480 };
+	static const f32 dt_freq[DT_N] = { 330, 440, 425, 480 };
 
 	pump_setup(m, srate_, caller);
 	if (rt) {
@@ -194,7 +194,7 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 	ans2225.g.init(2225, block_len, srate_);
 	usb1.g.init(2250, block_len, srate_);
 	{
-		static const float sit_freq[SIT_N] = { 950, 1400, 1800 };
+		static const f32 sit_freq[SIT_N] = { 950, 1400, 1800 };
 		for (i = 0; i < SIT_N; i++)
 			sit[i].g.init(sit_freq[i], block_len, srate_);
 	}
@@ -323,7 +323,7 @@ s16 CallProgPump::start(struct modem *m, enum DP_ID id, s16 caller,
 }
 
 /* one tone is "on" when it dominates the block energy */
-static s16 cp_tone_block(struct cp_tone *t, float block_power, float min_power)
+static s16 cp_tone_block(struct cp_tone *t, f32 block_power, f32 min_power)
 {
 	if (t->g.power > min_power && t->g.power > 0.5f * block_power)
 		t->blocks++;
@@ -356,7 +356,7 @@ bool CallProgPump::busy_part(bool on, s32 len) const
 /* the special information tone on one block of power bp (min: the
    least power of a tone): true when its third tone is complete after
    the first two in order */
-bool CallProgPump::sit_block(float bp, float min)
+bool CallProgPump::sit_block(f32 bp, f32 min)
 {
 	s16 now = -1;
 	for (s16 k = 0; k < SIT_N; k++)
@@ -394,9 +394,9 @@ bool CallProgPump::sit_block(float bp, float min)
 /* process one complete detector block, returns a DPSTAT_ code */
 s16 CallProgPump::block()
 {
-	float bp = block_energy / block_len;
-	float min = tone_power(150);    /* about -43 dBm0 */
-	float dt;
+	f32 bp = block_energy / block_len;
+	f32 min = tone_power(150);    /* about -43 dBm0 */
+	f32 dt;
 	s16 i, on;
 
 	block_energy = 0;
@@ -465,7 +465,7 @@ s16 CallProgPump::block()
 	   the V.34 pump answers it; PEP: its timing tones, 50 ms of them
 	   (the start-up's epoch of them lasts 136) */
 	if (k56 || pep) {
-		float p0 = v8bis_g[0].power, p1 = v8bis_g[1].power;
+		f32 p0 = v8bis_g[0].power, p1 = v8bis_g[1].power;
 		v8bis_blocks = p0 > min && p1 > min && p0 > 0.2f * bp &&
 			p1 > 0.2f * bp && p0 + p1 > 0.6f * bp ?
 			static_cast<s16>(v8bis_blocks + 1) : 0;
@@ -558,7 +558,7 @@ bool CallProgPump::pulse_digit(char ch)
    there on, 'W' to CP_WAIT_DIALTONE, '@' to CP_WAIT_QUIET, ';' to
    CP_HOLD (DPSTAT_DIALED due), other characters skipped; at the end of
    the string to CP_WAIT_ANSWER */
-float CallProgPump::dial_sample()
+f32 CallProgPump::dial_sample()
 {
 	char ch;
 
@@ -660,7 +660,7 @@ s16 CallProgPump::process(void *in, void *out, s32 cnt)
 	}
 
 	for (i = 0; i < cnt; i++) {
-		float x = src[i], y = 0, b;
+		f32 x = src[i], y = 0, b;
 		s16 k;
 
 		for (k = 0; k < DT_N; k++)

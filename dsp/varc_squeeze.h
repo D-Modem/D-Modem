@@ -67,7 +67,7 @@ public:
 	void read(const u8 *in, size_t n, std::vector<u8> *out);
 	/* The SQUEEZE body to send at now (samples at fs a second): true
 	   if it is time, the body in *body. */
-	bool say(u64 now, double fs, std::vector<u8> *body);
+	bool say(u64 now, f64 fs, std::vector<u8> *body);
 	/* A SQUEEZE body from the far end: what waited and can now go, at
 	   the end of *out. */
 	void hear(const u8 *body, size_t n, std::vector<u8> *out);

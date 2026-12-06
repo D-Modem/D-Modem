@@ -208,13 +208,13 @@ void Squeeze::read(const u8 *in, size_t n, std::vector<u8> *out)
 }
 
 /* See varc_squeeze.h. */
-bool Squeeze::say(u64 now, double fs, std::vector<u8> *body)
+bool Squeeze::say(u64 now, f64 fs, std::vector<u8> *body)
 {
 	if (can_ == 0)
 		return false;
-	double since = said_ ? static_cast<double>(now - said_at_) : 1e300;
+	f64 since = said_ ? static_cast<f64>(now - said_at_) : 1e300;
 	/* the far end is asked for half a minute at most */
-	bool unanswered = !heard_can_ && static_cast<double>(now) < 30 * fs;
+	bool unanswered = !heard_can_ && static_cast<f64>(now) < 30 * fs;
 	bool waiting = has_mine_ && !agreed_;
 	bool due = (unanswered || waiting) && since > 0.25 * fs;
 	/* something new at once, but not twice in a tenth of a second */

@@ -842,7 +842,7 @@ s16 Modem::start_call(bool keep_line)
 	shift_ = ShiftPhase::None;
 	shift_cap_ = 0;
 	tx_gain_ = 1;
-	level_gain_ = powf(10, -static_cast<float>(
+	level_gain_ = powf(10, -static_cast<f32>(
 				   sreg(SREG_TX_LEVEL) - 9) / 20);
 	rx_pow_ = 0;
 	/* ETC's transmit filter (S116 bit 5): +EF's set at our rate */
@@ -1399,7 +1399,7 @@ void Modem::mnp10_line(s16 &dbm, s16 &eqm) const
 /* the cellular transmit level: db below the nominal */
 void Modem::mnp10_tx_level(s16 db)
 {
-	tx_gain_ = powf(10, -static_cast<float>(db) / 20);
+	tx_gain_ = powf(10, -static_cast<f32>(db) / 20);
 	logf("MNP 10: transmit level %d dB down\n", db);
 }
 
@@ -1609,10 +1609,10 @@ void Modem::snapshot(Snapshot &s) const
 	s.tx_rate = stats_.ended ? stats_.tx1 : tx_rate_;
 	s.rx_rate = stats_.ended ? stats_.rx1 : rx_rate_;
 	if (stats_.samples) {
-		s.rx_level = static_cast<float>(10 * log10(
+		s.rx_level = static_cast<f32>(10 * log10(
 			stats_.rx_pow / stats_.samples / DP_DBM0_POWER +
 			1e-9));
-		s.tx_level = static_cast<float>(10 * log10(
+		s.tx_level = static_cast<f32>(10 * log10(
 			stats_.tx_pow / stats_.samples / DP_DBM0_POWER +
 			1e-9));
 		s.have |= SNAP_LEVELS;
@@ -2755,10 +2755,10 @@ void Modem::process(const s16 *in, s16 *out, s32 n)
 	/* before CONNECT: the highest level of a block, to tell a line
 	   with no signal from a training that failed */
 	if (stats_.call && !stats_.connected && !stats_.ended && n > 0) {
-		double sq = 0;
+		f64 sq = 0;
 		for (s32 i = 0; i < n; i++)
-			sq += static_cast<double>(scratch_[i]) * scratch_[i];
-		const float db = static_cast<float>(10 * log10(
+			sq += static_cast<f64>(scratch_[i]) * scratch_[i];
+		const f32 db = static_cast<f32>(10 * log10(
 			sq / n / DP_DBM0_POWER + 1e-9));
 		if (db > stats_.train_peak)
 			stats_.train_peak = db;
@@ -2768,11 +2768,11 @@ void Modem::process(const s16 *in, s16 *out, s32 n)
 	    (state_ == ONLINE || state_ == COMMAND_ONLINE)) {
 		for (s32 i = 0; i < n; i++) {
 			stats_.rx_pow +=
-				static_cast<double>(scratch_[i]) * scratch_[i];
-			stats_.tx_pow += static_cast<double>(out[i]) * out[i];
+				static_cast<f64>(scratch_[i]) * scratch_[i];
+			stats_.tx_pow += static_cast<f64>(out[i]) * out[i];
 			/* (V.59's initialTxPower: the first second) */
 			if (stats_.samples0 < static_cast<u64>(srate_)) {
-				stats_.tx_pow0 += static_cast<double>(out[i]) *
+				stats_.tx_pow0 += static_cast<f64>(out[i]) *
 					out[i];
 				stats_.samples0++;
 			}
@@ -2849,13 +2849,13 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 		if (link_->mnp10()) {
 			/* MNP 10: the received level, smoothed over about
 			   0.1 s; the cellular transmit level */
-			double sq = 0;
+			f64 sq = 0;
 			for (s32 i = 0; i < n; i++)
-				sq += static_cast<double>(in[i]) * in[i];
-			const float a = std::min(1.0f, static_cast<float>(n) /
+				sq += static_cast<f64>(in[i]) * in[i];
+			const f32 a = std::min(1.0f, static_cast<f32>(n) /
 						 (0.1f * srate_));
 			if (n > 0)
-				rx_pow_ += a * (static_cast<float>(sq / n) -
+				rx_pow_ += a * (static_cast<f32>(sq / n) -
 						rx_pow_);
 		}
 		if (etc_listen_ > 0) {
@@ -2872,7 +2872,7 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 			etc_filter_.process(out, n);
 		{
 			/* (S91: the data pumps', not the dialling's) */
-			float g = tx_gain_;
+			f32 g = tx_gain_;
 			if (!(dp_ && dp_->id == DP_CALLPROG))
 				g *= level_gain_;
 			if (g != 1)
@@ -4081,7 +4081,7 @@ void Modem::call_stats()
 	auto number = [&row](const char *label, u64 n) {
 		row(label, dec(n));
 	};
-	auto decibels = [&row](const char *label, double db) {
+	auto decibels = [&row](const char *label, f64 db) {
 		row(label, fixed(db, 1));
 	};
 
@@ -4110,7 +4110,7 @@ void Modem::call_stats()
 		if (d.have & DP_STATS_LINE) {
 			row("Symbol Rate (Tx/Rx)",
 			    dec(lrint(d.sym_tx)) + "/" + dec(lrint(d.sym_rx)));
-			auto carrier = [](float hz) {
+			auto carrier = [](f32 hz) {
 				return hz > 0 ? dec(lrint(hz)) :
 						std::string("PCM");
 			};
@@ -4153,7 +4153,7 @@ void Modem::call_stats()
 		if (d.have & DP_STATS_SNR)
 			decibels("Estimated SNR (dB)", d.snr);
 		if (stats_.samples) {
-			double rx = 10 * log10(stats_.rx_pow / stats_.samples /
+			f64 rx = 10 * log10(stats_.rx_pow / stats_.samples /
 					       DP_DBM0_POWER + 1e-9);
 			/* the noise the SNR implies, as Lucent's modems
 			   give it: the received power less the SNR */
@@ -4434,7 +4434,7 @@ void Modem::unimodem_diag()
 			     width, true));
 	};
 	/* a level as -dBm, 0 to most */
-	auto neg_db = [&num](u32 key, double db, s32 most) {
+	auto neg_db = [&num](u32 key, f64 db, s32 most) {
 		long v = lrint(-db);
 		num(key, static_cast<u64>(v < 0 ? 0 : v > most ? most : v), 2);
 	};
@@ -4492,7 +4492,7 @@ void Modem::unimodem_diag()
 		const struct dp_stats &d = dp_stats_;
 		const dlink::Stats &l = link_->stats();
 		const dlink::Config &lc = link_->config();
-		double rx = 0, tx = 0;
+		f64 rx = 0, tx = 0;
 		if (stats_.samples) {
 			rx = 10 * log10(stats_.rx_pow / stats_.samples /
 					DP_DBM0_POWER + 1e-9);

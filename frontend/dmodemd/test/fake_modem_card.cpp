@@ -41,6 +41,8 @@
 #include <alsa/control_external.h>
 #include <alsa/pcm_external.h>
 
+#include "dm_types.h"
+
 namespace {
 
 /* a connection to the exchange at path, its first octet kind; -1 */
@@ -159,7 +161,7 @@ unsigned long long played(Pcm *p)
 	if (!p->running)
 		return p->base;
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	double s = (double)(now.tv_sec - p->started.tv_sec) +
+	f64 s = (f64)(now.tv_sec - p->started.tv_sec) +
 		(now.tv_nsec - p->started.tv_nsec) / 1e9;
 	return p->base + (unsigned long long)(s * p->io.rate);
 }

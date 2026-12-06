@@ -9,8 +9,10 @@
 #ifndef DMODEM_TEST_UTIL_H
 #define DMODEM_TEST_UTIL_H
 
+#include "dm_types.h"
+
 /* Gaussian noise of unit power: Box-Muller on two of rand()'s, never
    log(0) */
-double gauss();
+f64 gauss();
 
 #endif

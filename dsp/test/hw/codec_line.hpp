@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dm_types.h"
 #include "../modem_half.hpp"
 
 namespace half {
@@ -35,11 +36,11 @@ public:
 	   samples due within it, each one's ADC sample through codec(adc),
 	   which gives the DAC's back; the line's sample out.  r is the
 	   line's rate over the codec's */
-	template <class F> short codec_line_sample(short in, double r, F &&codec)
+	template <class F> short codec_line_sample(short in, f64 r, F &&codec)
 	{
 		if (noise_rms_ < 0) {
 			const char *s = host().env("NOISE");
-			noise_rms_ = s ? (float)atof(s) : 5;
+			noise_rms_ = s ? (f32)atof(s) : 5;
 		}
 		push(up_, in + noise());
 		while (up_ph_ < 1) {
@@ -54,47 +55,47 @@ public:
 
 private:
 	enum { TAPS = 32 };
-	float up_[TAPS] = {}, down_[TAPS] = {};  /* the newest last */
-	double up_ph_ = 0;      /* the next codec sample's time after the
+	f32 up_[TAPS] = {}, down_[TAPS] = {};  /* the newest last */
+	f64 up_ph_ = 0;      /* the next codec sample's time after the
 				   line's sample before the newest, in line
 				   samples */
-	float noise_rms_ = -1;  /* (not read yet) */
+	f32 noise_rms_ = -1;  /* (not read yet) */
 	u32 seed_ = 1;
 
 	/* the harness */
 	Host &host() { return static_cast<Host &>(*this); }
 
 	/* the line's noise: uniform, noise_rms_ RMS, the same every run */
-	float noise()
+	f32 noise()
 	{
 		seed_ = seed_ * 1664525u + 1013904223u; /* (the same every run) */
-		return noise_rms_ * 3.4641f * ((float)(seed_ >> 8) / (1 << 24) - 0.5f);
+		return noise_rms_ * 3.4641f * ((f32)(seed_ >> 8) / (1 << 24) - 0.5f);
 	}
 
 	/* x rounded and clipped to 16 bits */
-	static short sat(double x)
+	static short sat(f64 x)
 	{
 		return (short)(x > 32767 ? 32767 : x < -32768 ? -32768 : lrint(x));
 	}
 
 	/* the signal of h at f (0..1 or a little over) after its sample
 	   TAPS / 2 - 1, lowpass at cut (<= 1) of its Nyquist */
-	static float at(const float *h, double f, double cut)
+	static f32 at(const f32 *h, f64 f, f64 cut)
 	{
-		double y = 0;
+		f64 y = 0;
 		for (int k = 0; k < TAPS; k++) {
-			double t = k - (TAPS / 2 - 1) - f, x = M_PI * t * cut;
-			double w = fabs(t) < TAPS / 2 ?
+			f64 t = k - (TAPS / 2 - 1) - f, x = M_PI * t * cut;
+			f64 w = fabs(t) < TAPS / 2 ?
 				0.5 + 0.5 * cos(M_PI * t / (TAPS / 2)) : 0;
 			y += h[k] * cut * (fabs(x) < 1e-9 ? 1 : sin(x) / x) * w;
 		}
-		return (float)y;
+		return (f32)y;
 	}
 
 	/* x in as the newest */
-	static void push(float *h, float x)
+	static void push(f32 *h, f32 x)
 	{
-		memmove(h, h + 1, (TAPS - 1) * sizeof(float));
+		memmove(h, h + 1, (TAPS - 1) * sizeof(f32));
 		h[TAPS - 1] = x;
 	}
 };

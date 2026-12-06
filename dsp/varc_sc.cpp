@@ -15,27 +15,27 @@
 namespace dsp {
 namespace varc {
 
-using cd = std::complex<double>;
+using cd = std::complex<f64>;
 
-static const double TAU = 6.283185307179586;
+static const f64 TAU = 6.283185307179586;
 /* the starting table's check octets before checks_for() */
 static const u8 START_CHECK = 32;
 /* the symbols of the pulse each side of its middle at rolloff 0.2 and
    more (a smaller rolloff has a longer pulse: half_span()), and its
    window */
 static const s32 HALF_SPAN = 24;
-static const double PULSE_BETA = 8.0;
+static const f64 PULSE_BETA = 8.0;
 /* the groups of a block of the low-density code */
 static const s32 LDPC_GROUPS = 8;
 /* the octets that a block holds at least */
 static const s32 BLOCK_OCTETS = 200;
 /* the gap of the low-density code, dB: D-Modem's decoder reads every
    block 2 dB from the limit, and this keeps 1 dB more in hand */
-static const double LDPC_GAP_DB = 3.0;
+static const f64 LDPC_GAP_DB = 3.0;
 /* the gap of the trellis code with no check octets and with those of
    rate 0.99, dB: D-Modem's decoder reads every block at 2.8 to 3.9 dB
    from the limit (no other code over it); the rest is in hand */
-static const double TRELLIS_GAP_DB[2] = { 6.0, 5.0 };
+static const f64 TRELLIS_GAP_DB[2] = { 6.0, 5.0 };
 /* the fewest data bits a frame that the receiver asks for with the
    low-density code: 13 a symbol, so that a block is soon over */
 static const u16 LDPC_ASK_LEAST = 104;
@@ -45,8 +45,8 @@ static const u16 LDPC_ASK_LEAST = 104;
 static const s32 RING = 1 << 14;
 static const s32 REACH = 3 * 16;
 /* the match that finds a sync word, and that keeps one */
-static const double SYNC_FIND = 0.5;
-static const double SYNC_KEEP = 0.4;
+static const f64 SYNC_FIND = 0.5;
+static const f64 SYNC_KEEP = 0.4;
 /* sync words in a row that can be missing */
 static const s32 SYNC_MISSES = 3;
 /* symbols after the sync word is found before the line is measured,
@@ -54,16 +54,16 @@ static const s32 SYNC_MISSES = 3;
 static const s32 SETTLE = 3000;
 static const s32 MEASURE = 4000;
 /* the margin above the gap of a code, dB: one carrier has no copies */
-static const double SC_MARGIN_DB = 1.5;
+static const f64 SC_MARGIN_DB = 1.5;
 /* superframes in a row that a better table must look good for */
 static const s32 BETTER = 3;
 
 /* I0, the modified Bessel function of order 0 */
-static double bessel_i0(double x)
+static f64 bessel_i0(f64 x)
 {
-	double sum = 1, term = 1, q = x * x / 4;
+	f64 sum = 1, term = 1, q = x * x / 4;
 	for (s32 k = 1; k < 60; k++) {
-		term *= q / (static_cast<double>(k) * k);
+		term *= q / (static_cast<f64>(k) * k);
 		sum += term;
 		if (term < sum * 1e-17)
 			break;
@@ -72,28 +72,28 @@ static double bessel_i0(double x)
 }
 
 /* the root raised cosine at t symbols from its middle */
-static double rrc_at(double t, double beta)
+static f64 rrc_at(f64 t, f64 beta)
 {
 	if (std::fabs(t) < 1e-9)
 		return 1 + beta * (4 / M_PI - 1);
 	if (beta > 0) {
-		double edge = 1 / (4 * beta);
+		f64 edge = 1 / (4 * beta);
 		if (std::fabs(std::fabs(t) - edge) < 1e-9) {
-			double a = (1 + 2 / M_PI) * std::sin(M_PI / (4 * beta));
-			double b = (1 - 2 / M_PI) * std::cos(M_PI / (4 * beta));
+			f64 a = (1 + 2 / M_PI) * std::sin(M_PI / (4 * beta));
+			f64 b = (1 - 2 / M_PI) * std::cos(M_PI / (4 * beta));
 			return beta / std::sqrt(2.0) * (a + b);
 		}
 	}
-	double num = std::sin(M_PI * t * (1 - beta)) +
+	f64 num = std::sin(M_PI * t * (1 - beta)) +
 		4 * beta * t * std::cos(M_PI * t * (1 + beta));
-	double den = M_PI * t * (1 - (4 * beta * t) * (4 * beta * t));
+	f64 den = M_PI * t * (1 - (4 * beta * t) * (4 * beta * t));
 	return num / den;
 }
 
 /* the factor that gives a ladder of bits bits a mean power of 1 */
-static double pam_scale(u8 bits)
+static f64 pam_scale(u8 bits)
 {
-	double m = static_cast<double>(1ull << bits);
+	f64 m = static_cast<f64>(1ull << bits);
 	return std::sqrt(3 / (m * m - 1));
 }
 
@@ -113,7 +113,7 @@ ScShape ScShape::pcm()
 }
 
 /* See varc_sc.h. */
-ScShape ScShape::fitted(double carrier, double rolloff)
+ScShape ScShape::fitted(f64 carrier, f64 rolloff)
 {
 	ScShape s;
 	s.carrier = carrier;
@@ -209,14 +209,14 @@ s32 ScShape::net(const Table &t) const
 	Layout l;
 	if (!layout(t, &l))
 		return 0;
-	double frame = SC_SUPER / baud();
+	f64 frame = SC_SUPER / baud();
 	return static_cast<s32>(SC_GROUPS / block(t) * l.payload * 8 / frame);
 }
 
 /* See varc_sc.h. */
-void sc_quarters(u8 m, double *signs)
+void sc_quarters(u8 m, f64 *signs)
 {
-	double a = m & 1 ? -1 : 1, b = m & 2 ? -1 : 1;
+	f64 a = m & 1 ? -1 : 1, b = m & 2 ? -1 : 1;
 	signs[0] = 1;
 	signs[1] = a;
 	signs[2] = b;
@@ -227,15 +227,15 @@ void sc_quarters(u8 m, double *signs)
 std::vector<cd> ScShape::sync(u8 m) const
 {
 	u32 x = 0x00C0FFEEu ^ (colour * 0x9E3779B9u);
-	const double r = std::sqrt(0.5);
-	double signs[4];
+	const f64 r = std::sqrt(0.5);
+	f64 signs[4];
 	sc_quarters(m, signs);
 	std::vector<cd> s;
 	for (s32 i = 0; i < SC_SYNC; i++) {
 		x ^= x << 13;
 		x ^= x >> 17;
 		x ^= x << 5;
-		double a = x & 0x100 ? 1 : -1, b = x & 0x200 ? 1 : -1;
+		f64 a = x & 0x100 ? 1 : -1, b = x & 0x200 ? 1 : -1;
 		cd p = real ? cd(a, 0) : cd(a * r, b * r);
 		s.push_back(p * signs[i / (SC_SYNC / 4)]);
 	}
@@ -254,33 +254,33 @@ s32 ScShape::half_span() const
 }
 
 /* See varc_sc.h. */
-std::vector<double> ScShape::pulse(double shift) const
+std::vector<f64> ScShape::pulse(f64 shift) const
 {
 	const s32 half = half_span();
 	s32 len = static_cast<s32>(std::lround(2 * half * SC_SPS)) | 1;
-	double mid = len / 2;
-	std::vector<double> taps;
-	double e = 0;
+	f64 mid = len / 2;
+	std::vector<f64> taps;
+	f64 e = 0;
 	for (s32 i = 0; i < len; i++) {
 		taps.push_back(rrc_at((i - mid + shift) / SC_SPS, rolloff));
 		e += taps.back() * taps.back();
 	}
 	e = std::sqrt(e);
-	for (double &t : taps)
+	for (f64 &t : taps)
 		t /= e;
 	taps.resize(static_cast<size_t>(2 * half * SC_SPS));
 	/* a Kaiser window */
-	double wmid = half * SC_SPS;
-	double norm = bessel_i0(PULSE_BETA);
-	double energy = 0;
+	f64 wmid = half * SC_SPS;
+	f64 norm = bessel_i0(PULSE_BETA);
+	f64 energy = 0;
 	for (size_t i = 0; i < taps.size(); i++) {
-		double r = (static_cast<double>(i) - wmid + shift) / wmid;
+		f64 r = (static_cast<f64>(i) - wmid + shift) / wmid;
 		taps[i] *= bessel_i0(PULSE_BETA *
 				     std::sqrt(std::max(0.0, 1 - r * r))) / norm;
 		energy += taps[i] * taps[i];
 	}
-	double scale = std::sqrt(SC_SPS / energy);
-	for (double &t : taps)
+	f64 scale = std::sqrt(SC_SPS / energy);
+	for (f64 &t : taps)
 		t *= scale;
 	return taps;
 }
@@ -298,7 +298,7 @@ u32 ScShape::slice(cd z, u8 bits, cd *p) const
 {
 	if (!real)
 		return qam_slice(z, bits, p);
-	double s = pam_scale(bits);
+	f64 s = pam_scale(bits);
 	s32 level;
 	u32 v = pam_slice(z.real() / s, bits, &level);
 	*p = { level * s, 0 };
@@ -331,7 +331,7 @@ void ScTx::polarity_block(u8 bits)
 {
 	u32 top = 1u << (bits - 1);
 	u32 v[SC_DC_BLOCK];
-	double total = 0;
+	f64 total = 0;
 	auto level = [&](u32 x) {
 		return pam_level(x, bits) * pam_scale(bits);
 	};
@@ -418,15 +418,15 @@ void ScTx::give(const u8 *line)
 }
 
 /* See varc_sc.h. */
-double ScTx::next()
+f64 ScTx::next()
 {
 	if (phase_ == 0)
 		recent_.push(symbol());
 	const cd *r = recent_.newest();
-	const double *h = &phased_[static_cast<size_t>(phase_) *
+	const f64 *h = &phased_[static_cast<size_t>(phase_) *
 				   recent_.size()];
 	/* two sums of each part at once (see ScRx::feed()) */
-	double r0 = 0, i0 = 0, r1 = 0, i1 = 0;
+	f64 r0 = 0, i0 = 0, r1 = 0, i1 = 0;
 	const size_t len = recent_.size();
 	size_t j = 0;
 	for (; j + 2 <= len; j += 2) {
@@ -439,9 +439,9 @@ double ScTx::next()
 		r0 += r[j].real() * h[j];
 		i0 += r[j].imag() * h[j];
 	}
-	double er = r0 + r1, ei = i0 + i1;
+	f64 er = r0 + r1, ei = i0 + i1;
 	phase_ = (phase_ + 1) % SC_SPS;
-	double s;
+	f64 s;
 	if (shape_.real) {
 		s = er * gain_ * trim_;
 	} else {
@@ -480,7 +480,7 @@ void ScTx::reset()
 }
 
 /* See varc_sc.h. */
-void ScTx::trim(double db)
+void ScTx::trim(f64 db)
 {
 	trim_ = std::pow(10.0, -std::max(db, 0.0) / 20);
 }
@@ -506,22 +506,22 @@ cd ScRx::at(s64 i) const
 }
 
 /* See varc_sc.h. */
-void ScRx::feed(double x)
+void ScRx::feed(f64 x)
 {
 	cd y;
 	/* the pulse is the same each side of its middle: each tap but
 	   the first and the middle serves two samples */
 	const size_t mid = pulse_.size() / 2;
-	const double *h = &pulse_[mid];
+	const f64 *h = &pulse_[mid];
 	if (!even_) {
 		/* a shifted matched filter: each tap once */
 		const size_t len = pulse_.size();
 		if (shape_.real) {
 			mixed_real_.push(x);
-			const double *m = mixed_real_.newest();
+			const f64 *m = mixed_real_.newest();
 			/* two sums at once: the processor need not wait
 			   for each add */
-			double y0 = 0, y1 = 0;
+			f64 y0 = 0, y1 = 0;
 			size_t j = 0;
 			for (; j + 2 <= len; j += 2) {
 				y0 += pulse_[j] * m[j];
@@ -533,7 +533,7 @@ void ScRx::feed(double x)
 		} else {
 			mixed_.push(x * std::conj(carrier_.next()));
 			const cd *m = mixed_.newest();
-			double r0 = 0, i0 = 0, r1 = 0, i1 = 0;
+			f64 r0 = 0, i0 = 0, r1 = 0, i1 = 0;
 			size_t j = 0;
 			for (; j + 2 <= len; j += 2) {
 				r0 += pulse_[j] * m[j].real();
@@ -550,8 +550,8 @@ void ScRx::feed(double x)
 	} else if (shape_.real) {
 		/* PCM: levels on one axis */
 		mixed_real_.push(x);
-		const double *m = mixed_real_.newest();
-		double y0 = pulse_[0] * m[0] + h[0] * m[mid], y1 = 0;
+		const f64 *m = mixed_real_.newest();
+		f64 y0 = pulse_[0] * m[0] + h[0] * m[mid], y1 = 0;
 		size_t j = 1;
 		for (; j + 2 <= mid; j += 2) {
 			y0 += h[j] * (m[mid - j] + m[mid + j]);
@@ -563,9 +563,9 @@ void ScRx::feed(double x)
 	} else {
 		mixed_.push(x * std::conj(carrier_.next()));
 		const cd *m = mixed_.newest();
-		double r0 = pulse_[0] * m[0].real() + h[0] * m[mid].real();
-		double i0 = pulse_[0] * m[0].imag() + h[0] * m[mid].imag();
-		double r1 = 0, i1 = 0;
+		f64 r0 = pulse_[0] * m[0].real() + h[0] * m[mid].real();
+		f64 i0 = pulse_[0] * m[0].imag() + h[0] * m[mid].imag();
+		f64 r1 = 0, i1 = 0;
 		size_t j = 1;
 		for (; j + 2 <= mid; j += 2) {
 			r0 += h[j] * (m[mid - j].real() + m[mid + j].real());
@@ -598,9 +598,9 @@ void ScRx::hunt()
 	s64 t = n_ - 1;
 	if (t < hunt_from_ + SC_SYNC * SC_SPS + static_cast<s64>(pulse_.size()))
 		return;
-	double most = 0;
+	f64 most = 0;
 	cd q[4];
-	double e = 0;
+	f64 e = 0;
 	for (s32 i = 0; i < SC_SYNC; i++) {
 		cd y = at(t - SC_SPS * (SC_SYNC - 1 - i));
 		q[i / (SC_SYNC / 4)] += y * std::conj(sync0_[static_cast<size_t>(i)]);
@@ -608,18 +608,18 @@ void ScRx::hunt()
 	}
 	if (e > 0) {
 		for (u8 m = 0; m < 4; m++) {
-			double s[4];
+			f64 s[4];
 			sc_quarters(m, s);
 			cd c = s[0] * q[0] + s[1] * q[1] + s[2] * q[2] +
 				s[3] * q[3];
-			double match = std::norm(c) / (e * SC_SYNC);
+			f64 match = std::norm(c) / (e * SC_SYNC);
 			most = std::max(most, match);
 			if (match > SYNC_FIND && match > best_) {
 				match_before_ = before_;
 				match_after_ = -1;
 				best_ = match;
 				best_at_ = t;
-				best_gain_ = c / static_cast<double>(SC_SYNC);
+				best_gain_ = c / static_cast<f64>(SC_SYNC);
 				best_mark_ = m;
 			}
 		}
@@ -632,9 +632,9 @@ void ScRx::hunt()
 	/* the peak of the match between two samples (a parabola through
 	   three): the matched filter shifted to it, and the hunt again */
 	if (shifts_ < 2 && match_before_ >= 0 && match_after_ >= 0) {
-		double a = match_before_, b = best_, c = match_after_;
-		double den = a - 2 * b + c;
-		double d = den < 0 ? 0.5 * (a - c) / den : 0;
+		f64 a = match_before_, b = best_, c = match_after_;
+		f64 den = a - 2 * b + c;
+		f64 d = den < 0 ? 0.5 * (a - c) / den : 0;
 		shifts_++;
 		if (std::fabs(d) > 0.02 && std::fabs(d) < 1) {
 			shift_ += d;
@@ -675,7 +675,7 @@ void ScRx::hunt()
    samples and their power stay for adapt() */
 cd ScRx::equalize(s64 centre)
 {
-	double zr = 0, zi = 0, p = 0;
+	f64 zr = 0, zi = 0, p = 0;
 	for (s32 k = -REACH; k <= REACH; k++) {
 		cd x = at(centre + k);
 		cd t = taps_[static_cast<size_t>(k + REACH)];
@@ -705,13 +705,13 @@ void ScRx::adapt(cd err)
 
 /* the delay of the equaliser, samples from its middle tap: the slope of
    its phase between two frequencies in the band */
-double ScRx::eq_delay() const
+f64 ScRx::eq_delay() const
 {
-	const double w = M_PI / (2 * SC_SPS);
+	const f64 w = M_PI / (2 * SC_SPS);
 	cd lo, hi;
 	for (s32 k = -REACH; k <= REACH; k++) {
 		cd t = taps_[static_cast<size_t>(k + REACH)];
-		double a = w * k;
+		f64 a = w * k;
 		cd turn(std::cos(a), std::sin(a));
 		hi += t * std::conj(turn);
 		lo += t * turn;
@@ -728,18 +728,18 @@ void ScRx::sync_check()
 				0 ? 1 : 0) |
 			       (std::real(heard_[2] * std::conj(heard_[0])) <
 				0 ? 2 : 0));
-	double s[4];
+	f64 s[4];
 	sc_quarters(m, s);
 	cd c = s[0] * heard_[0] + s[1] * heard_[1] + s[2] * heard_[2] +
 		s[3] * heard_[3];
 	/* the match against the power of what arrived: 1 for a clean
 	   word at any level */
-	double match = heard_e_ > 0 ? std::abs(c) /
+	f64 match = heard_e_ > 0 ? std::abs(c) /
 		std::sqrt(heard_e_ * SC_SYNC) : 0;
 	heard_e_ = 0;
 	for (cd &h : heard_)
 		h = cd();
-	double near[5];
+	f64 near[5];
 	for (s32 d = 0; d < 5; d++)
 		near[d] = std::norm(near_[d]);
 	for (cd &h : near_)
@@ -756,8 +756,8 @@ void ScRx::sync_check()
 	for (s32 d = 2; d <= 3; d++)
 		if (near[d] > near[top])
 			top = d;
-	double a = near[top - 1], b = near[top], c3 = near[top + 1];
-	double den = a - 2 * b + c3;
+	f64 a = near[top - 1], b = near[top], c3 = near[top + 1];
+	f64 den = a - 2 * b + c3;
 	if (!finding_) {
 		/* on the far clock: the delay that the equaliser makes up,
 		   which moves smoothly with the line's time */
@@ -769,7 +769,7 @@ void ScRx::sync_check()
 	}
 	/* the far end can change its level (6.6): the equaliser to the
 	   gain and the phase of the word */
-	cd g = c / static_cast<double>(SC_SYNC);
+	cd g = c / static_cast<f64>(SC_SYNC);
 	if (std::abs(g) > 0)
 		for (cd &t : taps_)
 			t /= g;
@@ -813,13 +813,13 @@ void ScRx::data(cd z)
 	const CellGrid *cells = cells_for(t);
 	const TrellisGrid *trellis = cells ? nullptr : trellis_for(t);
 	cd p;
-	double d;
+	f64 d;
 	if (cells || trellis) {
 		/* the low-density code or the trellis code: the symbol is
 		   kept for the decoder, and the nearest point of odd whole
 		   numbers teaches the equaliser */
-		double sc = cells ? cells->scale() : trellis->scale();
-		auto odd = [sc](double x) {
+		f64 sc = cells ? cells->scale() : trellis->scale();
+		auto odd = [sc](f64 x) {
 			return sc * (2 * std::floor(x / (2 * sc)) + 1);
 		};
 		p = cd(odd(z.real()), odd(z.imag()));
@@ -832,7 +832,7 @@ void ScRx::data(cd z)
 			qam_scale(bits) * qam_scale(bits);
 	}
 	cd err = z - p;
-	double e = shape_.real ? err.real() * err.real() : std::norm(err);
+	f64 e = shape_.real ? err.real() * err.real() : std::norm(err);
 
 	if (e < d) {
 		adapt(err);
@@ -858,9 +858,9 @@ void ScRx::data(cd z)
 		finish_block();
 	if (stage_ == STEADY && symbol_ == SC_SUPER - 1 && noise_ > 0) {
 		/* once a superframe: is the line better than the table? */
-		double snr = 1 / noise_;
+		f64 snr = 1 / noise_;
 		Table next;
-		double keep = measured_;
+		f64 keep = measured_;
 		measured_ = snr;
 		next = load();
 		measured_ = keep;
@@ -887,7 +887,7 @@ void ScRx::finish_block()
 	if (const CellGrid *cells = cells_for(t)) {
 		/* one codeword; if it does not meet its checks, the link
 		   layer is told that each octet is unknown */
-		double noise = noise_ > 0 ? noise_ :
+		f64 noise = noise_ > 0 ? noise_ :
 			1 / std::max(measured_, 1e-12);
 		bool read = cells->decode(heard_block_, noise, &w);
 		heard_block_.clear();
@@ -952,7 +952,7 @@ void ScRx::lose()
 }
 
 /* See varc_sc.h. */
-bool ScRx::late(double *samples)
+bool ScRx::late(f64 *samples)
 {
 	if (!late_owed_)
 		return false;
@@ -969,17 +969,17 @@ Table ScRx::load() const
 	Table best = shape_.start_table();
 	s32 most = -1;
 	for (const Code &c : CODES) {
-		double gap = std::pow(10.0, (c.gap_db + SC_MARGIN_DB + extra_db_) /
+		f64 gap = std::pow(10.0, (c.gap_db + SC_MARGIN_DB + extra_db_) /
 				      10);
-		double b = std::log2(1 + measured_ / gap);
+		f64 b = std::log2(1 + measured_ / gap);
 		if (shape_.real)
 			b /= 2;
 		u8 most_bits = shape_.real ? SC_MAX_PAM : SC_MAX_QAM;
 		u8 least = shape_.real ? 1 : 2;
 		Table t;
 		t.check = 16;
-		t.entries.assign(1, static_cast<u8>(std::max<double>(
-			least, std::min<double>(std::floor(b), most_bits))));
+		t.entries.assign(1, static_cast<u8>(std::max<f64>(
+			least, std::min<f64>(std::floor(b), most_bits))));
 		if (c.rate > 0)
 			t.check = checks_for(c.rate, shape_.block(t) *
 					     shape_.group_bits(t.entries[0]) / 8);
@@ -993,13 +993,13 @@ Table ScRx::load() const
 	   errors come in bursts that a weak Reed-Solomon code does not
 	   mend */
 	for (s32 k = 0; k < 2 && !shape_.real; k++) {
-		double rate = k == 0 ? 1.0 : 0.99;
-		double gap = std::pow(10.0, (TRELLIS_GAP_DB[k] + SC_MARGIN_DB +
+		f64 rate = k == 0 ? 1.0 : 0.99;
+		f64 gap = std::pow(10.0, (TRELLIS_GAP_DB[k] + SC_MARGIN_DB +
 					     extra_db_) / 10);
-		double f = std::floor(8 * std::log2(1 + measured_ / gap));
+		f64 f = std::floor(8 * std::log2(1 + measured_ / gap));
 		if (f < TRELLIS_LEAST)
 			continue;
-		u16 tf = static_cast<u16>(std::min<double>(f, TRELLIS_MOST));
+		u16 tf = static_cast<u16>(std::min<f64>(f, TRELLIS_MOST));
 		Table t;
 		t.entries = { static_cast<u8>(tf / 8), static_cast<u8>(tf % 8) };
 		t.check = checks_for(rate, shape_.block_bits(t) / 8);
@@ -1012,11 +1012,11 @@ Table ScRx::load() const
 	if (!shape_.real) {
 		/* the low-density code (11.10), on a line good for enough
 		   bits a symbol */
-		double gap = std::pow(10.0, (LDPC_GAP_DB + SC_MARGIN_DB +
+		f64 gap = std::pow(10.0, (LDPC_GAP_DB + SC_MARGIN_DB +
 					     extra_db_) / 10);
-		double f = std::floor(8 * std::log2(1 + measured_ / gap));
+		f64 f = std::floor(8 * std::log2(1 + measured_ / gap));
 		if (f >= LDPC_ASK_LEAST) {
-			u16 lf = static_cast<u16>(std::min<double>(f, CELLS_MOST));
+			u16 lf = static_cast<u16>(std::min<f64>(f, CELLS_MOST));
 			Table t;
 			t.check = 0;
 			t.entries = { static_cast<u8>(lf / 8),
@@ -1046,16 +1046,16 @@ Table ScRx::asked() const
 	for (const Code &c : CODES) {
 		if (ask_code_ && &c != near)
 			continue;
-		double gap = std::pow(10.0, (c.gap_db + SC_MARGIN_DB +
+		f64 gap = std::pow(10.0, (c.gap_db + SC_MARGIN_DB +
 					     extra_db_) / 10);
-		double b = std::log2(1 + measured_ / gap);
+		f64 b = std::log2(1 + measured_ / gap);
 		if (shape_.real)
 			b /= 2;
 		Table t;
 		t.entries.assign(1, ask_bits_ ? std::max(least, std::min(
-			ask_bits_, most_bits)) : static_cast<u8>(std::max<double>(
-			least, std::min<double>(std::floor(b), most_bits))));
-		double rate = ask_code_ ? ask_code_ / 100.0 : c.rate;
+			ask_bits_, most_bits)) : static_cast<u8>(std::max<f64>(
+			least, std::min<f64>(std::floor(b), most_bits))));
+		f64 rate = ask_code_ ? ask_code_ / 100.0 : c.rate;
 		t.check = rate > 0 ? checks_for(rate, shape_.block(t) *
 				 shape_.group_bits(t.entries[0]) / 8) : 16;
 		/* bits that the line bears with this code: the most; none
@@ -1134,7 +1134,7 @@ void ScRx::expect(u8 mark, const Table &t)
 }
 
 /* See varc_sc.h. */
-void ScRx::back_off(double db)
+void ScRx::back_off(f64 db)
 {
 	extra_db_ += db;
 	if (measured_n_)
@@ -1142,7 +1142,7 @@ void ScRx::back_off(double db)
 }
 
 /* See varc_sc.h. */
-void ScRx::remeasure(double db)
+void ScRx::remeasure(f64 db)
 {
 	extra_db_ += db;
 	if (locked_)

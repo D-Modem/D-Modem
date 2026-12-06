@@ -30,25 +30,25 @@ namespace {
 
 /* the line: a delay, a gain, the far clock ppm off (sinc
    interpolation), and a codec ("" none) */
-std::vector<float> line(const std::vector<float> &x, int fs, int delay,
-			double gain, double ppm, const char *codec)
+std::vector<f32> line(const std::vector<f32> &x, int fs, int delay,
+			f64 gain, f64 ppm, const char *codec)
 {
-	std::vector<float> y(delay, 0.0f);
-	double r = 1 + ppm * 1e-6;
+	std::vector<f32> y(delay, 0.0f);
+	f64 r = 1 + ppm * 1e-6;
 	const int H = 16;
-	for (double p = 0; p < x.size() - H - 1; p += r) {
+	for (f64 p = 0; p < x.size() - H - 1; p += r) {
 		long i = (long)floor(p);
-		double f = p - i, v = 0;
+		f64 f = p - i, v = 0;
 		for (int k = -H + 1; k <= H; k++) {
 			long j = i + k;
 			if (j < 0 || j >= (long)x.size())
 				continue;
-			double t = k - f;
-			double s = fabs(t) < 1e-9 ? 1 : sin(M_PI * t) / (M_PI * t);
-			double wn = 0.5 + 0.5 * cos(M_PI * t / H);
+			f64 t = k - f;
+			f64 s = fabs(t) < 1e-9 ? 1 : sin(M_PI * t) / (M_PI * t);
+			f64 wn = 0.5 + 0.5 * cos(M_PI * t / H);
 			v += x[(size_t)j] * s * wn;
 		}
-		y.push_back((float)(v * gain));
+		y.push_back((f32)(v * gain));
 	}
 	if (codec && *codec) {
 #ifdef DMODEM_HAVE_AMR
@@ -56,10 +56,10 @@ std::vector<float> line(const std::vector<float> &x, int fs, int delay,
 		const char *err = nullptr;
 		EXPECT_EQ(c.init(codec, 0, 1, &err, fs == 16000 ? 16000 : 8000), 0)
 			<< (err ? err : "");
-		for (float &v : y) {
+		for (f32 &v : y) {
 			int s = (int)lrint(v);
 			s = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
-			v = (float)c.sample(s);
+			v = (f32)c.sample(s);
 		}
 #else
 		(void)fs;
@@ -86,7 +86,7 @@ struct CombResult {
 /* the reference and n data symbols of random bits on comb `code` with
    loading l, through the line; what the receiver decided against
    what was sent */
-CombResult comb_call(int code, int fs, const VcvmLoad &l, int n, double ppm,
+CombResult comb_call(int code, int fs, const VcvmLoad &l, int n, f64 ppm,
 		     const char *codec = "", bool sym22 = false)
 {
 	VcvmCombTx tx;
@@ -98,7 +98,7 @@ CombResult comb_call(int code, int fs, const VcvmLoad &l, int n, double ppm,
 	const int sps = tx.sps(), nb = tx.bits();
 	std::mt19937 rng(7);
 	std::vector<std::vector<uint8_t>> sent;
-	std::vector<float> x(fs / 4, 0.0f), s(sps);
+	std::vector<f32> x(fs / 4, 0.0f), s(sps);
 	tx.reference(s.data());
 	x.insert(x.end(), s.begin(), s.end());
 	for (int i = 0; i < n; i++) {
@@ -110,7 +110,7 @@ CombResult comb_call(int code, int fs, const VcvmLoad &l, int n, double ppm,
 		sent.push_back(b);
 	}
 	x.insert(x.end(), fs / 4, 0.0f);
-	std::vector<float> y = line(x, fs, 37, 0.5, ppm, codec);
+	std::vector<f32> y = line(x, fs, 37, 0.5, ppm, codec);
 	rx.push(y.data(), (int)y.size());
 	long on = rx.onset(0);
 	EXPECT_GE(on, 0);
@@ -181,7 +181,7 @@ TEST(VcvmComb, CleanNarrowband)
    N200): the receiver follows it */
 TEST(VcvmComb, ClockDifference)
 {
-	for (double ppm : { 200.0, -200.0 }) {
+	for (f64 ppm : { 200.0, -200.0 }) {
 		CombResult r = comb_call(0, 8000, load_of(16, 3, 1), 400, ppm);
 		EXPECT_EQ(r.errs, 0) << ppm << " ppm";
 		r = comb_call(1, 8000, load_of(11, 3, 0), 400, ppm);
@@ -231,7 +231,7 @@ TEST(VcvmComb, ControlSequence)
 	VcvmCombRx rx;
 	ASSERT_EQ(tx.init(2, 8000), 0);
 	ASSERT_EQ(rx.init(2, 8000), 0);
-	std::vector<float> x(2000, 0.0f), s(tx.sps());
+	std::vector<f32> x(2000, 0.0f), s(tx.sps());
 	uint8_t half[VCVM_TONES], zero[VCVM_TONES] = {};
 	memset(half, 4, sizeof(half));
 	tx.reference(s.data());
@@ -265,14 +265,14 @@ TEST(VcvmComb, Amr)
 		c.init(code, 8000);
 		CombResult r = comb_call(code, 8000, load_of(c.tones, 2), 150, 0,
 					 "amr:12.2");
-		EXPECT_LT((double)r.symerr / r.syms, 0.02) << "N code " << code;
+		EXPECT_LT((f64)r.symerr / r.syms, 0.02) << "N code " << code;
 	}
 	CombResult r = comb_call(1, 8000, load_of(11, 3), 150, 0, "amr:12.2");
-	EXPECT_LT((double)r.symerr / r.syms, 0.02) << "N300 8-DPSK";
+	EXPECT_LT((f64)r.symerr / r.syms, 0.02) << "N300 8-DPSK";
 	r = comb_call(1, 8000, load_of(11, 2), 150, 0, "amr:10.2");
-	EXPECT_LT((double)r.symerr / r.syms, 0.02) << "N300 AMR 10.2";
+	EXPECT_LT((f64)r.symerr / r.syms, 0.02) << "N300 AMR 10.2";
 	r = comb_call(1, 8000, load_of(11, 2), 300, 200, "amr:12.2");
-	EXPECT_LT((double)r.symerr / r.syms, 0.02) << "N300, 200 ppm";
+	EXPECT_LT((f64)r.symerr / r.syms, 0.02) << "N300, 200 ppm";
 }
 
 /* through AMR-WB 23.85 at 16000 Hz: W300 with DQPSK on its lower 16
@@ -283,21 +283,21 @@ TEST(VcvmComb, AmrWb)
 		GTEST_SKIP() << "no AMR libraries";
 	VcvmLoad l = load_of(16, 2);
 	CombResult r = comb_call(4, 16000, l, 150, 0, "amrwb:23.85");
-	EXPECT_LT((double)r.symerr / r.syms, 0.03);
+	EXPECT_LT((f64)r.symerr / r.syms, 0.03);
 }
 
 namespace {
 
 struct ParamResult {
 	long syms = 0, errs = 0;
-	float cbar = 0;
+	f32 cbar = 0;
 	bool locked = false;
 };
 
 /* n random symbols of P10 or P20 at fs after the preamble, through a
    line with codec and the far clock ppm off: whether the receiver
    locked, the symbols it gave, those wrong and its c-bar */
-ParamResult param_call(int fs, bool p10, int n, double ppm,
+ParamResult param_call(int fs, bool p10, int n, f64 ppm,
 		       const char *codec = "")
 {
 	VcvmParamTx tx;
@@ -307,7 +307,7 @@ ParamResult param_call(int fs, bool p10, int n, double ppm,
 	const int T = tx.sps();
 	std::mt19937 rng(11);
 	std::vector<int> sent;
-	std::vector<float> x(fs / 5, 0.0f), s(8 * T);
+	std::vector<f32> x(fs / 5, 0.0f), s(8 * T);
 	tx.preamble(s.data());
 	x.insert(x.end(), s.begin(), s.end());
 	for (int i = 0; i < n; i++) {
@@ -317,7 +317,7 @@ ParamResult param_call(int fs, bool p10, int n, double ppm,
 		sent.push_back(idx);
 	}
 	x.insert(x.end(), fs / 4, 0.0f);
-	std::vector<float> y = line(x, fs, 53, 0.7, ppm, codec);
+	std::vector<f32> y = line(x, fs, 53, 0.7, ppm, codec);
 	rx.push(y.data(), (int)y.size());
 	ParamResult r;
 	r.locked = rx.search();
@@ -342,7 +342,7 @@ TEST(VcvmParam, Clean)
 {
 	for (int fs : { 8000, 16000 })
 		for (bool p10 : { false, true })
-			for (double ppm : { 0.0, 200.0, -200.0 }) {
+			for (f64 ppm : { 0.0, 200.0, -200.0 }) {
 				ParamResult r = param_call(fs, p10, 200, ppm);
 				ASSERT_TRUE(r.locked) << fs << (p10 ? " P10" : " P20");
 				EXPECT_EQ(r.syms, 200);

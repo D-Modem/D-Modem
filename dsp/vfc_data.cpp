@@ -179,7 +179,7 @@ static void vfc_make_lookup(void)
 s16 V34Params::vfc_init(s16 baud, s16 n, s16 states_)
 {
 	s16 num, den, longs, cyc, m, i;
-	double ringp[V34_MAX_RINGS], pw;
+	f64 ringp[V34_MAX_RINGS], pw;
 
 	reinit(*this);
 	if (baud < 0 || baud >= V34_NBAUDS || n < 6 || n > vfc_max[baud])
@@ -214,7 +214,7 @@ s16 V34Params::vfc_init(s16 baud, s16 n, s16 states_)
 	if (shell_tables())
 		return -1;
 	for (m = 0; m < M; m++) {
-		double s = 0;
+		f64 s = 0;
 		for (s32 i = 0; i < 2 << q; i++) {
 			const signed char *v = vfc_points[(m << (q + 1)) + i];
 			s += v[0] * v[0] + v[1] * v[1];
@@ -229,7 +229,7 @@ s16 V34Params::vfc_init(s16 baud, s16 n, s16 states_)
 		pw = ((len - sh) * pw + sh * shell_power(ringp, K - 1)) / len;
 	}
 	/* the same power as the 4 point training signals */
-	g = static_cast<float>(sqrt(2 / pw));
+	g = static_cast<f32>(sqrt(2 / pw));
 	pw_ = pw;
 	return 0;
 }
@@ -278,7 +278,7 @@ void V34DataTx::vfc_frame(u32 *scr, s16 tap)
 }
 
 /* the nearest point of each subset to (u, v) among those in use */
-void V34Params::vfc_subsets(float u, float v, float dist[8], s16 pt[8]) const
+void V34Params::vfc_subsets(f32 u, f32 v, f32 dist[8], s16 pt[8]) const
 {
 	s16 i, lim = M << q, edge = VFC_EDGE - 4;
 	s32 x0 = static_cast<s32>(lrintf(u)), y0 = static_cast<s32>(lrintf(v)),
@@ -296,7 +296,7 @@ void V34Params::vfc_subsets(float u, float v, float dist[8], s16 pt[8]) const
 		for (dy = -4; dy <= 4; dy++) {
 			s32 x = x0 + dx, y = y0 + dy;
 			s16 e = vfc_lookup[x + VFC_EDGE][y + VFC_EDGE];
-			float dd;
+			f32 dd;
 			if (e < 0 || (e >> 3) >= lim)
 				continue;
 			dd = (u - x) * (u - x) + (v - y) * (v - y);
@@ -346,7 +346,7 @@ void V34DataRx::vfc_decode(u32 *scr, s16 tap)
 cplx V34DataRx::vfc_symbol(cplx z_, u32 *scr, s16 tap)
 {
 	const V34Params *p_ = &p;
-	float u = z_.re / p_->g, v = z_.im / p_->g, d[8], best = 1e30f;
+	f32 u = z_.re / p_->g, v = z_.im / p_->g, d[8], best = 1e30f;
 	s16 pt[8], i, x = 1, y = 0, out;
 
 	{

@@ -47,8 +47,8 @@ struct dmodem final : public dcore::Host {
 	   Gaussian noise added to the samples the modem hears (rx) and
 	   sends (tx), 0 for none; the levels as set (dBm0); the random
 	   numbers' state */
-	float noise_rx = 0, noise_tx = 0;
-	float noise_rx_db = 0, noise_tx_db = 0;
+	f32 noise_rx = 0, noise_tx = 0;
+	f32 noise_rx_db = 0, noise_tx_db = 0;
 	u64 noise_seed = 0x9e3779b97f4a7c15ull;
 #endif
 
@@ -285,7 +285,7 @@ void dmodem_ring(struct dmodem *d, int first, const char *number)
 #ifdef DMODEM_DIAG
 /* Returns a random number with a normal distribution (mean 0, variance
    1), from the state *seed (xorshift64*, then the Box-Muller method). */
-static float noise_gauss(u64 *seed)
+static f32 noise_gauss(u64 *seed)
 {
 	auto uniform = [seed]() {
 		u64 x = *seed;
@@ -295,15 +295,15 @@ static float noise_gauss(u64 *seed)
 		*seed = x;
 		return ((x * 0x2545f4914f6cdd1dull) >> 11) * (1.0 / 9007199254740992.0);
 	};
-	double u1 = uniform(), u2 = uniform();
+	f64 u1 = uniform(), u2 = uniform();
 	if (u1 < 1e-300)
 		u1 = 1e-300;
-	return static_cast<float>(sqrt(-2 * log(u1)) * cos(2 * M_PI * u2));
+	return static_cast<f32>(sqrt(-2 * log(u1)) * cos(2 * M_PI * u2));
 }
 
 /* Adds white noise of RMS rms to the n samples of buf, clipped to 16
    bits. */
-static void noise_add(s16 *buf, s32 n, float rms, u64 *seed)
+static void noise_add(s16 *buf, s32 n, f32 rms, u64 *seed)
 {
 	for (s32 i = 0; i < n; i++) {
 		long v = lrintf(buf[i] + rms * noise_gauss(seed));
@@ -314,10 +314,10 @@ static void noise_add(s16 *buf, s32 n, float rms, u64 *seed)
 
 /* Sets the noise of the debug line: each level in dBm0, or off (a level
    below -100). */
-void dmodem_set_noise(struct dmodem *d, float rx_dbm0, float tx_dbm0)
+void dmodem_set_noise(struct dmodem *d, f32 rx_dbm0, f32 tx_dbm0)
 {
-	auto rms = [](float db) {
-		return db < -100 ? 0.0f : static_cast<float>(
+	auto rms = [](f32 db) {
+		return db < -100 ? 0.0f : static_cast<f32>(
 			sqrt(DP_DBM0_POWER * pow(10.0, db / 10.0)));
 	};
 	d->noise_rx = rms(rx_dbm0);
@@ -394,7 +394,7 @@ void dmodem_process_frames(struct dmodem *d, const s16 *in, s16 *out,
 			for (size_t c = 0; c < ch; c++)
 				sum += p[static_cast<size_t>(i) * ch + c];
 			one[i] = static_cast<s16>(std::lround(
-				static_cast<double>(sum) / channels));
+				static_cast<f64>(sum) / channels));
 		}
 		dmodem_process(d, one, said, k);
 		s16 *q = out + static_cast<size_t>(at) * ch;
@@ -547,7 +547,7 @@ void dmodem_stats(struct dmodem *d, struct dmodem_stats *s)
 	}
 	if (s->have & DMODEM_HAVE_LINE)
 		s->symbols_rx = static_cast<uint64_t>(
-			static_cast<double>(s->sym_rx) * s->online_ms / 1000);
+			static_cast<f64>(s->sym_rx) * s->online_ms / 1000);
 }
 
 /* Asks the pump for a retrain or a rate renegotiation

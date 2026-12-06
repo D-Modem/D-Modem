@@ -52,12 +52,12 @@ public:
 	   frame. */
 	static s32 block_bits(u16 frame_bits, s32 symbols);
 	/* The symbols of a block of symbols symbols from the bits of r. */
-	std::vector<std::complex<double>> encode(BitReader *r,
+	std::vector<std::complex<f64>> encode(BitReader *r,
 						 s32 symbols) const;
 	/* The bits of a block of symbols symbols heard (at unit power)
 	   to w: the Viterbi decoder of the code, then the nearest point of
 	   each subset that it gives. */
-	void decode(const std::vector<std::complex<double>> &heard,
+	void decode(const std::vector<std::complex<f64>> &heard,
 		    s32 symbols, BitWriter *w) const;
 	/* The rings of the frame of number n. */
 	std::array<s32, TRELLIS_FRAME> rings_for(u64 n) const;
@@ -65,10 +65,10 @@ public:
 	u64 number_of(const std::array<s32, TRELLIS_FRAME> &r) const;
 	/* What a point of whole odd numbers is multiplied by for unit
 	   power. */
-	double scale() const { return scale_; }
+	f64 scale() const { return scale_; }
 	/* The point of subset s, rank (in the subset) rank and place
 	   (in its tile), at unit power. */
-	std::complex<double> point(s32 s, s32 rank, u32 place) const;
+	std::complex<f64> point(s32 s, s32 rank, u32 place) const;
 	/* The bits that select the rings of a frame. */
 	u32 shell_bits() const { return shell_bits_; }
 	/* The number of rings. */
@@ -78,17 +78,17 @@ private:
 	void halve(const std::vector<u64> &ways, s32 total, u64 n, s32 half,
 		   s32 *out) const;
 	void pair(s32 total, u64 n, s32 *out) const;
-	void put(std::vector<std::complex<double>> *out, BitReader *r,
+	void put(std::vector<std::complex<f64>> *out, BitReader *r,
 		 u8 *state, u8 read, s32 ring) const;
-	double nearest(s32 w, double u, double v, s32 *x, s32 *y) const;
-	void place_of(s32 w, double u, double v, s32 x, s32 y, s32 *rank,
+	f64 nearest(s32 w, f64 u, f64 v, s32 *x, s32 *y) const;
+	void place_of(s32 w, f64 u, f64 v, s32 x, s32 y, s32 *rank,
 		      u32 *place) const;
 
 	u16 frame_bits_;
 	u32 shell_bits_ = 0, inner_bits_ = 0, fine_ = 0;
 	s32 rings_ = 1;
 	std::vector<std::pair<s16, s16>> points_[8];
-	double scale_ = 1;
+	f64 scale_ = 1;
 	std::vector<u64> g2_, g4_, g8_, below_;
 	std::vector<std::array<u8, TRELLIS_TAIL>> home_;
 	/* the rank in its subset of each listed point of the square of 2

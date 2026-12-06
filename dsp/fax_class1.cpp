@@ -171,7 +171,7 @@ struct Fax : HdlcTx<Fax, HDLC_MAX - 2, HdlcV21>,
 	s16 rx_trained;
 	s16 rx_carrier;
 	s32 rx_quiet;           /* samples of silence (FRS) */
-	float in_power;
+	f32 in_power;
 	/* +FRM: V.21 channel 2 heard as well until the training, for its
 	   flags (T.31 8.3.4): a different signal */
 	FaxRx vrx;
@@ -1922,7 +1922,7 @@ int FAX_process(void *obj, void *in, void *out, int count)
 		f->read_dte();
 
 	for (i = 0; i < count; i++) {
-		float y = 0, x = f->t38 ? 0 : src[i];
+		f32 y = 0, x = f->t38 ? 0 : src[i];
 
 		f->in_power += 0.002f * (x * x - f->in_power);
 		if (f->t38) {
@@ -1934,8 +1934,8 @@ int FAX_process(void *obj, void *in, void *out, int count)
 			if (f->cng_n % ms2samples(3500, f->srate) <
 			    ms2samples(500, f->srate))
 				y = FAX_CED_RMS * 1.41421f *
-				    sinf(2 * static_cast<float>(M_PI) * 1100 *
-					 static_cast<float>(f->cng_n %
+				    sinf(2 * static_cast<f32>(M_PI) * 1100 *
+					 static_cast<f32>(f->cng_n %
 							    f->srate) /
 					 f->srate);
 			f->cng_n++;

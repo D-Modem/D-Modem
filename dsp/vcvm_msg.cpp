@@ -243,7 +243,7 @@ s16 VcvmInfo0::decode(const u8 *o, s16 n)
 }
 
 /* the symbol period in ms */
-double VcvmLoading::sym_ms() const
+f64 VcvmLoading::sym_ms() const
 {
 	if (kind == PARAM)
 		return p10 ? 10 : 20;
@@ -435,7 +435,7 @@ struct MsgBits : HdlcTx<MsgBits, 64, HdlcMsg> {
 };
 
 /* V.21's channels: mark and space, Hz */
-const float v21_ch[2][2] = { { 980, 1180 }, { 1650, 1850 } };
+const f32 v21_ch[2][2] = { { 980, 1180 }, { 1650, 1850 } };
 
 } // namespace
 
@@ -453,7 +453,7 @@ s16 VcvmMsgTx::init(s32 fs, bool param, bool calling)
 
 /* see vcvm_startup.h: P20's symbols, or V.21's FSK at -12 dBFS,
    phase continuous */
-void VcvmMsgTx::send(const u8 *m, s16 n, std::vector<float> &out)
+void VcvmMsgTx::send(const u8 *m, s16 n, std::vector<f32> &out)
 {
 	MsgBits mb;
 	mb.m = m;
@@ -475,14 +475,14 @@ void VcvmMsgTx::send(const u8 *m, s16 n, std::vector<float> &out)
 		return;
 	}
 	/* V.21: -12 dBFS, phase continuous */
-	const float *ch = v21_ch[calling_ ? 0 : 1];
-	const double A = 32767 * pow(10, -12 / 20.0) * sqrt(2.0);
-	const double inc = 300.0 / fs_;
+	const f32 *ch = v21_ch[calling_ ? 0 : 1];
+	const f64 A = 32767 * pow(10, -12 / 20.0) * sqrt(2.0);
+	const f64 inc = 300.0 / fs_;
 	for (u8 bit : b) {
-		double w = 2 * M_PI * ch[bit ? 0 : 1] / fs_;
+		f64 w = 2 * M_PI * ch[bit ? 0 : 1] / fs_;
 		while (clk_ < 1) {
 			ph_ = fmod(ph_ + w, 2 * M_PI);
-			out.push_back(static_cast<float>(A * cos(ph_)));
+			out.push_back(static_cast<f32>(A * cos(ph_)));
 			clk_ += inc;
 		}
 		clk_ -= 1;
@@ -503,7 +503,7 @@ struct VcvmMsgRx::Hdlc : HdlcRx<Hdlc, 64, HdlcMsg> {
 
 /* the two filters, mark and space Hz at fs, over 80 per cent of a bit;
    the bit clock at 0 */
-void VcvmFskRx::init(float mark, float space, s32 fs)
+void VcvmFskRx::init(f32 mark, f32 space, s32 fs)
 {
 	fs_ = fs;
 	wm_ = 2 * M_PI * mark / fs;
@@ -512,7 +512,7 @@ void VcvmFskRx::init(float mark, float space, s32 fs)
 	w_ = static_cast<s16>(lrint(0.8 * fs / 300));
 	buf_.assign(static_cast<size_t>(w_) * 4, 0);
 	pos_ = 0;
-	for (double &v : sum_)
+	for (f64 &v : sum_)
 		v = 0;
 	inc_ = 300.0 / fs;
 	phase_ = 0;
@@ -521,10 +521,10 @@ void VcvmFskRx::init(float mark, float space, s32 fs)
 }
 
 /* see vcvm_startup.h: the bit 1 if the mark's magnitude is the greater */
-s16 VcvmFskRx::run(float x)
+s16 VcvmFskRx::run(f32 x)
 {
 	/* the window's sums of x against each tone */
-	double v[4] = { x * cos(pm_), -x * sin(pm_), x * cos(ps_), -x * sin(ps_) };
+	f64 v[4] = { x * cos(pm_), -x * sin(pm_), x * cos(ps_), -x * sin(ps_) };
 	pm_ = fmod(pm_ + wm_, 2 * M_PI);
 	ps_ = fmod(ps_ + ws_, 2 * M_PI);
 	for (s16 i = 0; i < 4; i++) {
@@ -540,13 +540,13 @@ s16 VcvmFskRx::run(float x)
 						static_cast<size_t>(i)];
 		}
 	}
-	double d = hypot(sum_[0], sum_[1]) - hypot(sum_[2], sum_[3]);
+	f64 d = hypot(sum_[0], sum_[1]) - hypot(sum_[2], sum_[3]);
 	/* the window straddles a bit boundary equally at a crossing: the
 	   window that ends half a bit later is the next bit's */
 	if ((d > 0) != (last_ > 0)) {
 		/* the first crossings pull the clock in; after them a
 		   crossing far from a boundary is the codec's noise */
-		double e = phase_ < 0.5 ? -phase_ : 1 - phase_;
+		f64 e = phase_ < 0.5 ? -phase_ : 1 - phase_;
 		if (acq_ < 12) {
 			phase_ += 0.5 * e;
 			acq_++;
@@ -554,7 +554,7 @@ s16 VcvmFskRx::run(float x)
 			phase_ += 0.1 * e;
 	}
 	last_ = d;
-	double p = phase_;
+	f64 p = phase_;
 	phase_ += inc_;
 	s16 bit = -1;
 	if (p < 0.5 && phase_ >= 0.5)
@@ -585,7 +585,7 @@ s16 VcvmMsgRx::init(s32 fs, bool param, bool peer_calling)
 	param_ = param;
 	if (param && prx_.init(fs, false))
 		return -1;
-	const float *ch = v21_ch[peer_calling ? 0 : 1];
+	const f32 *ch = v21_ch[peer_calling ? 0 : 1];
 	fsk_->d.init(ch[0], ch[1], fs);
 	win_.assign(static_cast<size_t>(fs) / 100, 0);
 	out_.clear();
@@ -675,11 +675,11 @@ void VcvmMsgRx::ended(s32 at)
 /* samples from the line: P20's symbols or the FSK's bits to the
    deframer; a transmission's start and end from its level (quiet: 10 ms
    under -40 dBFS for 30 ms), or P20's preamble */
-void VcvmMsgRx::push(const float *x, s32 n)
+void VcvmMsgRx::push(const f32 *x, s32 n)
 {
 	/* quiet: 10 ms under -40 dBFS */
-	const double thr =
-		pow(32767 * 0.01, 2) * static_cast<double>(win_.size());
+	const f64 thr =
+		pow(32767 * 0.01, 2) * static_cast<f64>(win_.size());
 	const s32 hold = fs_ * 30 / 1000, longest = 6L * fs_;
 	if (param_) {
 		prx_.push(x, n);
@@ -693,7 +693,7 @@ void VcvmMsgRx::push(const float *x, s32 n)
 			start_ = prx_.next_start() - 8L * p.sps;
 		}
 		s16 idx, second;
-		float mg;
+		f32 mg;
 		while (prx_.next(&idx, nullptr, &mg, nullptr, &second)) {
 			if (active_ && syms_.size() < 4096)
 				syms_.push_back({ static_cast<u8>(idx),
@@ -706,7 +706,7 @@ void VcvmMsgRx::push(const float *x, s32 n)
 		}
 	}
 	for (s32 i = 0; i < n; i++, n_++) {
-		double e = static_cast<double>(x[i]) * x[i];
+		f64 e = static_cast<f64>(x[i]) * x[i];
 		wsum_ += e - win_[wpos_];
 		win_[wpos_] = e;
 		wpos_ = (wpos_ + 1) % win_.size();

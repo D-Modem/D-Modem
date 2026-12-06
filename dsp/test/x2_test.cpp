@@ -246,14 +246,14 @@ TEST(X2Map, RateFor)
 		EXPECT_EQ(r->B, B[n - 1]);
 		EXPECT_EQ(r->MD, 5);
 		/* enough levels for the bits, each list the largest first */
-		double v = 1;
+		f64 v = 1;
 		for (int i = 0; i < X2_FRAME; i++) {
 			v *= r->n[i];
 			ASSERT_LE(r->n[i], X2_MAXLEVELS);
 			for (int j = 1; j < r->n[i]; j++)
 				EXPECT_LT(r->lv[i][j - 1], r->lv[i][j]);
 		}
-		EXPECT_GE(v, static_cast<double>(INT64_C(1) << r->B));
+		EXPECT_GE(v, static_cast<f64>(INT64_C(1) << r->B));
 	}
 	/* the first is the start-up's data rate */
 	for (int i = 0; i < X2_FRAME; i++)
@@ -278,7 +278,7 @@ TEST(X2Map, Pads)
 			const X2Rate *r = x2_rate_for(n, m);
 			ASSERT_NE(r, nullptr);
 			EXPECT_EQ(r->B, x2_rate_for(n)->B);
-			double v = 1;
+			f64 v = 1;
 			for (int i = 0; i < X2_FRAME; i++) {
 				v *= r->n[i];
 				ASSERT_NE(r->tx[i], nullptr);
@@ -289,7 +289,7 @@ TEST(X2Map, Pads)
 					}
 					/* (14 bit linear values; below
 					   256 the steps are too coarse) */
-					double a = k56_value(x2_code(*r, i, j),
+					f64 a = k56_value(x2_code(*r, i, j),
 							     0),
 					       b = k56_value(k56_code(
 							     r->lv[i][j], 0), 0);
@@ -302,7 +302,7 @@ TEST(X2Map, Pads)
 						<< j;
 				}
 			}
-			EXPECT_GE(v, static_cast<double>(INT64_C(1) << r->B));
+			EXPECT_GE(v, static_cast<f64>(INT64_C(1) << r->B));
 		}
 	/* 6 dB: the levels of no pad */
 	for (int j = 0; j < 9; j++)

@@ -32,8 +32,8 @@ namespace varc {
 
 /* the rate the modes are built for, and their baud and samples a symbol
    there */
-const double SC_BUILT = 48000;
-const double SC_BAUD = 16000;
+const f64 SC_BUILT = 48000;
+const f64 SC_BAUD = 16000;
 const s32 SC_SPS = 3;
 /* the symbols of a sync word, of a group, the groups of a superframe */
 const s32 SC_SYNC = 128;
@@ -43,7 +43,7 @@ const s32 SC_SUPER = SC_SYNC + SC_GROUP * SC_GROUPS;
 /* the symbols that share one polarity flag (PCM) */
 const s32 SC_DC_BLOCK = 8;
 /* the level: RMS against full scale */
-const double SC_LEVEL = 0.2;
+const f64 SC_LEVEL = 0.2;
 /* the most bits a point: QAM, PCM */
 const u8 SC_MAX_QAM = 24;
 const u8 SC_MAX_PAM = 16;
@@ -51,7 +51,7 @@ const u8 SC_MAX_PAM = 16;
 /* A fit of V.ARC/QAM to a narrow line (11.8): the baud and the carrier
    as fractions of the line's rate, and the rolloff. */
 struct Fit {
-	double baud, carrier, rolloff;
+	f64 baud, carrier, rolloff;
 };
 /* fits 1 to 3 (4.4) */
 const Fit FITS[3] = { { 0.4625, 0.25, 0.05 }, { 3.0 / 7.0, 0.25, 0.1 },
@@ -63,11 +63,11 @@ const Fit WIDE_FITS[2] = { { 0.4, 43000.0 / 192000.0, 0.07 },
 
 /* The shape of the signal (11.1). */
 struct ScShape {
-	double carrier = 10500;  /* Hz at SC_BUILT; 0 for PCM */
+	f64 carrier = 10500;  /* Hz at SC_BUILT; 0 for PCM */
 	bool real = false;       /* PCM: levels on one axis */
 	u8 colour = 0;           /* the set of known symbols */
-	double rolloff = 0.2;    /* of the root raised cosine */
-	double pace = 1;         /* its samples go by pace times faster
+	f64 rolloff = 0.2;    /* of the root raised cosine */
+	f64 pace = 1;         /* its samples go by pace times faster
 				    than at SC_BUILT */
 
 	/* V.ARC/QAM as built. */
@@ -76,7 +76,7 @@ struct ScShape {
 	static ScShape pcm();
 	/* V.ARC/QAM with the carrier (Hz at SC_BUILT) and rolloff of a
 	   fit. */
-	static ScShape fitted(double carrier, double rolloff);
+	static ScShape fitted(f64 carrier, f64 rolloff);
 	/* The symbols of the pulse each side of its middle. */
 	s32 half_span() const;
 
@@ -103,23 +103,23 @@ struct ScShape {
 	/* The payload bit/s of table t. */
 	s32 net(const Table &t) const;
 	/* The baud on the line. */
-	double baud() const { return SC_BAUD * pace; }
+	f64 baud() const { return SC_BAUD * pace; }
 	/* The sync word of mark m: SC_SYNC unit-power symbols. */
-	std::vector<std::complex<double>> sync(u8 m) const;
+	std::vector<std::complex<f64>> sync(u8 m) const;
 	/* The shaping filter: 144 taps at SC_SPS a symbol, unit power out
 	   for unit-power symbols in; for a receiver, shift samples later
 	   (its matched filter then gives the line shift samples on). */
-	std::vector<double> pulse(double shift = 0) const;
+	std::vector<f64> pulse(f64 shift = 0) const;
 	/* The unit-power point of value on a grid of bits bits. */
-	std::complex<double> point(u32 value, u8 bits) const;
+	std::complex<f64> point(u32 value, u8 bits) const;
 	/* The value of the point of a grid of bits bits nearest to z, and
 	   that point in *p. */
-	u32 slice(std::complex<double> z, u8 bits,
-		  std::complex<double> *p) const;
+	u32 slice(std::complex<f64> z, u8 bits,
+		  std::complex<f64> *p) const;
 };
 
 /* The sign of each quarter of the sync word of mark m. */
-void sc_quarters(u8 m, double *signs);
+void sc_quarters(u8 m, f64 *signs);
 
 /* The transmitter (11.2 to 11.6). */
 class ScTx : public Sender {
@@ -131,7 +131,7 @@ public:
 	/* See Sender. */
 	void give(const u8 *line) override;
 	/* See Sender: a level. */
-	double next() override;
+	f64 next() override;
 	/* See Sender. */
 	void adopt(u8 mark, const Table &t) override;
 	/* See Sender. */
@@ -145,16 +145,16 @@ public:
 		return shape_.net(next_ >= 0 ? next_table_ : table_);
 	}
 	/* See Sender. */
-	void trim(double db) override;
+	void trim(f64 db) override;
 	/* See Sender. */
 	u64 clipped() const override { return clipped_; }
 
 private:
-	std::complex<double> symbol();
+	std::complex<f64> symbol();
 	void polarity_block(u8 bits);
 
 	ScShape shape_;
-	std::vector<std::complex<double>> sync_[4];
+	std::vector<std::complex<f64>> sync_[4];
 	Table table_;
 	u8 id_ = 0;
 	s16 next_ = -1;
@@ -162,17 +162,17 @@ private:
 	s32 at_ = 0;
 	BitReader reader_;
 	bool wanting_ = false;
-	std::deque<std::complex<double>> queue_;
+	std::deque<std::complex<f64>> queue_;
 	std::unique_ptr<TrellisGrid> grid_;
 	std::unique_ptr<CellGrid> cells_;
-	double sum_ = 0;
-	Recent<std::complex<double>> recent_;
+	f64 sum_ = 0;
+	Recent<std::complex<f64>> recent_;
 	/* the pulse's taps of each phase of a symbol */
-	std::vector<double> phased_;
+	std::vector<f64> phased_;
 	Turning carrier_;
 	s32 phase_ = 0;
-	std::vector<double> pulse_;
-	double gain_ = 0, trim_ = 1;
+	std::vector<f64> pulse_;
+	f64 gain_ = 0, trim_ = 1;
 	u64 clipped_ = 0;
 };
 
@@ -184,7 +184,7 @@ public:
 	/* A receiver of shape s. */
 	explicit ScRx(const ScShape &s);
 	/* See Receiver: a level. */
-	void feed(double x) override;
+	void feed(f64 x) override;
 	/* See Receiver. */
 	bool take(Arrived *a) override;
 	/* See Receiver. */
@@ -194,15 +194,15 @@ public:
 	/* See Receiver. */
 	s16 id() const override { return locked_ ? id_ : -1; }
 	/* See Receiver. */
-	void back_off(double db) override;
+	void back_off(f64 db) override;
 	/* See Receiver. */
-	void remeasure(double db) override;
+	void remeasure(f64 db) override;
 	/* See Receiver. */
 	Health health() const override;
 	/* See Receiver. */
 	s32 bps() const override;
 	/* See Receiver: the time of each sync word between two samples. */
-	bool late(double *samples) override;
+	bool late(f64 *samples) override;
 	/* See Receiver. */
 	void steer(bool found) override { finding_ = !found; }
 	/* See Receiver: once the far clock is found, late() is the delay
@@ -226,7 +226,7 @@ public:
 
 private:
 	enum Stage { HUNT, TRAIN, STEADY };
-	using cd = std::complex<double>;
+	using cd = std::complex<f64>;
 
 	cd at(s64 i) const;
 	void hunt();
@@ -243,24 +243,24 @@ private:
 
 	ScShape shape_;
 	std::vector<cd> sync0_;
-	std::vector<double> pulse_;
+	std::vector<f64> pulse_;
 	Turning carrier_;
 	/* the line at baseband, and after the matched filter */
 	Recent<cd> mixed_;
-	Recent<double> mixed_real_;
+	Recent<f64> mixed_real_;
 	std::vector<cd> line_;
 	s64 n_ = 0;
 	Stage stage_ = HUNT;
 	/* hunting: the best match so far */
-	double best_ = 0;
+	f64 best_ = 0;
 	s64 best_at_ = -1;
 	cd best_gain_;
 	u8 best_mark_ = 0;
 	/* the timing of the sync word between two samples: the best match
 	   of the sample before, at and after the best one, and the shift
 	   of the matched filter (samples); hunting starts at hunt_from_ */
-	double before_ = 0, match_before_ = -1, match_after_ = -1;
-	double shift_ = 0;
+	f64 before_ = 0, match_before_ = -1, match_after_ = -1;
+	f64 shift_ = 0;
 	s32 shifts_ = 0;
 	s64 hunt_from_ = 0;
 	bool even_ = true;      /* the matched filter is even (no shift) */
@@ -268,7 +268,7 @@ private:
 	   after; the measure of late() that waits */
 	cd near_[5];
 	bool late_owed_ = false, finding_ = false;
-	double late_ = 0;
+	f64 late_ = 0;
 	/* in step */
 	bool locked_ = false;
 	s16 id_ = 0;
@@ -276,17 +276,17 @@ private:
 	s32 symbol_ = 0;        /* of the superframe */
 	std::vector<cd> taps_;
 	/* the delay that the equaliser makes up, samples (see late()) */
-	double eq_delay() const;
+	f64 eq_delay() const;
 	/* the samples of the last equalize(), and their power */
 	std::vector<cd> eq_in_;
-	double eq_power_ = 0;
+	f64 eq_power_ = 0;
 	cd heard_[4];
-	double heard_e_ = 0;
+	f64 heard_e_ = 0;
 	s32 missed_ = 0;
 	/* the noise of each symbol measured */
-	double noise_ = 0, signal_ = 0;
+	f64 noise_ = 0, signal_ = 0;
 	s32 settled_ = 0, measured_n_ = 0;
-	double measured_ = 0;   /* the SNR measured, power ratio */
+	f64 measured_ = 0;   /* the SNR measured, power ratio */
 	Table tables_[4];
 	bool have_[4] = { true, false, false, false };
 	/* the values of the block being read */
@@ -301,7 +301,7 @@ private:
 	std::deque<Arrived> arrived_;
 	bool have_proposal_ = false;
 	Table proposal_;
-	double extra_db_ = 0;
+	f64 extra_db_ = 0;
 	u8 ask_code_ = 0, ask_bits_ = 0;
 	Table asked() const;
 	s32 proposed_bits_ = 0, better_ = 0;

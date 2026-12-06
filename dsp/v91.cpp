@@ -558,7 +558,7 @@ void V91::dil_record(s16 x)
    decoder; -1 if too few do */
 s16 V91::choose()
 {
-	double bits = 0, prod = 1;
+	f64 bits = 0, prod = 1;
 	s16 i, j, u, s, K;
 
 	zero(map);
@@ -597,7 +597,7 @@ s16 V91::choose()
 			}
 		if (!map.n[i])
 			return -1;
-		bits += log2(static_cast<double>(map.n[i] / 2));
+		bits += log2(static_cast<f64>(map.n[i] / 2));
 		/* one constellation per distinct set */
 		for (j = 0; j < cp_tx.ncon; j++)
 			if (!memcmp(cp_tx.mask[j], map.ok[i], 128))
@@ -608,7 +608,7 @@ s16 V91::choose()
 		prod *= map.n[i] / 2;
 	}
 	K = static_cast<s16>(bits);
-	while (K > 0 && prod < static_cast<double>(1ULL << K))
+	while (K > 0 && prod < static_cast<f64>(1ULL << K))
 		K--;
 	DSP_DBG("v91: DIL: %d %d %d %d %d %d codes, %d constellations, K %d\n",
 		map.n[0] / 2, map.n[1] / 2, map.n[2] / 2, map.n[3] / 2,

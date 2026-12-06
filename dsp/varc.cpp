@@ -559,7 +559,7 @@ const Code CODES[7] = {
 };
 
 /* See varc.h. */
-u8 checks_for(double rate, s32 capacity)
+u8 checks_for(f64 rate, s32 capacity)
 {
 	if (rate > 0.995)
 		return 0;
@@ -706,7 +706,7 @@ void Arq::on_ack(u64 now, const std::vector<u8> &body)
 		if (has && !s.acked) {
 			s.acked = true;
 			if (s.sends == 1) {
-				double rtt = static_cast<double>(now - s.first);
+				f64 rtt = static_cast<f64>(now - s.first);
 				srtt_ += (rtt - srtt_) / 8;
 			}
 		}
@@ -1020,18 +1020,18 @@ bool Report::decode(const u8 *p, size_t n, Report *r)
  */
 
 /* the full scale of a level, as a REPORT counts it */
-static const double FULL_SCALE = 0.999;
+static const f64 FULL_SCALE = 0.999;
 /* the level control (6.6): the peak to aim at, the most reduction, the
    peak under which some of the reduction comes back off, all dB */
-static const double PEAK_AIM_DB = -4.0;
-static const double MOST_TRIM_DB = 60.0;
-static const double PEAK_LOW_DB = -14.0;
+static const f64 PEAK_AIM_DB = -4.0;
+static const f64 MOST_TRIM_DB = 60.0;
+static const f64 PEAK_LOW_DB = -14.0;
 /* a table gets lower when one codeword in this many fails */
 static const u64 FAILED_ONE_IN = 25;
 
 /* See varc.h. */
 void Station::init(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
-		   double fs, LineKind line)
+		   f64 fs, LineKind line)
 {
 	fs_ = fs;
 	arq.set_rate(fs);
@@ -1069,9 +1069,9 @@ void Station::change(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
 }
 
 /* See varc.h. */
-void Station::trim_at_least(double db)
+void Station::trim_at_least(f64 db)
 {
-	double was = floor_db_, trim = trim_db_;
+	f64 was = floor_db_, trim = trim_db_;
 	floor_db_ = db;
 	if (trim < db || (db < was && trim <= was))
 		trim = db;
@@ -1082,21 +1082,21 @@ void Station::trim_at_least(double db)
 }
 
 /* in into the measure of the second, and the REPORT at its end (6.6) */
-void Station::measure(double in)
+void Station::measure(f64 in)
 {
-	double v = in;
+	f64 v = in;
 	if (line_ == LineKind::MU || line_ == LineKind::ALAW)
 		v = g711::decode(line_ == LineKind::ALAW,
 				 static_cast<u8>(in)) / 32768.0;
-	double mag = std::fabs(v);
+	f64 mag = std::fabs(v);
 	sq_ += v * v;
 	peak_ = std::max(peak_, mag);
 	clip_ += mag >= (line_ == LineKind::WAVE ? FULL_SCALE :
 			 32124.0 / 32768) ? 1 : 0;
 	if (++heard_ < static_cast<u32>(fs_))
 		return;
-	auto db2 = [](double x) {
-		double d = 20 * std::log10(std::max(x, 1e-7));
+	auto db2 = [](f64 x) {
+		f64 d = 20 * std::log10(std::max(x, 1e-7));
 		d = std::min(0.0, std::max(-127.5, d));
 		return static_cast<u8>(-2 * d + 0.5);
 	};
@@ -1121,16 +1121,16 @@ void Station::mind_level(const Report &r)
 		return;
 	if (trimmed_at_ && now_ - trimmed_at_ < static_cast<u64>(3 * fs_))
 		return;
-	double peak = -r.peak / 2.0, level = -r.level / 2.0;
-	double change = 0;
+	f64 peak = -r.peak / 2.0, level = -r.level / 2.0;
+	f64 change = 0;
 	if (r.clipped > 0 || peak > -1.0) {
-		double over = r.clipped > 100 ? 9.0 : 3.0;
+		f64 over = r.clipped > 100 ? 9.0 : 3.0;
 		change = std::max(0.0, peak - PEAK_AIM_DB) +
 			(r.clipped > 0 ? over : 0.0);
 	} else if (trim_db_ > 0 && peak < PEAK_LOW_DB && level > -60) {
 		change = -std::min(PEAK_AIM_DB - 2.0 - peak, trim_db_);
 	}
-	double trim = std::min(MOST_TRIM_DB, std::max(floor_db_,
+	f64 trim = std::min(MOST_TRIM_DB, std::max(floor_db_,
 						      trim_db_ + change));
 	if (std::fabs(trim - trim_db_) < 0.5)
 		return;
@@ -1143,7 +1143,7 @@ void Station::mind_level(const Report &r)
 }
 
 /* one sample off the line and what follows from it */
-void Station::hear(double in)
+void Station::hear(f64 in)
 {
 	rx_->feed(in);
 	if (rx_->id() >= 0 && !first_sync_)
@@ -1268,7 +1268,7 @@ void Station::hear(double in)
 }
 
 /* the next sample to the line */
-double Station::speak()
+f64 Station::speak()
 {
 	Layout l;
 	if (tx_->wants(&l)) {
@@ -1314,7 +1314,7 @@ double Station::speak()
 }
 
 /* See varc.h. */
-void Station::listen(double in)
+void Station::listen(f64 in)
 {
 	measure(in);
 	hear(in);
@@ -1343,17 +1343,17 @@ void Station::listen_with(std::unique_ptr<Receiver> rx)
 }
 
 /* See varc.h. */
-double Station::step(double in)
+f64 Station::step(f64 in)
 {
 	measure(in);
 	hear(in);
-	double out = speak();
+	f64 out = speak();
 	now_++;
 	return out;
 }
 
 /* See varc.h. */
-void G711Station::init(bool alaw, double fs)
+void G711Station::init(bool alaw, f64 fs)
 {
 	auto rx = std::make_unique<G711Rx>();
 	rx->init(alaw);
@@ -1554,9 +1554,9 @@ void L16Rx::finish()
 }
 
 /* See varc.h. */
-void L16Rx::feed(double x)
+void L16Rx::feed(f64 x)
 {
-	double v = std::round(x * 32768.0);
+	f64 v = std::round(x * 32768.0);
 	feed_sample(static_cast<s16>(std::min(32767.0,
 					      std::max(-32768.0, v))));
 }

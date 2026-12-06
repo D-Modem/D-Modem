@@ -174,29 +174,29 @@ struct End {
    ppm parts in a million faster at the receiving end (it reads the
    line through a windowed sinc) */
 struct Path {
-	std::deque<double> q;
-	double gain;
-	std::normal_distribution<double> noise;
-	double step = 1, at = 0;
+	std::deque<f64> q;
+	f64 gain;
+	std::normal_distribution<f64> noise;
+	f64 step = 1, at = 0;
 	static constexpr int HALF = 24;
 	/* delay samples late, gain times, noise of rms sigma (of full
 	   scale), the clock ppm faster */
-	Path(size_t delay, double gain_, double sigma, double ppm = 0,
-	     double ratio = 1) :
+	Path(size_t delay, f64 gain_, f64 sigma, f64 ppm = 0,
+	     f64 ratio = 1) :
 		q(delay + (ppm != 0 || ratio != 1 ? 2000 : 0), 0.0),
 		gain(gain_), noise(0, sigma * 32768),
 		step((1 + ppm * 1e-6) * ratio), at(HALF) {}
 	/* the line at time t (in samples of q) */
-	double read(double t) const
+	f64 read(f64 t) const
 	{
 		long i0 = static_cast<long>(std::floor(t));
-		double f = t - static_cast<double>(i0), y = 0;
+		f64 f = t - static_cast<f64>(i0), y = 0;
 		for (long k = -HALF + 1; k <= HALF; k++) {
-			double x = static_cast<double>(k) - f;
-			double sinc = std::fabs(x) < 1e-12 ? 1 :
+			f64 x = static_cast<f64>(k) - f;
+			f64 sinc = std::fabs(x) < 1e-12 ? 1 :
 				std::sin(M_PI * x) / (M_PI * x);
-			double r = x / HALF;
-			double w = std::fabs(r) >= 1 ? 0 :
+			f64 r = x / HALF;
+			f64 w = std::fabs(r) >= 1 ? 0 :
 				0.42 + 0.5 * std::cos(M_PI * r) +
 				0.08 * std::cos(2 * M_PI * r);
 			y += q[static_cast<size_t>(i0 + k)] * sinc * w;
@@ -206,8 +206,8 @@ struct Path {
 	/* the receiving end's own echo on one pair of wires: its line
 	   (own) back to it on y, late by echo_late samples, through
 	   echo taps (none: a wire each way) */
-	std::vector<double> echo;
-	std::deque<double> eq;
+	std::vector<f64> echo;
+	std::deque<f64> eq;
 	size_t echo_late = 0;
 	/* own's echo added to y */
 	void mix(const std::vector<s16> &own, std::vector<s16> &y)
@@ -219,10 +219,10 @@ struct Path {
 		for (size_t i = 0; i < y.size(); i++) {
 			eq.push_back(own[i]);
 			eq.pop_front();
-			double e = 0;
+			f64 e = 0;
 			for (size_t k = 0; k < echo.size(); k++)
 				e += echo[k] * eq[eq.size() - 1 - echo_late - k];
-			double v = y[i] + e;
+			f64 v = y[i] + e;
 			v = std::max(-32768.0, std::min(32767.0, v));
 			y[i] = static_cast<s16>(std::lround(v));
 		}
@@ -237,7 +237,7 @@ struct Path {
 		for (s16 v : x)
 			q.push_back(v);
 		for (size_t i = 0; i < y.size(); i++) {
-			double v;
+			f64 v;
 			if (step == 1) {
 				v = q.front();
 				q.pop_front();
@@ -266,8 +266,8 @@ struct Path {
    sooner), each step of 1 ms (the DTEs read often: a socketpair holds
    few writes of one character) */
 template <class Stop>
-double run(End &c, End &a, Path &to_a, Path &to_c, std::mt19937 &rng,
-	   double secs, Stop stop)
+f64 run(End &c, End &a, Path &to_a, Path &to_c, std::mt19937 &rng,
+	   f64 secs, Stop stop)
 {
 	const size_t cs = static_cast<size_t>(c.rate / 1000),
 		as = static_cast<size_t>(a.rate / 1000);
@@ -276,7 +276,7 @@ double run(End &c, End &a, Path &to_a, Path &to_c, std::mt19937 &rng,
 	a_in.resize(as, 0);
 	c_out.resize(cs);
 	a_out.resize(as);
-	double t = 0;
+	f64 t = 0;
 	while (t < secs) {
 		c.process(c_in, c_out);
 		a.process(a_in, a_out);
@@ -306,7 +306,7 @@ void debug()
    at once, byte for byte; the pump's rate each way at least least
    bit/s */
 void call(int32_t rate, const char *ms, size_t n, u32 least,
-	  double ppm = 0, bool echo = false, int channels = 1)
+	  f64 ppm = 0, bool echo = false, int channels = 1)
 {
 	dmodem_init();
 	debug();
@@ -340,7 +340,7 @@ void call(int32_t rate, const char *ms, size_t n, u32 least,
 	EXPECT_GE(st.rx_rate, least);
 
 	std::string to_answerer = bulk(n, 1), to_caller = bulk(n, 2);
-	double t = run(c, a, to_a, to_c, rng, 120, [&] {
+	f64 t = run(c, a, to_a, to_c, rng, 120, [&] {
 		c.sent += c.dte.write_some(to_answerer, c.sent);
 		a.sent += a.dte.write_some(to_caller, a.sent);
 		return a.data.size() >= n && c.data.size() >= n;
@@ -485,7 +485,7 @@ void binmodem(bool dmodem_calls, const char *ms)
 	const size_t step = static_cast<size_t>(rate / 1000);
 	std::vector<s16> d_in(step, 0), d_out(step), b_in(step, 0), b_out;
 	bool sent = false, alive = true;
-	double t = 0, online_at = -1;
+	f64 t = 0, online_at = -1;
 	while (t < 60 && alive) {
 		dmodem_process(d.m, d_in.data(), d_out.data(),
 			       static_cast<int32_t>(step));
@@ -726,7 +726,7 @@ void two_rates(const char *ms, u32 least)
 	run(c, a, to_a, to_c, rng, 40, [&] { return c.online && a.online; });
 	const size_t n = 300000;
 	std::string to_answerer = bulk(n, 1), to_caller = bulk(n, 2);
-	double t = run(c, a, to_a, to_c, rng, 60, [&] {
+	f64 t = run(c, a, to_a, to_c, rng, 60, [&] {
 		c.sent += c.dte.write_some(to_answerer, c.sent);
 		a.sent += a.dte.write_some(to_caller, a.sent);
 		return a.data.size() >= n && c.data.size() >= n;

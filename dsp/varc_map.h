@@ -41,7 +41,7 @@ inline s32 pam_level(u32 value, u32 bits)
 
 /* The value of the level nearest to x on a ladder of 2^bits levels, and
    that level in *level. */
-inline u32 pam_slice(double x, u32 bits, s32 *level)
+inline u32 pam_slice(f64 x, u32 bits, s32 *level)
 {
 	if (!bits) {
 		*level = 0;
@@ -62,23 +62,23 @@ inline void qam_split(u8 bits, u32 *bi, u32 *bq)
 }
 
 /* The factor that gives a grid of bits bits a mean power of 1. */
-inline double qam_scale(u8 bits)
+inline f64 qam_scale(u8 bits)
 {
 	u32 bi, bq;
 	qam_split(bits, &bi, &bq);
-	double mi = static_cast<double>(1ull << bi);
-	double mq = static_cast<double>(1ull << bq);
-	double p = ((mi * mi - 1) + (mq * mq - 1)) / 3;
+	f64 mi = static_cast<f64>(1ull << bi);
+	f64 mq = static_cast<f64>(1ull << bq);
+	f64 p = ((mi * mi - 1) + (mq * mq - 1)) / 3;
 	return p > 0 ? 1 / std::sqrt(p) : 1;
 }
 
 /* The point of value on a grid of bits bits: the high bits on the I
    axis, the low bits on the Q axis. */
-inline std::complex<double> qam_point(u32 value, u8 bits)
+inline std::complex<f64> qam_point(u32 value, u8 bits)
 {
 	u32 bi, bq;
 	qam_split(bits, &bi, &bq);
-	double s = qam_scale(bits);
+	f64 s = qam_scale(bits);
 	s32 q = pam_level(value & ((1u << bq) - 1), bq);
 	s32 i = pam_level(value >> bq, bi);
 	return { i * s, q * s };
@@ -86,12 +86,12 @@ inline std::complex<double> qam_point(u32 value, u8 bits)
 
 /* The value of the point of a grid of bits bits nearest to z, and that
    point in *p (if p is not null). */
-inline u32 qam_slice(std::complex<double> z, u8 bits,
-		     std::complex<double> *p = nullptr)
+inline u32 qam_slice(std::complex<f64> z, u8 bits,
+		     std::complex<f64> *p = nullptr)
 {
 	u32 bi, bq;
 	qam_split(bits, &bi, &bq);
-	double s = qam_scale(bits);
+	f64 s = qam_scale(bits);
 	s32 li, lq;
 	u32 vi = pam_slice(z.real() / s, bi, &li);
 	u32 vq = pam_slice(z.imag() / s, bq, &lq);

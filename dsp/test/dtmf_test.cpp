@@ -21,8 +21,8 @@ using namespace dsp;
 namespace {
 
 const char KEYS[] = "123A456B789C*0#D";
-const double LO[] = { 697, 770, 852, 941 };
-const double HI[] = { 1209, 1336, 1477, 1633 };
+const f64 LO[] = { 697, 770, 852, 941 };
+const f64 HI[] = { 1209, 1336, 1477, 1633 };
 
 /* the digits the detector reports (each ON) for samples fed in turn */
 struct Listener {
@@ -33,7 +33,7 @@ struct Listener {
 	/* a listener at srate Hz */
 	explicit Listener(int srate) { det.init(srate); }
 	/* sample x to the detector: an ON's digit onto got, an OFF counted */
-	void feed(float x)
+	void feed(f32 x)
 	{
 		switch (det.sample(x)) {
 		case DtmfDetect::ON:
@@ -56,16 +56,16 @@ struct Listener {
 
 /* digit k's two tones for n samples at srate, the low one at amplitude
    lo and the high one at hi */
-void tones(Listener &r, int k, int n, int srate, double lo, double hi,
+void tones(Listener &r, int k, int n, int srate, f64 lo, f64 hi,
 	   bool law = false)
 {
 	for (int i = 0; i < n; i++) {
-		double t = (double)i / srate;
-		double x = lo * sin(2 * M_PI * LO[k / 4] * t) +
+		f64 t = (f64)i / srate;
+		f64 x = lo * sin(2 * M_PI * LO[k / 4] * t) +
 			hi * sin(2 * M_PI * HI[k % 4] * t);
 		if (law)
 			x = g711::decode(false, g711::encode(false, (int)x));
-		r.feed((float)x);
+		r.feed((f32)x);
 	}
 }
 
@@ -93,7 +93,7 @@ TEST(Dtmf, GeneratorDigitsEachRate)
 TEST(Dtmf, ThroughG711)
 {
 	Listener r(8000);
-	double a = 32767 * pow(10, -30 / 20.0);
+	f64 a = 32767 * pow(10, -30 / 20.0);
 	for (int k = 0; k < 16; k++) {
 		tones(r, k, 480, 8000, a, a, true);
 		r.silence(480);
@@ -106,8 +106,8 @@ TEST(Dtmf, ThroughG711)
    not */
 TEST(Dtmf, Twist)
 {
-	const double a = 6000;
-	struct { double db; bool ok; } cases[] = {
+	const f64 a = 6000;
+	struct { f64 db; bool ok; } cases[] = {
 		{ -9.5, true }, { 9.5, true }, { -12, false }, { 12, false },
 	};
 	for (const auto &c : cases) {
@@ -127,7 +127,7 @@ TEST(Dtmf, LengthAndLevel)
 	a.silence(800);
 	EXPECT_EQ(a.got, "");
 	Listener b(8000);
-	double q = 32767 * pow(10, -55 / 20.0);
+	f64 q = 32767 * pow(10, -55 / 20.0);
 	tones(b, 0, 2000, 8000, q, q);
 	EXPECT_EQ(b.got, "");
 	Listener c(8000);
@@ -137,7 +137,7 @@ TEST(Dtmf, LengthAndLevel)
 }
 
 /* the amplitude of a sine wave of db dBm0 (0 dBm0: an rms of 16024) */
-static double dbm0(double db)
+static f64 dbm0(f64 db)
 {
 	return 16024 * sqrt(2.0) * pow(10, db / 20);
 }
@@ -161,7 +161,7 @@ TEST(Dtmf, LeastLevel)
    of 18 ms in a digit does not end it, one of 41 ms does */
 TEST(Dtmf, Times)
 {
-	const double a = dbm0(-10);
+	const f64 a = dbm0(-10);
 	for (int off = 0; off < 26; off++) {
 		SCOPED_TRACE(off);
 		Listener r(8000);

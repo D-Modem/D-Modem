@@ -60,6 +60,7 @@
 #include <string>
 #include <vector>
 
+#include "dm_types.h"
 #include "hw/codec_line.hpp"
 #include "hw/courier.hpp"
 #include "modem_half.hpp"
@@ -136,7 +137,7 @@ int CourierPeer::start()
 		if (dbg)
 			log("%s hook\n", off ? "off" : "on");
 	};
-	m.on_rate = [this](double hz) {
+	m.on_rate = [this](f64 hz) {
 		if (dbg)
 			log("codec at %.2f Hz\n", hz);
 	};
@@ -188,13 +189,13 @@ int CourierPeer::start()
 	if (env("COVER")) {
 		/* COURIER_COVER=<t0>:<t1>: each DSP address the first
 		   time it runs between those line times (s) */
-		double t0 = atof(env("COVER")), t1 = t0 + 1;
+		f64 t0 = atof(env("COVER")), t1 = t0 + 1;
 		const char *c = strchr(env("COVER"), ':');
 		if (c)
 			t1 = atof(c + 1);
 		static std::vector<bool> seen(65536);
 		m.dsp.on_step = [this, t0, t1](C5x &d) {
-			double t = ms() / 1000.0;
+			f64 t = ms() / 1000.0;
 			if (t < t0 || t > t1 || seen[d.pc])
 				return;
 			seen[d.pc] = true;
@@ -270,7 +271,7 @@ int CourierPeer::start()
    way through the modem; the line is the modem's only off hook */
 short CourierPeer::line_sample(short in)
 {
-	short out = codec_line_sample(in, (double)line_rate / m.rate(),
+	short out = codec_line_sample(in, (f64)line_rate / m.rate(),
 				      [this](short adc) {
 		if (!m.off_hook)
 			adc = 0;

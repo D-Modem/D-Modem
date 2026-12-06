@@ -345,8 +345,8 @@ struct World {
 	}
 
 	void tick();
-	int result(double secs);
-	bool data(double secs, std::string *d);
+	int result(f64 secs);
+	bool data(f64 secs, std::string *d);
 	void send(const std::string &s);
 };
 
@@ -426,7 +426,7 @@ void World::tick()
 }
 
 /* the next result code (FAX_STATUS_*), 0 if none came in secs */
-int World::result(double secs)
+int World::result(f64 secs)
 {
 	for (long end = now + (long)(secs * 8000); results.empty(); ) {
 		if (now >= end)
@@ -440,7 +440,7 @@ int World::result(double secs)
 
 /* the modem's data up to <DLE><ETX>, the <DLE>s taken out; false if it
    did not end in secs */
-bool World::data(double secs, std::string *d)
+bool World::data(f64 secs, std::string *d)
 {
 	size_t i = 0;
 	d->clear();
@@ -484,7 +484,7 @@ struct Dte {
 	World &w;
 
 	/* a command, its first result */
-	int cmd(unsigned c, unsigned param, double secs = 10)
+	int cmd(unsigned c, unsigned param, f64 secs = 10)
 	{
 		if (FAX_class1_command(w.fax, c, param) != 1)
 			return -1;
@@ -492,7 +492,7 @@ struct Dte {
 	}
 
 	/* +FRH=3: a frame (its FCS checked and taken off), "" on failure */
-	std::string frh(double secs = 10)
+	std::string frh(f64 secs = 10)
 	{
 		std::string d;
 		int r = cmd(FAX_CMD_FRH, 3, secs);
@@ -509,7 +509,7 @@ struct Dte {
 	}
 
 	/* the frames of a message, up to the final one */
-	std::vector<std::string> message(double secs = 10)
+	std::vector<std::string> message(f64 secs = 10)
 	{
 		std::vector<std::string> m;
 		for (int k = 0; k < 8; k++) {
