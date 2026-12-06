@@ -209,8 +209,8 @@ private:
 	cd at(s64 i) const;
 	void hunt();
 	void symbol();
-	cd equalize(s64 centre) const;
-	void adapt(s64 centre, cd err);
+	cd equalize(s64 centre);
+	void adapt(cd err);
 	void sync_check();
 	void data(cd z);
 	void finish_block();
@@ -239,6 +239,9 @@ private:
 	s64 centre_ = 0;        /* the sample of the next symbol */
 	s32 symbol_ = 0;        /* of the superframe */
 	std::vector<cd> taps_;
+	/* the samples of the last equalize(), and their power */
+	std::vector<cd> eq_in_;
+	double eq_power_ = 0;
 	cd heard_[4];
 	double heard_e_ = 0;
 	s32 missed_ = 0;

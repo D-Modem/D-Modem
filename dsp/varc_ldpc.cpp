@@ -89,9 +89,9 @@ void axis_sure(double t, double sharp, float *out)
 {
 	double off[4];
 	for (s32 k = 0; k < 4; k++) {
-		double d = std::fmod(t - k + 2, 4.0);
-		if (d < 0)
-			d += 4;
+		/* t - k to -2 ... 2 (mod 4) */
+		double d = t - k + 2;
+		d -= 4 * std::floor(d / 4);
 		d -= 2;
 		off[k] = d * d;
 	}

@@ -183,9 +183,9 @@ together, on one core of the build machine:
 | Case | Rate each way | CPU for each second of the line |
 |---|---|---|
 | `varc_g711` | 48 640 bit/s | 10 ms |
-| `varc_dmt48` | 419 000 bit/s | 78 ms |
-| `varc_qam48` | 310 000 bit/s | 89 ms |
-| `varc_pcm48` | 244 000 bit/s | 105 ms |
+| `varc_dmt48` | 419 000 bit/s | 80 ms |
+| `varc_qam48` | 310 000 bit/s | 88 ms |
+| `varc_pcm48` | 244 000 bit/s | 99 ms |
 
 The receiver of the handshake carrier (`HelloEar`) listens during each
 modulated mode (section 4.7 of the specification). Above 8000 Hz, it
@@ -197,9 +197,16 @@ The larger costs now are these:
 
 - V.ARC/QAM and V.ARC/PCM: the matched filter and the equalizer of
   `ScRx`, and the pulse filter of `ScTx`. V.ARC/PCM also runs at twice
-  the line rate inside (`Twice`, `Half`).
+  the line rate inside (`Twice`, `Half`). The pulse is the same on each
+  side of its middle, thus the matched filter uses each tap for two
+  samples. `Varc.ScPulseEven` checks this. The equalizer reads its
+  samples one time for the filter and for the update.
 - V.ARC/DMT: the FFT, the LZ compression, and the start-stop framing of
-  the characters between the core and the pump.
+  the characters between the core and the pump. Most of the cost of LZ
+  is its range coder. The bench data does not compress, thus each octet
+  is a literal. The pump takes each character from the core in two
+  calls (a start bit, then 9 bits). A call for many characters needs a
+  change to the interface of the core.
 
 ## Limits
 

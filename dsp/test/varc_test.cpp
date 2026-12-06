@@ -590,6 +590,20 @@ TEST(Varc, QamStations)
 	}, 18000, 60);
 }
 
+/* the shaping filter is even about its middle tap (ScRx's matched
+   filter uses each tap for two samples) */
+TEST(Varc, ScPulseEven)
+{
+	for (const ScShape &s : { ScShape::qam(), ScShape::pcm(),
+				  ScShape::fitted(10500, 0.05) }) {
+		std::vector<double> h = s.pulse();
+		ASSERT_EQ(h.size() % 2, 0u);
+		size_t mid = h.size() / 2;
+		for (size_t j = 1; j < mid; j++)
+			EXPECT_NEAR(h[mid - j], h[mid + j], 1e-12) << j;
+	}
+}
+
 /* V.ARC/QAM at 48000 Hz through noise 50 dB down: the receiver asks
    for the low-density code (11.10), and reads each block of it */
 TEST(Varc, QamLdpcReceiver)

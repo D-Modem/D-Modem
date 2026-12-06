@@ -465,7 +465,7 @@ void ScTx::trim(double db)
 ScRx::ScRx(const ScShape &s)
 	: shape_(s), sync0_(s.sync(0)), pulse_(s.pulse()),
 	  mixed_(s.pulse().size()), mixed_real_(s.pulse().size()),
-	  line_(RING), taps_(2 * REACH + 1)
+	  line_(RING), taps_(2 * REACH + 1), eq_in_(2 * REACH + 1)
 {
 	carrier_.init(TAU * s.carrier / SC_BUILT);
 	tables_[0] = s.start_table();
@@ -481,21 +481,26 @@ cd ScRx::at(s64 i) const
 void ScRx::feed(double x)
 {
 	cd y;
+	/* the pulse is the same each side of its middle: each tap but
+	   the first and the middle serves two samples */
+	const size_t mid = pulse_.size() / 2;
+	const double *h = &pulse_[mid];
 	if (shape_.real) {
 		/* PCM: levels on one axis */
 		mixed_real_.push(x);
 		const double *m = mixed_real_.newest();
-		double yr = 0;
-		for (size_t k = 0; k < pulse_.size(); k++)
-			yr += pulse_[k] * m[k];
+		double yr = pulse_[0] * m[0] + h[0] * m[mid];
+		for (size_t j = 1; j < mid; j++)
+			yr += h[j] * (m[mid - j] + m[mid + j]);
 		y = cd(yr, 0);
 	} else {
 		mixed_.push(x * std::conj(carrier_.next()));
 		const cd *m = mixed_.newest();
-		double yr = 0, yi = 0;
-		for (size_t k = 0; k < pulse_.size(); k++) {
-			yr += pulse_[k] * m[k].real();
-			yi += pulse_[k] * m[k].imag();
+		double yr = pulse_[0] * m[0].real() + h[0] * m[mid].real();
+		double yi = pulse_[0] * m[0].imag() + h[0] * m[mid].imag();
+		for (size_t j = 1; j < mid; j++) {
+			yr += h[j] * (m[mid - j].real() + m[mid + j].real());
+			yi += h[j] * (m[mid - j].imag() + m[mid + j].imag());
 		}
 		y = cd(yr, yi);
 	}
@@ -563,27 +568,36 @@ void ScRx::hunt()
 	best_at_ = -1;
 }
 
-/* the equaliser at the symbol whose middle is sample centre */
-cd ScRx::equalize(s64 centre) const
+/* the equaliser at the symbol whose middle is sample centre; its
+   samples and their power stay for adapt() */
+cd ScRx::equalize(s64 centre)
 {
-	cd z;
-	for (s32 k = -REACH; k <= REACH; k++)
-		z += taps_[static_cast<size_t>(k + REACH)] * at(centre + k);
-	return z;
+	double zr = 0, zi = 0, p = 0;
+	for (s32 k = -REACH; k <= REACH; k++) {
+		cd x = at(centre + k);
+		cd t = taps_[static_cast<size_t>(k + REACH)];
+		eq_in_[static_cast<size_t>(k + REACH)] = x;
+		zr += t.real() * x.real() - t.imag() * x.imag();
+		zi += t.real() * x.imag() + t.imag() * x.real();
+		p += x.real() * x.real() + x.imag() * x.imag();
+	}
+	eq_power_ = p;
+	return cd(zr, zi);
 }
 
-/* the equaliser a step nearer: err is what it gave less what was sent */
-void ScRx::adapt(s64 centre, cd err)
+/* the equaliser a step nearer, at the symbol of the last equalize():
+   err is what it gave less what was sent */
+void ScRx::adapt(cd err)
 {
-	double p = 0;
-	for (s32 k = -REACH; k <= REACH; k++)
-		p += std::norm(at(centre + k));
-	if (p <= 0)
+	if (eq_power_ <= 0)
 		return;
-	double mu = (stage_ == TRAIN ? 0.05 : 0.01) / p;
-	for (s32 k = -REACH; k <= REACH; k++)
-		taps_[static_cast<size_t>(k + REACH)] -=
-			mu * err * std::conj(at(centre + k));
+	cd g = -(stage_ == TRAIN ? 0.05 : 0.01) / eq_power_ * err;
+	for (size_t k = 0; k < taps_.size(); k++) {
+		cd x = eq_in_[k];
+		/* g times the conjugate of x */
+		taps_[k] += cd(g.real() * x.real() + g.imag() * x.imag(),
+			       g.imag() * x.real() - g.real() * x.imag());
+	}
 }
 
 /* the end of a sync word: its mark, or a miss */
@@ -630,7 +644,7 @@ void ScRx::symbol()
 		heard_e_ += std::norm(z);
 		/* the first quarter is the same for each mark */
 		if (symbol_ < SC_SYNC / 4)
-			adapt(centre_, z - known);
+			adapt(z - known);
 		if (symbol_ == SC_SYNC - 1)
 			sync_check();
 	} else {
@@ -672,7 +686,7 @@ void ScRx::data(cd z)
 	double e = shape_.real ? err.real() * err.real() : std::norm(err);
 
 	if (e < d) {
-		adapt(centre_, err);
+		adapt(err);
 		if (id_ == 0 && stage_ == TRAIN && ++settled_ > SETTLE) {
 			noise_ += e;
 			signal_ += 1;
