@@ -51,7 +51,7 @@ void VcvmModem::note(const char *fmt, ...)
 	vsnprintf(b, sizeof(b), fmt, ap);
 	va_end(ap);
 	char t[32];
-	snprintf(t, sizeof(t), "%7.3f ", static_cast<double>(t_) / c_.su.fs);
+	snprintf(t, sizeof(t), "%7.3f ", static_cast<f64>(t_) / c_.su.fs);
 	log_ += t;
 	log_ += b;
 	log_ += '\n';
@@ -219,7 +219,7 @@ VcvmLoading VcvmModem::rechoose(bool *retrain)
 		s16 pb = l.load.phase[k];
 		if (!pb)
 			continue;
-		double s = st.sigma[k];
+		f64 s = st.sigma[k];
 		s16 rule = s <= 9 && (allowed & VCVM_M_8DPSK) ? 3 : s <= 20 ? 2 : 0;
 		s16 npb = std::min(pb, rule);
 		if (npb != pb || s > (pb == 3 ? 7 : 15))
@@ -507,7 +507,7 @@ void VcvmModem::step()
 
 /* n samples from the line in, n out, 10 ms at a time: the start-up's,
    then phase 4's and the renegotiations' */
-void VcvmModem::process(const float *in, float *out, s32 n)
+void VcvmModem::process(const f32 *in, f32 *out, s32 n)
 {
 	const s32 fs = c_.su.fs;
 	const s16 B = fs / 100;

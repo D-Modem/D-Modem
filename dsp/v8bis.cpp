@@ -277,14 +277,14 @@ const char *sig_name(u8 s)
 }
 
 /* segment 2's tones (Table 2), by signal */
-static const float seg2_hz[] = { 0, 650, 1150, 400, 1900, 980, 1650 };
+static const f32 seg2_hz[] = { 0, 650, 1150, 400, 1900, 980, 1650 };
 /* the detector's tones: the two pairs of segment 1 (Table 1), then
    segment 2's */
-static const float rx_hz[SigRx::NG] = { 1375, 2002, 1529, 2225,
+static const f32 rx_hz[SigRx::NG] = { 1375, 2002, 1529, 2225,
 					650, 1150, 400, 1900, 980, 1650 };
 
 /* see v8bis.h */
-void SigTx::init(u8 s, bool initiating, float amp_, s32 srate)
+void SigTx::init(u8 s, bool initiating, f32 amp_, s32 srate)
 {
 	*this = SigTx();
 	a.set_freq(initiating ? 1375 : 1529, srate);
@@ -296,11 +296,11 @@ void SigTx::init(u8 s, bool initiating, float amp_, s32 srate)
 }
 
 /* see v8bis.h */
-float SigTx::next()
+f32 SigTx::next()
 {
 	if (done())
 		return 0;
-	float y = n < seg1 ? amp * 0.7071f * (a.next() + b.next()) :
+	f32 y = n < seg1 ? amp * 0.7071f * (a.next() + b.next()) :
 		amp * c.next();
 	n++;
 	return y;
@@ -317,7 +317,7 @@ void SigRx::init(s32 srate, s16 pairs_)
 }
 
 /* see v8bis.h */
-u8 SigRx::run(float x)
+u8 SigRx::run(f32 x)
 {
 	s16 done = 0;
 	for (s16 i = 0; i < NG; i++)
@@ -334,14 +334,14 @@ u8 SigRx::run(float x)
 /* one 10 ms block: segment 1 on (both tones of a pair the most of the
    block (bp its mean square), neither weak), or segment 2's tone after
    it */
-u8 SigRx::block(float bp)
+u8 SigRx::block(f32 bp)
 {
-	const float min = tone_power(150);
+	const f32 min = tone_power(150);
 	s16 on = 0;
 	for (s16 k = 0; k < 2; k++) {
 		if (!(pairs & (k ? PAIR_RESP : PAIR_INIT)))
 			continue;
-		float p1 = g[2 * k].power, p2 = g[2 * k + 1].power;
+		f32 p1 = g[2 * k].power, p2 = g[2 * k + 1].power;
 		if (p1 + p2 > 0.7f * bp && std::min(p1, p2) > 0.15f * bp &&
 		    p1 + p2 > min) {
 			on = static_cast<s16>(k + 1);
@@ -398,7 +398,7 @@ u8 SigRx::block(float bp)
  */
 
 /* see v8bis.h */
-void MsgTx::init(bool high_, float amp_, s32 srate_)
+void MsgTx::init(bool high_, f32 amp_, s32 srate_)
 {
 	q.clear();
 	at = 0;
@@ -453,11 +453,11 @@ s16 MsgTx::bit()
 }
 
 /* see v8bis.h */
-float MsgTx::next()
+f32 MsgTx::next()
 {
 	if (idle())
 		return 0;
-	float y = fsk.sample([this] { return bit(); });
+	f32 y = fsk.sample([this] { return bit(); });
 	if (fsk.ended) {
 		/* the next message straight after (CL-MS) */
 		if (++at < q.size()) {
@@ -480,7 +480,7 @@ void MsgRx::init(bool high, s32 srate)
 }
 
 /* see v8bis.h */
-void MsgRx::run(float x)
+void MsgRx::run(f32 x)
 {
 	s16 b = demod.run(x);
 	if (b < 0)

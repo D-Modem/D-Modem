@@ -130,7 +130,7 @@ struct hst_rate {
 	s32 bps;
 	s16 nbits;
 	const cplx *points;
-	float snr;              /* the SNR (dB) the caller asks for it at */
+	f32 snr;              /* the SNR (dB) the caller asks for it at */
 };
 
 static const struct hst_rate hst_rates[] = {
@@ -333,7 +333,7 @@ struct HstPump : PumpBase<HstPump, hst_state>, QamRxCore<HstPump> {
 	s16 last_sgn, alt_run;
 	s16 dec[HST_TRN_WIN];   /* the last 4800 decisions, newest first */
 	s32 rx_syms;            /* symbols received */
-	float rx_mse;
+	f32 rx_mse;
 	s16 asked;              /* the request sent: its index, -1 not yet */
 	/* the symbols kept for the rate's search, and the model before
 	   each */
@@ -352,7 +352,7 @@ struct HstPump : PumpBase<HstPump, hst_state>, QamRxCore<HstPump> {
 	s32 vit_fed;            /* symbols fed to it */
 	HstScr rx_scr;          /* the descrambler for the data */
 	s16 rx_idx;             /* 4800: the last point */
-	float data_power;
+	f32 data_power;
 	s16 agc_free;
 
 	/* the back channel: the caller's transmitter */
@@ -365,12 +365,12 @@ struct HstPump : PumpBase<HstPump, hst_state>, QamRxCore<HstPump> {
 	/* its receiver (the answerer's) */
 	QamRx bc_rx;
 	Biquad bc_bp[2];
-	float bc_pwr;
+	f32 bc_pwr;
 	CarrierDetect bc_carrier;
 	HstScr bc_dscr;
 	s16 bc_last_k;
 	s16 bc_have_k;
-	float bc_last_p;        /* the last symbol's power */
+	f32 bc_last_p;        /* the last symbol's power */
 	s16 bc_last_zero;       /* and whether it was a silent one */
 	u32 bc_word;            /* the last 32 bits received */
 	s16 bc_on;
@@ -399,7 +399,7 @@ struct HstPump : PumpBase<HstPump, hst_state>, QamRxCore<HstPump> {
 	s16 block_start();
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -487,7 +487,7 @@ cplx HstPump::bc_symbol()
 		return cplx_make(0, 0);
 	s16 s = bc_scr.scramble(k < HST_BC_TRN_SYMS ? 7 : bc_bits(), 3);
 	bc_ph = (bc_ph + hst_bc_step[s]) & 7;
-	float a = static_cast<float>(M_PI) * (bc_ph + 0.5f) / 4;
+	f32 a = static_cast<f32>(M_PI) * (bc_ph + 0.5f) / 4;
 	return cplx_make(cosf(a), sinf(a));
 }
 
@@ -560,7 +560,7 @@ void HstPump::rx_data(cplx z)
 void HstPump::rx_change()
 {
 	s16 best_r = -1, best_back = 0, back, r;
-	float best_e;
+	f32 best_e;
 	s16 have = static_cast<s16>(rx_syms - change_at);
 
 	/* no change at all: noise (the model went on with the training) */
@@ -583,7 +583,7 @@ void HstPump::rx_change()
 			break;
 		for (r = 0; r <= asked && r < HST_NRATES; r++) {
 			HstFwd m = hist[first - 1].before;
-			float e = 0;
+			f32 e = 0;
 			m.at_rate(r);
 			for (s16 i = first - 1; i >= 0; i--) {
 				cplx p = m.point(m.next(0));
@@ -634,7 +634,7 @@ void HstPump::rx_symbol()
 {
 	cplx z = rx.z, st;
 	s16 k, sgn;
-	float a;
+	f32 a;
 
 	if (!carrier.on && rxp != RX_DATA) {
 		last_z = z;
@@ -748,7 +748,7 @@ void HstPump::rx_symbol()
 				DSP_TRACE("hst: training %" PRId32 " mse %.4f\n",
 					  rx_syms, rx_mse);
 			if (asked < 0 && rx_syms >= HST_REQ_AFTER) {
-				float snr = -10 * log10f(rx_mse + 1e-6f);
+				f32 snr = -10 * log10f(rx_mse + 1e-6f);
 				s16 r;
 				for (r = HST_NRATES - 1; r > 0; r--)
 					if (snr >= hst_rates[r].snr)
@@ -830,7 +830,7 @@ void HstPump::bc_rx_symbol()
 	/* a silent symbol: never one after another, and clearly weaker
 	   than the data symbol before it (the Courier's keeps some of its
 	   neighbours' energy) */
-	float p = cplx_pow(z);
+	f32 p = cplx_pow(z);
 	bool zero = !bc_last_zero && (p < 0.25f || p < 0.8f * bc_last_p);
 	bc_last_p = p;
 	bc_last_zero = zero;
@@ -838,9 +838,9 @@ void HstPump::bc_rx_symbol()
 		bc_rx.adapt(cplx_make(0, 0), HST_BC_MU, 0, 0);
 		return;
 	}
-	float a = atan2f(z.im, z.re) / (static_cast<float>(M_PI) / 4) - 0.5f;
+	f32 a = atan2f(z.im, z.re) / (static_cast<f32>(M_PI) / 4) - 0.5f;
 	s16 k = static_cast<s16>(lrintf(a)) & 7;
-	float ad = static_cast<float>(M_PI) * (k + 0.5f) / 4;
+	f32 ad = static_cast<f32>(M_PI) * (k + 0.5f) / 4;
 	bc_rx.adapt(cplx_make(cosf(ad), sinf(ad)), HST_BC_MU, 0.1f, 0.001f);
 	if (bc_have_k) {
 		s16 v = hst_bc_bits[(k - bc_last_k) & 7];
@@ -914,7 +914,7 @@ s16 HstPump::handshake()
 
 /* a sample x in, *y out: the answerer sends the forward channel and
    receives the back channel, the caller the other way round */
-s16 HstPump::sample(float x, float *y)
+s16 HstPump::sample(f32 x, f32 *y)
 {
 	s16 r = handshake();
 
@@ -927,7 +927,7 @@ s16 HstPump::sample(float x, float *y)
 
 		/* the back channel's band, its own forward channel's echo
 		   kept out */
-		float b = bc_bp[1].run(bc_bp[0].run(x));
+		f32 b = bc_bp[1].run(bc_bp[0].run(x));
 		bc_pwr += 0.005f * (b * b - bc_pwr);
 		switch (bc_carrier.run(bc_pwr)) {
 		case 1:

@@ -34,26 +34,26 @@ namespace {
    samples and is its own inverse 3 samples on; then a reversal is a
    window of 6 samples where x(n) is near -x(n - 6) */
 struct RevDet {
-	std::vector<double> x;
+	std::vector<f64> x;
 	int run = 0;
 	bool armed = false;
 
 	/* sum of x(n) x(n - lag) and of the two powers over w samples
 	   to the sample n */
-	void sums(size_t n, int lag, int w, double *c, double *e) const
+	void sums(size_t n, int lag, int w, f64 *c, f64 *e) const
 	{
 		*c = *e = 0;
 		for (int i = 0; i < w; i++) {
-			double a = x[n - i], b = x[n - i - lag];
+			f64 a = x[n - i], b = x[n - i - lag];
 			*c += 2 * a * b;
 			*e += a * a + b * b;
 		}
 	}
 
 	/* the next sample: true on a reversal */
-	bool tick(double v)
+	bool tick(f64 v)
 	{
-		double c48, e48, a48, e3, c6, e6;
+		f64 c48, e48, a48, e3, c6, e6;
 		size_t n;
 
 		x.push_back(v);
@@ -86,8 +86,8 @@ struct RevDet {
    for frac, Su-bar of 24 T and frac, then TRN1u, on an 8000 Hz line at
    the codec's instants: the samples where the detector finds a
    reversal, and the times of the second Su-bar and of TRN1u */
-void run_su(double frac, std::vector<long> *revs, double *subar2,
-	    double *trn1)
+void run_su(f64 frac, std::vector<long> *revs, f64 *subar2,
+	    f64 *trn1)
 {
 	static V92ATx tx;
 	RevDet det;
@@ -102,7 +102,7 @@ void run_su(double frac, std::vector<long> *revs, double *subar2,
 			tx.jp_frac = frac;
 			tx.jp_req = 1;
 		}
-		double y = tx.sample();
+		f64 y = tx.sample();
 		if (tx.seg == V92A_SUBAR && !tx.second)
 			sub1 = true;
 		if (sub1 && tx.second && tx.seg == V92A_SUBAR && *subar2 < 0)
@@ -120,11 +120,11 @@ void run_su(double frac, std::vector<long> *revs, double *subar2,
    after Jp: before TRN1u starts, whatever the fraction of Jp */
 TEST(V92ASu, ReversalsAreFoundInTime)
 {
-	static const double fracs[] = { 0.5, 0.0, 0.25, 0.75 };
+	static const f64 fracs[] = { 0.5, 0.0, 0.25, 0.75 };
 
-	for (double frac : fracs) {
+	for (f64 frac : fracs) {
 		std::vector<long> revs;
-		double subar2, trn1;
+		f64 subar2, trn1;
 
 		run_su(frac, &revs, &subar2, &trn1);
 		ASSERT_GT(subar2, 0) << "frac " << frac;
@@ -142,14 +142,14 @@ TEST(V92ASu, ReversalsAreFoundInTime)
 TEST(V92ASu, Trn2uHasTheMagnitudeBitFirst)
 {
 	static V92ATx tx;
-	const float lu = 3000;
+	const f32 lu = 3000;
 	u32 reg = 0;
 	s16 last = 0, ones = 0, k;
 
 	tx.init(8000, lu);
 	tx.segment(V92A_TRN2);
 	for (k = 0; k < 400; k++) {
-		float y = tx.sample();
+		f32 y = tx.sample();
 		s16 s = y < 0, m = fabsf(y) > 0.894f * lu;
 		s16 b0 = descramble(&reg, SCR_GPA, m);
 		s16 b1 = descramble(&reg, SCR_GPA, s ^ last);

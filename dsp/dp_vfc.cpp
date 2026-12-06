@@ -57,7 +57,7 @@ namespace dsp {
 /* the symbol rates, by the index the capability bits use (V.34's
    order): the Courier's are its codec's rates / 3 */
 struct vfc_baud {
-	float baud, carrier;
+	f32 baud, carrier;
 	s16 v34;                /* V.34's index (vfc_data.cpp) */
 };
 
@@ -73,7 +73,7 @@ static const struct vfc_baud vfc_bauds[] = {
 
 /* the QPSK points of the training (Courier mask ROM 0x248), in units
    whose mean power is 2 (the data's, v34.h): (3, 1) / sqrt(5) */
-static const float vfc_r5 = 0.4472136f;
+static const f32 vfc_r5 = 0.4472136f;
 static const cplx vfc_qpsk[4] = {
 	{ -3 * vfc_r5, -1 * vfc_r5 }, { -1 * vfc_r5, 3 * vfc_r5 },
 	{ 1 * vfc_r5, -3 * vfc_r5 }, { 3 * vfc_r5, 1 * vfc_r5 },
@@ -449,7 +449,7 @@ struct VfcPump : PumpBase<VfcPump, vfc_state>, QamRxCore<VfcPump> {
 	cplx hist[VFC_MATCH_WIN + VFC_MATCH_FIND];
 	s16 known[VFC_KNOWN];
 	s32 rx_syms, trn_pos;
-	float rx_mse;
+	f32 rx_mse;
 	s16 rx_prev;
 	VfcScr rx_scr;
 	s16 zero_run;
@@ -475,7 +475,7 @@ struct VfcPump : PumpBase<VfcPump, vfc_state>, QamRxCore<VfcPump> {
 	u32 dscr_tx, dscr_rx;
 	bool tx_data, rx_data;
 	bool connected;
-	float data_power;
+	f32 data_power;
 
 	/* the pump's name in the log */
 	const char *tag() const { return "vfc"; }
@@ -483,7 +483,7 @@ struct VfcPump : PumpBase<VfcPump, vfc_state>, QamRxCore<VfcPump> {
 	bool in_data() const { return state == V_DATA; }
 
 	s16 handshake();
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	cplx p2_symbol();
 	void p2_next_step();
 	bool until(vfc_until u) const;
@@ -650,12 +650,12 @@ void VfcPump::rx2_symbol()
 {
 	cplx z = rx2.z, st = cplx_mulc(z, rx2_last);
 	rx2_last = z;
-	float a = atan2f(st.im, st.re);
-	s16 k = static_cast<s16>(lrintf(a / (static_cast<float>(M_PI) / 2)))
+	f32 a = atan2f(st.im, st.re);
+	s16 k = static_cast<s16>(lrintf(a / (static_cast<f32>(M_PI) / 2)))
 		& 3;
 
 	/* reversals: steps of 180 degrees, closely */
-	if (fabsf(fabsf(a) - static_cast<float>(M_PI)) < 0.26f &&
+	if (fabsf(fabsf(a) - static_cast<f32>(M_PI)) < 0.26f &&
 	    rx2.power > tone_power(100)) {
 		if (++rx2_revrun == 24 && rx2_gap >= 40) {
 			rx2_revs++;
@@ -920,10 +920,10 @@ void VfcPump::rx_bit(s16 b)
    the last symbols with it (the 2-phase part), the phase turned to it */
 void VfcPump::rx_known()
 {
-	float best = 0;
+	f32 best = 0;
 	s16 bp = -1;
 	cplx bc = { 0, 0 };
-	float e = 0;
+	f32 e = 0;
 	for (s16 i = 0; i < VFC_MATCH_WIN; i++)
 		e += cplx_pow(hist[i]);
 	for (s16 p = 16; p < 16 + VFC_MATCH_FIND; p++) {
@@ -932,7 +932,7 @@ void VfcPump::rx_known()
 		for (s16 i = 0; i < VFC_MATCH_WIN; i++)
 			c = cplx_add(c, cplx_mulc(hist[i],
 				vfc_qpsk[known[p + VFC_MATCH_WIN - 1 - i]]));
-		float m = cplx_pow(c);
+		f32 m = cplx_pow(c);
 		if (m > best) {
 			best = m;
 			bp = p;
@@ -944,7 +944,7 @@ void VfcPump::rx_known()
 	if (bp < 0 || best < 0.85f * 0.85f * e * VFC_MATCH_WIN * VFC_POWER)
 		return;
 	rx.theta = remainderf(rx.theta + atan2f(bc.im, bc.re),
-			      2 * static_cast<float>(M_PI));
+			      2 * static_cast<f32>(M_PI));
 	trn_pos = bp + VFC_MATCH_WIN;
 	rxp = R_TRN;
 	rx_mse = 0;
@@ -958,7 +958,7 @@ void VfcPump::rx_known()
 void VfcPump::rx_symbol()
 {
 	cplx z = rx.z, st;
-	float a;
+	f32 a;
 	s16 sgn;
 
 	if (rxp == R_OFF)
@@ -1196,7 +1196,7 @@ s16 VfcPump::handshake()
 }
 
 /* one line sample x in, *y out */
-s16 VfcPump::sample(float x, float *y)
+s16 VfcPump::sample(f32 x, f32 *y)
 {
 	s16 r = handshake();
 
@@ -1206,7 +1206,7 @@ s16 VfcPump::sample(float x, float *y)
 	case V_ANS_END:
 		*y = DSP_TX_AMPLITUDE * tone.next();
 		if (state == V_ANS && g_800.run(x)) {
-			float p = pw.power;
+			f32 p = pw.power;
 			if (g_800.power > 0.5f * p && p > tone_power(100)) {
 				if (++tone_blocks == 4) {
 					tone_at = count;
@@ -1222,7 +1222,7 @@ s16 VfcPump::sample(float x, float *y)
 	case V_WAIT_ANS:
 		pw.run(x);
 		if (g_ans.run(x)) {
-			float p = pw.power;
+			f32 p = pw.power;
 			if (g_ans.power > 0.5f * p && p > tone_power(100)) {
 				if (++tone_blocks == 10) {
 					DSP_DBG("vfc: ANS heard at %" PRId64

@@ -303,13 +303,13 @@ namespace {
 
 /* two messages 100 ms apart from one DCE to the other: what came */
 std::vector<VcvmMsg> messages(int fs, bool param, bool calling,
-			      const char *codec, double ppm = 0)
+			      const char *codec, f64 ppm = 0)
 {
 	VcvmMsgTx tx;
 	VcvmMsgRx rx;
 	EXPECT_EQ(tx.init(fs, param, calling), 0);
 	EXPECT_EQ(rx.init(fs, param, calling), 0);
-	std::vector<float> x((size_t)fs / 5, 0.0f);
+	std::vector<f32> x((size_t)fs / 5, 0.0f);
 	uint8_t a[] = { 0x7e, 0x7d, 0x00, 0xff, 0x12 };
 	uint8_t b[20];
 	for (int i = 0; i < 20; i++)
@@ -317,7 +317,7 @@ std::vector<VcvmMsg> messages(int fs, bool param, bool calling,
 	tx.send(a, sizeof(a), x);
 	x.insert(x.end(), (size_t)fs / 10, 0.0f);
 	tx.send(b, sizeof(b), x);
-	std::vector<float> y = through(x, fs, 41, 0.5, ppm, codec);
+	std::vector<f32> y = through(x, fs, 41, 0.5, ppm, codec);
 	for (size_t i = 0; i < y.size(); i += 160)
 		rx.push(&y[i], (int)std::min<size_t>(160, y.size() - i));
 	std::vector<VcvmMsg> out;
@@ -399,9 +399,9 @@ TEST(VcvmMessages, V21Alignments)
 		VcvmMsgRx rx;
 		tx.init(8000, false, true);
 		rx.init(8000, false, true);
-		std::vector<float> x((size_t)lead, 0.0f);
+		std::vector<f32> x((size_t)lead, 0.0f);
 		tx.send(o, n, x);
-		std::vector<float> y = through(x, 8000, 480, 0.7, -100, "");
+		std::vector<f32> y = through(x, 8000, 480, 0.7, -100, "");
 		for (size_t i = 0; i < y.size(); i += 160)
 			rx.push(&y[i], (int)std::min<size_t>(160, y.size() - i));
 		VcvmMsg g;
@@ -419,7 +419,7 @@ namespace {
 
 /* c as the measure of comb code (and sym22) with each tone's phase
    error sigma, its amplitude's sa, at -1 dB and no errors */
-void fill(VcvmCombMeas *c, int code, bool sym22, float sigma, float sa)
+void fill(VcvmCombMeas *c, int code, bool sym22, f32 sigma, f32 sa)
 {
 	VcvmComb cb;
 	static const int fs[3] = { 8000, 16000, 32000 };
@@ -439,7 +439,7 @@ void fill(VcvmCombMeas *c, int code, bool sym22, float sigma, float sa)
 
 /* a narrowband probe's measures, every tone of each comb (and L2's)
    with phase error sigma and amplitude error sa, P20 and P10 clean */
-VcvmProbeMeas narrow(float sigma, float sa)
+VcvmProbeMeas narrow(f32 sigma, f32 sa)
 {
 	VcvmProbeMeas m;
 	m.ncomb = 3;
@@ -566,7 +566,7 @@ namespace {
 
 /* the probe at fs (combs) through a line with codec and the clock ppm
    off, measured: *ok if the receiver finished, its end checked */
-VcvmProbeMeas probe(int fs, unsigned combs, const char *codec, double ppm,
+VcvmProbeMeas probe(int fs, unsigned combs, const char *codec, f64 ppm,
 		    bool *ok)
 {
 	VcvmProbe p;
@@ -574,10 +574,10 @@ VcvmProbeMeas probe(int fs, unsigned combs, const char *codec, double ppm,
 	p.combs = combs;
 	p.l2 = p.l3 = true;
 	p.tap = SCR_GPA;
-	std::vector<float> x((size_t)fs / 5, 0.0f);
+	std::vector<f32> x((size_t)fs / 5, 0.0f);
 	vcvm_probe_send(p, x);
 	long len = (long)x.size() - fs / 5;
-	std::vector<float> y = through(x, fs, 53, 0.5, ppm, codec);
+	std::vector<f32> y = through(x, fs, 53, 0.5, ppm, codec);
 	VcvmProbeRx rx;
 	EXPECT_EQ(rx.init(p), 0);
 	rx.start(fs / 10);
@@ -587,18 +587,18 @@ VcvmProbeMeas probe(int fs, unsigned combs, const char *codec, double ppm,
 	EXPECT_TRUE(rx.done());
 	/* the end where it is, the delay and the clock counted (and a
 	   codec's own delay, 33 ms at most) */
-	double want = fs / 5 + 53 + PATH_MARGIN + len * (1 - ppm * 1e-6);
-	EXPECT_GE((double)rx.end(), want - 8);
-	EXPECT_LE((double)rx.end(), want + (codec && *codec ? fs / 30 : 8));
+	f64 want = fs / 5 + 53 + PATH_MARGIN + len * (1 - ppm * 1e-6);
+	EXPECT_GE((f64)rx.end(), want - 8);
+	EXPECT_LE((f64)rx.end(), want + (codec && *codec ? fs / 30 : 8));
 	return rx.meas();
 }
 
 /* the largest phase error of c's tones from to to */
-double max_sigma(const VcvmCombMeas &c, int from, int to)
+f64 max_sigma(const VcvmCombMeas &c, int from, int to)
 {
-	double m = 0;
+	f64 m = 0;
 	for (int k = from; k < to; k++)
-		m = std::max(m, (double)c.sigma[k]);
+		m = std::max(m, (f64)c.sigma[k]);
 	return m;
 }
 
@@ -666,13 +666,13 @@ namespace {
 struct Call {
 	VcvmStartup a, b;               /* calling, answering */
 	bool ok = false;
-	double secs = 0;
+	f64 secs = 0;
 };
 
 /* the start-up of both DCEs through a line at fs with codec and the
    clocks ppm apart, into c: done on both, each one's loading the other's,
    the round trips checked */
-void startup(Call *c, int fs, const char *codec, double ppm = 0,
+void startup(Call *c, int fs, const char *codec, f64 ppm = 0,
 	     VcvmCaps ca = VcvmCaps(), VcvmCaps cb = VcvmCaps(),
 	     int modes_a = VCVM_M_ALL, int modes_b = VCVM_M_ALL)
 {
@@ -692,7 +692,7 @@ void startup(Call *c, int fs, const char *codec, double ppm = 0,
 	Path ab(fs, fs * 60 / 1000, 0.5, ppm, codec);
 	Path ba(fs, fs * 60 / 1000, 0.7, -ppm, codec);
 	const int B = fs / 50;
-	std::vector<float> ia(B), oa(B), ib(B), ob(B);
+	std::vector<f32> ia(B), oa(B), ib(B), ob(B);
 	long t = 0;
 	for (; t < 40L * fs; t += B) {
 		ba.pull(ia.data(), B);
@@ -705,7 +705,7 @@ void startup(Call *c, int fs, const char *codec, double ppm = 0,
 		    c->b.state() != VcvmStartup::RUNNING)
 			break;
 	}
-	c->secs = (double)t / fs;
+	c->secs = (f64)t / fs;
 	c->ok = c->a.state() == VcvmStartup::DONE &&
 		c->b.state() == VcvmStartup::DONE;
 	EXPECT_TRUE(c->ok) << "calling:\n" << c->a.log() << "answering:\n"
@@ -851,7 +851,7 @@ TEST(VcvmStartup, Lines)
 	struct {
 		const char *codec;
 		int ms;
-		double ppm;
+		f64 ppm;
 	} lines[] = {
 		{ "amr:12.2", 5, -200 }, { "amr:12.2", 293, 130 },
 		{ "amr:10.2", 37, 0 }, { "amr:10.2", 151, -200 },
@@ -868,7 +868,7 @@ TEST(VcvmStartup, Lines)
 		ASSERT_EQ(b.init(k), 0);
 		Path ab(8000, 8 * ln.ms, 0.5, ln.ppm, ln.codec);
 		Path ba(8000, 8 * ln.ms + 3, 0.8, -ln.ppm, ln.codec);
-		std::vector<float> ia(160), oa(160), ib(160), ob(160);
+		std::vector<f32> ia(160), oa(160), ib(160), ob(160);
 		for (long t = 0; t < 40L * 8000; t += 160) {
 			ba.pull(ia.data(), 160);
 			a.process(ia.data(), oa.data(), 160);
@@ -923,13 +923,13 @@ TEST(VcvmMessages, P20RepeatsAmrWb)
 		VcvmMsgRx rx;
 		tx.init(8000, true, true);
 		rx.init(8000, true, true);
-		std::vector<float> x((size_t)lead, 0.0f);
+		std::vector<f32> x((size_t)lead, 0.0f);
 		for (int k = 0; k < 4; k++) {
 			x.insert(x.end(), (size_t)(k & 3) * 50, 0.0f);
 			tx.send(o, n, x);
 			x.insert(x.end(), 800, 0.0f);
 		}
-		std::vector<float> y = through(x, 8000, 360, 0.7, 100,
+		std::vector<f32> y = through(x, 8000, 360, 0.7, 100,
 					       "amrwb:23.85");
 		for (size_t i = 0; i < y.size(); i += 160)
 			rx.push(&y[i], (int)std::min<size_t>(160, y.size() - i));

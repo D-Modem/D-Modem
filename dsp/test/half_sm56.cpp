@@ -48,6 +48,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 
+#include "dm_types.h"
 #include "hw/ac97_codec.hpp"
 #include "hw/codec_line.hpp"
 #include "hw/ich.hpp"
@@ -277,8 +278,8 @@ static void trace_k56(void)
 	static unsigned tick;
 	if (st == 25 && ++tick % 100 == 0)
 		fprintf(stderr, "sm56: data: error %g (mean %g), rates %d/%d, "
-			"symbol %u\n", *(float *)(mod + 0x3090),
-			*(float *)(mod + 0x308c), sc[0x176], sc[0x177],
+			"symbol %u\n", *(f32 *)(mod + 0x3090),
+			*(f32 *)(mod + 0x308c), sc[0x176], sc[0x177],
 			*(u32 *)(mod + 0x30f0));
 	if (st == last && rt == last_rt && p4 == last_p4)
 		return;
@@ -289,8 +290,8 @@ static void trace_k56(void)
 		p4 & 255, p4 >> 8, *(u32 *)(mod + 0x30f0));
 	fprintf(stderr, "sm56: K56flex front end state %u, pad %d dB, "
 		"gain %.3f, mse %g, retrain %d cause %#x, count %d\n", st,
-		*(int *)(mod + 0xf390), *(float *)(mod + 0xf4b4),
-		*(float *)(mod + 0x3088), rt, sc[0x1d5],
+		*(int *)(mod + 0xf390), *(f32 *)(mod + 0xf4b4),
+		*(f32 *)(mod + 0x3088), rt, sc[0x1d5],
 		*(short *)(sc + 0x20a28));
 }
 
@@ -683,7 +684,7 @@ KAPI int k_schedule_delayed_work(void *work, unsigned long delay)
    the ISR and tasklets while an interrupt is up */
 short Sm56::line_sample(short in)
 {
-	short out = codec_line_sample(in, (double)line_rate / codec_rate,
+	short out = codec_line_sample(in, (f64)line_rate / codec_rate,
 				      [this](short adc) {
 		short dac = ich_sample(pcm_out, 0);
 		ich_sample(pcm_in, adc);

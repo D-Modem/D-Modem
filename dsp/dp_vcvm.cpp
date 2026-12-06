@@ -46,7 +46,7 @@ private:
 	s32 renegs_ = 0, retrains_ = 0;
 	s32 line_rate_ = 8000;
 	Resampler rs_up_, rs_down_;     /* 9600 -> 8000, 8000 -> 9600 */
-	std::vector<float> in8_, out8_, back_;
+	std::vector<f32> in8_, out8_, back_;
 	size_t back_pos_ = 0;
 	const VcvmStartup *su_ = nullptr;
 	size_t su_logged_ = 0, logged_ = 0;
@@ -180,7 +180,7 @@ s16 VcvmPump::process(void *in, void *out, s32 cnt)
 			in8_.push_back(src[i]);
 			continue;
 		}
-		float o[2];
+		f32 o[2];
 		s16 k = rs_down_.run(src[i], o);
 		for (s16 j = 0; j < k; j++)
 			in8_.push_back(o[j]);
@@ -196,8 +196,8 @@ s16 VcvmPump::process(void *in, void *out, s32 cnt)
 	} else {
 		/* 8000 -> 9600: what comes out a block, kept in back_ to
 		   give exactly cnt */
-		for (float x : out8_) {
-			float o[2];
+		for (f32 x : out8_) {
+			f32 o[2];
 			s16 k = rs_up_.run(x, o);
 			for (s16 j = 0; j < k; j++)
 				back_.push_back(o[j]);

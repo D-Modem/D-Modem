@@ -495,9 +495,9 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	enum state ecm_page_end(s16 fcf2, bool pri = false);
 	void ecm_post_respond(s16 fcf2, enum state next_, bool pri);
 	void ecm_pri_response();
-	float tone(float freq);
-	float tx_sample();
-	void rx_sample(float x);
+	f32 tone(f32 freq);
+	f32 tx_sample();
+	void rx_sample(f32 x);
 	void take_message();
 	/* T.38 */
 	void t38_start(s16 kind);
@@ -3865,17 +3865,17 @@ void T30::tx_done()
 }
 
 /* a sample of a tone of freq Hz at the CED level, by the state's count */
-float T30::tone(float freq)
+f32 T30::tone(f32 freq)
 {
 	return FAX_CED_RMS * 1.41421f *
-		sinf(2 * static_cast<float>(M_PI) * freq * count / srate);
+		sinf(2 * static_cast<f32>(M_PI) * freq * count / srate);
 }
 
 /* the next output sample: the transmitter, else CNG, CED or silence;
    the end of a gap starts what follows it */
-float T30::tx_sample()
+f32 T30::tx_sample()
 {
-	float y = 0;
+	f32 y = 0;
 	s32 c = count;
 
 	if (tx_on) {
@@ -3913,7 +3913,7 @@ float T30::tx_sample()
 
 /* an input sample to the receivers (none while transmitting): the ends
    of the TCF, a page or an ECM block, and the messages that came */
-void T30::rx_sample(float x)
+void T30::rx_sample(f32 x)
 {
 	if (tx_on || state == S_DONE || v34_on)
 		return;
@@ -4009,8 +4009,8 @@ void t30_process(T30 *t, const s16 *in, s16 *out, s32 n)
 			mout = out;
 	}
 	for (i = 0; i < n; i++) {
-		float x = in ? in[i] : 0;
-		float y = 0;
+		f32 x = in ? in[i] : 0;
+		f32 y = 0;
 		if (mout) {
 			/* (the modem's samples are out already) */
 			if (t->state != S_DONE) {

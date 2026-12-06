@@ -200,7 +200,7 @@ struct Osmo {
 /* the modem and Osmocom's end on a clear channel for secs, each end's
    text sent once the modem has connected */
 void run(Modem &d, Osmo &o, const std::string &to_osmo,
-	 const std::string &to_modem, double secs)
+	 const std::string &to_modem, f64 secs)
 {
 	const int n = 160;
 	std::vector<unsigned char> in(n), out(n);

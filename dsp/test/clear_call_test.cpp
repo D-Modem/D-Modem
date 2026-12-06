@@ -143,21 +143,21 @@ struct End {
 struct Channel {
 	size_t delay = 240;
 	std::deque<unsigned char> ca, ac;
-	double drop_at = -1, drop_s = 0;
+	f64 drop_at = -1, drop_s = 0;
 	long t = 0;
 	/* each way's octets as sent, from the start */
 	std::vector<unsigned char> tap_ca, tap_ac;
 	/* an octet as it comes out at the far end */
 	unsigned char pass(unsigned char o, long k) const
 	{
-		double s = static_cast<double>(k) / 8000;
+		f64 s = static_cast<f64>(k) / 8000;
 		return s >= drop_at && s < drop_at + drop_s ? 0xD5 : o;
 	}
 };
 
 template <class Stop>
 /* secs of the channel between c and a, or until stop() */
-void run(Channel &l, End &c, End &a, double secs, Stop stop)
+void run(Channel &l, End &c, End &a, f64 secs, Stop stop)
 {
 	const int32_t n = 160;
 	std::vector<unsigned char> ci(n), ai(n), co(n), ao(n);
@@ -209,7 +209,7 @@ void debug()
 }
 
 /* n bytes each way within secs, byte for byte */
-bool exchange(Channel &l, End &c, End &a, size_t n, double secs,
+bool exchange(Channel &l, End &c, End &a, size_t n, f64 secs,
 	      unsigned seed = 1)
 {
 	std::string to_a = bulk(n, seed), to_c = bulk(n, seed + 1);
@@ -225,7 +225,7 @@ bool exchange(Channel &l, End &c, End &a, size_t n, double secs,
 }
 
 /* ATD at c, ATA at a, then CONNECT at both within secs */
-bool call(Channel &l, End &c, End &a, double secs)
+bool call(Channel &l, End &c, End &a, f64 secs)
 {
 	if (dmodem_dial(c.m, "5551000") || dmodem_answer(a.m))
 		return false;
@@ -548,7 +548,7 @@ TEST(Clear, X75Dropout)
 	Channel l;
 	End c("caller", "ATE0X3+MS=CLEAR\r"), a("answerer", "ATE0+MS=CLEAR\r");
 	ASSERT_TRUE(call(l, c, a, 1)) << c.text << a.text;
-	l.drop_at = static_cast<double>(l.t) / 8000 + 2;
+	l.drop_at = static_cast<f64>(l.t) / 8000 + 2;
 	l.drop_s = 0.3;
 	EXPECT_TRUE(exchange(l, c, a, 100000, 60)) << c.data.size() << " "
 						   << a.data.size();
@@ -693,7 +693,7 @@ struct Peer {
    With read false the answerer's DTE does not read */
 template <class Stop>
 const std::vector<std::vector<unsigned char>> &run_peer(
-	Channel &l, Peer &peer, End &a, double secs, Stop stop,
+	Channel &l, Peer &peer, End &a, f64 secs, Stop stop,
 	bool read = true)
 {
 	const size_t n = 160;
@@ -1320,7 +1320,7 @@ TEST(Clear, V110LostSync)
 		End c("caller", cbst_init("ATE0X3\\N0", 71).c_str()),
 			a("answerer", cbst_init("ATE0X3\\N0", 71).c_str());
 		ASSERT_TRUE(call(l, c, a, 2)) << c.text << a.text;
-		l.drop_at = static_cast<double>(l.t) / 8000 + 0.1;
+		l.drop_at = static_cast<f64>(l.t) / 8000 + 0.1;
 		l.drop_s = 1;
 		run(l, c, a, 1.5, [] { return false; });
 		EXPECT_EQ(c.no_carriers + a.no_carriers, 0);
@@ -1338,7 +1338,7 @@ TEST(Clear, V110LostSync)
 	End c("caller", cbst_init("ATE0X3\\N0", 71).c_str()),
 		a("answerer", cbst_init("ATE0X3\\N0", 71).c_str());
 	ASSERT_TRUE(call(l, c, a, 2)) << c.text << a.text;
-	l.drop_at = static_cast<double>(l.t) / 8000 + 0.1;
+	l.drop_at = static_cast<f64>(l.t) / 8000 + 0.1;
 	l.drop_s = 10;
 	run(l, c, a, 5, [&] {
 		return a.no_carriers > 0 && c.no_carriers > 0;
@@ -1525,7 +1525,7 @@ TEST(Clear, V120Dropout)
 	End c("caller", "ATE0X3+MS=CLEAR;+B2=9\r"),
 		a("answerer", "ATE0+MS=CLEAR;+B2=9\r");
 	ASSERT_TRUE(call(l, c, a, 1)) << c.text << a.text;
-	l.drop_at = static_cast<double>(l.t) / 8000 + 2;
+	l.drop_at = static_cast<f64>(l.t) / 8000 + 2;
 	l.drop_s = 0.3;
 	EXPECT_TRUE(exchange(l, c, a, 100000, 30)) << c.data.size() << " "
 						   << a.data.size();
@@ -1602,7 +1602,7 @@ TEST(Clear, ZyxelDesDropout)
 	End c("caller", "ATE0X3S102=1+MS=CLEAR\r"),
 		a("answerer", "ATE0S102=1+MS=CLEAR\r");
 	ASSERT_TRUE(call(l, c, a, 1)) << c.text << a.text;
-	l.drop_at = static_cast<double>(l.t) / 8000 + 2;
+	l.drop_at = static_cast<f64>(l.t) / 8000 + 2;
 	l.drop_s = 0.3;
 	EXPECT_TRUE(exchange(l, c, a, 100000, 60)) << c.data.size() << " "
 						   << a.data.size();

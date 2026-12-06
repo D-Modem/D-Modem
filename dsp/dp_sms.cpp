@@ -148,7 +148,7 @@ struct SmsPump : PumpBase<SmsPump, sms_state> {
 	bool in_data() const { return connected; }
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -165,8 +165,8 @@ struct SmsPump : PumpBase<SmsPump, sms_state> {
 	void error(u8 cause);
 	void next();
 	s16 got_message();
-	s16 rx_sample(float x);
-	float tx_sample();
+	s16 rx_sample(f32 x);
+	f32 tx_sample();
 };
 
 /* the answerer starts with SMS_EST; the caller listens for it */
@@ -372,7 +372,7 @@ s16 SmsPump::got_message()
 
 /* the receiver's sample x: its octets into imsg, a whole message
    answered; DPSTAT_ERROR to end the call */
-s16 SmsPump::rx_sample(float x)
+s16 SmsPump::rx_sample(f32 x)
 {
 	dem.run(x);
 	bool on = dem.carrier && deaf <= 0;
@@ -399,14 +399,14 @@ s16 SmsPump::rx_sample(float x)
 }
 
 /* our message's next sample (silent in its pause) */
-float SmsPump::tx_sample()
+f32 SmsPump::tx_sample()
 {
 	if (state == SMS_PAUSE) {
 		if (count < pause)
 			return 0;
 		set_state(SMS_SEND);
 	}
-	float y = tx.sample([this]() -> s16 {
+	f32 y = tx.sample([this]() -> s16 {
 		return ob_i < ob_n ? obits[ob_i++] : -1;
 	});
 	if (!tx.ended)
@@ -419,7 +419,7 @@ float SmsPump::tx_sample()
 }
 
 /* see pump.h */
-s16 SmsPump::sample(float x, float *y)
+s16 SmsPump::sample(f32 x, f32 *y)
 {
 	s32 c;
 	s16 r = DPSTAT_OK;

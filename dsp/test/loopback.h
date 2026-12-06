@@ -14,27 +14,29 @@
 #include <utility>
 #include <vector>
 
+#include "dm_types.h"
+
 struct LoopbackConfig {
 	int dp;                 /* the answerer's data pump (DP_ID) */
 	int caller_dp = 0;      /* the caller's after the call progress, if
 				   another (automode) */
-	float snr = 40;         /* dB below the received signal */
-	float secs = 20;
+	f32 snr = 40;         /* dB below the received signal */
+	f32 secs = 20;
 	int srate = 9600;
-	float gain = 0.5f;      /* of the line */
-	float ppm = 0;          /* sample clock offset, each way */
-	float echo_db = 0;      /* < 0: each modem's own signal at its input
+	f32 gain = 0.5f;      /* of the line */
+	f32 ppm = 0;          /* sample clock offset, each way */
+	f32 echo_db = 0;      /* < 0: each modem's own signal at its input
 				   (hybrid echo, about 2 ms) */
-	float far_db = 0;       /* < 0: the echo of the far end's hybrid */
+	f32 far_db = 0;       /* < 0: the echo of the far end's hybrid */
 	int far_delay = 0;      /* samples more for the far echo (VoIP) */
 	int line_delay = 0;     /* samples more to the answerer (VoIP) */
 	int line_delay_c = -1;  /* to the caller (< 0: line_delay) */
 	bool flat = false;      /* no band limitation */
-	float tilt = 0;         /* > 0: the loss rises with the frequency,
+	f32 tilt = 0;         /* > 0: the loss rises with the frequency,
 				   tilt + z^-1 + tilt z^-2 after the band
 				   limit (linear phase; 0.3: about 8 dB
 				   more at 3400 Hz than at 300 Hz) */
-	float cut_s = 0;        /* > 0: what the pumps receive from then
+	f32 cut_s = 0;        /* > 0: what the pumps receive from then
 				   on dropped (a call that stalls) */
 	bool ulaw = false;      /* each way through G.711 mu-law (the
 				   network's PCM, its noise in step with
@@ -60,7 +62,7 @@ struct LoopbackConfig {
 
 struct LoopbackSide {
 	bool connected = false;
-	double connect_s = 0;   /* when */
+	f64 connect_s = 0;   /* when */
 	int tx_rate = 0, rx_rate = 0;
 	long received = 0;      /* bits */
 	/* of them, since the CONNECT; and what rx_rate carries from the
@@ -72,7 +74,7 @@ struct LoopbackSide {
 	   energy at the far end's tone (voice_hz) */
 	bool voice_on = false;
 	long ear = 0;
-	double tone_share = 0;
+	f64 tone_share = 0;
 	/* connected, CARRIED_MIN of the bits expected carried (a call
 	   that stalls is no good however few errors its first bits have),
 	   and a bit error rate of 1e-3 at most */

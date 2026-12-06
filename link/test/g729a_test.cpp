@@ -23,6 +23,7 @@
 
 #include <gtest/gtest.h>
 
+#include "dm_types.h"
 #include "g729a.h"
 
 using namespace dlink;
@@ -106,8 +107,8 @@ TEST(G729a, RoundTrip)
 	g729::Decoder dec;
 	std::vector<int16_t> in, out;
 	for (int n = 0; n < 8000; n++) {
-		const double t = n / 8000.0;
-		const double f = 300 + 400 * t;
+		const f64 t = n / 8000.0;
+		const f64 f = 300 + 400 * t;
 		in.push_back(static_cast<int16_t>(
 			6000 * sin(2 * M_PI * f * t) +
 			3000 * sin(2 * M_PI * 1.7 * f * t)));
@@ -120,10 +121,10 @@ TEST(G729a, RoundTrip)
 		out.insert(out.end(), pcm, pcm + g729::FRAME);
 	}
 	/* the signal's energy against the error's, once settled */
-	double sig = 0, err = 0;
+	f64 sig = 0, err = 0;
 	for (size_t i = 800; i + 40 < out.size(); i++) {
-		sig += double(in[i]) * in[i];
-		const double d = double(out[i + 40]) - in[i];
+		sig += f64(in[i]) * in[i];
+		const f64 d = f64(out[i + 40]) - in[i];
 		err += d * d;
 	}
 	EXPECT_GT(10 * log10(sig / err), 3.0);
@@ -131,9 +132,9 @@ TEST(G729a, RoundTrip)
 	/* a lost frame: something like the last, not silence or noise */
 	int16_t pcm[g729::FRAME];
 	dec.erase(pcm);
-	double e = 0;
+	f64 e = 0;
 	for (int16_t v : pcm)
-		e += double(v) * v;
+		e += f64(v) * v;
 	EXPECT_GT(e, 0);
 
 	/* the same input from a reset gives the same bits */
@@ -233,15 +234,15 @@ TEST(G729a, Dtx)
 	enc.set_dtx(true);
 	unsigned seed = 1;
 	int counts[3] = {}, after = 0;
-	double noise_in = 0, noise_out = 0;
+	f64 noise_in = 0, noise_out = 0;
 	for (int f = 0; f < 600; f++) {
 		int16_t pcm[g729::FRAME], out[g729::FRAME];
 		for (int i = 0; i < g729::FRAME; i++) {
 			seed = seed * 1103515245 + 12345;
-			const double n = ((seed >> 16 & 0x7fff) / 32768.0 - 0.5) * 200;
-			const double t = (f * g729::FRAME + i) / 8000.0;
+			const f64 n = ((seed >> 16 & 0x7fff) / 32768.0 - 0.5) * 200;
+			const f64 t = (f * g729::FRAME + i) / 8000.0;
 			/* speech-like bursts in the first and last seconds */
-			const double v = f < 100 || f >= 500 ?
+			const f64 v = f < 100 || f >= 500 ?
 				4000 * sin(2 * M_PI * 220 * t) *
 				(0.6 + 0.4 * sin(2 * M_PI * 3 * t)) : 0;
 			pcm[i] = static_cast<int16_t>(v + n);
@@ -255,8 +256,8 @@ TEST(G729a, Dtx)
 		dec.decode(oct, n, out);
 		if (f >= 300 && f < 480)
 			for (int i = 0; i < g729::FRAME; i++) {
-				noise_in += double(pcm[i]) * pcm[i];
-				noise_out += double(out[i]) * out[i];
+				noise_in += f64(pcm[i]) * pcm[i];
+				noise_out += f64(out[i]) * out[i];
 			}
 	}
 	/* most of the silence is not sent, some SID frames describe it */
@@ -264,7 +265,7 @@ TEST(G729a, Dtx)
 	EXPECT_GT(counts[g729::SID], 1);
 	EXPECT_GT(after, 80);
 	/* the comfort noise is about as loud as the noise (within 10 dB) */
-	const double db = 10 * log10(noise_out / noise_in);
+	const f64 db = 10 * log10(noise_out / noise_in);
 	EXPECT_LT(fabs(db), 10.0) << db << " dB";
 
 	/* without DTX every frame is speech */

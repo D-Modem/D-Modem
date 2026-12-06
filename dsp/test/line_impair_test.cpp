@@ -21,10 +21,10 @@ using impair::PI;
 
 /* the amplitude and the phase (radians) of the hz part of x[from, to),
    x at RATE */
-void part(const std::vector<float> &x, int from, int to, double hz,
-	  double *amp, double *phase)
+void part(const std::vector<f32> &x, int from, int to, f64 hz,
+	  f64 *amp, f64 *phase)
 {
-	double c = 0, s = 0;
+	f64 c = 0, s = 0;
 	for (int n = from; n < to; n++) {
 		c += x[n] * cos(2 * PI * hz * n / RATE);
 		s += x[n] * sin(2 * PI * hz * n / RATE);
@@ -34,11 +34,11 @@ void part(const std::vector<float> &x, int from, int to, double hz,
 }
 
 /* n samples of a sine of hz, amplitude 10000, through c */
-std::vector<float> tone_through(impair::Carrier &c, double hz, int n)
+std::vector<f32> tone_through(impair::Carrier &c, f64 hz, int n)
 {
-	std::vector<float> y(n);
+	std::vector<f32> y(n);
 	for (int k = 0; k < n; k++)
-		y[k] = c.run((float)(10000 * sin(2 * PI * hz * k / RATE)));
+		y[k] = c.run((f32)(10000 * sin(2 * PI * hz * k / RATE)));
 	return y;
 }
 
@@ -49,7 +49,7 @@ TEST(Carrier, OffIsExact)
 	c.init(0, 0, 0, RATE);
 	EXPECT_FALSE(c.on());
 	for (int k = 0; k < 100; k++)
-		EXPECT_EQ(c.run((float)(k * 37 - 1000)), (float)(k * 37 - 1000));
+		EXPECT_EQ(c.run((f32)(k * 37 - 1000)), (f32)(k * 37 - 1000));
 }
 
 /* an offset moves each tone of the voice band by its Hz, at the same
@@ -57,13 +57,13 @@ TEST(Carrier, OffIsExact)
    other sideband */
 TEST(Carrier, OffsetMovesTheSpectrum)
 {
-	for (double off : { 7.0, -5.0, 1.0 }) {
-		for (double hz : { 300.0, 1000.0, 1800.0, 2600.0, 3400.0 }) {
+	for (f64 off : { 7.0, -5.0, 1.0 }) {
+		for (f64 hz : { 300.0, 1000.0, 1800.0, 2600.0, 3400.0 }) {
 			impair::Carrier c;
 			c.init(off, 0, 0, RATE);
 			ASSERT_TRUE(c.on());
-			std::vector<float> y = tone_through(c, hz, 2 * RATE);
-			double a, p;
+			std::vector<f32> y = tone_through(c, hz, 2 * RATE);
+			f64 a, p;
 			/* a whole second: every part a whole count of
 			   cycles */
 			part(y, RATE, 2 * RATE, hz + off, &a, &p);
@@ -84,7 +84,7 @@ TEST(Carrier, Delay)
 	c.init(0, 1e-9, 60, RATE);
 	ASSERT_TRUE(c.on());
 	for (int k = 0; k < 400; k++) {
-		float y = c.run(k == 100 ? 10000.f : 0.f);
+		f32 y = c.run(k == 100 ? 10000.f : 0.f);
 		if (k == 100 + impair::Carrier::DELAY)
 			EXPECT_NEAR(y, 10000, 1);
 		else
@@ -96,37 +96,37 @@ TEST(Carrier, Delay)
    windows of a few ms, moves over that range at that frequency */
 TEST(Carrier, JitterMovesThePhase)
 {
-	const double deg = 20, f = 60, hz = 1800;
+	const f64 deg = 20, f = 60, hz = 1800;
 	impair::Carrier c;
 	c.init(0, deg, f, RATE);
-	std::vector<float> y = tone_through(c, hz, 2 * RATE);
+	std::vector<f32> y = tone_through(c, hz, 2 * RATE);
 	/* the phase in windows of 40 samples (9 cycles of the tone) */
 	const int W = 40;
-	std::vector<double> ph;
+	std::vector<f64> ph;
 	for (int n = RATE / 2; n + W <= 2 * RATE; n += W) {
-		double a, p;
+		f64 a, p;
 		part(y, n, n + W, hz, &a, &p);
 		EXPECT_NEAR(a, 10000, 300);
 		ph.push_back(p);
 	}
-	double mean_c = 0, mean_s = 0;
-	for (double p : ph) {
+	f64 mean_c = 0, mean_s = 0;
+	for (f64 p : ph) {
 		mean_c += cos(p);
 		mean_s += sin(p);
 	}
-	double mean = atan2(mean_s, mean_c), lo = 0, hi = 0, c60 = 0, s60 = 0;
+	f64 mean = atan2(mean_s, mean_c), lo = 0, hi = 0, c60 = 0, s60 = 0;
 	for (size_t k = 0; k < ph.size(); k++) {
-		double d = remainder(ph[k] - mean, 2 * PI);
+		f64 d = remainder(ph[k] - mean, 2 * PI);
 		lo = d < lo ? d : lo;
 		hi = d > hi ? d : hi;
-		double t = (double)(k * W) / RATE;
+		f64 t = (f64)(k * W) / RATE;
 		c60 += d * cos(2 * PI * f * t);
 		s60 += d * sin(2 * PI * f * t);
 	}
 	/* (a window of 5 ms takes 0.86 of a 60 Hz sine's peak) */
 	EXPECT_NEAR((hi - lo) * 180 / PI, deg * 0.86, 2);
 	/* nearly all of the movement is at f */
-	double at_f = 2 * sqrt(c60 * c60 + s60 * s60) / ph.size();
+	f64 at_f = 2 * sqrt(c60 * c60 + s60 * s60) / ph.size();
 	EXPECT_NEAR(at_f * 2 * 180 / PI, deg * 0.86, 2);
 }
 
@@ -136,8 +136,8 @@ TEST(Carrier, OffsetWithJitter)
 {
 	impair::Carrier c;
 	c.init(5, 10, 50, RATE);
-	std::vector<float> y = tone_through(c, 1000, 2 * RATE);
-	double a, p;
+	std::vector<f32> y = tone_through(c, 1000, 2 * RATE);
+	f64 a, p;
 	part(y, RATE, 2 * RATE, 1005, &a, &p);
 	/* J0 of 5 degrees is 0.998, J1 0.0436 */
 	EXPECT_NEAR(a, 9981, 40);
@@ -155,13 +155,13 @@ TEST(Carrier, PhaseHit)
 	c.init(0, 0, 0, RATE);
 	c.keep_on();
 	ASSERT_TRUE(c.on());
-	std::vector<float> y(2 * RATE);
+	std::vector<f32> y(2 * RATE);
 	for (int k = 0; k < 2 * RATE; k++) {
 		if (k == RATE)
 			c.hit(30);
-		y[k] = c.run((float)(10000 * sin(2 * PI * 1000 * k / RATE)));
+		y[k] = c.run((f32)(10000 * sin(2 * PI * 1000 * k / RATE)));
 	}
-	double a0, p0, a1, p1;
+	f64 a0, p0, a1, p1;
 	part(y, RATE / 2, RATE, 1000, &a0, &p0);
 	part(y, RATE + RATE / 2, 2 * RATE, 1000, &a1, &p1);
 	EXPECT_NEAR(a0, 10000, 30);
@@ -191,12 +191,12 @@ TEST(Tones, LevelsTimesAndSweep)
 	/* ETS 300 114's tones, 1 s each here */
 	ASSERT_TRUE(t.init("1577:16.6667:16.6667:0:1,1577:25:25:1:1,"
 			   "1577:50:50:2:1,1577:100:100:3:1,1577:150:150:4:1"));
-	const double hz[5] = { 16.6667, 25, 50, 100, 150 };
-	std::vector<float> x(6 * RATE);
+	const f64 hz[5] = { 16.6667, 25, 50, 100, 150 };
+	std::vector<f32> x(6 * RATE);
 	for (int n = 0; n < 6 * RATE; n++)
-		x[n] = t.at((double)n / RATE);
+		x[n] = t.at((f64)n / RATE);
 	for (int k = 0; k < 5; k++) {
-		double p2 = 0, a, p;
+		f64 p2 = 0, a, p;
 		for (int n = k * RATE; n < (k + 1) * RATE; n++)
 			p2 += x[n] * x[n];
 		EXPECT_NEAR(sqrt(p2 / RATE), 1577, 16) << hz[k];
@@ -216,10 +216,10 @@ TEST(Tones, LevelsTimesAndSweep)
 	EXPECT_EQ(t.at(1.9), 0);
 	EXPECT_EQ(t.at(12.1), 0);
 	const int R = 48000;
-	std::vector<float> w(R / 10);
+	std::vector<f32> w(R / 10);
 	int zc = 0;
 	for (int n = 0; n < R / 10; n++) {
-		w[n] = t.at(6.95 + (double)n / R);
+		w[n] = t.at(6.95 + (f64)n / R);
 		if (n && (w[n] > 0) != (w[n - 1] > 0))
 			zc++;
 	}
@@ -246,7 +246,7 @@ TEST(Impulse, TimesAndShape)
 	int bursts = 0;
 	bool was = false;
 	for (int n = 0; n < 4 * RATE; n++) {
-		bool is = i.at((double)n / RATE) != 0;
+		bool is = i.at((f64)n / RATE) != 0;
 		bursts += is && !was;
 		was = is;
 	}
@@ -266,18 +266,18 @@ TEST(Hum, LevelAndHarmonics)
 	EXPECT_TRUE(h.init("0"));
 	EXPECT_FALSE(h.on());
 	EXPECT_EQ(h.at(0.004), 0);
-	for (double hz : { 60.0, 50.0 }) {
+	for (f64 hz : { 60.0, 50.0 }) {
 		char e[32];
 		snprintf(e, sizeof(e), hz == 60 ? "100" : "100:%g", hz);
 		ASSERT_TRUE(h.init(e));
-		std::vector<float> x(RATE);
-		double p2 = 0;
+		std::vector<f32> x(RATE);
+		f64 p2 = 0;
 		for (int n = 0; n < RATE; n++) {
-			x[n] = h.at((double)n / RATE);
+			x[n] = h.at((f64)n / RATE);
 			p2 += x[n] * x[n];
 		}
 		EXPECT_NEAR(sqrt(p2 / RATE), 100, 0.5);
-		double a1, a3, a5, p;
+		f64 a1, a3, a5, p;
 		part(x, 0, RATE, hz, &a1, &p);
 		part(x, 0, RATE, 3 * hz, &a3, &p);
 		part(x, 0, RATE, 5 * hz, &a5, &p);

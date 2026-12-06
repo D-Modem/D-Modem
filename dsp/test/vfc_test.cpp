@@ -248,7 +248,7 @@ void bits_put(void *ctx, const unsigned char *bits, s32 n)
 
 /* random bits from the encoder to the decoder through noise at snr dB
    and turned by quarter turns; the bits that came out right */
-double through(s16 baud, s16 n, s16 states, double snr, s16 quarter)
+f64 through(s16 baud, s16 n, s16 states, f64 snr, s16 quarter)
 {
 	V34Params p;
 	EXPECT_EQ(p.vfc_init(baud, n, states), 0);
@@ -265,7 +265,7 @@ double through(s16 baud, s16 n, s16 states, double snr, s16 quarter)
 	rx.link.hput = bits_put;
 	rx.link.hctx = &out;
 	u32 st = 0, sr = 0;
-	std::normal_distribution<float> noise(0, static_cast<float>(
+	std::normal_distribution<f32> noise(0, static_cast<f32>(
 		sqrt(2 / pow(10, snr / 10) / 2)));
 	s32 syms = static_cast<s32>(20000 / (p.rate / v34_symbol_rate(baud))) + 64;
 	for (s32 i = 0; i < syms; i++) {
@@ -281,7 +281,7 @@ double through(s16 baud, s16 n, s16 states, double snr, s16 quarter)
 	EXPECT_GT(m, 19000u);
 	for (size_t i = 100; i < m; i++)
 		ok += in.b[i] == out.b[i];
-	return m > 100 ? static_cast<double>(ok) / (m - 100) : 0;
+	return m > 100 ? static_cast<f64>(ok) / (m - 100) : 0;
 }
 
 } // namespace

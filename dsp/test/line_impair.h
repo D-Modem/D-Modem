@@ -31,14 +31,16 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "dm_types.h"
+
 namespace impair {
 
 /* pi (MSVC's math.h has no M_PI without a macro of its own) */
-const double PI = 3.14159265358979323846;
+const f64 PI = 3.14159265358979323846;
 
 /* the rms, in a 16 bit sample's units, of a sine wave of db dBm0 (0 dBm0
    is 3.17 dB below G.711's largest sine wave) */
-inline double dbm0(double db)
+inline f64 dbm0(f64 db)
 {
 	return 15770 * pow(10, db / 20);
 }
@@ -57,16 +59,16 @@ public:
 
 	/* hz of offset, jitter_deg peak to peak at jitter_hz, on samples at
 	   rate */
-	void init(double hz, double jitter_deg, double jitter_hz, int rate)
+	void init(f64 hz, f64 jitter_deg, f64 jitter_hz, int rate)
 	{
 		memset(hist_, 0, sizeof(hist_));
 		for (int n = 0; n < TAPS; n++) {
 			int k = n - DELAY;
 			/* the ideal transformer's 2 / (pi k) at odd k, in a
 			   Blackman window */
-			double w = 0.42 - 0.5 * cos(2 * PI * n / (TAPS - 1)) +
+			f64 w = 0.42 - 0.5 * cos(2 * PI * n / (TAPS - 1)) +
 				0.08 * cos(4 * PI * n / (TAPS - 1));
-			h_[n] = k & 1 ? (float)(2 / (PI * k) * w) : 0;
+			h_[n] = k & 1 ? (f32)(2 / (PI * k) * w) : 0;
 		}
 		step_ = 2 * PI * hz / rate;
 		jit_ = jitter_deg / 2 * PI / 180;
@@ -79,14 +81,14 @@ public:
 	   delay is there from the start) */
 	void keep_on() { on_ = true; }
 	/* a phase hit: the phase deg degrees further from now on */
-	void hit(double deg)
+	void hit(f64 deg)
 	{
 		phase_ += deg * PI / 180;
 	}
 	/* on: an offset or a jitter set */
 	bool on() const { return on_; }
 	/* the next sample x through it */
-	float run(float x)
+	f32 run(f32 x)
 	{
 		if (!on_)
 			return x;
@@ -94,11 +96,11 @@ public:
 			pos_ = TAPS - 1;
 		hist_[pos_] = hist_[pos_ + TAPS] = x;
 		/* hist_[pos_ + k] is the sample k before x */
-		float q = 0;
+		f32 q = 0;
 		for (int k = 0; k < TAPS; k += 2)
 			q += h_[k] * hist_[pos_ + k];
-		float i = hist_[pos_ + DELAY];
-		double p = phase_ + jit_ * sin(jit_phase_);
+		f32 i = hist_[pos_ + DELAY];
+		f64 p = phase_ + jit_ * sin(jit_phase_);
 		phase_ += step_;
 		if (phase_ > PI)
 			phase_ -= 2 * PI;
@@ -108,12 +110,12 @@ public:
 		if (jit_phase_ > PI)
 			jit_phase_ -= 2 * PI;
 		/* Re((i + jq) e^jp): the upper sideband hz higher */
-		return (float)(i * cos(p) - q * sin(p));
+		return (f32)(i * cos(p) - q * sin(p));
 	}
 
 private:
-	float h_[TAPS], hist_[2 * TAPS];
-	double step_ = 0, phase_ = 0, jit_ = 0, jit_step_ = 0, jit_phase_ = 0;
+	f32 h_[TAPS], hist_[2 * TAPS];
+	f64 step_ = 0, phase_ = 0, jit_ = 0, jit_step_ = 0, jit_phase_ = 0;
 	int pos_ = 0;
 	bool on_ = false;
 };
@@ -138,22 +140,22 @@ public:
 	/* on: set */
 	bool on() const { return on_; }
 	/* its value at t s of the line */
-	float at(double t) const
+	f32 at(f64 t) const
 	{
 		if (!on_ || t < at_)
 			return 0;
-		double u = t - at_;
+		f64 u = t - at_;
 		if (every_ > 0)
 			u = fmod(u, every_);
 		if (u >= ms_ / 1000)
 			return 0;
 		/* e^-3 is a twentieth */
-		return (float)(peak_ * exp(-3 * u / (ms_ / 1000)) *
+		return (f32)(peak_ * exp(-3 * u / (ms_ / 1000)) *
 			       cos(2 * PI * 1000 * u));
 	}
 
 private:
-	double at_ = 0, peak_ = 0, ms_ = 1, every_ = 0;
+	f64 at_ = 0, peak_ = 0, ms_ = 1, every_ = 0;
 	bool on_ = false;
 };
 
@@ -179,17 +181,17 @@ public:
 	/* on: set */
 	bool on() const { return on_; }
 	/* its value at t s of the line */
-	float at(double t) const
+	f32 at(f64 t) const
 	{
 		if (!on_)
 			return 0;
-		double w = 2 * PI * hz_ * t;
-		return (float)(a_ * (sin(w) + 0.5 * sin(3 * w) +
+		f64 w = 2 * PI * hz_ * t;
+		return (f32)(a_ * (sin(w) + 0.5 * sin(3 * w) +
 				     0.25 * sin(5 * w)));
 	}
 
 private:
-	double rms_ = 0, hz_ = 60, a_ = 0;
+	f64 rms_ = 0, hz_ = 60, a_ = 0;
 	bool on_ = false;
 };
 
@@ -233,26 +235,26 @@ public:
 	/* on: one or more set */
 	bool on() const { return n_ > 0; }
 	/* their sum at t s of the line */
-	float at(double t) const
+	f32 at(f64 t) const
 	{
-		double x = 0;
+		f64 x = 0;
 		for (int i = 0; i < n_; i++) {
 			const One &o = t_[i];
-			double u = t - o.at;
+			f64 u = t - o.at;
 			if (u < 0 || (o.len > 0 && u >= o.len))
 				continue;
 			/* the phase: the frequency's integral */
-			double c = o.hz * u;
+			f64 c = o.hz * u;
 			if (o.to != o.hz)
 				c += (o.to - o.hz) * u * u / (2 * o.len);
 			x += o.rms * 1.4142135623730951 * sin(2 * PI * c);
 		}
-		return (float)x;
+		return (f32)x;
 	}
 
 private:
 	struct One {
-		double rms, hz, to, at, len;
+		f64 rms, hz, to, at, len;
 	} t_[MAX];
 	int n_ = 0;
 };

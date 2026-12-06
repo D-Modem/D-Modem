@@ -27,9 +27,9 @@ int dsplibs_debug_printf(const char *fmt, ...)
 }
 
 /* see test_util.h */
-double gauss()
+f64 gauss()
 {
-	double u = (rand() + 1.0) / (RAND_MAX + 2.0);
-	double v = (rand() + 1.0) / (RAND_MAX + 2.0);
+	f64 u = (rand() + 1.0) / (RAND_MAX + 2.0);
+	f64 v = (rand() + 1.0) / (RAND_MAX + 2.0);
 	return sqrt(-2 * log(u)) * cos(2 * M_PI * v);
 }

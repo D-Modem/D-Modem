@@ -24,6 +24,8 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdint.h>
+
+#include "dm_types.h"
 #endif
 
 /* this thread woken every tick_ns, on time: up to half of it to run
@@ -35,7 +37,7 @@ static inline void mac_realtime(long tick_ns)
 	thread_time_constraint_policy_data_t p;
 
 	mach_timebase_info(&tb);
-	const double tick = static_cast<double>(tick_ns) * tb.denom / tb.numer;
+	const f64 tick = static_cast<f64>(tick_ns) * tb.denom / tb.numer;
 	p.period = static_cast<uint32_t>(tick);
 	p.computation = static_cast<uint32_t>(tick / 2);
 	p.constraint = static_cast<uint32_t>(tick);

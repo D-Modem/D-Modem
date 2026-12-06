@@ -134,14 +134,14 @@ int errors(const std::vector<u8> &rx, size_t from, const std::vector<u8> &want)
 struct Call {
 	Host host[2];
 	V34Hdx *m[2] = { nullptr, nullptr };
-	std::vector<float> line[2];     /* in flight to side k */
+	std::vector<f32> line[2];     /* in flight to side k */
 	size_t pos = 0;
-	float snr;
+	f32 snr;
 	long t = 0;
 	bool failed = false;
 
 	/* the two modems, the caller sending (else the answerer) */
-	Call(bool caller_sends, float snr_) : snr(snr_)
+	Call(bool caller_sends, f32 snr_) : snr(snr_)
 	{
 		for (int k = 0; k < 2; k++) {
 			V34HdxHost h = { &host[k], Host::get_bit,
@@ -159,17 +159,17 @@ struct Call {
 				v34_hdx_free(x);
 	}
 	/* secs more of the call, or until done() */
-	template <class Done> bool run(double secs, Done done)
+	template <class Done> bool run(f64 secs, Done done)
 	{
 		const int B = 96;
 		long end = t + static_cast<long>(secs * 9600);
-		float noise = 0.5f * 2988 * powf(10, -snr / 20);
+		f32 noise = 0.5f * 2988 * powf(10, -snr / 20);
 		while (t < end && !failed) {
 			s16 in[2][B], out[2][B];
 			for (int k = 0; k < 2; k++)
 				for (int i = 0; i < B; i++) {
-					float x = line[k][i] +
-						noise * static_cast<float>(gauss());
+					f32 x = line[k][i] +
+						noise * static_cast<f32>(gauss());
 					in[k][i] = static_cast<s16>(
 						lrintf(std::max(-32767.0f,
 						       std::min(32767.0f, x))));
@@ -180,7 +180,7 @@ struct Call {
 					failed = true;
 			}
 			for (int k = 0; k < 2; k++) {
-				std::vector<float> &l = line[1 - k];
+				std::vector<f32> &l = line[1 - k];
 				l.erase(l.begin(), l.begin() + B);
 				for (int i = 0; i < B; i++)
 					l.push_back(0.5f * out[k][i]);
@@ -197,7 +197,7 @@ struct Call {
    message each way on it; a page on the primary channel, then the
    control channel again with another message each way, and a second
    page */
-void fax_call(bool caller_sends, float snr)
+void fax_call(bool caller_sends, f32 snr)
 {
 	Call c(caller_sends, snr);
 	int src = caller_sends ? 0 : 1, rec = 1 - src;

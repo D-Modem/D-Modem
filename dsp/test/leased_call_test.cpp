@@ -128,15 +128,15 @@ struct End {
    end's signal at gain, each end's own at echo (2-wire: its hybrid's
    leak; 4-wire: none), white noise */
 struct Line {
-	double gain = 0.5, echo = 0, noise = 3;     /* noise: rms */
+	f64 gain = 0.5, echo = 0, noise = 3;     /* noise: rms */
 	size_t delay = 96;
 	std::deque<s16> ca, ac, ce, ae;
 	std::mt19937 rng{1};
-	std::normal_distribution<float> g{0, 1};
-	double drop_at = -1, drop_s = 0;    /* far end cut (s) */
-	double hit_at = -1, hit_s = 0, hit_noise = 0;  /* a burst of
+	std::normal_distribution<f32> g{0, 1};
+	f64 drop_at = -1, drop_s = 0;    /* far end cut (s) */
+	f64 hit_at = -1, hit_s = 0, hit_noise = 0;  /* a burst of
 							  noise (s, rms) */
-	double change_at = -1, new_echo = 0;  /* the hybrid's echo from
+	f64 change_at = -1, new_echo = 0;  /* the hybrid's echo from
 						 then (s) */
 	size_t new_delay = 0;                 /* and each way's delay */
 	std::vector<s16> *tap = nullptr;      /* the caller's signal, as
@@ -149,10 +149,10 @@ struct Line {
 	/* an end's sample in: the far end's and its own, and the noise */
 	s16 mix(s16 remote, s16 own)
 	{
-		double s = static_cast<double>(t) / rate;
+		f64 s = static_cast<f64>(t) / rate;
 		if (s >= drop_at && s < drop_at + drop_s)
 			remote = 0;
-		double v = gain * remote + echo * own + noise * g(rng);
+		f64 v = gain * remote + echo * own + noise * g(rng);
 		if (s >= hit_at && s < hit_at + hit_s)
 			v += hit_noise * g(rng);
 		if (change_at >= 0 && s >= change_at) {
@@ -167,7 +167,7 @@ struct Line {
 
 template <class Stop>
 /* secs of the line between c and a, or until stop() */
-void run(Line &l, End &c, End &a, double secs, Stop stop)
+void run(Line &l, End &c, End &a, f64 secs, Stop stop)
 {
 	const s32 n = l.rate / 200;
 	std::vector<s16> ci(n), ai(n), co(n), ao(n);
@@ -260,7 +260,7 @@ struct Pair {
 		line.echo = l == "&L1" ? 0.1 : 0;  /* 2-wire: -20 dB */
 	}
 	/* ATD, then CONNECT at both ends within secs */
-	bool connect(double secs = 40)
+	bool connect(f64 secs = 40)
 	{
 		if (dmodem_dial(c.m, ""))
 			return false;
@@ -269,7 +269,7 @@ struct Pair {
 	}
 	/* n bytes each way at once within secs: whether all came, byte
 	   for byte */
-	bool exchange(size_t n, double secs, unsigned seed = 1)
+	bool exchange(size_t n, f64 secs, unsigned seed = 1)
 	{
 		std::string to_a = bulk(n, seed), to_c = bulk(n, seed + 1);
 		c.sent = a.sent = 0;
@@ -444,7 +444,7 @@ TEST(FourWireResync, DropoutUnderLapm)
 				    "+MS=B201", "+MS=B208" }) {
 		Pair p("&L2", ms, ms);
 		ASSERT_TRUE(p.connect()) << ms;
-		p.line.drop_at = static_cast<double>(p.line.t) / 9600 + 2;
+		p.line.drop_at = static_cast<f64>(p.line.t) / 9600 + 2;
 		p.line.drop_s = 0.4;
 		EXPECT_TRUE(p.exchange(10000, 60, 7)) << ms << ": "
 			<< p.a.data.size() << " " << p.c.data.size();
@@ -511,7 +511,7 @@ TEST(FourWireResync, CallsAgainAfterACut)
 	debug();
 	Pair p("&L2", "S7=10+MS=29", "S7=10+MS=29");
 	ASSERT_TRUE(p.connect());
-	p.line.drop_at = static_cast<double>(p.line.t) / 9600 + 1;
+	p.line.drop_at = static_cast<f64>(p.line.t) / 9600 + 1;
 	p.line.drop_s = 12;
 	run(p.line, p.c, p.a, 60, [&] {
 		return p.c.connects >= 2 && p.a.connects >= 2 &&
@@ -543,7 +543,7 @@ TEST_P(TwoWireRetrain, AfterAReroute)
 			*why = "no CONNECT";
 			return false;
 		}
-		p.line.change_at = static_cast<double>(p.line.t) / 9600 + 2;
+		p.line.change_at = static_cast<f64>(p.line.t) / 9600 + 2;
 		p.line.new_echo = -0.2;
 		p.line.new_delay = 200;
 		bool ok = p.exchange(20000, 60, 13);
@@ -574,7 +574,7 @@ TEST(TwoWireNoise, V32bisThroughABurst)
 	debug();
 	Pair p("&L1", "+MS=132", "+MS=132");
 	ASSERT_TRUE(p.connect());
-	p.line.hit_at = static_cast<double>(p.line.t) / 9600 + 2;
+	p.line.hit_at = static_cast<f64>(p.line.t) / 9600 + 2;
 	p.line.hit_s = 1;
 	p.line.hit_noise = 6000;
 	EXPECT_TRUE(p.exchange(20000, 60, 15)) << p.a.data.size() << " "
@@ -588,7 +588,7 @@ namespace {
 /* a command line from e's DTE, then the line until e's text after it
    has want (within secs): whether it came */
 bool command(Pair &p, End &e, const std::string &cmd,
-	     const std::string &want, double secs = 15)
+	     const std::string &want, f64 secs = 15)
 {
 	size_t from = e.text.size();
 	e.dte.write_some(cmd + "\r", 0);
@@ -676,10 +676,10 @@ long periodic_at(const std::vector<s16> &s, s32 rate)
 	const size_t len = static_cast<size_t>(rate / 10);
 	const size_t per = static_cast<size_t>(rate / 150);
 	for (size_t at = 0; at + len + per < s.size(); at += 40) {
-		double sig = 0, diff = 0;
+		f64 sig = 0, diff = 0;
 		for (size_t k = at; k < at + len; k++) {
-			double d = s[k] - s[k + per];
-			sig += static_cast<double>(s[k]) * s[k];
+			f64 d = s[k] - s[k + per];
+			sig += static_cast<f64>(s[k]) * s[k];
 			diff += d * d;
 		}
 		if (sig > 0 && diff < 1e-4 * sig)
@@ -896,7 +896,7 @@ TEST(V250Test, RemoteLoopErrorsCounted)
 	ASSERT_TRUE(escape(p, p.c));
 	ASSERT_TRUE(command(p, p.c, "AT+TRDL=1", "OK", 20)) << p.c.text;
 	ASSERT_TRUE(command(p, p.c, "AT+TTER=3,1000,40,1", "OK"));
-	p.line.hit_at = static_cast<double>(p.line.t) / p.line.rate + 1;
+	p.line.hit_at = static_cast<f64>(p.line.t) / p.line.rate + 1;
 	p.line.hit_s = 0.02;
 	p.line.hit_noise = 600;
 	run(p.line, p.c, p.a, 6, [] { return false; });
@@ -1050,14 +1050,14 @@ struct Digital {
 	size_t delay = 240;
 	bool robbed = false;
 	std::deque<unsigned char> ca, ac;
-	double drop_at = -1, drop_s = 0;
+	f64 drop_at = -1, drop_s = 0;
 	long t = 0;
 	/* (a circuit of law) */
 	explicit Digital(dmodem_law l) : law(l) {}
 	/* an octet as it comes out at the far end */
 	unsigned char pass(unsigned char o, long k)
 	{
-		double s = static_cast<double>(k) / 8000;
+		f64 s = static_cast<f64>(k) / 8000;
 		if (s >= drop_at && s < drop_at + drop_s)
 			return law == DMODEM_LAW_ALAW ? 0xD5 : 0xFF;
 		if (robbed && k % 6 == 5)
@@ -1068,7 +1068,7 @@ struct Digital {
 
 template <class Stop>
 /* secs of the circuit between c and a, or until stop() */
-void run91(Digital &l, End &c, End &a, double secs, Stop stop)
+void run91(Digital &l, End &c, End &a, f64 secs, Stop stop)
 {
 	const s32 n = 160;
 	std::vector<unsigned char> ci(n), ai(n), co(n), ao(n);
@@ -1111,7 +1111,7 @@ struct Pair91 {
 		  a("answerer", ("ATE0X4&L2S0=1+MS=V91" + ai + "\r").c_str(),
 		    8000, law) {}
 	/* ATD, then CONNECT at both ends within secs */
-	bool connect(double secs = 20)
+	bool connect(f64 secs = 20)
 	{
 		if (dmodem_dial(c.m, ""))
 			return false;
@@ -1119,7 +1119,7 @@ struct Pair91 {
 		return c.online && a.online;
 	}
 	/* n bytes each way within secs, byte for byte */
-	bool exchange(size_t n, double secs, unsigned seed = 1)
+	bool exchange(size_t n, f64 secs, unsigned seed = 1)
 	{
 		std::string to_a = bulk(n, seed), to_c = bulk(n, seed + 1);
 		c.sent = a.sent = 0;
@@ -1219,13 +1219,13 @@ TEST(FourWireV91Line, Cuts)
 	debug();
 	Pair91 p(DMODEM_LAW_ALAW);
 	ASSERT_TRUE(p.connect());
-	p.line.drop_at = static_cast<double>(p.line.t) / 8000 + 1;
+	p.line.drop_at = static_cast<f64>(p.line.t) / 8000 + 1;
 	p.line.drop_s = 0.3;
 	EXPECT_TRUE(p.exchange(100000, 40, 5)) << p.a.data.size() << " "
 					       << p.c.data.size();
 	EXPECT_EQ(p.c.no_carriers + p.a.no_carriers, 0)
 		<< p.c.text << p.a.text;
-	p.line.drop_at = static_cast<double>(p.line.t) / 8000 + 1;
+	p.line.drop_at = static_cast<f64>(p.line.t) / 8000 + 1;
 	p.line.drop_s = 15;
 	run91(p.line, p.c, p.a, 60, [&] {
 		return p.c.connects >= 2 && p.a.connects >= 2 &&

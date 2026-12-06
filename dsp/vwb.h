@@ -51,7 +51,7 @@
 
 namespace dsp {
 
-using cf = std::complex<float>;
+using cf = std::complex<f32>;
 
 /* a complex FFT of a power of two, radix 2 */
 class VwbFft {
@@ -85,25 +85,25 @@ public:
 	/* the signal at t, x(i) its sample i (from floor(t) - HALF + 1 to
 	   floor(t) + HALF) */
 	template <class X>
-	float at(const X &x, double t) const
+	f32 at(const X &x, f64 t) const
 	{
-		double fl = std::floor(t);
+		f64 fl = std::floor(t);
 		s64 i0 = static_cast<s64>(fl);
-		double ph = (t - fl) * PHASES;
+		f64 ph = (t - fl) * PHASES;
 		s32 p = static_cast<s32>(ph);
-		float a = static_cast<float>(ph - p);
-		const float *h0 = &tab_[p * 2 * HALF];
-		const float *h1 = h0 + 2 * HALF;
-		float y = 0;
+		f32 a = static_cast<f32>(ph - p);
+		const f32 *h0 = &tab_[p * 2 * HALF];
+		const f32 *h1 = h0 + 2 * HALF;
+		f32 y = 0;
 		for (s32 j = 0; j < 2 * HALF; j++) {
-			float h = h0[j] + a * (h1[j] - h0[j]);
+			f32 h = h0[j] + a * (h1[j] - h0[j]);
 			y += h * x(i0 - HALF + 1 + j);
 		}
 		return y;
 	}
 
 private:
-	std::vector<float> tab_;   /* PHASES + 1 rows of 2 HALF taps */
+	std::vector<f32> tab_;   /* PHASES + 1 rows of 2 HALF taps */
 };
 
 /* the last of a stream of samples by their index from the start */
@@ -112,9 +112,9 @@ public:
 	/* room for n (a power of two is used) */
 	void init(s32 n);
 	/* the next sample */
-	void push(float x) { buf_[static_cast<size_t>(end_++ & mask_)] = x; }
+	void push(f32 x) { buf_[static_cast<size_t>(end_++ & mask_)] = x; }
 	/* sample i (end() - size() <= i < end(); 0 before the first) */
-	float operator()(s64 i) const
+	f32 operator()(s64 i) const
 	{
 		return i < 0 || i < end_ - static_cast<s64>(buf_.size()) ||
 				       i >= end_ ? 0.0f :
@@ -124,7 +124,7 @@ public:
 	s64 end() const { return end_; }
 
 private:
-	std::vector<float> buf_;
+	std::vector<f32> buf_;
 	s64 end_ = 0;
 	s64 mask_ = 0;
 };
@@ -132,20 +132,20 @@ private:
 /* the time of the far end's clock in our samples: line time t of
    virtual (far clock) sample v is t0 + (v - v0) r */
 struct VwbClock {
-	double t0 = 0, v0 = 0, r = 1;
-	double freq = 0;           /* the loop's estimate: samples a symbol */
+	f64 t0 = 0, v0 = 0, r = 1;
+	f64 freq = 0;           /* the loop's estimate: samples a symbol */
 
 	/* line time of virtual time v */
-	double line(double v) const { return t0 + (v - v0) * r; }
+	f64 line(f64 v) const { return t0 + (v - v0) * r; }
 	/* virtual time of line time t */
-	double virt(double t) const { return v0 + (t - t0) / r; }
+	f64 virt(f64 t) const { return v0 + (t - t0) / r; }
 	/* a step of the timing loop at virtual time v: e the far symbols'
 	   lateness (virtual samples), s the symbol's length; alpha of e
 	   corrected over the next symbol, beta of it into the frequency */
-	void loop(double v, double e, s32 s, double alpha, double beta);
+	void loop(f64 v, f64 e, s32 s, f64 alpha, f64 beta);
 	/* r set to 1 + ppm / 1e6 from virtual time v on, the loop's
 	   frequency with it */
-	void set_ppm(double v, double ppm, s32 s);
+	void set_ppm(f64 v, f64 ppm, s32 s);
 };
 
 /* a tone's QAM of b bits (1 to 12): ceil(b/2) on I, floor(b/2) on Q,
@@ -158,7 +158,7 @@ struct VwbQam {
 	/* the point bits slice() gives back for z */
 	static cf decided(s16 b, cf z) { return map(b, slice(b, z)); }
 	/* the SNR (ratio) the constellation needs: (d/2) q sigma apart */
-	static float snr_needed(s16 b, float q = 4.75f);
+	static f32 snr_needed(s16 b, f32 q = 4.75f);
 };
 
 /* how the tones of one way are used: per tone 0 unused, 1 to 12 its
@@ -166,7 +166,7 @@ struct VwbQam {
 enum { VWB_PILOT = 15, VWB_MAX_BITS = 12 };
 struct VwbLoading {
 	std::vector<u8> code;       /* by tone, 0 .. N/2 */
-	std::vector<float> gain;    /* linear, by tone */
+	std::vector<f32> gain;    /* linear, by tone */
 	s32 bits = 0;               /* a symbol's data bits */
 	s16 lo = 0, hi = 0;         /* the band's tones [lo, hi) */
 
@@ -190,9 +190,9 @@ public:
 		s32 fs = 96000;
 		bool calling = true;
 		s16 max_bits = VWB_MAX_BITS;    /* a tone's at most */
-		float margin_db = 4;            /* over what a tone's bits need */
+		f32 margin_db = 4;            /* over what a tone's bits need */
 		s16 guard = 4;                  /* tones between the bands */
-		float max_gain_db = 2.5f;       /* the fine gains' range */
+		f32 max_gain_db = 2.5f;       /* the fine gains' range */
 		s16 lo = 0, hi = 0;             /* the band, 0: by fs */
 		s32 timeout_s = 60;             /* no data so long: FAILED */
 	};
@@ -225,9 +225,9 @@ public:
 	/* (see cw_total()) */
 	s64 cw_failed() const { return cw_failed_; }
 	/* the receiver's clock: far samples per ours, less 1, in ppm */
-	double clock_ppm() const { return (clk_.r - 1) * 1e6; }
+	f64 clock_ppm() const { return (clk_.r - 1) * 1e6; }
 	/* the mean SNR of the tones received in data (dB) */
-	float snr_db() const { return snr_db_; }
+	f32 snr_db() const { return snr_db_; }
 	/* why FAILED */
 	const char *why() const { return why_; }
 	/* the log lines since the last call */
@@ -264,8 +264,8 @@ private:
 	bool acquire(const VwbLoading &l, s16 mask_lo, s16 mask_hi);
 	void window(s64 at, cf *y) const;
 	void track(cf *y, const VwbLoading &l, bool pilots_only,
-		   float sign);
-	float known_corr(const cf *y, const VwbLoading &l) const;
+		   f32 sign);
+	f32 known_corr(const cf *y, const VwbLoading &l) const;
 	void measure_echo();
 
 	/* the transmitter */
@@ -302,7 +302,7 @@ private:
 	s16 klo_ = 21, khi_ = 193;     /* the pair's band [klo_, khi_) */
 	s16 kprobe_ = 24;
 	s16 split_ = 0;                /* the upper band's first tone */
-	float scale_ = 0;              /* a unit tone's amplitude */
+	f32 scale_ = 0;              /* a unit tone's amplitude */
 	VwbFft fft_;
 	VwbInterp interp_;
 	std::vector<cf> xsync_;        /* the sync symbol, QPSK by tone */
@@ -322,11 +322,11 @@ private:
 	s32 detect_hits_ = 0, detect_last_ = 0;
 	s64 detect_at_ = 0;
 	std::vector<cf> h_;            /* the channel, by tone */
-	std::vector<float> err_;       /* data: the decisions' error power */
-	std::vector<double> sig_acc_, noise_acc_;
+	std::vector<f32> err_;       /* data: the decisions' error power */
+	std::vector<f64> sig_acc_, noise_acc_;
 	s32 acc_n_ = 0;
-	std::vector<float> snr_rx_;    /* measured, dB, by tone */
-	std::vector<float> snr_far_;   /* the far end's of our signal */
+	std::vector<f32> snr_rx_;    /* measured, dB, by tone */
+	std::vector<f32> snr_far_;   /* the far end's of our signal */
 	s16 segs_ = 0;
 	s32 lost_ = 0;
 
@@ -340,7 +340,7 @@ private:
 	s32 tx_count_ = 0, tx_left_ = 0;
 	const VwbLoading *tx_band_ = nullptr;  /* the sync's and segue's */
 	Tx tx_after_seg_ = TX_SILENT;
-	double probe_phase_ = 0;
+	f64 probe_phase_ = 0;
 	s64 echo_ = -1;                /* our echo's delay (modulo a
 					  symbol): the answerer's lines up
 					  its symbols, the caller's the
@@ -359,7 +359,7 @@ private:
 	std::vector<u8> frame_out_;    /* the frame being sent, its bits */
 	std::vector<u8> whiten_;       /* XORed on a frame's bits */
 	s32 frame_pos_ = 0;
-	std::vector<float> frame_soft_;
+	std::vector<f32> frame_soft_;
 	s32 frame_rx_sym_ = 0;
 	u8 tx_msg_ = MSG_IDLE;
 	s16 go_left_ = 0;              /* our GOs still to send */
@@ -382,7 +382,7 @@ private:
 	s64 cw_total_ = 0, cw_fixed_ = 0, cw_failed_ = 0;
 	std::vector<s8> cw_hist_;      /* the last codewords: 1 failed */
 	size_t cw_hist_pos_ = 0;
-	float snr_db_ = 0;
+	f32 snr_db_ = 0;
 	bool tx_data_ = false, rx_data_ = false;
 	s32 retrains_ = 0;
 	s64 since_data_ = 0;           /* line samples without data */

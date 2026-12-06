@@ -265,17 +265,17 @@ u64 V34Params::g4p(s16 i) const
 /* the mean power of the points of a frame with k shell mapping bits;
    with theta, of the points through the non-linear encoder (9.7/V.34)
    for points of mean power e0 */
-double V34Params::frame_power(s16 k, double theta, double e0) const
+f64 V34Params::frame_power(s16 k, f64 theta, f64 e0) const
 {
 	s16 M_ = M, m;
 	s32 i;
-	double ringp[V34_MAX_RINGS];
+	f64 ringp[V34_MAX_RINGS];
 
 	for (m = 0; m < M_; m++) {
-		double s = 0;
+		f64 s = 0;
 		for (i = 0; i < 1 << q; i++) {
 			const signed char *v = v34_quarter[(m << q) + i];
-			double e = v[0] * v[0] + v[1] * v[1], z;
+			f64 e = v[0] * v[0] + v[1] * v[1], z;
 			z = theta * e / e0;
 			z = 1 + z / 6 + z * z / 120;
 			s += e * z * z;
@@ -288,25 +288,25 @@ double V34Params::frame_power(s16 k, double theta, double e0) const
 }
 
 /* (see v34.h) */
-double V34Params::shell_power(const double *ringp, s16 k) const
+f64 V34Params::shell_power(const f64 *ringp, s16 k) const
 {
 	s16 M_ = M;
 	s32 a, m, i;
-	double left = ldexp(1, k), e = 0;
-	double g7[8 * V34_MAX_RINGS];
+	f64 left = ldexp(1, k), e = 0;
+	f64 g7[8 * V34_MAX_RINGS];
 
 	/* 7-tuples of rings by their sum */
 	for (a = 0; a <= 7 * (M_ - 1); a++) {
 		g7[a] = 0;
 		for (i = 0; i <= a; i++) {
-			double g3 = 0;
+			f64 g3 = 0;
 			for (m = 0; m < M_ && m <= a - i; m++)
-				g3 += static_cast<double>(g2p(a - i - m));
-			g7[a] += static_cast<double>(g4p(i)) * g3;
+				g3 += static_cast<f64>(g2p(a - i - m));
+			g7[a] += static_cast<f64>(g4p(i)) * g3;
 		}
 	}
 	for (a = 0; a <= 8 * (M_ - 1) && left > 0; a++) {
-		double g8 = static_cast<double>(z8[a + 1] - z8[a]), take,
+		f64 g8 = static_cast<f64>(z8[a + 1] - z8[a]), take,
 		       ea = 0;
 		take = g8 < left ? g8 : left;
 		for (m = 0; m < M_ && m <= a; m++)
@@ -327,7 +327,7 @@ double V34Params::shell_power(const double *ringp, s16 k) const
 s16 V34Params::init(s16 baud, s16 n, s16 expanded, s16 aux_)
 {
 	const struct v34_rate *rt;
-	double pw;
+	f64 pw;
 
 	reinit(*this);
 	if (baud < 0 || baud >= V34_NBAUDS || n < 1 || n > 14)
@@ -361,7 +361,7 @@ s16 V34Params::init(s16 baud, s16 n, s16 expanded, s16 aux_)
 	if (b > 12)
 		pw = (r * pw + (P - r) * frame_power(K - 1)) / P;
 	/* the same power as the 4 point training signals */
-	g = static_cast<float>(sqrt(2 / pw));
+	g = static_cast<f32>(sqrt(2 / pw));
 	pw_ = pw;
 	w = b < 56 ? 1 : 2;
 	return 0;
@@ -369,18 +369,18 @@ s16 V34Params::init(s16 baud, s16 n, s16 expanded, s16 aux_)
 
 /* 9.7/V.34 with theta = 0.3125: the transmitter keeps its power (the
    note in 10.1.3), the receiver scales back before decoding */
-void V34Params::set_nonlinear(double theta_)
+void V34Params::set_nonlinear(f64 theta_)
 {
-	double pw;
+	f64 pw;
 
-	theta = static_cast<float>(theta_);
+	theta = static_cast<f32>(theta_);
 	nl_gain = 1;
 	if (theta <= 0)
 		return;
 	pw = frame_power(K, theta, pw_);
 	if (b > 12)
 		pw = (r * pw + (P - r) * frame_power(K - 1, theta, pw_)) / P;
-	nl_gain = static_cast<float>(sqrt(pw_ / pw));
+	nl_gain = static_cast<f32>(sqrt(pw_ / pw));
 }
 
 /* precoding with the coefficients h_ of an MP sequence (14 fractional
@@ -388,7 +388,7 @@ void V34Params::set_nonlinear(double theta_)
    power */
 void V34Params::set_precoder(const s16 h_[6])
 {
-	double pw = 2 / (g * g);
+	f64 pw = 2 / (g * g);
 	s16 i;
 
 	precode = 0;
@@ -400,7 +400,7 @@ void V34Params::set_precoder(const s16 h_[6])
 	/* x(n) = u(n) + c(n) - p(n): u(n) plus a component uniform over
 	   a 2^w square; the same power as without precoding */
 	if (precode)
-		g = static_cast<float>(sqrt(2 / (pw + (1 << 2 * w) / 6.0)));
+		g = static_cast<f32>(sqrt(2 / (pw + (1 << 2 * w) / 6.0)));
 }
 
 /* to the nearest multiple of 2^s; half way: to the smaller magnitude */
@@ -551,31 +551,31 @@ void V34DataTx::init(const V34Params *p_)
 /* 9.7/V.34: x'(n) = (1 + z/6 + z^2/120) x(n), z = theta |x(n)|^2 over the
    average energy of x(n); the points are g x(n) and g^2 times that
    average is 2 */
-cplx v34_nonlinear(cplx s, float theta)
+cplx v34_nonlinear(cplx s, f32 theta)
 {
-	float z = theta * (s.re * s.re + s.im * s.im) / 2;
+	f32 z = theta * (s.re * s.re + s.im * s.im) / 2;
 	return cplx_scale(s, 1 + z / 6 + z * z / 120);
 }
 
 /* the x(n) whose v34_nonlinear() is w: phi depends on |x| alone, so the
    magnitude r with r phi(r) = |w| (Newton's method from |w|: r phi(r)
    grows steadily), the direction w's */
-cplx v34_nonlinear_inv(cplx w, float theta)
+cplx v34_nonlinear_inv(cplx w, f32 theta)
 {
-	double m = sqrt(static_cast<double>(w.re) * w.re +
-			static_cast<double>(w.im) * w.im),
+	f64 m = sqrt(static_cast<f64>(w.re) * w.re +
+			static_cast<f64>(w.im) * w.im),
 	       a = theta / 2.0, r = m;
 	if (m <= 0 || theta <= 0)
 		return w;
 	for (s16 i = 0; i < 8; i++) {
-		double r2 = r * r,
+		f64 r2 = r * r,
 		       f = r * (1 + a * r2 / 6 + a * a * r2 * r2 / 120) - m,
 		       df = 1 + a * r2 / 2 + a * a * r2 * r2 / 24;
 		r -= f / df;
 		if (fabs(f) < 1e-9)
 			break;
 	}
-	return cplx_scale(w, static_cast<float>(r / m));
+	return cplx_scale(w, static_cast<f32>(r / m));
 }
 
 /* the n primary channel bits of the next mapping frame into bits:
@@ -761,7 +761,7 @@ void V34DataRx::init(const V34Params *p_)
    rotation << 9 | index, as lookup[] */
 s16 V34Params::decide(cplx z, s16 *px, s16 *py) const
 {
-	float u = z.re / g, v = z.im / g, best = 1e9f;
+	f32 u = z.re / g, v = z.im / g, best = 1e9f;
 	s32 x0 = 2 * static_cast<s32>(floorf(u / 2)) + 1,
 	    y0 = 2 * static_cast<s32>(floorf(v / 2)) + 1;
 	s16 dx, dy, ret = -1, lim = M << q;
@@ -770,7 +770,7 @@ s16 V34Params::decide(cplx z, s16 *px, s16 *py) const
 		for (dy = -2; dy <= 2; dy += 2) {
 			s32 x = x0 + dx, y = y0 + dy;
 			s16 e;
-			float dd;
+			f32 dd;
 			if (x < -45 || x > 45 || y < -45 || y > 45)
 				continue;
 			e = lookup[(x + 45) / 2][(y + 45) / 2];
@@ -786,7 +786,7 @@ s16 V34Params::decide(cplx z, s16 *px, s16 *py) const
 		}
 	if (ret < 0) {
 		/* far outside: the outermost points nearby */
-		float s = 45 / (fabsf(u) > fabsf(v) ? fabsf(u) : fabsf(v));
+		f32 s = 45 / (fabsf(u) > fabsf(v) ? fabsf(u) : fabsf(v));
 		cplx wz = cplx_make(z.re * s * 0.9f, z.im * s * 0.9f);
 		if (s < 1)
 			return decide(wz, px, py);
@@ -887,7 +887,7 @@ static constexpr SubsetCosets subset_cosets;
 
 /* the point of residue r (mod 8) nearest to u (the lower one of two at
    the same distance, as the searches) */
-static inline s32 coset_nearest(float u, s16 r)
+static inline s32 coset_nearest(f32 u, s16 r)
 {
 	return r + 8 * static_cast<s32>(ceilf((u - r) / 8 - 0.5f));
 }
@@ -900,8 +900,8 @@ static inline s32 coset_nearest(float u, s16 r)
  *    left as they may be) when one of the 16 is not, for the search.
  */
 template <class Valid>
-static bool subset_cosets_nearest(float u, float v, Valid valid,
-				  float dist[8], s32 pt[8])
+static bool subset_cosets_nearest(f32 u, f32 v, Valid valid,
+				  f32 dist[8], s32 pt[8])
 {
 	s32 px[8][2], py[8][2];
 	s16 i, j;
@@ -914,7 +914,7 @@ static bool subset_cosets_nearest(float u, float v, Valid valid,
 				return false;
 		}
 	for (i = 0; i < 8; i++) {
-		float d0 = (u - px[i][0]) * (u - px[i][0]) +
+		f32 d0 = (u - px[i][0]) * (u - px[i][0]) +
 			   (v - py[i][0]) * (v - py[i][0]),
 		      d1 = (u - px[i][1]) * (u - px[i][1]) +
 			   (v - py[i][1]) * (v - py[i][1]);
@@ -930,7 +930,7 @@ static bool subset_cosets_nearest(float u, float v, Valid valid,
 }
 
 /* (see v34.h) */
-bool v34_subset_nearest_grid(float u, float v, s16 lim, float dist[8],
+bool v34_subset_nearest_grid(f32 u, f32 v, s16 lim, f32 dist[8],
 			     s32 pt[8])
 {
 	s32 x0 = 2 * static_cast<s32>(floorf(u / 2)) + 1,
@@ -947,7 +947,7 @@ bool v34_subset_nearest_grid(float u, float v, s16 lim, float dist[8],
 
 /* the nearest point of each 2D subset to (u, v) (in units of the grid):
    among the points in use, or with precoding on the whole grid */
-void V34Params::subset_points(float u, float v, float dist[8],
+void V34Params::subset_points(f32 u, f32 v, f32 dist[8],
 			      s32 pt[8]) const
 {
 	s32 x0 = 2 * static_cast<s32>(floorf(u / 2)) + 1,
@@ -985,7 +985,7 @@ void V34Params::subset_points(float u, float v, float dist[8],
 	for (dx = -6; dx <= 6; dx += 2)
 		for (dy = -6; dy <= 6; dy += 2) {
 			s16 x = x0 + dx, y = y0 + dy, l;
-			float dd;
+			f32 dd;
 			if (!precode) {
 				s16 e;
 				if (x < -45 || x > 45 || y < -45 || y > 45)
@@ -1042,7 +1042,7 @@ void V34DataRx::point(s32 pt, u32 *scr, s16 tap)
 cplx V34DataRx::symbol(cplx z_, u32 *scr, s16 tap)
 {
 	const V34Params *p_ = &p;
-	float u = z_.re / p_->g, v = z_.im / p_->g;
+	f32 u = z_.re / p_->g, v = z_.im / p_->g;
 	cplx ret;
 	s32 out[2];
 
@@ -1052,7 +1052,7 @@ cplx V34DataRx::symbol(cplx z_, u32 *scr, s16 tap)
 	if (p_->precode) {
 		/* z is y(n) + noise (the receiver's equalizer includes
 		   1 + H(z)): the nearest point of the grid */
-		float yu = 2 * floorf(u / 2) + 1, yv = 2 * floorf(v / 2) + 1;
+		f32 yu = 2 * floorf(u / 2) + 1, yv = 2 * floorf(v / 2) + 1;
 		yu = yu > 261 ? 261 : yu < -261 ? -261 : yu;
 		yv = yv > 261 ? 261 : yv < -261 ? -261 : yv;
 		ret = cplx_make(p_->g * yu, p_->g * yv);
@@ -1065,7 +1065,7 @@ cplx V34DataRx::symbol(cplx z_, u32 *scr, s16 tap)
 		p_->subset_points(u, v, da, ca);
 		half2 = 1;
 	} else {
-		float db[8];
+		f32 db[8];
 		s32 cb[8];
 		p_->subset_points(u, v, db, cb);
 		half2 = 0;

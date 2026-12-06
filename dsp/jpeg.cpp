@@ -149,14 +149,14 @@ struct Huff {
 
 /* T.81 A.3.3's DCT basis: C(u)/2 cos((2x + 1) u pi / 16) */
 struct Basis {
-	float c[8][8];
+	f32 c[8][8];
 
 	/* the table */
 	Basis()
 	{
 		for (int u = 0; u < 8; u++)
 			for (int x = 0; x < 8; x++)
-				c[u][x] = (float)((u ? 0.5 : 0.5 / sqrt(2.0)) *
+				c[u][x] = (f32)((u ? 0.5 : 0.5 / sqrt(2.0)) *
 						  cos((2 * x + 1) * u * 3.14159265358979323846 / 16));
 	}
 };
@@ -164,19 +164,19 @@ struct Basis {
 const Basis basis;
 
 /* the forward DCT of 8x8 samples (level shifted), natural order */
-void fdct(const float *s, float *f)
+void fdct(const f32 *s, f32 *f)
 {
-	float t[64];
+	f32 t[64];
 	for (int v = 0; v < 8; v++)
 		for (int x = 0; x < 8; x++) {
-			float a = 0;
+			f32 a = 0;
 			for (int y = 0; y < 8; y++)
 				a += basis.c[v][y] * s[y * 8 + x];
 			t[v * 8 + x] = a;
 		}
 	for (int v = 0; v < 8; v++)
 		for (int u = 0; u < 8; u++) {
-			float a = 0;
+			f32 a = 0;
 			for (int x = 0; x < 8; x++)
 				a += basis.c[u][x] * t[v * 8 + x];
 			f[v * 8 + u] = a;
@@ -185,19 +185,19 @@ void fdct(const float *s, float *f)
 
 /* the inverse DCT into 8x8 samples (level shifted back by mid,
    clamped to 0 to top) */
-void idct(const float *f, u16 *out, size_t stride, int mid, int top)
+void idct(const f32 *f, u16 *out, size_t stride, int mid, int top)
 {
-	float t[64];
+	f32 t[64];
 	for (int v = 0; v < 8; v++)
 		for (int x = 0; x < 8; x++) {
-			float a = 0;
+			f32 a = 0;
 			for (int u = 0; u < 8; u++)
 				a += basis.c[u][x] * f[v * 8 + u];
 			t[v * 8 + x] = a;
 		}
 	for (int y = 0; y < 8; y++)
 		for (int x = 0; x < 8; x++) {
-			float a = (float)mid;
+			f32 a = (f32)mid;
 			for (int v = 0; v < 8; v++)
 				a += basis.c[v][y] * t[v * 8 + x];
 			int s = (int)lrintf(a);
@@ -287,9 +287,9 @@ struct Sink {
 /* one block: its DC as a difference from pred, then the run-lengths of
    its AC coefficients; the AC ones at most of category acmax (10 for 8
    bits, 14 for 12) */
-void encode_block(Sink *out, const float *s, const u16 *q, int *pred, int acmax)
+void encode_block(Sink *out, const f32 *s, const u16 *q, int *pred, int acmax)
 {
-	float f[64];
+	f32 f[64];
 	int c[64];
 	const int lim = (1 << acmax) - 1;
 	fdct(s, f);
@@ -491,12 +491,12 @@ struct Comp {
 bool decode_block(BitIn *bi, Comp *c, const Huff &dc, const Huff &ac, const u16 *q, u32 bx, u32 by,
 		  int P)
 {
-	float f[64] = {0};
+	f32 f[64] = {0};
 	int t = huff_decode(bi, dc);
 	if (t < 0 || t > P + 3)
 		return false;
 	c->pred += t ? extend(bi->bits(t), t) : 0;
-	f[0] = (float)(c->pred * q[0]);
+	f[0] = (f32)(c->pred * q[0]);
 	for (int k = 1; k < 64;) {
 		int rs = huff_decode(bi, ac);
 		if (rs < 0)
@@ -513,7 +513,7 @@ bool decode_block(BitIn *bi, Comp *c, const Huff &dc, const Huff &ac, const u16 
 		k += r;
 		if (k > 63)
 			return false;
-		f[zz[k]] = (float)(extend(bi->bits(s), s) * q[zz[k]]);
+		f[zz[k]] = (f32)(extend(bi->bits(s), s) * q[zz[k]]);
 		k++;
 	}
 	size_t need = ((size_t)by * 8 + 8) * c->pw;
@@ -527,23 +527,23 @@ bool decode_block(BitIn *bi, Comp *c, const Huff &dc, const Huff &ac, const u16 
 /* the colour tables: sRGB's transfer function, the matrices between
    linear sRGB and XYZ for D50 (Bradford adapted) */
 struct Colour {
-	float lin[256];
-	double m[3][3], mi[3][3];
+	f32 lin[256];
+	f64 m[3][3], mi[3][3];
 
 	/* the tables */
 	Colour()
 	{
 		for (int i = 0; i < 256; i++) {
-			double c = i / 255.0;
-			lin[i] = (float)(c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4));
+			f64 c = i / 255.0;
+			lin[i] = (f32)(c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4));
 		}
-		const double a[3][3] = {
+		const f64 a[3][3] = {
 			{0.4360747, 0.3850649, 0.1430804},
 			{0.2225045, 0.7168786, 0.0606169},
 			{0.0139322, 0.0971045, 0.7141733},
 		};
 		memcpy(m, a, sizeof(m));
-		double det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) -
+		f64 det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) -
 			a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
 			a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
 		for (int i = 0; i < 3; i++)
@@ -558,24 +558,24 @@ struct Colour {
 const Colour colour;
 
 /* D50's white point (T.4 E.6.4) */
-const double xn = 0.96422, yn = 1.0, zn = 0.82521;
+const f64 xn = 0.96422, yn = 1.0, zn = 0.82521;
 
 /* CIELAB's f() */
-double lab_f(double t)
+f64 lab_f(f64 t)
 {
-	const double e = 6.0 / 29;
+	const f64 e = 6.0 / 29;
 	return t > e * e * e ? cbrt(t) : t / (3 * e * e) + 4.0 / 29;
 }
 
 /* CIELAB's f() inverted */
-double lab_finv(double t)
+f64 lab_finv(f64 t)
 {
-	const double e = 6.0 / 29;
+	const f64 e = 6.0 / 29;
 	return t > e ? t * t * t : 3 * e * e * (t - 4.0 / 29);
 }
 
 /* a linear value to an sRGB octet */
-unsigned char srgb(double v)
+unsigned char srgb(f64 v)
 {
 	v = v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055;
 	long s = lrint(v * 255);
@@ -583,7 +583,7 @@ unsigned char srgb(double v)
 }
 
 /* a value rounded and clamped to an octet */
-unsigned char octet(double v)
+unsigned char octet(f64 v)
 {
 	long s = lrint(v);
 	return (unsigned char)(s < 0 ? 0 : s > 255 ? 255 : s);
@@ -591,9 +591,9 @@ unsigned char octet(double v)
 
 
 /* a 3x3 matrix inverted (by its cofactors) */
-void invert3(const double a[3][3], double r[3][3])
+void invert3(const f64 a[3][3], f64 r[3][3])
 {
-	double det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) -
+	f64 det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) -
 		a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
 		a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
 	for (int i = 0; i < 3; i++)
@@ -605,7 +605,7 @@ void invert3(const double a[3][3], double r[3][3])
 }
 
 /* the product a b of two 3x3 matrices */
-void mul3(const double a[3][3], const double b[3][3], double r[3][3])
+void mul3(const f64 a[3][3], const f64 b[3][3], f64 r[3][3])
 {
 	for (int i = 0; i < 3; i++)
 		for (int j = 0; j < 3; j++)
@@ -613,7 +613,7 @@ void mul3(const double a[3][3], const double b[3][3], double r[3][3])
 }
 
 /* m v into r */
-void apply3(const double m[3][3], const double v[3], double r[3])
+void apply3(const f64 m[3][3], const f64 v[3], f64 r[3])
 {
 	for (int i = 0; i < 3; i++)
 		r[i] = m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2];
@@ -622,19 +622,19 @@ void apply3(const double m[3][3], const double v[3], double r[3])
 /* the x, y chromaticity of a colour temperature: the CIE daylight locus
    (CIE 15) from 4000 K to 25000 K, Kim's cubic fit of the Planckian
    locus from 1667 K; false outside these */
-bool temperature_xy(double t, double *x, double *y)
+bool temperature_xy(f64 t, f64 *x, f64 *y)
 {
 	if (t >= 4000 && t <= 25000) {
-		double t2 = t * t, t3 = t2 * t;
+		f64 t2 = t * t, t3 = t2 * t;
 		*x = t <= 7000 ? -4.6070e9 / t3 + 2.9678e6 / t2 + 0.09911e3 / t + 0.244063 :
 			-2.0064e9 / t3 + 1.9018e6 / t2 + 0.24748e3 / t + 0.237040;
 		*y = -3.000 * *x * *x + 2.870 * *x - 0.275;
 		return true;
 	}
 	if (t >= 1667 && t < 4000) {
-		double t2 = t * t, t3 = t2 * t;
-		double xx = -0.2661239e9 / t3 - 0.2343589e6 / t2 + 0.8776956e3 / t + 0.179910;
-		double x2 = xx * xx, x3 = x2 * xx;
+		f64 t2 = t * t, t3 = t2 * t;
+		f64 xx = -0.2661239e9 / t3 - 0.2343589e6 / t2 + 0.8776956e3 / t + 0.179910;
+		f64 x2 = xx * xx, x3 = x2 * xx;
 		*x = xx;
 		*y = t <= 2222 ? -1.1063814 * x3 - 1.34811020 * x2 + 2.18555832 * xx - 0.20219683 :
 			-0.9549476 * x3 - 1.37418593 * x2 + 2.09137015 * xx - 0.16748867;
@@ -647,10 +647,10 @@ bool temperature_xy(double t, double *x, double *y)
    ready: the matrices, each component's scale and offset */
 struct Conv {
 	bool ycc = false;
-	double top = 255;               /* 2^bits - 1 */
-	double scale[3], off[3];
-	double w[3];                    /* CIELAB: the white point */
-	double m[3][3], mi[3][3];       /* linear sRGB to XYZ (or sR'G'B' to
+	f64 top = 255;               /* 2^bits - 1 */
+	f64 scale[3], off[3];
+	f64 w[3];                    /* CIELAB: the white point */
+	f64 m[3][3], mi[3][3];       /* linear sRGB to XYZ (or sR'G'B' to
 					   YCC), and back */
 
 	/* the tables for c; false when c is not one that we convert */
@@ -658,11 +658,11 @@ struct Conv {
 	{
 		if (c.bits < 1 || c.bits > 16)
 			return false;
-		top = (double)((1 << c.bits) - 1);
+		top = (f64)((1 << c.bits) - 1);
 		if (c.space == T42_YCC) {
 			/* 6.2.2.3: Y 0 to 1, Cb and Cr -0.5 to 0.5; the
 			   matrix of T.42 Appendix III (III-7) */
-			static const double a[3][3] = {
+			static const f64 a[3][3] = {
 				{0.2990, 0.5870, 0.1140},
 				{-0.1687, -0.3313, 0.5000},
 				{0.5000, -0.4187, -0.0813},
@@ -672,7 +672,7 @@ struct Conv {
 			invert3(m, mi);
 			for (int i = 0; i < 3; i++) {
 				scale[i] = top;
-				off[i] = i ? (double)(1 << (c.bits - 1)) : 0;
+				off[i] = i ? (f64)(1 << (c.bits - 1)) : 0;
 			}
 			return true;
 		}
@@ -691,22 +691,22 @@ struct Conv {
 			return true;
 		}
 		/* sRGB's D65 white adapted to w with the Bradford matrix */
-		static const double srgb_m[3][3] = {
+		static const f64 srgb_m[3][3] = {
 			{0.4124564, 0.3575761, 0.1804375},
 			{0.2126729, 0.7151522, 0.0721750},
 			{0.0193339, 0.1191920, 0.9503041},
 		};
-		static const double brad[3][3] = {
+		static const f64 brad[3][3] = {
 			{0.8951, 0.2664, -0.1614},
 			{-0.7502, 1.7135, 0.0367},
 			{0.0389, -0.0685, 1.0296},
 		};
-		double bi[3][3], d65[3] = {0.9504700, 1.0, 1.0888300}, s[3], d[3];
+		f64 bi[3][3], d65[3] = {0.9504700, 1.0, 1.0888300}, s[3], d[3];
 		invert3(brad, bi);
 		apply3(brad, d65, s);
 		apply3(brad, w, d);
-		double k[3][3] = {{d[0] / s[0], 0, 0}, {0, d[1] / s[1], 0}, {0, 0, d[2] / s[2]}};
-		double t1[3][3], t2[3][3];
+		f64 k[3][3] = {{d[0] / s[0], 0, 0}, {0, d[1] / s[1], 0}, {0, 0, d[2] / s[2]}};
+		f64 t1[3][3], t2[3][3];
 		mul3(k, brad, t1);
 		mul3(bi, t1, t2);
 		mul3(t2, srgb_m, m);
@@ -715,14 +715,14 @@ struct Conv {
 	}
 
 	/* a component's real value to its sample */
-	u16 sample(int i, double v) const
+	u16 sample(int i, f64 v) const
 	{
 		long n = lrint(scale[i] * v + off[i]);
 		return (u16)(n < 0 ? 0 : n > (long)top ? (long)top : n);
 	}
 
 	/* a component's sample to its real value */
-	double value(int i, u16 n) const
+	f64 value(int i, u16 n) const
 	{
 		return (n - off[i]) / scale[i];
 	}
@@ -754,11 +754,11 @@ bool jpeg_encode(const JpegImage &img, const JpegOptions &opt, std::vector<unsig
 	auto at = [&](size_t i) -> int {
 		return P == 8 ? img.pix[i] : img.pix16[i];
 	};
-	auto sample = [&](int c, u32 x, u32 y) -> float {
+	auto sample = [&](int c, u32 x, u32 y) -> f32 {
 		if (c == 0 || !sub) {
 			x = std::min(x, w - 1);
 			y = std::min(y, h - 1);
-			return (float)at(((size_t)y * w + x) * nc + c);
+			return (f32)at(((size_t)y * w + x) * nc + c);
 		}
 		int s = 0;
 		for (u32 dy = 0; dy < 2; dy++)
@@ -776,7 +776,7 @@ bool jpeg_encode(const JpegImage &img, const JpegOptions &opt, std::vector<unsig
 	auto scan = [&](Sink *sinks, bool emit) {
 		int pred[3] = {0, 0, 0};
 		u32 mcus = 0, rst = 0;
-		float s[64];
+		f32 s[64];
 		for (u32 my = 0; my < mcuy && w && h; my++)
 			for (u32 mx = 0; mx < mcux; mx++) {
 				if (opt.restart && mcus && mcus % opt.restart == 0) {
@@ -1184,11 +1184,11 @@ s16 jpeg_decode(const unsigned char *data, size_t len, u32 max_rows, JpegImage *
 void t42_rgb_to_lab(const unsigned char *rgb, unsigned char *lab, size_t n)
 {
 	for (size_t i = 0; i < n; i++, rgb += 3, lab += 3) {
-		double r = colour.lin[rgb[0]], g = colour.lin[rgb[1]], b = colour.lin[rgb[2]];
-		double xx = colour.m[0][0] * r + colour.m[0][1] * g + colour.m[0][2] * b;
-		double yy = colour.m[1][0] * r + colour.m[1][1] * g + colour.m[1][2] * b;
-		double zz_ = colour.m[2][0] * r + colour.m[2][1] * g + colour.m[2][2] * b;
-		double fx = lab_f(xx / xn), fy = lab_f(yy / yn), fz = lab_f(zz_ / zn);
+		f64 r = colour.lin[rgb[0]], g = colour.lin[rgb[1]], b = colour.lin[rgb[2]];
+		f64 xx = colour.m[0][0] * r + colour.m[0][1] * g + colour.m[0][2] * b;
+		f64 yy = colour.m[1][0] * r + colour.m[1][1] * g + colour.m[1][2] * b;
+		f64 zz_ = colour.m[2][0] * r + colour.m[2][1] * g + colour.m[2][2] * b;
+		f64 fx = lab_f(xx / xn), fy = lab_f(yy / yn), fz = lab_f(zz_ / zn);
 		lab[0] = octet((116 * fy - 16) * 255 / 100);
 		lab[1] = octet(500 * (fx - fy) * 255 / 170 + 128);
 		lab[2] = octet(200 * (fy - fz) * 255 / 200 + 96);
@@ -1199,10 +1199,10 @@ void t42_rgb_to_lab(const unsigned char *rgb, unsigned char *lab, size_t n)
 void t42_lab_to_rgb(const unsigned char *lab, unsigned char *rgb, size_t n)
 {
 	for (size_t i = 0; i < n; i++, rgb += 3, lab += 3) {
-		double l = lab[0] * 100.0 / 255, a = (lab[1] - 128) * 170.0 / 255,
+		f64 l = lab[0] * 100.0 / 255, a = (lab[1] - 128) * 170.0 / 255,
 		       b = (lab[2] - 96) * 200.0 / 255;
-		double fy = (l + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
-		double xx = xn * lab_finv(fx), yy = yn * lab_finv(fy), zz_ = zn * lab_finv(fz);
+		f64 fy = (l + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+		f64 xx = xn * lab_finv(fx), yy = yn * lab_finv(fy), zz_ = zn * lab_finv(fz);
 		for (int k = 0; k < 3; k++)
 			rgb[k] = srgb(colour.mi[k][0] * xx + colour.mi[k][1] * yy + colour.mi[k][2] * zz_);
 	}
@@ -1223,11 +1223,11 @@ void t42_l_to_grey(const unsigned char *l, unsigned char *grey, size_t n)
 }
 
 /* the named illuminants' white points, else a colour temperature's */
-bool t42_white(u32 illuminant, double xyz[3])
+bool t42_white(u32 illuminant, f64 xyz[3])
 {
 	static const struct {
 		u32 code;
-		double x, z;
+		f64 x, z;
 	} named[] = {
 		{T42_D50, 0.96422, 0.82521},    /* T.42 6.2.1.2 */
 		{T42_D65, 0.95045, 1.08892},    /* T.42 6.2.2.2 */
@@ -1245,7 +1245,7 @@ bool t42_white(u32 illuminant, double xyz[3])
 			xyz[2] = n.z;
 			return true;
 		}
-	double x, y;
+	f64 x, y;
 	if ((illuminant >> 16) != 0x4354 || !temperature_xy(illuminant & 0xffff, &x, &y))
 		return false;
 	xyz[0] = x / y;
@@ -1262,7 +1262,7 @@ bool t42_from_rgb(const T42Colour &c, const unsigned char *rgb, u16 *out, size_t
 	if (!cv.init(c))
 		return false;
 	for (size_t i = 0; i < n; i++, rgb += 3, out += 3) {
-		double v[3], r[3];
+		f64 v[3], r[3];
 		if (cv.ycc) {
 			for (int k = 0; k < 3; k++)
 				v[k] = rgb[k] / 255.0;
@@ -1271,7 +1271,7 @@ bool t42_from_rgb(const T42Colour &c, const unsigned char *rgb, u16 *out, size_t
 			for (int k = 0; k < 3; k++)
 				v[k] = colour.lin[rgb[k]];
 			apply3(cv.m, v, r);
-			double fx = lab_f(r[0] / cv.w[0]), fy = lab_f(r[1] / cv.w[1]), fz = lab_f(r[2] / cv.w[2]);
+			f64 fx = lab_f(r[0] / cv.w[0]), fy = lab_f(r[1] / cv.w[1]), fz = lab_f(r[2] / cv.w[2]);
 			r[0] = 116 * fy - 16;
 			r[1] = 500 * (fx - fy);
 			r[2] = 200 * (fy - fz);
@@ -1289,7 +1289,7 @@ bool t42_to_rgb(const T42Colour &c, const u16 *in, unsigned char *rgb, size_t n)
 	if (!cv.init(c))
 		return false;
 	for (size_t i = 0; i < n; i++, in += 3, rgb += 3) {
-		double v[3], r[3];
+		f64 v[3], r[3];
 		for (int k = 0; k < 3; k++)
 			v[k] = cv.value(k, in[k]);
 		if (cv.ycc) {
@@ -1297,8 +1297,8 @@ bool t42_to_rgb(const T42Colour &c, const u16 *in, unsigned char *rgb, size_t n)
 			for (int k = 0; k < 3; k++)
 				rgb[k] = octet(r[k] * 255);
 		} else {
-			double fy = (v[0] + 16) / 116, fx = fy + v[1] / 500, fz = fy - v[2] / 200;
-			double xyz[3] = {cv.w[0] * lab_finv(fx), cv.w[1] * lab_finv(fy), cv.w[2] * lab_finv(fz)};
+			f64 fy = (v[0] + 16) / 116, fx = fy + v[1] / 500, fz = fy - v[2] / 200;
+			f64 xyz[3] = {cv.w[0] * lab_finv(fx), cv.w[1] * lab_finv(fy), cv.w[2] * lab_finv(fz)};
 			apply3(cv.mi, xyz, r);
 			for (int k = 0; k < 3; k++)
 				rgb[k] = srgb(r[k]);
@@ -1325,7 +1325,7 @@ bool t42_to_grey(const T42Colour &c, const u16 *in, unsigned char *grey, size_t 
 	if (!cv.init(c))
 		return false;
 	for (size_t i = 0; i < n; i++) {
-		double v = cv.value(0, in[i]);
+		f64 v = cv.value(0, in[i]);
 		grey[i] = cv.ycc ? octet(v * 255) : srgb(lab_finv((v + 16) / 116));
 	}
 	return true;
@@ -1333,18 +1333,18 @@ bool t42_to_grey(const T42Colour &c, const u16 *in, unsigned char *grey, size_t 
 
 /* the Bradford matrix that adapts XYZ with the white point from to XYZ
    with the white point to */
-static void bradford(const double from[3], const double to[3], double m[3][3])
+static void bradford(const f64 from[3], const f64 to[3], f64 m[3][3])
 {
-	static const double brad[3][3] = {
+	static const f64 brad[3][3] = {
 		{0.8951, 0.2664, -0.1614},
 		{-0.7502, 1.7135, 0.0367},
 		{0.0389, -0.0685, 1.0296},
 	};
-	double bi[3][3], s[3], d[3], t[3][3];
+	f64 bi[3][3], s[3], d[3], t[3][3];
 	invert3(brad, bi);
 	apply3(brad, from, s);
 	apply3(brad, to, d);
-	double k[3][3] = {{d[0] / s[0], 0, 0}, {0, d[1] / s[1], 0}, {0, 0, d[2] / s[2]}};
+	f64 k[3][3] = {{d[0] / s[0], 0, 0}, {0, d[1] / s[1], 0}, {0, 0, d[2] / s[2]}};
 	mul3(k, brad, t);
 	mul3(bi, t, m);
 }
@@ -1359,24 +1359,24 @@ bool t42_to_default_lab(const T42Colour &c, const u16 *in, s16 comps, unsigned c
 	Conv cv;
 	if (c.space != T42_CIELAB || !cv.init(c))
 		return false;
-	const double d50[3] = {xn, yn, zn};
-	double m[3][3];
+	const f64 d50[3] = {xn, yn, zn};
+	f64 m[3][3];
 	const bool adapt = c.illuminant != T42_D50;
 	if (adapt)
 		bradford(cv.w, d50, m);
 	for (size_t i = 0; i < n; i++, lab += 3) {
-		double v[3] = {cv.value(0, in[0]), 0, 0};
+		f64 v[3] = {cv.value(0, in[0]), 0, 0};
 		if (comps == 3) {
 			v[1] = cv.value(1, in[1]);
 			v[2] = cv.value(2, in[2]);
 		}
 		in += comps == 3 ? 3 : 1;
 		if (adapt && comps == 3) {
-			double fy = (v[0] + 16) / 116, fx = fy + v[1] / 500, fz = fy - v[2] / 200;
-			double xyz[3] = {cv.w[0] * lab_finv(fx), cv.w[1] * lab_finv(fy), cv.w[2] * lab_finv(fz)};
-			double r[3];
+			f64 fy = (v[0] + 16) / 116, fx = fy + v[1] / 500, fz = fy - v[2] / 200;
+			f64 xyz[3] = {cv.w[0] * lab_finv(fx), cv.w[1] * lab_finv(fy), cv.w[2] * lab_finv(fz)};
+			f64 r[3];
 			apply3(m, xyz, r);
-			double gx = lab_f(r[0] / xn), gy = lab_f(r[1] / yn), gz = lab_f(r[2] / zn);
+			f64 gx = lab_f(r[0] / xn), gy = lab_f(r[1] / yn), gz = lab_f(r[2] / zn);
 			v[0] = 116 * gy - 16;
 			v[1] = 500 * (gx - gy);
 			v[2] = 200 * (gy - gz);
@@ -1395,19 +1395,19 @@ bool t42_from_default_lab(const T42Colour &c, const unsigned char *lab, s16 comp
 	Conv cv;
 	if (c.space != T42_CIELAB || !cv.init(c))
 		return false;
-	const double d50[3] = {xn, yn, zn};
-	double m[3][3];
+	const f64 d50[3] = {xn, yn, zn};
+	f64 m[3][3];
 	const bool adapt = c.illuminant != T42_D50;
 	if (adapt)
 		bradford(d50, cv.w, m);
 	for (size_t i = 0; i < n; i++, lab += 3) {
-		double v[3] = {lab[0] * 100.0 / 255, (lab[1] - 128) * 170.0 / 255, (lab[2] - 96) * 200.0 / 255};
+		f64 v[3] = {lab[0] * 100.0 / 255, (lab[1] - 128) * 170.0 / 255, (lab[2] - 96) * 200.0 / 255};
 		if (adapt && comps == 3) {
-			double fy = (v[0] + 16) / 116, fx = fy + v[1] / 500, fz = fy - v[2] / 200;
-			double xyz[3] = {xn * lab_finv(fx), yn * lab_finv(fy), zn * lab_finv(fz)};
-			double r[3];
+			f64 fy = (v[0] + 16) / 116, fx = fy + v[1] / 500, fz = fy - v[2] / 200;
+			f64 xyz[3] = {xn * lab_finv(fx), yn * lab_finv(fy), zn * lab_finv(fz)};
+			f64 r[3];
 			apply3(m, xyz, r);
-			double gx = lab_f(r[0] / cv.w[0]), gy = lab_f(r[1] / cv.w[1]), gz = lab_f(r[2] / cv.w[2]);
+			f64 gx = lab_f(r[0] / cv.w[0]), gy = lab_f(r[1] / cv.w[1]), gz = lab_f(r[2] / cv.w[2]);
 			v[0] = 116 * gy - 16;
 			v[1] = 500 * (gx - gy);
 			v[2] = 200 * (gy - gz);

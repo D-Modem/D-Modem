@@ -76,13 +76,13 @@ public:
 	const char *tag() const { return "v8bis"; }
 
 	/* the messages' level (V.8's); MRe's and CRe's is AMP_E (v8bis.h) */
-	static constexpr float AMP = AMP_MSG;
+	static constexpr f32 AMP = AMP_MSG;
 
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
 	s16 process(void *in, void *out, s32 cnt) override;
 	/* one sample in, one out (pump_loop()) */
-	int sample(float x, float *y);
+	int sample(f32 x, f32 *y);
 	/* never in data */
 	bool in_data() const { return false; }
 
@@ -123,15 +123,15 @@ private:
 	enum Mode { DATA = 1, DSVD = 2, ASVD = 3 };
 	void chosen(Mode mode);
 	int to_v61();
-	void signal(u8 s, bool initiating, float amp);
+	void signal(u8 s, bool initiating, f32 amp);
 	void send(u8 type, const Caps &c = Caps());
-	float tx();
+	f32 tx();
 	int message(const Msg &m);
 	int answer_ms(const Caps &c);
 	int caller_cl(const Caps &c);
 	int finish(Then t, const char *why);
 	int to_v8(s16 tone);
-	int answer_tone(float x);
+	int answer_tone(f32 x);
 
 	SigTx sigtx_;
 	bool sig_on_ = false;
@@ -142,7 +142,7 @@ private:
 	u8 heard_ = SIG_NONE;           /* the caller's: call progress's */
 	/* the answer tone (caller): 10 ms blocks of 2100 and 2225 Hz */
 	Goertzel g2100_, g2225_;
-	float blk_e_ = 0;
+	f32 blk_e_ = 0;
 	s16 run2100_ = 0, run2225_ = 0;
 	bool acked_ = false;            /* the answerer's ACK(1) came */
 	bool dsvd_ = false;             /* DSVD offered (+DSVD) */
@@ -187,7 +187,7 @@ s16 V8bisPump::process(void *in, void *out, s32 cnt)
 }
 
 /* signal s out (the initiating pair or the responding one) at amp */
-void V8bisPump::signal(u8 s, bool initiating, float amp)
+void V8bisPump::signal(u8 s, bool initiating, f32 amp)
 {
 	DSP_DBG("v8bis: %s out\n", sig_name(s));
 	sigtx_.init(s, initiating, amp, srate);
@@ -203,7 +203,7 @@ void V8bisPump::send(u8 type, const Caps &c)
 }
 
 /* our next sample: the signal, then the messages */
-float V8bisPump::tx()
+f32 V8bisPump::tx()
 {
 	if (sig_on_) {
 		if (!sigtx_.done())
@@ -396,13 +396,13 @@ int V8bisPump::message(const Msg &m)
 
 /* the caller's answer tone detector on x: 1 (2100 Hz) or 2 (2225 Hz)
    when one has been on for 100 ms (after our MS) or 300 ms, else 0 */
-int V8bisPump::answer_tone(float x)
+int V8bisPump::answer_tone(f32 x)
 {
 	blk_e_ += x * x;
 	g2225_.run(x);
 	if (!g2100_.run(x))
 		return 0;
-	float bp = blk_e_ / g2100_.len, min = tone_power(150);
+	f32 bp = blk_e_ / g2100_.len, min = tone_power(150);
 	blk_e_ = 0;
 	run2100_ = g2100_.power > 0.6f * bp && bp > min ?
 		static_cast<s16>(run2100_ + 1) : 0;
@@ -414,7 +414,7 @@ int V8bisPump::answer_tone(float x)
 
 /* a sample x in, ours in *y: the receivers, then the transaction's
    step */
-int V8bisPump::sample(float x, float *y)
+int V8bisPump::sample(f32 x, f32 *y)
 {
 	u8 sig = sigrx_.run(x);
 	int tone = caller ? answer_tone(x) : 0;

@@ -128,12 +128,12 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	   of it before its data (only a pure tone, a V.22 caller never
 	   sends one) */
 	Bell103Detect bell;
-	float sps;              /* samples per symbol */
+	f32 sps;              /* samples per symbol */
 	s16 fast;               /* the short handshake (S49 bit 0) */
 	s16 flags_hs;           /* HDLC flags for its scrambled ones at
 				   1200 bit/s (S49 bit 1) */
 	s32 ans_ms;             /* the answer tone's length, ms */
-	float dec_mse = 1;      /* the decision error over the point's
+	f32 dec_mse = 1;      /* the decision error over the point's
 				   power, averaged */
 
 	/* transmitter */
@@ -152,29 +152,29 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	Osc rx_lo;
 	/* matched filter taps, oldest sample first, then zeros up to
 	   mf_stride (a multiple of 4) */
-	std::vector<float> mf;
-	std::vector<float> mf_re, mf_im;   /* the input, real and imaginary */
+	std::vector<f32> mf;
+	std::vector<f32> mf_re, mf_im;   /* the input, real and imaginary */
 	s16 mf_len, mf_pos, mf_stride;
 	Circuit109 carrier;
-	float agc_pwr, agc_alpha;
+	f32 agc_pwr, agc_alpha;
 
 	/* timing recovery */
 	cplx hist[4];
-	float t_next;
-	float t_adj;
+	f32 t_next;
+	f32 t_adj;
 	s16 half;
 	cplx mid, prev_sym;
 
 	/* equalizer and carrier recovery */
 	cplx eq[V22_EQ_LEN];
 	cplx eq_buf[V22_EQ_LEN];
-	float eq_mu;
+	f32 eq_mu;
 	s16 adapt;
 	s16 eq_train;           /* remote sends scrambled data now */
 	s16 eq_freeze;          /* remote is changing to 16 points */
 	cplx facq;              /* the frequency acquisition: the mean of
 				   the 4 points' phase steps, times 4 */
-	float theta, dtheta;
+	f32 theta, dtheta;
 	s32 rx_rate;            /* 1200 or 2400: slicer and data path */
 	s16 rx_quad;
 
@@ -187,7 +187,7 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	s16 dq1, dq2;
 	s32 run_periodic;       /* tone like (period 1 or 2) input */
 	cplx last_y;
-	float rot_avg;          /* mean phase step per symbol of the input */
+	f32 rot_avg;          /* mean phase step per symbol of the input */
 	s32 s1_seen;            /* sample time when remote S1 was detected */
 	s16 sb1_seen;           /* remote scrambled ones at 1200 bit/s */
 	s32 sb1_at;             /* when 270 ms of them were in */
@@ -202,7 +202,7 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	s32 l2_rev;             /* descrambled reversals in a row, bits */
 	s16 l2_last;            /* the last descrambled bit */
 	s16 l2_off;             /* B: the line signal went in the loop */
-	float l2_fast, l2_ref;  /* the matched filter's power: now (2 ms),
+	f32 l2_fast, l2_ref;  /* the matched filter's power: now (2 ms),
 				   and the line signal's (100 ms) */
 	s32 l2_low, l2_high;    /* samples below and above it */
 	s16 l2_hold;            /* B in the loop, the line signal 20 dB
@@ -218,14 +218,14 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	bool in_data() const { return state == V22_DATA; }
 	void set_state(enum v22_state state_);
 	cplx tx_symbol();
-	float tx_sample();
+	f32 tx_sample();
 	s16 slice(cplx z, cplx *d, s16 *q34);
 	void rx_bits(s16 dquad, s16 q34_16, s16 dq_raw);
 	void eq_reset();
-	void freq_acquire(float step);
+	void freq_acquire(f32 step);
 	void rx_symbol(cplx y);
 	void rx_reset();
-	void rx_sample(float x);
+	void rx_sample(f32 x);
 	void set_rx_rate(s32 rate);
 	void set_tx(enum v22_tx mode);
 	/* the 1200 bit/s scrambled ones (or flags) to send */
@@ -247,8 +247,8 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	void loop2_event(s16 ev);
 	void loop2_cmd();
 	void loop2_symbol(const u8 *bits, s16 n, s16 raw, s16 q34_raw);
-	void loop2_level(float p);
-	s16 sample(float x, float *y);
+	void loop2_level(f32 p);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -362,7 +362,7 @@ cplx V22Pump::tx_symbol()
 
 /* the next line sample: the answer tone, or the pulse shaped symbols
    on our carrier (1200 Hz calling, 2400 Hz answering) */
-float V22Pump::tx_sample()
+f32 V22Pump::tx_sample()
 {
 	if (tx_mode == TX_ANSTONE) {
 		/* the symbols start afresh after it */
@@ -577,7 +577,7 @@ void V22Pump::loop2_symbol(const u8 *bits, s16 n, s16 raw, s16 q34_raw)
    back for 110 ms (155 +- 50 at the most), and leaves the loop.  (The
    matched filter, not circuit 109's band pass: our own signal's echo
    is far below the line signal there) */
-void V22Pump::loop2_level(float p)
+void V22Pump::loop2_level(f32 p)
 {
 	l2_fast += (p - l2_fast) * (1000.0f / (2 * srate));
 	const bool low = l2_fast < 0.01f * l2_ref;
@@ -630,7 +630,7 @@ void V22Pump::eq_reset()
    locked late or not at all (no 2400 bit/s with -5 Hz).  When the mean
    is sure (V22_FACQ_MIN) and the loop's frequency is V22_FACQ_STEP or
    more from it, the loop takes it. */
-void V22Pump::freq_acquire(float step)
+void V22Pump::freq_acquire(f32 step)
 {
 	if (state == V22_DATA || rx_rate != 1200 || !carrier.on()) {
 		facq = cplx_make(0, 0);
@@ -640,13 +640,13 @@ void V22Pump::freq_acquire(float step)
 	facq.im += 0.01f * (sinf(4 * step) - facq.im);
 	if (cplx_pow(facq) < V22_FACQ_MIN * V22_FACQ_MIN)
 		return;
-	const float est = atan2f(facq.im, facq.re) / 4;
+	const f32 est = atan2f(facq.im, facq.re) / 4;
 	if (fabsf(est) <= V22_DTHETA_MAX &&
 	    fabsf(est - dtheta) >= V22_FACQ_STEP) {
 		DSP_DBG("%s: carrier offset %.1f Hz taken (the loop had "
 			"%.1f)\n", mode_name(),
-			est * V22_BAUD / (2 * static_cast<float>(M_PI)),
-			dtheta * V22_BAUD / (2 * static_cast<float>(M_PI)));
+			est * V22_BAUD / (2 * static_cast<f32>(M_PI)),
+			dtheta * V22_BAUD / (2 * static_cast<f32>(M_PI)));
 		dtheta = est;
 	}
 }
@@ -658,7 +658,7 @@ void V22Pump::rx_symbol(cplx y)
 {
 	cplx out = { 0, 0 }, z, d, e, rot;
 	s16 i, quad, q34, q34_16, dq_raw;
-	float perr, step;
+	f32 perr, step;
 
 	/* unscrambled ones step exactly -90 degrees per symbol; this tells
 	   them from a 2225 Hz answer tone (-105 degrees) */
@@ -668,7 +668,7 @@ void V22Pump::rx_symbol(cplx y)
 	rot_avg += 0.1f * (step - rot_avg);
 	freq_acquire(step);
 	dq_raw = static_cast<s16>(
-			 lrintf(step / (static_cast<float>(M_PI) / 2))) &
+			 lrintf(step / (static_cast<f32>(M_PI) / 2))) &
 		 3;
 
 	/* equalizer (the delay line was fed with both half symbols) */
@@ -680,7 +680,7 @@ void V22Pump::rx_symbol(cplx y)
 	quad = slice(z, &d, &q34);
 	/* the decision error against the point's power, for the SNR */
 	{
-		const float pd = cplx_pow(d);
+		const f32 pd = cplx_pow(d);
 		if (pd > 1e-6f)
 			dec_mse += 0.005f *
 				(cplx_pow(cplx_sub(d, z)) / pd - dec_mse);
@@ -694,7 +694,7 @@ void V22Pump::rx_symbol(cplx y)
 	}
 
 	if (adapt) {
-		float norm = 1e-3f, mu;
+		f32 norm = 1e-3f, mu;
 		cplx pt = d;
 		/* carrier PLL; while the remote changes from 4 to 16 points
 		   track the phase on the 16 point grid, which holds both.
@@ -740,7 +740,7 @@ void V22Pump::rx_symbol(cplx y)
 		}
 	}
 	theta += dtheta;
-	theta = remainderf(theta, 2 * static_cast<float>(M_PI));
+	theta = remainderf(theta, 2 * static_cast<f32>(M_PI));
 
 	DSP_TRACE("%s: %" PRId32 " sym %6.2f %6.2f q %d dq %d th %5.2f c %d\n",
 		 caller ? "C" : "A", total, z.re, z.im, quad,
@@ -777,10 +777,10 @@ void V22Pump::rx_reset()
 /* one line sample: carrier detector, down conversion, matched filter,
    AGC, cubic interpolation at the T/2 instants with the Gardner timing
    loop, and rx_symbol() at every symbol */
-void V22Pump::rx_sample(float x)
+void V22Pump::rx_sample(f32 x)
 {
 	cplx b, y;
-	float g, mu;
+	f32 g, mu;
 
 	/* carrier detector on the band passed input */
 	x = rx_bp.run(x);
@@ -804,8 +804,8 @@ void V22Pump::rx_sample(float x)
 	mf_re[mf_pos] = mf_re[mf_pos + mf_len] = b.re;
 	mf_im[mf_pos] = mf_im[mf_pos + mf_len] = b.im;
 	{
-		const float *xr = &mf_re[mf_pos + 1], *xi = &mf_im[mf_pos + 1];
-		const float *h = mf.data();
+		const f32 *xr = &mf_re[mf_pos + 1], *xi = &mf_im[mf_pos + 1];
+		const f32 *h = mf.data();
 		vec4 re = vec4_splat(0), im = vec4_splat(0);
 		/* (the length in a local: the compiler then knows that
 		   it stays the same) */
@@ -837,11 +837,11 @@ void V22Pump::rx_sample(float x)
 	t_next -= 1;
 	while (t_next <= 0) {
 		/* cubic Lagrange interpolation between hist[1] and hist[2] */
-		float m = 1 + t_next;
-		float c0 = -m * (m - 1) * (m - 2) / 6;
-		float c1 = (m + 1) * (m - 1) * (m - 2) / 2;
-		float c2 = -(m + 1) * m * (m - 2) / 2;
-		float c3 = (m + 1) * m * (m - 1) / 6;
+		f32 m = 1 + t_next;
+		f32 c0 = -m * (m - 1) * (m - 2) / 6;
+		f32 c1 = (m + 1) * (m - 1) * (m - 2) / 2;
+		f32 c2 = -(m + 1) * m * (m - 2) / 2;
+		f32 c3 = (m + 1) * m * (m - 1) / 6;
 		cplx s;
 		s.re = c0 * hist[0].re + c1 * hist[1].re +
 			c2 * hist[2].re + c3 * hist[3].re;
@@ -855,7 +855,7 @@ void V22Pump::rx_sample(float x)
 
 		if (half) {
 			/* Gardner timing error detector */
-			float e = (mid.re * (prev_sym.re - s.re) +
+			f32 e = (mid.re * (prev_sym.re - s.re) +
 				   mid.im * (prev_sym.im - s.im)) /
 				V22_SYM_POWER;
 			if (e > 1) e = 1; else if (e < -1) e = -1;
@@ -1025,7 +1025,7 @@ s16 V22Pump::handshake()
 	/* calling modem */
 	case C_WAIT_USB1:
 		if (run_usb1 >= MS2SYM(fast ? FAST_USB1_MS : 155) &&
-		    fabsf(rot_avg + static_cast<float>(M_PI) / 2) < 0.1f) {
+		    fabsf(rot_avg + static_cast<f32>(M_PI) / 2) < 0.1f) {
 			DSP_DBG("%s: unscrambled ones received\n", mode_name());
 			set_state(C_GAP);
 		} else if (run_sb1_12 >= MS2SYM(270)) {
@@ -1145,7 +1145,7 @@ s16 V22Pump::handshake()
 /* a sample x in, *y out: receiver, Bell 103 detector (automode),
    handshake and transmitter.  The handshake's status (the time limit,
    S7, and the loss of carrier in data, S10, are pump_loop()'s) */
-s16 V22Pump::sample(float x, float *y)
+s16 V22Pump::sample(f32 x, f32 *y)
 {
 	s16 r;
 
@@ -1168,11 +1168,11 @@ s16 V22Pump::start(struct modem *m, enum DP_ID id, s16 caller_,
 		   s32 srate_, s32 max_frag)
 {
 	s16 i;
-	float sum;
+	f32 sum;
 
 	pump_setup(m, srate_, caller_);
 	bis = !(id == DP_V22 || id == DP_B212);
-	sps = static_cast<float>(srate_) / V22_BAUD;
+	sps = static_cast<f32>(srate_) / V22_BAUD;
 	i = static_cast<s16>(modem_get_sreg(m, SREG_FAST_CONNECT));
 	fast = i & 1;
 	flags_hs = fast && (i & 2);
@@ -1194,7 +1194,7 @@ s16 V22Pump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	mf_re.assign(2 * mf_len + 3, 0);
 	mf_im.assign(2 * mf_len + 3, 0);
 	for (i = 0, sum = 0; i < mf_len; i++) {
-		float h = rrc_pulse((i - mf_len / 2) / sps, V22_ALPHA);
+		f32 h = rrc_pulse((i - mf_len / 2) / sps, V22_ALPHA);
 		sum += h * h;
 	}
 	/* tap i applies to the sample i samples old */

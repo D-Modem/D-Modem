@@ -56,7 +56,7 @@ s16 VcvmDataTx::sps() const
 }
 
 /* see vcvm_data.h: the comb's reference three times, or the preamble */
-void VcvmDataTx::start(std::vector<float> &out)
+void VcvmDataTx::start(std::vector<f32> &out)
 {
 	size_t at = out.size();
 	if (l_.kind == VcvmLoading::COMB) {
@@ -112,7 +112,7 @@ s16 VcvmDataTx::bit()
 }
 
 /* one data symbol of the loading's bits, the next coded bits, to out */
-void VcvmDataTx::symbol(std::vector<float> &out)
+void VcvmDataTx::symbol(std::vector<f32> &out)
 {
 	s16 nb = l_.bits();
 	u8 bits[VCVM_TONES * 5];
@@ -128,7 +128,7 @@ void VcvmDataTx::symbol(std::vector<float> &out)
 
 /* the control sequence to out: 8 symbols of a half turn on every tone,
    or 16 of index 0 (the lowest lag) */
-void VcvmDataTx::control(std::vector<float> &out)
+void VcvmDataTx::control(std::vector<f32> &out)
 {
 	size_t at = out.size();
 	if (l_.kind == VcvmLoading::COMB) {
@@ -205,7 +205,7 @@ void VcvmDataRx::start(s32 from)
 	bad_since_ = 0;
 	sym_ = 0;
 	st_ = VcvmDataStats();
-	for (double &v : se2_)
+	for (f64 &v : se2_)
 		v = 0;
 }
 
@@ -217,7 +217,7 @@ s32 VcvmDataRx::received() const
 
 /* samples from the line (16 bit scale), the symbols they complete
    taken */
-void VcvmDataRx::push(const float *x, s32 n)
+void VcvmDataRx::push(const f32 *x, s32 n)
 {
 	if (l_.kind == VcvmLoading::COMB)
 		crx_.push(x, n);
@@ -228,7 +228,7 @@ void VcvmDataRx::push(const float *x, s32 n)
 
 /* a coded line bit in, into the octets: an octet as reliable as its
    least reliable bit */
-void VcvmDataRx::line_bit(s16 b, float rel)
+void VcvmDataRx::line_bit(s16 b, f32 rel)
 {
 	oct_ |= static_cast<u16>(b & 1) << nbit_;
 	orel_ = std::min(orel_, rel);
@@ -254,7 +254,7 @@ void VcvmDataRx::decode_block()
 	s16 ok = 0;
 	for (s16 c = 0; c < D_; c++) {
 		u8 cw[VCVM_RS_N], er[VCVM_RS_N];
-		float rl[VCVM_RS_N];
+		f32 rl[VCVM_RS_N];
 		s16 ord[VCVM_RS_N];
 		for (s16 j = 0; j < n; j++) {
 			cw[j] = blk_[static_cast<size_t>(j) * D_ + c];
@@ -320,7 +320,7 @@ void VcvmDataRx::decode_block()
 
 /* a symbol's bits, held back so that the control sequence's are not
    taken for data */
-void VcvmDataRx::symbol(const u8 *bits, const float *rel, s16 nb)
+void VcvmDataRx::symbol(const u8 *bits, const f32 *rel, s16 nb)
 {
 	Held h;
 	h.bits.assign(bits, bits + nb);
@@ -338,7 +338,7 @@ void VcvmDataRx::symbol(const u8 *bits, const float *rel, s16 nb)
 /* a symbol's level: the signal lost when it is 20 dB under the data's
    (silence decodes as the all-zero codeword), or when no codeword has
    decoded, for 2 s */
-void VcvmDataRx::level(double v)
+void VcvmDataRx::level(f64 v)
 {
 	if (ref_ == 0 || v > 0.3 * ref_)
 		ref_ = ref_ == 0 ? v : 0.98 * ref_ + 0.02 * v;
@@ -383,13 +383,13 @@ void VcvmDataRx::run()
 				if (!l_.load.phase[k])
 					continue;
 				match += s.ph8[k] == 4;
-				double e = s.perr[k] * 180 / M_PI;
+				f64 e = s.perr[k] * 180 / M_PI;
 				se2_[k] = sym_ < 20 ? (se2_[k] * (sym_ - 1) + e * e) / sym_ :
 					0.98 * se2_[k] + 0.02 * e * e;
 				st_.sigma[k] =
-					static_cast<float>(sqrt(se2_[k]));
+					static_cast<f32>(sqrt(se2_[k]));
 			}
-			double lv = 0;
+			f64 lv = 0;
 			for (s16 k = 0; k < K; k++)
 				if (l_.load.phase[k])
 					lv += s.level[k];
@@ -415,8 +415,8 @@ void VcvmDataRx::run()
 		locked_ = true;
 	}
 	s16 idx;
-	float c, mg;
-	float rms;
+	f32 c, mg;
+	f32 rms;
 	while (!control_ && prx_.next(&idx, &c, &mg, &rms)) {
 		sym_++;
 		st_.symbols++;
@@ -432,10 +432,10 @@ void VcvmDataRx::run()
 			break;
 		}
 		u8 b[4];
-		float r[4];
+		f32 r[4];
 		VcvmParamRx::bits(idx, b);
-		float rel = std::min(1.0f, std::max(0.0f, mg / 0.1f));
-		for (float &v : r)
+		f32 rel = std::min(1.0f, std::max(0.0f, mg / 0.1f));
+		for (f32 &v : r)
 			v = rel;
 		symbol(b, r, 4);
 		level(rms);

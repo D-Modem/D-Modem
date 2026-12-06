@@ -44,15 +44,15 @@ const int debug_level = [] {
    8000, frac of a sample late */
 struct Line {
 	int rate;
-	double gain, noise, frac;
-	std::vector<double> h;
-	std::vector<double> in;         /* 8000 Hz, after h */
-	double t;                       /* the next output's time (8 kHz) */
+	f64 gain, noise, frac;
+	std::vector<f64> h;
+	std::vector<f64> in;         /* 8000 Hz, after h */
+	f64 t;                       /* the next output's time (8 kHz) */
 	std::mt19937 rng{ 7 };
-	std::normal_distribution<double> nd{ 0, 1 };
+	std::normal_distribution<f64> nd{ 0, 1 };
 
 	/* at rate r, gain g, noise snr_db below, frac f late */
-	Line(int r, double g, double snr_db, double f)
+	Line(int r, f64 g, f64 snr_db, f64 f)
 		: rate(r), gain(g), frac(f), t(0)
 	{
 		h = { 0.05, 1.0, 0.25, -0.12, 0.04 };
@@ -60,28 +60,28 @@ struct Line {
 		noise = 2500 * g * pow(10, -snr_db / 20);
 	}
 	/* one 8000 Hz value in; its outputs at rate into out */
-	void put(double v, std::vector<float> &out)
+	void put(f64 v, std::vector<f32> &out)
 	{
 		in.push_back(0);
 		size_t n = in.size();
 		for (size_t i = 0; i < h.size() && i < n; i++)
 			in[n - 1 - i] += h[i] * v;
-		double step = 8000.0 / rate;
+		f64 step = 8000.0 / rate;
 		/* the outputs whose taps are all in (16 either side) */
-		while (t + frac + 16 < static_cast<double>(n) - 1 -
-		       static_cast<double>(h.size())) {
-			double tt = t + frac, s = 0;
+		while (t + frac + 16 < static_cast<f64>(n) - 1 -
+		       static_cast<f64>(h.size())) {
+			f64 tt = t + frac, s = 0;
 			long c = static_cast<long>(floor(tt));
 			for (long j = c - 15; j <= c + 16; j++) {
 				if (j < 0)
 					continue;
-				double x = tt - j;
-				double w = 0.5 + 0.5 * cos(M_PI * x / 16);
-				double sn = fabs(x) < 1e-9 ? 1 :
+				f64 x = tt - j;
+				f64 w = 0.5 + 0.5 * cos(M_PI * x / 16);
+				f64 sn = fabs(x) < 1e-9 ? 1 :
 					sin(M_PI * x) / (M_PI * x);
 				s += in[j] * sn * w;
 			}
-			out.push_back(static_cast<float>(gain * s +
+			out.push_back(static_cast<f32>(gain * s +
 							 noise * nd(rng)));
 			t += step;
 		}
@@ -90,9 +90,9 @@ struct Line {
 
 /* the server's code as its value (x2_sample()'s), across a digital pad
    of pad_db (as netsim's) */
-double code_value(unsigned char c, double pad_db = 0)
+f64 code_value(unsigned char c, f64 pad_db = 0)
 {
-	double v = v90_ucode_linear(0, c & 0x7f);
+	f64 v = v90_ucode_linear(0, c & 0x7f);
 	if (pad_db > 0)
 		v = g711::ulaw2lin(g711::lin2ulaw(static_cast<s32>(
 			lrint(v * pow(10, -pad_db / 20)))));
@@ -105,14 +105,14 @@ struct Result {
 	bool ok_js = false, ok_sync = false, ok_rec = false,
 		ok_start = false;
 	long data_bits = 0, data_errors = 0;
-	double snr = 0, ppm = 0;
+	f64 snr = 0, ppm = 0;
 	s16 pad = -1;
 	s16 best = 0;
 };
 
 /* a server's training and data at rate through the line to an X2Rx */
-Result run_line(int rate, double gain, double snr, double frac,
-		double pad_db = 0, s16 down = 1)
+Result run_line(int rate, f64 gain, f64 snr, f64 frac,
+		f64 pad_db = 0, s16 down = 1)
 {
 	Result res;
 	X2Rx *rx = new X2Rx;
@@ -122,13 +122,13 @@ Result run_line(int rate, double gain, double snr, double frac,
 	X2Train t;
 	t.init();
 	t.data_rate = x2_rate_for(down, mode);
-	std::vector<float> out;
+	std::vector<f32> out;
 	std::vector<unsigned char> sent;
 	std::mt19937 rng(3);
 	auto feed = [&](unsigned char c) {
 		out.clear();
 		ln.put(code_value(c, pad_db), out);
-		for (float v : out)
+		for (f32 v : out)
 			rx->line(v);
 	};
 	for (int i = 0; i < 800; i++)
@@ -200,7 +200,7 @@ TEST(X2Rx, CleanLine8000)
 /* across 3 dB and 6 dB pads: the pad found, the data in its levels */
 TEST(X2Rx, Pads)
 {
-	for (double pad : { 3.0, 6.0 }) {
+	for (f64 pad : { 3.0, 6.0 }) {
 		Result r = run_line(9600, 0.4, 50, 0.21, pad);
 		s16 mode = pad > 4 ? 2 : 1;
 		EXPECT_EQ(r.pad, mode) << pad << " dB";

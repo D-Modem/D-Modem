@@ -66,6 +66,7 @@
 #include <string>
 #include <vector>
 
+#include "dm_types.h"
 #include "i80186.hpp"
 #include "tms320c5x.hpp"
 
@@ -90,7 +91,7 @@ public:
 	/* the hook relay (true: off hook) */
 	std::function<void(bool)> on_hook;
 	/* a codec rate chosen (Hz) */
-	std::function<void(double)> on_rate;
+	std::function<void(f64)> on_rate;
 	std::function<void(const char *)> log;
 
 	/* the DTE's lines */
@@ -104,17 +105,17 @@ public:
 	   answering as well), 10 (ATZ loads the NVRAM's profile) */
 	unsigned dips = 0x094;
 
-	static constexpr double CPU_IPS = 3.4e6;
+	static constexpr f64 CPU_IPS = 3.4e6;
 	/* the DSP's instructions a second (its overruns counted) */
-	void set_dsp_ips(double v) { dsp_ips_ = v; }
+	void set_dsp_ips(f64 v) { dsp_ips_ = v; }
 	unsigned long overruns = 0;
-	static constexpr double TIMER_HZ = 5.04e6;
-	static constexpr double DTE_BAUD = 115200;
+	static constexpr f64 TIMER_HZ = 5.04e6;
+	static constexpr f64 DTE_BAUD = 115200;
 
-	static constexpr double RATES[6] = { 7200.0, 8210.53, 8400.0,
+	static constexpr f64 RATES[6] = { 7200.0, 8210.53, 8400.0,
 		8968.42, 9600.0, 10266.67 };
 	/* the codec's sample rate now, Hz */
-	double rate() const { return RATES[rate_]; }
+	f64 rate() const { return RATES[rate_]; }
 
 	/* the flash, the C51's mask ROM and the NVRAM read, the modem reset;
 	   false and err if a file is missing or the wrong size */
@@ -183,14 +184,14 @@ public:
 	/* one codec sample each way; the CPU and timers run up to it */
 	short sample(short adc)
 	{
-		double per = 1.0 / rate();
+		f64 per = 1.0 / rate();
 		cpu_due_ += CPU_IPS * per;
 		tim_due_ += TIMER_HZ * per;
 		/* in slices, so the timers, the DTE's bits and the CPU keep
 		   step */
 		const int SL = 8;
 		for (int s = 0; s < SL; s++) {
-			double c = cpu_due_ / (SL - s), t = tim_due_ / (SL - s);
+			f64 c = cpu_due_ / (SL - s), t = tim_due_ / (SL - s);
 			run_cpu((long)c);
 			cpu_due_ -= (long)c;
 			timers((long)t);
@@ -253,7 +254,7 @@ private:
 	u16 pcb_[128];
 	u8 pcb_lo_ = 0;
 	u16 pcb_rd_ = 0;
-	double cpu_due_ = 0, tim_due_ = 0;
+	f64 cpu_due_ = 0, tim_due_ = 0;
 	int bell_ = 0;
 	int rate_ = 0;
 	bool dsp_on_ = false, dsp_dead_ = false;
@@ -411,7 +412,7 @@ private:
 	}
 
 	/* ---- the timers ---- */
-	double t_frac_[3] = {};
+	f64 t_frac_[3] = {};
 	/* the three timers and the serial port advanced n timer clocks */
 	void timers(long n)
 	{
@@ -476,7 +477,7 @@ private:
 	std::deque<u8> rxq_;
 	/* the DTE's byte on RXD: its bits, start bit first, at DTE_BAUD */
 	int rx_bit_ = -1;       /* -1 idle; 0 start, 1-8 data, 9 stop */
-	double rx_t_ = 0;       /* counts into the bit */
+	f64 rx_t_ = 0;       /* counts into the bit */
 	u8 rx_byte_ = 0;
 	bool rxd_ = true;
 	long tx_busy_ = 0;      /* counts until the byte has gone */
@@ -486,7 +487,7 @@ private:
 	   RXD, a transmission's time */
 	void serial(long n)
 	{
-		double bit = TIMER_HZ / DTE_BAUD;
+		f64 bit = TIMER_HZ / DTE_BAUD;
 		/* the DTE's next byte onto RXD */
 		long left = n;
 		while (left > 0) {
@@ -506,7 +507,7 @@ private:
 					msg("start bit: req %04x insrv %04x imask %04x if %d i1con %04x i3con %04x scu %04x tcu %04x i0 %04x cs:ip %04x:%04x",
 					    req_, insrv_, imask(), !!(cpu.flags & 0x200), con_of(5), con_of(7), con_of(2), con_of(0), con_of(4), cpu.sr[1], cpu.ip);
 			}
-			double step = bit - rx_t_;
+			f64 step = bit - rx_t_;
 			if (step > left) { rx_t_ += left; break; }
 			left -= (long)step;
 			rx_t_ = 0;
@@ -562,7 +563,7 @@ private:
 			to_dte(b);
 		pcb_[0x66 / 2] &= ~(S_TI | S_TXE);
 		u16 br = pcb_[0x60 / 2] & 0x7fff;
-		double baud = 20.16e6 / (8.0 * (br + 1));
+		f64 baud = 20.16e6 / (8.0 * (br + 1));
 		tx_busy_ = (long)(TIMER_HZ / baud * 10) + 1;
 	}
 
@@ -1019,8 +1020,8 @@ private:
 	   waits at 0x80d2, or in IDLE, for the frame's interrupt), then the
 	   frame's interrupt (XINT, its vector in @65) takes the ADC's
 	   sample from DRR (0x20) and leaves the DAC's in DXR (0x21) */
-	double dsp_ips_ = 20.16e6;
-	double dsp_due_ = 0;
+	f64 dsp_ips_ = 20.16e6;
+	f64 dsp_due_ = 0;
 	bool frame_ = false;
 	bool passed_ = true;     /* the main loop round since the frame */
 	bool dsp_sample(short adc, short &dac)

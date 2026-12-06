@@ -157,7 +157,7 @@ public:
 	   to +24 dB) and its hybrid input's gain (the MicPGA, SET_RX_GAIN: 0
 	   to 47.5 dB), in dB, rounded to its 0.5 dB steps; 0 (its reset
 	   values) by default */
-	void set_wb_gains(double tx_db, double rx_db) {
+	void set_wb_gains(f64 tx_db, f64 rx_db) {
 		wb_tx_db_ = tx_db;
 		wb_rx_db_ = rx_db;
 	}
@@ -256,7 +256,7 @@ public:
 	/* a device's transmit level for DMODEM_USB_TX_GAIN=auto: the gain
 	   (dB) for the remote's answer tone at TONE_REF dBFS (ref), its
 	   least and most, and the gain to start with */
-	struct TxCal { double ref, min, max, start; };
+	struct TxCal { f64 ref, min, max, start; };
 
 private:
 	friend class AnalogHook<UsbLine>;
@@ -575,7 +575,7 @@ private:
 	bool daa_due_ = true;
 	/* the WB stick: its gains (set_wb_gains()), dB; its LINK LED as
 	   last set (-1: not yet) */
-	double wb_tx_db_ = 0, wb_rx_db_ = 0;
+	f64 wb_tx_db_ = 0, wb_rx_db_ = 0;
 	s16 wb_carrier_ = -1;
 	s16 frame_ = 192;               /* 20 ms */
 	s16 delay_ = 0;
@@ -592,7 +592,7 @@ private:
 	u16 fifo2_ = 0;
 	u16 route_ = VOICE_DEVICE_LINE;
 	std::deque<s16> mic_;
-	double mic_pos_ = 0, ear_pos_ = 0;
+	f64 mic_pos_ = 0, ear_pos_ = 0;
 	s16 mic_last_ = 0, ear_last_ = 0;
 	std::vector<s16> frame_mic_, frame_ear_;
 	/* DSVD's voice channel open on the handset (dsvd_voice_state()):
@@ -613,9 +613,9 @@ private:
 	   gain */
 	bool tx_auto_ = false;
 	bool tx_auto_set_ = false;
-	double tx_auto_db_ = 0;
+	f64 tx_auto_db_ = 0;
 	s16 tx_tone_n_ = 0;
-	double tx_tone_db_[10] = {};
+	f64 tx_tone_db_[10] = {};
 	u64 tx_clip_mark_ = 0;
 	s16 tx_clip_frames_ = 0;
 	s32 tx_clip_peak_ = 0;
@@ -624,7 +624,7 @@ private:
 	   (Android: libusb asks the device for the active one when it wraps
 	   the app's fd; the Agere, started again, gave none: "not found") */
 	int config(libusb_config_descriptor **cfg);
-	void tx_gain_db(double db);
+	void tx_gain_db(f64 db);
 	/* auto: the gain from the start of the call or the last one's tone */
 	void tx_auto_start();
 	/* auto: a frame looked at (the remote's 2100 Hz tone while the modem

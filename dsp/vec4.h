@@ -15,14 +15,16 @@
 
 #include <string.h>
 
+#include "dm_types.h"
+
 namespace dsp {
 
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(DMODEM_VEC4_SCALAR)
 
-typedef float vec4 __attribute__((vector_size(16)));
+typedef f32 vec4 __attribute__((vector_size(16)));
 
 /* returns the four floats at p (p needs no alignment) */
-static inline vec4 vec4_load(const float *p)
+static inline vec4 vec4_load(const f32 *p)
 {
 	vec4 v;
 	memcpy(&v, p, sizeof(v));
@@ -30,26 +32,26 @@ static inline vec4 vec4_load(const float *p)
 }
 
 /* returns a vector with x in each element */
-static inline vec4 vec4_splat(float x)
+static inline vec4 vec4_splat(f32 x)
 {
 	vec4 v = { x, x, x, x };
 	return v;
 }
 
 /* returns element i of v */
-static inline float vec4_get(vec4 v, int i)
+static inline f32 vec4_get(vec4 v, int i)
 {
 	return v[i];
 }
 
 /* stores v to the four floats at p */
-static inline void vec4_store(float *p, vec4 v)
+static inline void vec4_store(f32 *p, vec4 v)
 {
 	memcpy(p, &v, sizeof(v));
 }
 
 /* returns p[0], p[-1], p[-2] and p[-3] */
-static inline vec4 vec4_load_rev(const float *p)
+static inline vec4 vec4_load_rev(const f32 *p)
 {
 	vec4 v = vec4_load(p - 3);
 #if defined(__clang__) || __GNUC__ >= 12
@@ -63,7 +65,7 @@ static inline vec4 vec4_load_rev(const float *p)
 /* the eight floats at p, dealt in two: *even gets p[0], p[2], p[4] and
    p[6], *odd gets p[1], p[3], p[5] and p[7] (the real and the imaginary
    parts of four complex values) */
-static inline void vec4_load2(const float *p, vec4 *even, vec4 *odd)
+static inline void vec4_load2(const f32 *p, vec4 *even, vec4 *odd)
 {
 	vec4 a = vec4_load(p), b = vec4_load(p + 4);
 #if defined(__clang__) || __GNUC__ >= 12
@@ -91,11 +93,11 @@ static inline vec4 vec4_swap2(vec4 v)
 #else
 
 struct vec4 {
-	float v[4];
+	f32 v[4];
 };
 
 /* returns the four floats at p */
-static inline vec4 vec4_load(const float *p)
+static inline vec4 vec4_load(const f32 *p)
 {
 	vec4 r;
 	memcpy(r.v, p, sizeof(r.v));
@@ -103,14 +105,14 @@ static inline vec4 vec4_load(const float *p)
 }
 
 /* returns a vector with x in each element */
-static inline vec4 vec4_splat(float x)
+static inline vec4 vec4_splat(f32 x)
 {
 	vec4 r = { { x, x, x, x } };
 	return r;
 }
 
 /* returns element i of v */
-static inline float vec4_get(vec4 v, int i)
+static inline f32 vec4_get(vec4 v, int i)
 {
 	return v.v[i];
 }
@@ -143,13 +145,13 @@ static inline vec4 operator*(vec4 a, vec4 b)
 }
 
 /* stores v to the four floats at p */
-static inline void vec4_store(float *p, vec4 v)
+static inline void vec4_store(f32 *p, vec4 v)
 {
 	memcpy(p, v.v, sizeof(v.v));
 }
 
 /* returns p[0], p[-1], p[-2] and p[-3] */
-static inline vec4 vec4_load_rev(const float *p)
+static inline vec4 vec4_load_rev(const f32 *p)
 {
 	vec4 r = { { p[0], p[-1], p[-2], p[-3] } };
 	return r;
@@ -158,7 +160,7 @@ static inline vec4 vec4_load_rev(const float *p)
 /* the eight floats at p, dealt in two: *even gets p[0], p[2], p[4] and
    p[6], *odd gets p[1], p[3], p[5] and p[7] (the real and the imaginary
    parts of four complex values) */
-static inline void vec4_load2(const float *p, vec4 *even, vec4 *odd)
+static inline void vec4_load2(const f32 *p, vec4 *even, vec4 *odd)
 {
 	for (int i = 0; i < 4; i++) {
 		even->v[i] = p[2 * i];
@@ -177,7 +179,7 @@ static inline vec4 vec4_swap2(vec4 v)
 #endif
 
 /* returns (v0 + v1) + (v2 + v3) */
-static inline float vec4_sum(vec4 v)
+static inline f32 vec4_sum(vec4 v)
 {
 	return (vec4_get(v, 0) + vec4_get(v, 1)) +
 	       (vec4_get(v, 2) + vec4_get(v, 3));

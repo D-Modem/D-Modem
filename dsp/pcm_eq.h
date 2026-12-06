@@ -45,46 +45,46 @@ namespace dsp {
    LAG samples goes to -1 there) */
 template <s16 LAG, s16 WIN>
 struct ReversalSums {
-	double e_win, a_win, h_win;     /* over WIN */
-	double e_lag, a_lag;            /* over LAG */
+	f64 e_win, a_win, h_win;     /* over WIN */
+	f64 e_lag, a_lag;            /* over LAG */
 
 	/* sample i, v, in; at(j) the sample j: whether the sums are
 	   over WIN samples yet */
 	template <class At>
-	bool add(float v, s32 i, At at)
+	bool add(f32 v, s32 i, At at)
 	{
-		e_win += static_cast<double>(v) * v;
-		e_lag += static_cast<double>(v) * v;
+		e_win += static_cast<f64>(v) * v;
+		e_lag += static_cast<f64>(v) * v;
 		if (i >= LAG) {
-			a_win += static_cast<double>(v) * at(i - LAG);
-			a_lag += static_cast<double>(v) * at(i - LAG);
+			a_win += static_cast<f64>(v) * at(i - LAG);
+			a_lag += static_cast<f64>(v) * at(i - LAG);
 		}
 		if (i >= LAG / 2)
-			h_win += static_cast<double>(v) * at(i - LAG / 2);
+			h_win += static_cast<f64>(v) * at(i - LAG / 2);
 		if (i >= WIN + LAG) {
-			float o = at(i - WIN);
-			e_win -= static_cast<double>(o) * o;
-			a_win -= static_cast<double>(o) * at(i - WIN - LAG);
-			h_win -= static_cast<double>(o) * at(i - WIN - LAG / 2);
+			f32 o = at(i - WIN);
+			e_win -= static_cast<f64>(o) * o;
+			a_win -= static_cast<f64>(o) * at(i - WIN - LAG);
+			h_win -= static_cast<f64>(o) * at(i - WIN - LAG / 2);
 		}
 		if (i >= 2 * LAG) {
-			float o = at(i - LAG);
-			e_lag -= static_cast<double>(o) * o;
-			a_lag -= static_cast<double>(o) * at(i - 2 * LAG);
+			f32 o = at(i - LAG);
+			e_lag -= static_cast<f64>(o) * o;
+			a_lag -= static_cast<f64>(o) * at(i - 2 * LAG);
 		}
 		return i >= WIN + LAG;
 	}
 	/* the signal is there, at min_rms or more: correlated at LAG,
 	   anticorrelated at LAG / 2 */
-	bool there(double min_rms) const
+	bool there(f64 min_rms) const
 	{
 		return e_win > WIN * min_rms * min_rms && a_win > 0.7 * e_win &&
 			h_win < -0.5 * e_win;
 	}
 	/* the lag LAG correlation over LAG samples (the reversal's dip) */
-	double r() const { return e_lag > 0 ? a_lag / e_lag : 0; }
+	f64 r() const { return e_lag > 0 ? a_lag / e_lag : 0; }
 	/* and over WIN */
-	double q() const { return e_win > 0 ? a_win / e_win : 1; }
+	f64 q() const { return e_win > 0 ? a_win / e_win : 1; }
 };
 
 /* A gap in the data mode: a lost packet of a SIP call, played as
@@ -99,7 +99,7 @@ struct PcmGap {
 
 	/* the symbol y against the signal's power pw: true while the
 	   receiver is to hold */
-	bool step(float y, float pw)
+	bool step(f32 y, f32 pw)
 	{
 		run = y * y < 1e-3f * pw ? static_cast<s16>(run + 1) : 0;
 		if (run >= RUN)
@@ -114,42 +114,42 @@ template <class H, s16 TAPS>
 struct PcmEqualizer {
 	static_assert(TAPS % 4 == 0, "vec4 sums need a multiple of 4 taps");
 	/* NLMS's step */
-	static constexpr float EQ_MU = 0.005f;
+	static constexpr f32 EQ_MU = 0.005f;
 	/* the timing loop's gains on the error (normalised to the
 	   signal's power) for the phase and the frequency: to lock (the
 	   codec's clock found within some 1000 symbols), then TIM_LOCK
 	   symbols after the equaliser is solved, with the clock's offset
 	   fitted, a fifth of the phase gain (the loop's jitter costs the
 	   dense constellations their margin) */
-	static constexpr double TIM_KP = 0.02;
-	static constexpr double TIM_KI = 2e-5;
+	static constexpr f64 TIM_KP = 0.02;
+	static constexpr f64 TIM_KI = 2e-5;
 	static constexpr s32 TIM_LOCK = 6000;
-	static constexpr double TIM_KP2 = 0.004;
-	static constexpr double TIM_KI2 = 2e-7;
+	static constexpr f64 TIM_KP2 = 0.004;
+	static constexpr f64 TIM_KI2 = 2e-7;
 
-	float c[TAPS];
+	f32 c[TAPS];
 	/* least squares: the normal equations, R's Cholesky factor (some
 	   250 KB: the receiver is on the heap) */
-	double R[TAPS][TAPS], p[TAPS];
-	double L[TAPS][TAPS];
+	f64 R[TAPS][TAPS], p[TAPS];
+	f64 L[TAPS][TAPS];
 	/* the timing loop, from the equaliser's error times its slope
 	   (its output a sample either side): the frequency term (16 kHz
 	   samples a symbol) */
 	s16 t_on;
 	s32 t_n;                /* symbols it has followed */
-	double t_freq, t_pow;   /* t_pow: the targets' power */
-	double t_phase;         /* the phase it has moved (16 kHz samples) */
-	double t_sx, t_sy, t_sxx, t_sxy;        /* the line fitted to it */
+	f64 t_freq, t_pow;   /* t_pow: the targets' power */
+	f64 t_phase;         /* the phase it has moved (16 kHz samples) */
+	f64 t_sx, t_sy, t_sxx, t_sxy;        /* the line fitted to it */
 	s32 t_sn;
 
 	/* the codec's clock against the network's, parts per million */
-	double ppm() const { return t_freq / 2 * 1e6; }
+	f64 ppm() const { return t_freq / 2 * 1e6; }
 
 	/* the equaliser's output for symbol kk, on its input d samples
 	   later */
-	float equalize(s32 kk, s16 d = 0) const
+	f32 equalize(s32 kk, s16 d = 0) const
 	{
-		const float *x = host().xrow(kk, d);
+		const f32 *x = host().xrow(kk, d);
 		vec4 y = vec4_splat(0);
 		/* four partial sums (vec4.h) */
 		for (s16 i = 0; i < TAPS; i += 4)
@@ -158,11 +158,11 @@ struct PcmEqualizer {
 	}
 
 	/* NLMS on symbol kk's error e */
-	void adapt(s32 kk, float e)
+	void adapt(s32 kk, f32 e)
 	{
-		const float *x = host().xrow(kk, 0);
+		const f32 *x = host().xrow(kk, 0);
 		vec4 p4 = vec4_splat(0);
-		float pw;
+		f32 pw;
 		s16 i;
 		for (i = 0; i < TAPS; i += 4) {
 			vec4 xv = vec4_load_rev(x - i);
@@ -183,11 +183,11 @@ struct PcmEqualizer {
 	 *    and adds it to the two sums of the timing gradient (the
 	 *    outputs a sample later and a sample earlier).
 	 */
-	void train(s32 kk, float y, float a)
+	void train(s32 kk, f32 y, f32 a)
 	{
-		const float *x = host().xrow(kk, 0);
+		const f32 *x = host().xrow(kk, 0);
 		vec4 p4 = vec4_splat(0), yp = p4, ym = p4;
-		float pw;
+		f32 pw;
 		s16 i;
 		if (!t_on) {
 			adapt(kk, a - y);
@@ -213,17 +213,17 @@ struct PcmEqualizer {
 
 	/* symbol kk's input and its target a into the normal equations
 	   (their upper triangle) */
-	void ls_add(s32 kk, float a)
+	void ls_add(s32 kk, f32 a)
 	{
-		float xv[TAPS];
+		f32 xv[TAPS];
 		s16 i, j;
-		const float *x = host().xrow(kk, 0);
+		const f32 *x = host().xrow(kk, 0);
 		for (i = 0; i < TAPS; i++)
 			xv[i] = x[-i];
 		for (i = 0; i < TAPS; i++) {
-			p[i] += static_cast<double>(a) * xv[i];
+			p[i] += static_cast<f64>(a) * xv[i];
 			for (j = i; j < TAPS; j++)
-				R[i][j] += static_cast<double>(xv[i]) * xv[j];
+				R[i][j] += static_cast<f64>(xv[i]) * xv[j];
 		}
 	}
 
@@ -231,10 +231,10 @@ struct PcmEqualizer {
 	   diagonal) */
 	void solve()
 	{
-		double w[TAPS];
+		f64 w[TAPS];
 		lsq_solve(R, p, 1e-4, 1e-9, L, w);
 		for (s16 i = 0; i < TAPS; i++)
-			c[i] = static_cast<float>(w[i]);
+			c[i] = static_cast<f32>(w[i]);
 	}
 
 	/* the timing loop on symbol kk's output y against a: the error's
@@ -246,7 +246,7 @@ struct PcmEqualizer {
 	   whose slope is the clock's offset far more closely than the
 	   frequency term (it then runs on that, with TIM_KP2 and
 	   TIM_KI2) */
-	void timing(s32 kk, float y, float a)
+	void timing(s32 kk, f32 y, f32 a)
 	{
 		if (!t_on)
 			return;
@@ -256,12 +256,12 @@ struct PcmEqualizer {
 	/* the timing loop (see timing()) on the output y against a, with
 	   slope the output a sample later less the output a sample
 	   earlier */
-	void timing_slope(float y, float a, float slope)
+	void timing_slope(f32 y, f32 a, f32 slope)
 	{
-		double e, dt;
-		t_pow += 0.05 * (static_cast<double>(a) * a - t_pow);
-		e = static_cast<double>(a - y) * slope /
-			(t_pow + 1e-3 * static_cast<double>(host().level) *
+		f64 e, dt;
+		t_pow += 0.05 * (static_cast<f64>(a) * a - t_pow);
+		e = static_cast<f64>(a - y) * slope /
+			(t_pow + 1e-3 * static_cast<f64>(host().level) *
 					host().level);
 		if (e > 0.05)
 			e = 0.05;
@@ -286,13 +286,13 @@ struct PcmEqualizer {
 
 	/* the interpolator dt samples (16 kHz) on; the line fitted to the
 	   phase */
-	void timing_step(double dt)
+	void timing_step(f64 dt)
 	{
 		host().ip.shift(host().ip.step * dt);
 		t_phase += dt;
 		t_n++;
 		if (t_n > TIM_LOCK / 3 && t_n <= TIM_LOCK) {
-			double x = static_cast<double>(t_n);
+			f64 x = static_cast<f64>(t_n);
 			t_sx += x;
 			t_sy += t_phase;
 			t_sxx += x * x;
@@ -300,8 +300,8 @@ struct PcmEqualizer {
 			t_sn++;
 		}
 		if (t_n == TIM_LOCK && t_sn > 1) {
-			double d = t_sn * t_sxx - t_sx * t_sx;
-			double old = ppm();
+			f64 d = t_sn * t_sxx - t_sx * t_sx;
+			f64 old = ppm();
 			if (d > 0)
 				t_freq = (t_sn * t_sxy - t_sx * t_sy) / d;
 			host().timing_locked(old);
