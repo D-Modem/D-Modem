@@ -439,6 +439,11 @@ public:
 	   which have no answer tone to wait for;
 	   the voice band's others listen for the answerer's tone first */
 	bool leased_direct() const;
+	/* V.ARC on a wideband line whose rate is a whole number of times
+	   8000 Hz: that number (call progress and V.8 run at 8000 Hz on
+	   the line's samples, as BinModem runs V.8 on a sound card); else
+	   1 */
+	s32 varc_narrow() const;
 	/* the call is on a clear 64 kbit/s channel: +MS=CLEAR, or the
 	   line says so (Host::clear_line()), on a digital line at 8000 Hz:
 	   the clear channel pump at once, as on a leased line */
@@ -679,6 +684,7 @@ private:
 	s16 check_escape(const char *buf, s32 n);
 	void run(s16 *in, s16 *out, s32 n);
 	void dp_process(s16 *in, s16 *out, s32 n);
+	int narrow_process(s16 *in, s16 *out, s32 n);
 	void cid_process(s16 *in, s16 *out, s32 n);
 	void cid_stop();
 	s16 cid_start(u32 ms);
@@ -877,6 +883,14 @@ private:
 	const char *name_, *dev_name_, *serial_;
 	s32 srate_;
 	s32 frag_;
+	/* V.8 before V.ARC on a wideband line: the pump runs at 8000 Hz
+	   and has 1 of each narrow_ of the line's samples (their mean),
+	   and each of its samples goes out narrow_ times; 1 when the pump
+	   runs at the line's rate */
+	s32 narrow_ = 1;
+	s32 narrow_sum_ = 0, narrow_count_ = 0;
+	std::vector<s16> narrow_in_, narrow_out_;
+	std::deque<s16> narrow_held_;
 
 	/* the call */
 	u16 state_ = IDLE;

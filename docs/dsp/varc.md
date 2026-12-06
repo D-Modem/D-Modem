@@ -6,17 +6,20 @@ D-Modem has five V.ARC modes:
 - V.ARC/G.711, its mode for a G.711 call. In this mode the codewords of
   the call are the data. Thus, a D-Modem can connect to a BinModem, or to
   a D-Modem, at 48640 to 60928 bit/s in each direction.
-- V.ARC/DMT at 8000 Hz, the multicarrier mode. It continues the call when
+- V.ARC/DMT, the multicarrier mode. At 8000 Hz it continues the call when
   the path changes the codewords, at about 22000 to 26000 bit/s in each
-  direction.
+  direction. On a wideband line it sends about 274 000 bit/s at
+  48000 Hz and about 549 000 bit/s at 96000 Hz in each direction.
 - V.ARC/PCM locked to G.711. Each sample is one codeword of the codec.
   The receiver learns what each codeword of the far modem arrives as, and
   selects the codewords that it can tell apart: up to 53312 bit/s in each
   direction.
-- V.ARC/QAM, one carrier, at 2667 baud (or 3700 baud with a fit), at
-  about 23000 to 37000 bit/s in each direction.
-- V.ARC/PCM as a waveform, levels on one axis at 5333 baud, at about 20000
-  to 22500 bit/s in each direction.
+- V.ARC/QAM, one carrier, at a third of the sample rate in baud: at
+  8000 Hz 2667 baud (or 3700 baud with a fit), at about 23000 to 37000
+  bit/s in each direction; at 48000 Hz 16000 baud, at about 246 000 bit/s.
+- V.ARC/PCM as a waveform, levels on one axis at two thirds of the sample
+  rate in baud: at 8000 Hz 5333 baud, at about 20000 to 22500 bit/s in
+  each direction; at 48000 Hz 32000 baud, at about 242 000 bit/s.
 
 [V.ARC](../varc-spec.md) gives the protocol, and
 [its technical details](../varc-spec-details.md) give the wire format.
@@ -78,8 +81,21 @@ modem has V.ARC, the call is a V.ARC call. If not, the call uses the
 modulation of `+MS`. The second value of `+VARCBIS` (wires) is kept but
 not used.
 
+On a wideband line (a sound card or the WB stick at 48000, 96000 or
+192000 Hz), set the line to a leased line and send `AT&L1+MS=VARC` (or
+`VARCQ`, `VARCP`). Then dial with `ATD`, and answer with `ATA` or
+`S0=1`. As BinModem does on a sound card, the modem first does call
+progress and V.8 at 8000 Hz: it uses the mean of each group of
+samples (6 at 48000 Hz) and sends each of its samples that number of
+times. After V.8, the V.ARC handshake tells the line's rate to the far
+modem, and the call is V.ARC/DMT, V.ARC/QAM or V.ARC/PCM as a waveform
+at the line's rate. The line's rate must be a whole number of times
+8000 Hz.
+
 The link layer of V.ARC corrects the errors. Thus, the modem does not
-use LAPM or MNP on a V.ARC call.
+use LAPM or MNP on a V.ARC call. A block of a fast mode can hold many
+kilobytes. The pump gives the stream to the DTE at not more than twice
+the receiving rate, so that the buffer of the DTE does not overflow.
 
 ## The code
 
@@ -162,9 +178,13 @@ While the carrier sends a message, the transmitter of the mode waits.
 - D-Modem's receiver asks for plain grids, not for the trellis code. Its
   transmitter sends the trellis code when the far modem asks for it.
 - D-Modem cannot send the low-density parity-check code of V.ARC/QAM.
-  BinModem asks for it only on wide lines.
-- V.ARC/DMT runs at 8000 Hz only. D-Modem does not have the wideband
-  rates of a sound card.
+  BinModem asks for it on wide lines with a high SNR. Thus, a V.ARC/QAM
+  call from BinModem on a wideband line does not load.
+- On a wideband line, BinModem probes the line and learns its echo
+  after the handshake. D-Modem does not do these steps. BinModem waits
+  for them, and then continues the call (about 14 s more).
+- The two ends must hear and send at the same rate. D-Modem does not
+  convert a rate.
 
 ## Tests
 
@@ -197,6 +217,13 @@ While the carrier sends a message, the transmitter of the mode waits.
   `open_varc_l16` makes an L16 call through netsim (`NET=...:l16`), and
   `open_varc_l16_one` has L16 at one end only (V.ARC/DMT). The dmodemd
   test `dmodemd_l16` checks the SDP and the RTP of L16.
+- `dsp/test/varc_wide_test.cpp` makes calls between two D-Modems at
+  48000 Hz (V.ARC/DMT, V.ARC/QAM and V.ARC/PCM as a waveform) and at
+  96000 Hz (V.ARC/DMT) on a leased line with a delay and noise, with
+  300 kB or 600 kB each way. Built with `VARC_WIDE_BINMODEM`, it is
+  `varc_wide_binmodem_test`: calls between D-Modem and BinModem on a
+  sound card at 48000 Hz (V.ARC/DMT and V.ARC/PCM as a waveform, each
+  modem calling). It needs `binmodem-pipe` with `--rate 48000`.
 - `dsp/test/varc_binmodem.py` makes a call between D-Modem (`half_open8`)
   and BinModem. The `varc_binmodem_*` tests run it in each law and in each
   direction. They need `binmodem-pipe`, a small program that runs

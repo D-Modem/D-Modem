@@ -212,6 +212,12 @@ dmodem_test_exe(vwb_call_test vwb_call_test.cpp vwb_line.cpp)
 target_include_directories(vwb_call_test PRIVATE ${PROJECT_SOURCE_DIR}/frontend/dmodemd)
 target_link_libraries(vwb_call_test PRIVATE dmodem)
 dmodem_gtest(vwb_call_test LABELS quick)
+# V.ARC at wideband rates under libdmodem: AT&L1, no V.8, the handshake
+# at the line's rate, then bulk data both ways
+dmodem_test_exe(varc_wide_test varc_wide_test.cpp)
+target_include_directories(varc_wide_test PRIVATE ${PROJECT_SOURCE_DIR}/frontend/dmodemd)
+target_link_libraries(varc_wide_test PRIVATE dmodem)
+dmodem_gtest(varc_wide_test LABELS quick)
 # leased lines and dry pairs in the voice band: AT&L1 and AT&L2, the
 # 4-wire pumps, V.54's loops, V.13
 dmodem_test_exe(leased_call_test leased_call_test.cpp)
@@ -445,6 +451,18 @@ endforeach()
 # skipped.
 set(DMODEM_BINMODEM_PIPE "" CACHE FILEPATH
 	"binmodem-pipe, for the V.ARC interop tests (optional)")
+# V.ARC against BinModem on a sound card at 48000 Hz (varc_wide_test.cpp
+# built with VARC_WIDE_BINMODEM): skipped without binmodem-pipe
+if(NOT WIN32)
+	dmodem_test_exe(varc_wide_binmodem_test varc_wide_test.cpp)
+	target_compile_definitions(varc_wide_binmodem_test PRIVATE
+		VARC_WIDE_BINMODEM)
+	target_include_directories(varc_wide_binmodem_test PRIVATE
+		${PROJECT_SOURCE_DIR}/frontend/dmodemd)
+	target_link_libraries(varc_wide_binmodem_test PRIVATE dmodem)
+	dmodem_gtest(varc_wide_binmodem_test LABELS binmodem TIMEOUT 120
+		ENVIRONMENT "DMODEM_BINMODEM_PIPE=${DMODEM_BINMODEM_PIPE}")
+endif()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 	foreach(_law mu a)

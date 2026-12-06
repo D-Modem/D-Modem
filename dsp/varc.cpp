@@ -1340,11 +1340,11 @@ double Station::step(double in)
 }
 
 /* See varc.h. */
-void G711Station::init(bool alaw)
+void G711Station::init(bool alaw, double fs)
 {
 	auto rx = std::make_unique<G711Rx>();
 	rx->init(alaw);
-	Station::init(std::make_unique<G711Tx>(), std::move(rx), 8000,
+	Station::init(std::make_unique<G711Tx>(), std::move(rx), fs,
 		      alaw ? LineKind::ALAW : LineKind::MU);
 }
 

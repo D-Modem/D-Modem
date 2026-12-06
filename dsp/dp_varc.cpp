@@ -11,7 +11,10 @@
  *                  characters (8N1), as the relay pump's does: V.ARC's
  *                  link layer corrects the errors itself.
  *
- *    The pump runs only on a G.711 line at 8000 Hz.  Its id tells the
+ *    The pump runs on a G.711 or L16 line at 8000 Hz, and on a wideband
+ *    line (a sound card, 48000 Hz and more), where V.8 ran at 8000 Hz
+ *    before it and the waveform modes run at the line's rate (the line
+ *    is then 0, a waveform, in the handshake).  Its id tells the
  *    modulation that the modem is set to: DP_VARC multicarrier, DP_VARCQ
  *    QAM, DP_VARCP PCM.  When the handshake selects V.ARC/DMT, or the
  *    path changes the codewords of V.ARC/G.711 (no sync word in 4 s, or
@@ -30,6 +33,8 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cmath>
+#include <cstddef>
+#include <deque>
 #include <memory>
 #include <vector>
 
@@ -83,6 +88,9 @@ private:
 	void to_link(const std::vector<u8> &b);
 
 	bool alaw_ = false;
+	std::deque<u8> inbox_;          /* the stream that arrived, for
+					   the DTE */
+	bool wide_ = false;             /* a waveform line, not 8000 Hz */
 	bool l16_ = false;              /* the line carries 16-bit linear
 					   samples exactly (rt->law 4) */
 	varc::Caps own_;
@@ -141,21 +149,26 @@ const varc::Fit *fit_of(u8 speed)
 
 } // namespace
 
-/* the pump at 8000 Hz on a G.711 line, after V.8 agreed on V.ARC: 0,
-   or -1 */
+/* the pump after V.8 agreed on V.ARC: at 8000 Hz on a G.711 or L16
+   line, or at a wideband line's rate: 0, or -1 */
 s16 VarcPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 		    s32 srate_, s32)
 {
-	if (srate_ != 8000) {
+	if (srate_ < 8000) {
 		DSP_DBG("varc: sample rate %" PRId32 " not supported\n",
 			srate_);
 		return -1;
 	}
 	pump_setup(m, srate_, caller_);
+	/* a line at a rate other than 8000 Hz is a waveform (a sound
+	   card or a wideband line, 4.3): not G.711 or L16 */
+	wide_ = srate_ != 8000;
 	alaw_ = rt && rt->law ? rt->law == 2 : env_is("DSP_G711", "alaw");
 	l16_ = rt && rt->law ? rt->law == 4 : env_is("DSP_G711", "l16");
-	own_.line = l16_ ? varc::L_L16 : alaw_ ? varc::L_ALAW :
-		varc::L_ULAW;
+	if (wide_)
+		l16_ = alaw_ = false;
+	own_.line = wide_ ? varc::L_WAVE : l16_ ? varc::L_L16 :
+		alaw_ ? varc::L_ALAW : varc::L_ULAW;
 	/* DSP_VARC_LINE=wave: tell the far end that the line carries a
 	   waveform (a test of the waveform modes on a G.711 call) */
 	if (env_is("DSP_VARC_LINE", "wave"))
@@ -163,12 +176,13 @@ s16 VarcPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	own_.mod = id == DP_VARCQ ? varc::MOD_QAM : id == DP_VARCP ?
 		varc::MOD_PCM : varc::MOD_DMT;
 	own_.channels = 1;
-	own_.rx_rate = own_.tx_rate = 8000;
+	own_.rx_rate = own_.tx_rate = static_cast<u32>(srate_);
 	set_state(VarcSt::QUIET);
 	stat_dp(id);
-	DSP_DBG("varc: start, %s, %s, set to %s\n",
+	DSP_DBG("varc: start, %s, %s at %" PRId32 " Hz, set to %s\n",
 		caller_ ? "caller" : "answerer",
-		l16_ ? "L16" : alaw_ ? "A-law" : "mu-law",
+		wide_ ? "waveform" : l16_ ? "L16" : alaw_ ? "A-law" :
+		"mu-law", srate_,
 		own_.mod == varc::MOD_QAM ? "QAM" :
 		own_.mod == varc::MOD_PCM ? "PCM" : "multicarrier");
 	return 0;
@@ -273,7 +287,23 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 	if (moving_) {
 		std::vector<u8> got;
 		st_.arq.read(&got);
-		to_link(got);
+		inbox_.insert(inbox_.end(), got.begin(), got.end());
+		/* to the DTE at twice the receiving rate at most: a block
+		   of a fast mode (26 kB of V.ARC/DMT at 48000 Hz) at once
+		   is more than a DTE's buffer takes */
+		size_t most = static_cast<size_t>(
+			std::max<s64>(64, static_cast<s64>(rx_bps_) * cnt /
+				      srate / 4));
+		size_t n = std::min(most, inbox_.size());
+		if (n) {
+			std::vector<u8> part(inbox_.begin(),
+					     inbox_.begin() +
+					     static_cast<std::ptrdiff_t>(n));
+			inbox_.erase(inbox_.begin(),
+				     inbox_.begin() +
+				     static_cast<std::ptrdiff_t>(n));
+			to_link(part);
+		}
 	}
 	const varc::Squeeze &z = st_.arq.squeeze;
 	u8 zs = static_cast<u8>(z.method_out() << 4 | z.method_in());
@@ -312,13 +342,15 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 		up_ = true;
 		tx_bps_ = st_.tx_bps();
 		rx_bps_ = st_.rx_bps();
-		stat_line(8000, 0, 8000, 0);
+		stat_line(static_cast<float>(srate), 0,
+			  static_cast<float>(srate), 0);
 		DSP_DBG("varc: %s loaded: transmitting %" PRId32
 			", receiving %" PRId32 "\n", mode_, tx_bps_, rx_bps_);
 		return connect_at(tx_bps_, rx_bps_);
 	}
 	u64 t = st_.in_mode();
-	if (!direct_ && t / 16000 != (t - static_cast<u64>(cnt)) / 16000) {
+	const u64 rate = static_cast<u64>(srate);
+	if (!direct_ && t / (2 * rate) != (t - static_cast<u64>(cnt)) / (2 * rate)) {
 		varc::Health h = st_.health();
 		DSP_DBG("varc: %s: %s, SNR %.1f dB, %" PRIu64 " blocks, %"
 			PRIu64 " lost, %" PRIu64 " of %" PRIu64 " codewords "
@@ -355,7 +387,7 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 	if (locked_) {
 		/* 10.6: no sync word in 4 s, or not loaded in 10 s: the
 		   PCM waveform */
-		if ((!st_.first_sync() && t >= 4 * 8000) || t >= 10 * 8000) {
+		if ((!st_.first_sync() && t >= 4 * rate) || t >= 10 * rate) {
 			DSP_DBG("varc: %s: on as V.ARC/PCM, the waveform\n",
 				st_.first_sync() ?
 				"the channel is not loaded in 10 s" :
@@ -364,14 +396,14 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 		}
 	} else if (direct_) {
 		/* 7.5: no sync word in 4 s, or not loaded in 10 s */
-		if ((!st_.first_sync() && t >= 4 * 8000) || t >= 10 * 8000) {
+		if ((!st_.first_sync() && t >= 4 * rate) || t >= 10 * rate) {
 			DSP_DBG("varc: %s: on as V.ARC/DMT\n",
 				st_.first_sync() ?
 				"the channel is not loaded in 10 s" :
 				"no sync word in 4 s");
 			to_dmt();
 		}
-	} else if (t >= 120 * 8000) {
+	} else if (t >= 120 * rate) {
 		DSP_DBG("varc: %s: the channel is not loaded in 120 s\n",
 			mode_);
 		return DPSTAT_ERROR;
@@ -388,7 +420,7 @@ void VarcPump::to_dmt()
 	direct_ = false;
 	locked_ = false;
 	mode_ = "V.ARC/DMT";
-	watch_.init(caller, 8000);
+	watch_.init(caller, static_cast<float>(srate));
 	DSP_DBG("varc: V.ARC/DMT\n");
 }
 
@@ -407,7 +439,7 @@ void VarcPump::to_wave(bool pcm)
 	direct_ = false;
 	locked_ = false;
 	mode_ = pcm ? "V.ARC/PCM" : "V.ARC/QAM";
-	watch_.init(caller, 8000);
+	watch_.init(caller, static_cast<float>(srate));
 	DSP_DBG("varc: %s at %.0f baud%s\n", mode_, speed_baud(sends_speed_),
 		fit_of(sends_speed_) ? ", fitted" : "");
 }
@@ -415,7 +447,7 @@ void VarcPump::to_wave(bool pcm)
 /* the baud of a single-carrier direction at speed (0 for DMT) */
 double VarcPump::speed_baud(u8 speed) const
 {
-	const double fs = 8000;
+	const double fs = srate;
 	if (const varc::Fit *f = wave_ == W_QAM ? fit_of(speed) : nullptr)
 		return f->baud * fs;
 	double slow = fit_of(speed) ? 1 : 1 << speed;
@@ -429,13 +461,13 @@ double VarcPump::speed_baud(u8 speed) const
 /* the transmitter of the mode at speed (4.7, 11.8) */
 std::unique_ptr<varc::Sender> VarcPump::make_tx(u8 speed) const
 {
-	const double fs = 8000;
+	const double fs = srate;
 	u8 colour = caller ? 0 : 8;
 	s32 slow = fit_of(speed) ? 1 : 1 << speed;
 	if (wave_ == W_DMT) {
 		/* the caller's known points are colour 0, the answerer's
 		   8 (9.1) */
-		varc::DmtPlan plan = varc::DmtPlan::for_rate(8000);
+		varc::DmtPlan plan = varc::DmtPlan::for_rate(srate);
 		plan.colour = colour;
 		auto tx = std::make_unique<varc::DmtTx>(plan);
 		if (slow > 1)
@@ -476,11 +508,11 @@ std::unique_ptr<varc::Sender> VarcPump::make_tx(u8 speed) const
 /* the receiver of the mode at speed (see make_tx()) */
 std::unique_ptr<varc::Receiver> VarcPump::make_rx(u8 speed) const
 {
-	const double fs = 8000;
+	const double fs = srate;
 	u8 colour = caller ? 8 : 0;
 	s32 slow = fit_of(speed) ? 1 : 1 << speed;
 	if (wave_ == W_DMT) {
-		varc::DmtPlan plan = varc::DmtPlan::for_rate(8000);
+		varc::DmtPlan plan = varc::DmtPlan::for_rate(srate);
 		plan.colour = colour;
 		auto rx = std::make_unique<varc::DmtRx>(plan);
 		if (slow > 1)
@@ -547,7 +579,7 @@ void VarcPump::watch(double x)
 	} else if (!heard_once_) {
 		unheard_++;
 	}
-	if (unheard_ > patience(hears_speed_) * 8000) {
+	if (unheard_ > patience(hears_speed_) * srate) {
 		unheard_ = 0;
 		u8 next;
 		if (fit_of(hears_speed_))
@@ -567,7 +599,7 @@ void VarcPump::watch(double x)
 	}
 	/* AGAIN: the far end trains again, and this end does too */
 	bool soon = again_ > 0 && st_.now() - again_at_ <
-		static_cast<u64>(BETWEEN_TRAININGS * 8000);
+		static_cast<u64>(BETWEEN_TRAININGS * srate);
 	if (again_heard_) {
 		again_heard_ = false;
 		if (!soon) {
@@ -598,7 +630,7 @@ void VarcPump::start_again(const char *why)
 {
 	st_.change(make_tx(sends_speed_), make_rx(hears_speed_),
 		   varc::LineKind::WAVE);
-	watch_.init(caller, 8000);
+	watch_.init(caller, static_cast<float>(srate));
 	again_++;
 	again_at_ = st_.now();
 	DSP_DBG("varc: %s trains again (%s)\n", mode_, why);
@@ -665,7 +697,7 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 			/* the far end's fit is what this end sends with
 			   (4.5, rule 7) */
 			fit_ = (sel & 3) == varc::MOD_QAM ? hello_.far().fit : 0;
-			st_.init(alaw_);
+			st_.init(alaw_, srate);
 			offer_squeeze();
 			/* the codewords as they come (no DC removal) */
 			if (rt)

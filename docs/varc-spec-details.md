@@ -124,6 +124,12 @@ A modem that does not know the block ignores it (clause 5/V.8).
   received CJ.
 - The modulation in the flags of the block does not select the mode. The
   handshake selects the mode.
+- On a line faster than 8000 Hz (a sound card), V.8 operates at 8000 Hz
+  on the samples of the line. If the line has `k` samples for each
+  sample at 8000 Hz, the modem hears the mean of each group of `k`
+  samples, and sends each of its samples `k` times. V.8 has nothing
+  above 2225 Hz, so this is sufficient. After V.8, the handshake and the
+  mode operate at the rate of the line (section 4.4).
 
 ### 3.4 The V.ARC block in V.8 bis
 
@@ -406,6 +412,24 @@ directions, on the starting table. The stream, its numbers and the
 frames that are not acknowledged stay. A modem that receives AGAIN
 starts again at once. A modem ignores AGAIN for 3 s after it started
 again.
+
+### 4.8 The steps of a sound card
+
+On a line faster than 16 000 Hz, BinModem 6.3.1 does more steps after the
+handshake and before the mode. This edition does not specify their
+signals. BinModem notes them as follows:
+
+1. It probes the whole band of the line for about 2 s.
+2. It waits for the line to go quiet.
+3. Each end in turn is silent while the far end learns its echo. Then it
+   learns its own echo, alone on the line.
+4. It starts the mode.
+
+A modem that does not do these steps can connect to BinModem. It starts
+the mode at once and sends its starting table. BinModem notes that the
+far end sent no probe, does its steps, and then measures the line. The
+call is loaded about 14 s after the handshake, against about 1 s between
+two modems that do not do the steps.
 
 ## 5. The framing layer
 

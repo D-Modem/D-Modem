@@ -2803,6 +2803,42 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 	}
 }
 
+/* n of the line's samples through a pump at 8000 Hz on a wideband line
+   (narrow_): the mean of each narrow_ samples in, each of its samples
+   out narrow_ times (V.8's tones and its 300 bit/s are far below
+   4000 Hz); the pump's status */
+int Modem::narrow_process(s16 *in, s16 *out, s32 n)
+{
+	narrow_in_.clear();
+	for (s32 i = 0; i < n; i++) {
+		narrow_sum_ += in[i];
+		if (++narrow_count_ == narrow_) {
+			narrow_in_.push_back(static_cast<s16>(narrow_sum_ /
+							      narrow_));
+			narrow_sum_ = narrow_count_ = 0;
+		}
+	}
+	int st = DPSTAT_OK;
+	if (!narrow_in_.empty()) {
+		narrow_out_.assign(narrow_in_.size(), 0);
+		st = dp_->op->process(dp_, narrow_in_.data(),
+				      narrow_out_.data(),
+				      static_cast<int>(narrow_in_.size()));
+		for (s16 y : narrow_out_)
+			narrow_held_.insert(narrow_held_.end(),
+					    static_cast<size_t>(narrow_), y);
+	}
+	for (s32 i = 0; i < n; i++) {
+		if (narrow_held_.empty()) {
+			out[i] = 0;
+			continue;
+		}
+		out[i] = narrow_held_.front();
+		narrow_held_.pop_front();
+	}
+	return st;
+}
+
 /* the samples through the current pump, frag_ at most at a time, each
    piece's status acted on; silence once there is no pump; after a
    failure the rest goes to the pump, and from the next samples on
@@ -2818,7 +2854,8 @@ void Modem::dp_process(s16 *in, s16 *out, s32 n)
 			std::fill_n(out + done, n - done, 0);
 			break;
 		}
-		st = dp_->op->process(dp_, in + done, out + done, len);
+		st = narrow_ > 1 ? narrow_process(in + done, out + done, len) :
+			dp_->op->process(dp_, in + done, out + done, len);
 		done += len;
 		switch (st) {
 		case DPSTAT_OK:
@@ -2968,8 +3005,12 @@ void Modem::change_dp()
 	logf("pump %u (driver %u), %s\n", id, drv,
 	     caller_ ? "caller" : "answerer");
 	/* the voice band's pumps at 8000 or 9600 Hz alone, the wideband
-	   one at 48000 Hz and up (it refuses less itself) */
-	if (wideband() && drv != DP_VWB) {
+	   one at 48000 Hz and up (it refuses less itself), and V.ARC at
+	   any rate.  V.ARC's V.8 on a wideband line runs at 8000 Hz on
+	   the line's samples narrow_ at a time, as BinModem does it on a
+	   sound card; then V.ARC at the line's rate */
+	s32 narrow = drv == DP_V8 && DP_IS_VARC(id) ? varc_narrow() : 1;
+	if (wideband() && drv != DP_VWB && !DP_IS_VARC(drv) && narrow == 1) {
 		log_printf(1, "err: %s: pump %u needs 8000 or 9600 Hz, not "
 			   "%" PRId32 " (AT+MS=VWB)\n", name_, id, srate_);
 		hup(true);
@@ -2982,14 +3023,20 @@ void Modem::change_dp()
 	d = dp_driver(drv);
 	if (d && d->op)
 		dp = d->op->create(handle(), static_cast<enum DP_ID>(id),
-				   caller_, srate_, frag_, d->op);
+				   caller_, srate_ / narrow, frag_ / narrow,
+				   d->op);
 	if (!dp) {
 		log_printf(1, "err: %s: cannot create pump %u\n", name_, id);
 		hup(true);
 		return;
 	}
+	if (narrow > 1)
+		logf("V.8 at 8000 Hz on the line's %" PRId32 " Hz\n", srate_);
 	old = dp_;
 	dp_ = dp;
+	narrow_ = narrow;
+	narrow_sum_ = narrow_count_ = 0;
+	narrow_held_.clear();
 	run_ = Run::Dp;
 	if (old)
 		old->op->destroy(old);
@@ -3051,9 +3098,14 @@ s16 Modem::dial_start()
 	   for the answer tone) */
 	if (!host_.analog_line(*this) || leased())
 		dialing_[0] = '\0';
+	/* (V.ARC on a wideband line: at 8000 Hz, varc_narrow()) */
+	const s32 narrow = varc_narrow();
 	if (d && d->op)
-		dp_ = d->op->create(handle(), DP_CALLPROG, 1, srate_, frag_,
-				    d->op);
+		dp_ = d->op->create(handle(), DP_CALLPROG, 1, srate_ / narrow,
+				    frag_ / narrow, d->op);
+	narrow_ = narrow;
+	narrow_sum_ = narrow_count_ = 0;
+	narrow_held_.clear();
 	dialing_[0] = first;
 	if (!dp_) {
 		log_printf(1, "err: %s: cannot create CALLPROG.\n", name_);
@@ -3100,9 +3152,20 @@ s16 Modem::dial(const char *number)
 }
 
 /* see dcore.h */
+s32 Modem::varc_narrow() const
+{
+	if (!wideband() || !DP_IS_VARC(sregs_[SREG_DP]) || srate_ % 8000 ||
+	    frag_ % (srate_ / 8000))
+		return 1;
+	return srate_ / 8000;
+}
+
+/* see dcore.h */
 bool Modem::leased_direct() const
 {
-	if (wideband() || clear_channel())
+	/* (V.ARC on a wideband line: call progress and V.8 at 8000 Hz
+	   first, varc_narrow()) */
+	if ((wideband() && varc_narrow() == 1) || clear_channel())
 		return true;
 	if (!sregs_[SREG_LEASED])
 		return false;

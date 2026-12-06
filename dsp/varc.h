@@ -580,8 +580,10 @@ private:
 /* One V.ARC/G.711 end: the line one codeword at a time both ways. */
 class G711Station : public Station {
 public:
-	/* An end on a line in A-law (alaw) or mu-law. */
-	void init(bool alaw);
+	/* An end on a line in A-law (alaw) or mu-law, at fs samples a
+	   second (8000 on a G.711 line; the link's timers follow it when
+	   the end changes to a waveform mode on a wider line). */
+	void init(bool alaw, double fs = 8000);
 	/* One codeword in, one out. */
 	u8 step(u8 in) { return static_cast<u8>(Station::step(in)); }
 	/* The receiver, for its counts. */
