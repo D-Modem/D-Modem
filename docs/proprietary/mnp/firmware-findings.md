@@ -116,9 +116,8 @@ The parser reads parameter 9 at offset 0x14CEA:
 - 0x02 bit and the 0x20, 0x40, 0x80 bits: the parser does not read
   them.
 
-Thus, the DeskPorte has no MNP 7 in parameter 9. If MNP 7 has a bit in
-parameter 9, it is probably the 0x02 bit, because the other low bits
-have a meaning. This is a guess.
+Thus, the DeskPorte has no MNP 7 in parameter 9. The QX/12K firmware
+shows that the 0x02 bit is MNP 7 (refer to [MNP 7](mnp7.md)).
 
 ## F6: the response LR
 

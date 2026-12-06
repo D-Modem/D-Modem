@@ -217,8 +217,7 @@ void X2Rx::refine()
 void X2Rx::known(float y, float a)
 {
 	float e = a - y;
-	adapt(k, e);
-	timing(k, y, a);
+	train(k, y, a);
 	err_sum += static_cast<double>(e) * e;
 	if (++err_n == 4096) {
 		mse = static_cast<float>(err_sum / err_n /
@@ -657,7 +656,8 @@ void X2Rx::line(float v)
 /* one sample at 16 000 Hz: the preamble's detector, then the codes */
 void X2Rx::sample(float v)
 {
-	x[n & (X2RX_HIST - 1)] = v;
+	/* twice, for xrow() */
+	x[n & (X2RX_HIST - 1)] = x[(n & (X2RX_HIST - 1)) + X2RX_HIST] = v;
 	n++;
 	if (stage == WAIT_PRE) {
 		if (n & 1) {

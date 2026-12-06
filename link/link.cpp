@@ -301,11 +301,13 @@ void Link::start_mnp(bool initiator, const BitQueue *rx)
 {
 	mnp_tried_ = true;
 	cfg_.ec = false;
-	cfg_.mnp5 = false;
+	cfg_.mnp5 = cfg_.mnp7 = false;
 	cfg_.comp = 0;
 	cfg_.v44 = cfg_.zstd = false;
 	enc5_.init();
 	dec5_.init();
+	enc7_.init();
+	dec7_.init();
 	proto_ = Protocol::Mnp;
 	mode_ = Mode::Mnp;
 	timer_ = 0;
@@ -327,11 +329,13 @@ void Link::mnp_upgrade(bool initiator)
 {
 	mnp_tried_ = true;
 	cfg_.ec = false;
-	cfg_.mnp5 = false;
+	cfg_.mnp5 = cfg_.mnp7 = false;
 	cfg_.comp = 0;
 	cfg_.v44 = cfg_.zstd = false;
 	enc5_.init();
 	dec5_.init();
+	enc7_.init();
+	dec7_.init();
 	proto_ = Protocol::Mnp;
 	mode_ = Mode::Mnp;
 	timer_ = 0;
@@ -805,6 +809,8 @@ s16 Link::read_chars(u8 *buf, s16 n)
 {
 	if (!online_)
 		return 0;
+	if (proto_ == Protocol::Mnp && cfg_.mnp7)
+		return comp_read_with(enc7_, buf, n);
 	if (proto_ == Protocol::Mnp && cfg_.mnp5)
 		return comp_read_with(enc5_, buf, n);
 	if (proto_ == Protocol::Mnp && cfg_.comp & 2 && enc_.ready())
@@ -820,6 +826,8 @@ s16 Link::write_chars(const u8 *buf, s16 n)
 {
 	if (!online_)
 		return 0;
+	if (proto_ == Protocol::Mnp && cfg_.mnp7)
+		return comp_write_with(dec7_, buf, n);
 	if (proto_ == Protocol::Mnp && cfg_.mnp5)
 		return comp_write_with(dec5_, buf, n);
 	if (proto_ == Protocol::Mnp && cfg_.comp & 1 && dec_.ready())
@@ -892,6 +900,7 @@ bool Link::comp_flush_output()
 {
 	if (proto_ == Protocol::Mnp)
 		return cfg_.comp & 1 ? comp_flush_with(dec_) :
+			cfg_.mnp7 ? comp_flush_with(dec7_) :
 			comp_flush_with(dec5_);
 	if (cfg_.adc)
 		return comp_flush_with(dec_adc_);

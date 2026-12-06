@@ -38,6 +38,28 @@ V.32bis constellations are the constellations of D-Modem
 (`dsp/qam_tables.cpp`), point for point. Its trellis table gives the same
 output as the `TrellisEnc` of D-Modem for 2000 random inputs.
 
+Later, we disassembled the firmware of the Elite 2864I V.90 server
+(version 2.01D) and mapped 41 other ZyXEL images to it. The tables of
+D-Modem are in these images, value for value:
+
+| Table of D-Modem | Elite 2864I 2.01D | Elite 2864 1.21 | U-336S 1.18 |
+|---|---|---|---|
+| `zyx_points_32` to `zyx_points_256`, `zyx_points_19200` | yes | yes | yes |
+| `zyx_rings` | yes | yes | yes |
+| V.34 `b`, `M` (with and without shaping), with and without the auxiliary channel | yes | yes | yes |
+| V.34 `J` and `P` | yes | yes | yes |
+
+The firmware keeps these tables in a different format (refer to the
+comment at the top of `tools/zyxel-check-tables.py`). To do the check,
+run the tool on one or more images:
+
+```
+tools/zyxel-check-tables.py EIDA201D.BIN
+```
+
+The tool returns 0 when it finds all the tables. The images are not in
+this repository.
+
 ## The rate signals
 
 The R and E words are the words of V.32bis (B0 is the first bit). The

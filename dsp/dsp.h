@@ -243,10 +243,6 @@ struct Resampler {
 	s16 init(s16 L, s16 M);
 	/* one input sample in; returns the number of outputs (0 to 2) */
 	s16 run(float x, float out[2]);
-	/* run() on each of x[0..n): its outputs in out (room for
-	   n * L / M + 2), how many each input gave in counts; the same
-	   outputs bit for bit, several worked out at once */
-	s32 run_block(const float *x, s32 n, float *out, s16 *counts);
 };
 
 /* sin, cos and atan2 of floats, calculated in double and rounded once:
@@ -262,11 +258,14 @@ static inline float dsp_cosf(float x)
 {
 	return static_cast<float>(cos(static_cast<double>(x)));
 }
+/* atan2(y, x) in double from a table and a short series, without the C
+   library: the same on every platform (see dsp_util.cpp) */
+double dsp_atan2(double y, double x);
 /* (see dsp_sinf()) */
 static inline float dsp_atan2f(float y, float x)
 {
-	return static_cast<float>(atan2(static_cast<double>(y),
-					static_cast<double>(x)));
+	return static_cast<float>(dsp_atan2(static_cast<double>(y),
+					    static_cast<double>(x)));
 }
 
 /* dB helper: power of a sine of amplitude 'a' */

@@ -10,13 +10,16 @@
 #include "modem_half.hpp"
 
 #include "line_frames.h"
+#include "line_flow.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -79,9 +82,28 @@ void Pty::flush()
 		}
 		head_ += (size_t)w;
 		n_ -= (size_t)w;
+		written_ += (unsigned long long)w;
 	}
 	if (!n_)
 		head_ = 0;
+}
+
+/* see modem_half.hpp */
+long Pty::take(void *p, size_t n)
+{
+	ssize_t r = ::read(fd_, p, n);
+	if (r > 0)
+		taken_ += (unsigned long long)r;
+	return (long)r;
+}
+
+/* see modem_half.hpp */
+unsigned long long Pty::seen() const
+{
+	int n = 0;
+	if (ioctl(fd_, FIONREAD, &n) < 0 || n < 0)
+		n = 0;
+	return taken_ + (unsigned long long)n;
 }
 
 /* see modem_half.hpp */
@@ -95,6 +117,7 @@ void Pty::write(const void *p, size_t n)
 		if (w > 0) {
 			p = (const byte *)p + w;
 			n -= (size_t)w;
+			written_ += (unsigned long long)w;
 		}
 		if (!n)
 			return;
@@ -129,6 +152,7 @@ void Pty::read(int room, const std::function<int(const void *p, int n)> &put)
 					   (size_t)room : sizeof(in_));
 			if (r <= 0)
 				return;
+			taken_ += (unsigned long long)r;
 			in_head_ = 0;
 			in_n_ = (int)r;
 		}
@@ -233,6 +257,9 @@ int HalfModem::run()
 {
 	short out[480];
 	dmd::LineFrames line(3, 48);
+	dmd::LineFlow flow;
+	unsigned long long rx = 0, tx = 0;      /* the line's samples read
+						   and written */
 	const char *s;
 
 	dbg = (s = env("DEBUG")) ? atoi(s) : 0;
@@ -253,13 +280,48 @@ int HalfModem::run()
 		perror("the line (fd 4)");
 		return 1;
 	}
+	tx = 48 * 4;
+	flow.open();
 	/* what comes (an odd octet waits for its other half), in blocks
 	   to each 48th sample of line_n, the DTE between them; a modem's
 	   delay runs line_n on as well, so a block can end early (what it
 	   left goes in the next) */
-	while (line.read(sizeof(out)) > 0) {
+	for (;;) {
 		const short *in;
 		int n = 0, k, done;
+		/* LINE_FLOW_FD: the driver's RTS answered with CTS once all
+		   it names is read (the line) or there (the DTE's octets,
+		   which the kernel passes on a moment after the driver
+		   wrote them), until the line has more */
+		while (flow.on()) {
+			struct pollfd p[2] = { { 3, POLLIN, 0 },
+					       { flow.fd(), POLLIN, 0 } };
+			bool late = false;
+			if (flow.pending() && rx >= flow.rts().line_rx[0]) {
+				if (pty.seen() >= flow.rts().dte_tx) {
+					dmd::LineFlow::Cts t = {};
+					pty.flush();
+					t.line_tx[0] = tx;
+					t.dte_in = pty.taken();
+					t.dte_out = pty.written();
+					flow.cts(t);
+				} else
+					late = true;
+			}
+			if (poll(p, 2, late ? 1 : -1) < 0) {
+				if (errno == EINTR)
+					continue;
+				return 1;
+			}
+			if ((p[1].revents & (POLLIN | POLLHUP)) && !flow.take())
+				return 0;
+			if (p[0].revents & (POLLIN | POLLHUP))
+				break;
+		}
+		k = line.read(sizeof(out));
+		if (k <= 0)
+			break;
+		rx += (unsigned long long)k / 2;
 		while ((k = line.block(&in, 48, line_n)) > 0) {
 			done = line_block(in, out + n, k);
 			line.unget(k - done);
@@ -269,6 +331,7 @@ int HalfModem::run()
 		}
 		if (::write(4, out, n * 2) != n * 2)
 			break;
+		tx += (unsigned long long)n;
 		after_read();
 	}
 	return 0;

@@ -87,12 +87,12 @@
   24720 B: Carrier Frequency (Hz, Tx/Rx)       1800/1800\r\n
   24720 B: Protocol Negotiation Result         LAPM\r\n
   24720 B: Data Compression Result             ZSTD\r\n
-  24720 B: Estimated SNR (dB)                  35.6\r\n
+  24720 B: Estimated SNR (dB)                  35.4\r\n
   24720 B: Estimated Noise Level (dBm0)        -53.3\r\n
-  24720 B: Receive Signal Power Level (dBm0)   -17.7\r\n
-  24720 B: Transmit Signal Power Level (dBm0)  -17.8\r\n
+  24720 B: Receive Signal Power Level (dBm0)   -17.9\r\n
+  24720 B: Transmit Signal Power Level (dBm0)  -18.0\r\n
   24720 B: Carrier Frequency Offset (Hz)       0.0\r\n
-  24720 B: Timing Offset (ppm)                 2\r\n
+  24720 B: Timing Offset (ppm)                 6\r\n
   24720 B: Characters Sent                     84\r\n
   24720 B: Characters Received                 14\r\n
   24720 B: Transmit Frame Count                7\r\n

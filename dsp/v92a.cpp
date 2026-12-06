@@ -505,20 +505,21 @@ float V92ATx::sample()
 		tnext += T * (1 + delay);
 		delay = 0;
 	}
-	for (j = nsym - 1; j >= 0 && j >= nsym - V92A_RING; j--) {
-		s16 r = static_cast<s16>(j & (V92A_RING - 1));
-		double u = (m - at[r]) / T;
-		const float *p = su_p[r] ? pulse_su : pulse;
-		double f;
-		s16 i;
+	const s32 first = nsym > V92A_RING ? nsym - V92A_RING : 0;
+	const double md = m;
+	for (j = nsym - 1; j >= first; j--) {
+		const s32 r = j & (V92A_RING - 1);
+		const double u = (md - at[r]) / T;
+		const float ar = a[r];
 		if (u >= V92A_SPAN)
 			break;
-		if (u <= -V92A_SPAN || a[r] == 0)
+		if (u <= -V92A_SPAN || ar == 0)
 			continue;
-		f = (u + V92A_SPAN) * V92A_P;
-		i = static_cast<s16>(f);
-		y += a[r] * (p[i] + static_cast<float>(f - i) *
-			     (p[i + 1] - p[i]));
+		const float *p = su_p[r] ? pulse_su : pulse;
+		const double f = (u + V92A_SPAN) * V92A_P;
+		const s32 i = static_cast<s32>(f);
+		y += ar * (p[i] + static_cast<float>(f - i) *
+			   (p[i + 1] - p[i]));
 	}
 	m++;
 	return y;

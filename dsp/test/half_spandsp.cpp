@@ -627,7 +627,7 @@ void Spandsp::dte_poll()
 		if (!n)
 			return;
 	}
-	n = (int)::read(pty.fd(), buf, (size_t)n);
+	n = (int)pty.take(buf, (size_t)n);
 	for (k = 0; k < n; k++) {
 		unsigned char c = buf[k];
 		if (online) {

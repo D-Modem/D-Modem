@@ -69,8 +69,8 @@
       0 A< AT-SEC=1,31\r
       0 A: AT-SEC=1,31\r\r\n
       0 A: ERROR\r\n
-      0 A< AT@M31\r
-      0 A: AT@M31\r\r\n
+      0 A< AT@M37\r
+      0 A: AT@M37\r\r\n
       0 A: ERROR\r\n
       0 A< AT*H3\r
       0 A: AT*H3\r\r\n

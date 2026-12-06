@@ -22,6 +22,7 @@
  */
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cinttypes>
 #include <cstdarg>
@@ -282,7 +283,7 @@ struct LinkOwner final : public dlink::Owner {
 	/* what XID or MNP's LRs agreed */
 	void negotiated(const dlink::Config &c) override {
 		m_.negotiated(c.comp, c.v44, c.zstd, c.dict_size,
-			      c.max_string, c.mnp5, c.adc);
+			      c.max_string, c.mnp5, c.adc, c.mnp7);
 	}
 	/* MNP 10's rate shifts (mnp.h) */
 	u32 mnp10_mods() override { return m_.mnp10_mods(); }
@@ -1017,7 +1018,10 @@ void Modem::later(Later what, u32 samples)
    pumps may skip V.42's detection phase (qc_lapm) */
 void Modem::setup_config()
 {
-	const u32 *es = kept("+ES");
+	/* (the O dial modifier: Microcom's \N2, MNP reliable, on this
+	   call: our \N5, +ES=4,4,6) */
+	static const u32 es_mnp[3] = { 4, 4, 6 };
+	const u32 *es = caller_ && dial_mods_.reliable ? es_mnp : kept("+ES");
 	u16 comp = sregs_[SREG_COMP];
 	Cfg c = {};
 
@@ -1069,6 +1073,9 @@ void Modem::setup_config()
 	/* V.42bis with LAPM (XID) or with MNP (its LR: docs/proprietary/mnp/mnp5.md) */
 	c.comp = (c.ec || c.mnp) && (comp & 2) ? 3 : 0;
 	c.mnp5 = c.mnp && (comp & 1);
+	/* MNP 7 offered with MNP 5 (parameter 9 0x03, as the QX/12K's
+	   default "ALL": docs/proprietary/mnp/mnp7.md) */
+	c.mnp7 = c.mnp5;
 	c.dict_size = dlink::V42BIS_MAX_CODEWORDS;
 	c.max_string = dlink::V42BIS_MAX_STRING;
 	c.v44 = false;
@@ -1120,6 +1127,7 @@ s16 Modem::link_init()
 	c.required = cfg_.required;
 	c.mnp_info = cfg_.mnp_info;
 	c.mnp5 = cfg_.mnp5;
+	c.mnp7 = cfg_.mnp7;
 	c.mnp_v42_offer = sregs_[SREG_MNP_V42BIS] != 0;
 	c.tx_win = cfg_.tx_win;
 	c.rx_win = cfg_.rx_win;
@@ -1171,8 +1179,11 @@ s16 Modem::link_init()
 	c.mnp10_long = (sregs_[SREG_MNP10] & 4) != 0;
 	c.mnp10_upgrade = sregs_[SREG_MNP10_UPGRADE] != 0;
 	c.mnp10_lowest = static_cast<s16>(sregs_[SREG_MNP10_LOWEST]);
-	c.mnp10_cellular = sregs_[SREG_MNP10_CELLULAR] != 0;
-	c.mnp10_level = static_cast<s16>(sregs_[SREG_MNP10_LEVEL]);
+	c.mnp10_cellular = sregs_[SREG_MNP10_CELLULAR] != 0 ||
+		(caller_ && dial_mods_.cell);
+	c.mnp10_level = caller_ && dial_mods_.level >= 0 ?
+		dial_mods_.level :
+		static_cast<s16>(sregs_[SREG_MNP10_LEVEL]);
 	c.mnp10_t19 = sregs_[SREG_MNP10_T19] != 0;
 	c.mnp10_top = max_rate_ ? static_cast<s32>(max_rate_) : 33600;
 	v110_ = false;
@@ -1479,7 +1490,7 @@ void Modem::shift_end(bool ok)
 
 /* what XID or MNP's LRs agreed: the call's compression */
 void Modem::negotiated(s16 comp, bool v44, bool zstd, s32 dict_size,
-		       s32 max_string, bool mnp5, bool adc)
+		       s32 max_string, bool mnp5, bool adc, bool mnp7)
 {
 	cfg_.comp = comp;
 	cfg_.adc = adc;
@@ -1488,12 +1499,13 @@ void Modem::negotiated(s16 comp, bool v44, bool zstd, s32 dict_size,
 	cfg_.dict_size = dict_size;
 	cfg_.max_string = max_string;
 	cfg_.mnp5 = mnp5;
+	cfg_.mnp7 = mnp7;
 	logf("negotiated: compression %d%s, %" PRId32 " codewords, strings of %"
 	     PRId32 "%s\n",
 	     comp, adc ? " (ADC)" : zstd ? " (zstd)" : v44 ? " (V.44)" : "",
 	     dict_size,
 	     max_string,
-	     mnp5 ? ", MNP 5" : "");
+	     mnp7 ? ", MNP 7" : mnp5 ? ", MNP 5" : "");
 }
 
 /* the call's modulation (dcore.h): the pump table's name of the
@@ -1672,7 +1684,8 @@ void Modem::connect_reports(s16 m)
 const char *Modem::compression_name() const
 {
 	if (cfg_.mnp_on)
-		return cfg_.comp ? "V42bis" : cfg_.mnp5 ? "MNP5" : "NONE";
+		return cfg_.comp ? "V42bis" : cfg_.mnp7 ? "MNP7" :
+			cfg_.mnp5 ? "MNP5" : "NONE";
 	if (cfg_.ec && cfg_.comp)
 		return cfg_.adc ? "ADC" : cfg_.zstd ? "ZSTD" :
 			cfg_.v44 ? "V44" : "V42bis";
@@ -2040,6 +2053,7 @@ s16 Modem::loop3_start(bool self_test)
 		return -1;
 	leased_stop();
 	caller_ = true;
+	dial_mods_ = DialMods();
 	dp_requested_ = 0;
 	loop3_ = true;
 	if (start_call()) {
@@ -2991,7 +3005,7 @@ void Modem::change_dp()
 			id = drv = DP_V22BIS;
 		/* *H1, *H2: MNP 10's caller starts low, V.22 or V.32bis at
 		   4800 bit/s, and climbs from there */
-		const u32 h = sregs_[SREG_MNP10_START];
+		const u32 h = static_cast<u32>(mnp10_start_mode());
 		if (caller_ && h && cfg_.mnp && !cfg_.sync &&
 		    (sregs_[SREG_MNP10] & 1) &&
 		    (!dp_ || dp_->id == DP_CALLPROG) &&
@@ -3115,6 +3129,42 @@ s16 Modem::dial_start()
 	return 0;
 }
 
+/* the MNP 10 dial modifiers in number, up to a ';' (as the DeskPorte:
+   K sets )M1, J sets *H1, O sets Microcom's \N2)M1@M18*H1, each for
+   this call alone; Microcom's \N2 is MNP reliable, our \N5).  Call progress skips these letters. */
+Modem::DialMods Modem::read_dial_mods(const char *number)
+{
+	DialMods m;
+	for (const char *p = number; *p && *p != ';'; p++) {
+		switch (std::toupper(static_cast<unsigned char>(*p))) {
+		case 'K':
+			m.cell = true;
+			break;
+		case 'J':
+			m.start = 1;
+			break;
+		case 'O':
+			m.cell = m.reliable = true;
+			m.level = 18;
+			m.start = 1;
+			break;
+		default:
+			break;
+		}
+	}
+	return m;
+}
+
+/* *H for this call: 0 none, 1 the start at V.22 (1200 bit/s), 2 at
+   V.32bis 4800 bit/s; a dial modifier (J, O) wins over S-register
+   SREG_MNP10_START on the call we dial */
+s16 Modem::mnp10_start_mode() const
+{
+	if (caller_ && dial_mods_.start >= 0)
+		return dial_mods_.start;
+	return static_cast<s16>(sregs_[SREG_MNP10_START]);
+}
+
 /* ATD<number>, ATDL (number NULL: the last one again): call progress and
    the call; on a call held after a ';', number is dialled on it (a
    blank for none: the pump goes on to the handshake); 0, or -1 */
@@ -3134,6 +3184,7 @@ s16 Modem::dial(const char *number)
 	if (number)
 		copy_dial(dial_string_, sizeof(dial_string_), number);
 	strcpy(dialing_, dial_string_);
+	dial_mods_ = read_dial_mods(dialing_);
 	logf("dial: %s\n", dialing_);
 	dp_requested_ = 0;
 	/* (on a voice call's held line: call progress there, as after the
@@ -3787,7 +3838,8 @@ void Modem::report(Result r)
 			if (verbose)
 				line = "Compression: " + std::string(c);
 			else
-				line = dec(c == "MNP5" ? 66 : c == "V42bis" ? 67 :
+				line = dec(c == "MNP5" || c == "MNP7" ? 66 :
+					   c == "V42bis" ? 67 :
 					   c == "V44" || c == "ADC" ? 68 :
 					   c == "ZSTD" ? 70 : 69);
 			puts(line);
@@ -4129,7 +4181,8 @@ void Modem::rockwell_stats()
 	row("HIGHEST RX rate", rate(highest(stats_.rx0, rx, stats_.rx_hist,
 					      stats_.rx_hist_n)));
 	/* Rockwell's words: NONE, MNP, LAPM (CELLULAR for MNP 10, which we
-	   have not); MNP5, V42Bis (V44 as Conexant's later builds) */
+	   have not); MNP5, V42Bis (V44 as Conexant's later builds; MNP7
+	   ours) */
 	row("PROTOCOL", protocol_name());
 	std::string comp = compression_name();
 	row("COMPRESSION", comp == "V42bis" ? "V42Bis" : comp);
@@ -4337,7 +4390,8 @@ void Modem::unimodem_diag()
 			num(0x43, l.naks > 0xFF ? 0xFF : l.naks, 2);
 		}
 		const std::string_view c = compression_name();
-		num(0x44, c == "V42bis" ? 0x1 : c == "MNP5" ? 0x80 :
+		num(0x44, c == "V42bis" ? 0x1 :
+		    c == "MNP5" || c == "MNP7" ? 0x80 :
 		    c == "V44" ? 0x81 : c == "ZSTD" ? 0x82 : 0x0);
 		/* V.42bis's dictionary (P1) */
 		if (c == "V42bis")

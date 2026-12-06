@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (C) 2026 D-Modem Authors
  *
- *    interop_call.cpp - calls between two modem processes in real time
+ *    interop_call.cpp - calls between two modem processes on a line
+ *                       that the driver carries
  *                       (see interop_call.h)
  *
  */
@@ -21,6 +22,7 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -30,6 +32,7 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -37,6 +40,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "line_flow.h"
 
 extern char **environ;
 
@@ -59,80 +64,6 @@ void sleep_s(double s)
 	if (s > 0)
 		std::this_thread::sleep_for(std::chrono::duration<double>(s));
 }
-
-/* a call's time, for what it does when (STREAM, MIDCALL, the pauses)
-   and how long it waits for the modems: with them unpaced (no
-   MODEM_REALTIME) they keep time by the line's samples, faster or slower
-   than the wall clock as the machine goes, and so does this, by
-   netsim's NET_CLOCK_FD (a data call) or by the driver's own relay of
-   the line (a fax call); while the line stands still for more than a
-   second (a modem gone, or not yet started), the wall clock's on top,
-   so that the waits still end; with the modems paced (or no line), the
-   wall clock's */
-class CallClock {
-	int fd_ = -1;
-	long long *line_ = nullptr;     /* the line's microseconds */
-	long long own_ = 0;             /* (own_line()'s) */
-	double start_ = now();
-	/* the line's last value, when it came, and the wall clock's time
-	   added for the line's stops so far */
-	mutable long long last_ = -1;
-	mutable double moved_ = start_, stopped_ = 0;
-	static constexpr double GRACE = 1;      /* s the line may stand */
-
-public:
-	CallClock() = default;
-	CallClock(const CallClock &) = delete;
-	CallClock &operator=(const CallClock &) = delete;
-	/* the line's clock unmapped (unless it is own_) and its memfd closed */
-	~CallClock()
-	{
-		if (line_ && line_ != &own_)
-			munmap(line_, sizeof(*line_));
-		if (fd_ >= 0)
-			close(fd_);
-	}
-
-	/* the memfd for netsim's NET_CLOCK_FD, made; false if it cannot be
-	   (the wall clock's time then) */
-	bool open_line()
-	{
-		fd_ = memfd_create("line_clock", MFD_CLOEXEC);
-		if (fd_ < 0 || ftruncate(fd_, sizeof(*line_)) < 0)
-			return false;
-		void *m = mmap(nullptr, sizeof(*line_), PROT_READ | PROT_WRITE,
-			       MAP_SHARED, fd_, 0);
-		if (m == MAP_FAILED)
-			return false;
-		line_ = (long long *)m;
-		return true;
-	}
-	/* the line's microseconds for the caller to set (atomically), as
-	   its relay of the line passes the samples on */
-	long long *own_line() { return line_ = &own_; }
-	/* netsim's NET_CLOCK_FD (-1: none) */
-	int fd() const { return line_ && line_ != &own_ ? fd_ : -1; }
-	/* whether the line keeps the time */
-	bool line() const { return line_ != nullptr; }
-	/* seconds since the call's start */
-	double operator()() const
-	{
-		double w = now();
-		if (!line_)
-			return w - start_;
-		long long l = __atomic_load_n(line_, __ATOMIC_RELAXED);
-		if (l != last_) {
-			/* the line moves (again): its stop beyond the grace
-			   counted for good */
-			if (w - moved_ > GRACE)
-				stopped_ += w - moved_ - GRACE;
-			last_ = l;
-			moved_ = w;
-		}
-		return l * 1e-6 + stopped_ +
-			(w - moved_ > GRACE ? w - moved_ - GRACE : 0);
-	}
-};
 
 /* the environment's name, def if unset */
 std::string env(const char *name, const std::string &def = "")
@@ -259,8 +190,8 @@ struct Pipe {
 	}
 };
 
-/* a modem process: line audio on fds 3 and 4, its pty, its output in a
-   log file */
+/* a modem process: line audio on fds 3 and 4, the socket of
+   LINE_FLOW_FD on fd 6, its pty, its output in a log file */
 struct Modem {
 	pid_t pid = -1;
 	int out = -1;           /* its stdout and stderr */
@@ -275,17 +206,18 @@ struct Modem {
 	/* killed if still there */
 	~Modem() { stop(true); }
 
-	/* exe --debug=<debug> with rfd as its fd 3, wfd as fd 4, MODEM_NAME and
-	   extra_env ahead of our environment; its pty from its "created" line
+	/* exe --debug=<debug> with rfd as its fd 3, wfd as fd 4, flow as fd 6
+	   (LINE_FLOW_FD), MODEM_NAME and extra_env ahead of our environment; its pty from its "created" line
 	   (60 s at most), its output from then on into log_path by a thread;
 	   false if it has no pty */
 	bool start(const std::string &exe, const std::string &name, int rfd,
-		   int wfd, const std::string &debug,
+		   int wfd, int flow, const std::string &debug,
 		   const std::vector<std::string> &extra_env,
 		   const std::string &log_path)
 	{
 		/* ours first: getenv takes the first */
-		std::vector<std::string> envs = { "MODEM_NAME=" + name };
+		std::vector<std::string> envs = { "MODEM_NAME=" + name,
+						  "LINE_FLOW_FD=6" };
 		if (hook_fd >= 0)
 			envs.push_back("MODEM_HOOK_FD=5");
 		for (auto &e : extra_env)
@@ -313,12 +245,14 @@ struct Modem {
 			int a = fcntl(rfd, F_DUPFD, 10);
 			int b = fcntl(wfd, F_DUPFD, 10);
 			int h = hook_fd >= 0 ? fcntl(hook_fd, F_DUPFD, 10) : -1;
+			int t = fcntl(flow, F_DUPFD, 10);
 			dup2(o.w, 1);
 			dup2(o.w, 2);
 			dup2(a, 3);
 			dup2(b, 4);
 			if (h >= 0)
 				dup2(h, 5);
+			dup2(t, 6);
 			execve(exe.c_str(), argv.data(), envp.data());
 			_exit(127);
 		}
@@ -407,132 +341,403 @@ int open_pty(const std::string &path)
 	return fd;
 }
 
-/* s to fd, all of it unless a write fails */
-void write_all(int fd, const std::string &s)
-{
-	size_t i = 0;
-	while (i < s.size()) {
-		ssize_t n = write(fd, s.data() + i, s.size() - i);
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0)
-			return;
-		i += n;
-	}
-}
+const char *const NAME[2] = { "modemA", "modemB" };
 
-/* the DTE side of the two modems: what each has said so far */
+/* a program of the call sent no CTS in the wall clock's limit, or went
+   away: thrown out of a Dte's step */
+struct Stalled {
+	std::string who;
+};
+
+/* The call's line and the DTE side of its two modems, with flow
+   control (RTS and CTS: line_flow.h).
+
+   The driver carries the line itself: each modem's samples go from its
+   output to the other modem's input (through netsim with NET), a step
+   of 10 ms of the line at a time.  After each step the driver sends
+   RTS to each program, and each answers CTS when it has done with the
+   step, with what it wrote; the driver reads exactly that.  The DTEs'
+   octets go to the modems between two steps, and the line goes on
+   only when the modems have them.  Thus the call's time is the line's
+   alone: a command, an octet of data and a signal to netsim meet the
+   same sample of the line in each run, on any machine and under any
+   load.
+
+   The wall clock stays for two things: a limit on each CTS (a program
+   that hangs), and MODEM_REALTIME, where each step waits for its
+   time. */
 struct Dte {
-	int fd[2] = { -1, -1 };
-	std::string buf[2];
-	double slice;           /* the longest poll */
-	const CallClock *clock = nullptr;       /* the time it counts in
-						   (else the wall clock's) */
-	/* where we are, for a relay of the line that holds it while we
-	   have not answered what a modem said (hold()): polling (in
-	   poll()), writing to a modem, or deciding (anything else: what to
-	   answer, or a wait that is not a poll); gate: the relay asks
-	   hold() at all */
-	enum { POLLING, DECIDING, WRITING };
-	std::atomic<int> state{DECIDING};
-	std::atomic<bool> gate{false};
+	using Cts = dmd::LineFlow::Cts;
+	using Rts = dmd::LineFlow::Rts;
 
-	/* polls of slice seconds at most; the fds set by the caller */
-	explicit Dte(double slice) : slice(slice) {}
-	/* the ptys closed */
+	/* a step of the line (microseconds) */
+	static constexpr long long STEP_US = 10000;
+	/* the DTE's octets a modem may have ahead of what it took (a pty
+	   holds 4095) */
+	static constexpr size_t DTE_AHEAD = 2048;
+
+	/* a modem's end of the line */
+	struct End {
+		Pipe in, out;           /* its fd 3 (we write), its fd 4 (we
+					   read) */
+		int flow = -1, flow_child = -1; /* LINE_FLOW_FD's socket: our
+						   end, its end */
+		int rate = 8000;
+		std::string q;          /* samples for its input, not given
+					   yet */
+		unsigned long long limit = 0;   /* samples it may have by now */
+		/* samples given and got, the DTE's octets written and read,
+		   and those the modem took: counts of this process (a
+		   restart begins them again) */
+		unsigned long long given = 0, got = 0, dte_w = 0, dte_r = 0,
+				   dte_in = 0;
+		std::string dte_q;      /* octets for its DTE, not written yet */
+		FILE *rec = nullptr;    /* RECORD: its output */
+	};
+	End e[2];
+	int fd[2] = { -1, -1 };         /* the ptys (the DTE's ends) */
+	std::string buf[2];             /* what each modem has said so far */
+
+	/* netsim (NET): its inputs from the modems and its outputs to them
+	   (our ends), its socket, the samples given and got */
+	bool net = false;
+	Pipe net_in[2], net_out[2];     /* [k]: from modem k, to modem k */
+	int net_flow = -1, net_flow_child = -1;
+	std::string net_q[2];           /* modem k's output, not given yet */
+	unsigned long long net_given[2] = { 0, 0 }, net_got[2] = { 0, 0 };
+
+	long long us = 0;               /* the line's time */
+	unsigned long long seq = 0;     /* of the RTSs */
+	bool realtime = false;          /* MODEM_REALTIME */
+	double wall0 = 0;               /* the wall clock at the line's 0 */
+	double limit_s;                 /* the wall clock's limit on a CTS
+					   (LINE_STALL=<s>, 120) */
+
+	/* the sockets made; the line's pipes are there (Pipe) */
+	Dte()
+	{
+		limit_s = atof(env("LINE_STALL", "120").c_str());
+		realtime = getenv("MODEM_REALTIME") != nullptr;
+		for (auto &x : e)
+			pair(&x.flow, &x.flow_child);
+	}
+	Dte(const Dte &) = delete;
+	Dte &operator=(const Dte &) = delete;
+	/* the ptys, the sockets and the recordings closed */
 	~Dte()
 	{
 		for (int f : fd)
 			if (f >= 0)
 				close(f);
+		for (auto &x : e) {
+			for (int f : { x.flow, x.flow_child, x.in.r, x.in.w,
+				       x.out.r, x.out.w })
+				if (f >= 0)
+					close(f);
+			if (x.rec)
+				fclose(x.rec);
+		}
+		for (int f : { net_flow, net_flow_child, net_in[0].r,
+			       net_in[0].w, net_in[1].r, net_in[1].w,
+			       net_out[0].r, net_out[0].w, net_out[1].r,
+			       net_out[1].w })
+			if (f >= 0)
+				close(f);
 	}
 
-	/* one poll of both ptys, t seconds at most; what came onto buf[] */
-	void pump_once(double t)
+	/* a socket pair for LINE_FLOW_FD (both close on exec; -1 if it
+	   cannot be made) */
+	static void pair(int *ours, int *theirs)
 	{
-		struct pollfd p[2] = { { fd[0], POLLIN, 0 },
-				       { fd[1], POLLIN, 0 } };
-		state = POLLING;
-		int r = poll(p, 2, (int)(t * 1000));
-		state = DECIDING;
-		if (r <= 0)
-			return;
-		for (int k = 0; k < 2; k++)
-			if (p[k].revents & POLLIN) {
-				char b[4096];
-				ssize_t n = read(fd[k], b, sizeof(b));
-				if (n > 0)
-					buf[k].append(b, n);
-			} else if (p[k].revents & (POLLHUP | POLLERR))
-				/* the modem has gone: do not spin */
-				sleep_s(0.01);
+		int s[2];
+		if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, s) == 0) {
+			*ours = s[0];
+			*theirs = s[1];
+		}
+	}
+	/* netsim is on the line: its socket made */
+	void with_net()
+	{
+		net = true;
+		pair(&net_flow, &net_flow_child);
+	}
+	/* a program has its end of the socket: ours of it closed (the
+	   socket then ends when the program does) */
+	static void given_away(int *theirs)
+	{
+		if (*theirs >= 0)
+			close(*theirs);
+		*theirs = -1;
+	}
+	/* modem k is a new process on the same line: a new socket, its
+	   counts from 0 (what waits for its input stays) */
+	void restart(int k)
+	{
+		End &x = e[k];
+		if (x.flow >= 0)
+			close(x.flow);
+		given_away(&x.flow_child);
+		pair(&x.flow, &x.flow_child);
+		x.given = x.got = x.dte_w = x.dte_r = x.dte_in = 0;
+		x.limit = 0;
+		x.dte_q.clear();
+		restart_us[k] = us;
+	}
+	long long restart_us[2] = { 0, 0 };     /* the line's time at a
+						   modem's (re)start */
+
+	/* the line's seconds since the call's start */
+	double t() const { return us * 1e-6; }
+
+	/* n octets at p to f, all of them; Stalled if f does not take them */
+	void put(int f, const char *p, size_t n, const char *who)
+	{
+		size_t i = 0;
+		while (i < n) {
+			ssize_t w = write(f, p + i, n - i);
+			if (w < 0 && errno == EINTR)
+				continue;
+			if (w <= 0)
+				throw Stalled{ std::string(who) + " takes no more" };
+			i += w;
+		}
+	}
+	/* exactly n octets from f onto *to (which may be null); Stalled if
+	   they do not come within the limit */
+	void get(int f, size_t n, std::string *to, const char *who)
+	{
+		char b[4096];
+		double end = now() + limit_s;
+		while (n) {
+			struct pollfd p = { f, POLLIN, 0 };
+			if (poll(&p, 1, 100) <= 0) {
+				if (now() > end)
+					throw Stalled{ std::string(who) +
+						       " wrote less than it said" };
+				continue;
+			}
+			ssize_t r = read(f, b, std::min(n, sizeof(b)));
+			if (r < 0 && (errno == EINTR || errno == EAGAIN))
+				continue;
+			if (r <= 0)
+				throw Stalled{ std::string(who) + " has gone" };
+			if (to)
+				to->append(b, r);
+			n -= r;
+		}
+	}
+	/* the RTS q on a program's socket; its number */
+	unsigned long long rts(int sock, Rts q, const char *who)
+	{
+		q.seq = ++seq;
+		if (::send(sock, &q, sizeof(q), MSG_NOSIGNAL) !=
+		    (ssize_t)sizeof(q))
+			throw Stalled{ std::string(who) + " has gone" };
+		return q.seq;
+	}
+	/* the CTS for RTS number n; Stalled if none comes within
+	   the limit, or the program has gone */
+	Cts cts(int sock, unsigned long long n, const char *who)
+	{
+		double end = now() + limit_s;
+		for (;;) {
+			struct pollfd p = { sock, POLLIN, 0 };
+			Cts t;
+			if (poll(&p, 1, 100) <= 0) {
+				if (now() > end)
+					throw Stalled{ std::string(who) +
+						       " sends no CTS" };
+				continue;
+			}
+			ssize_t r = recv(sock, &t, sizeof(t), 0);
+			if (r < 0 && errno == EINTR)
+				continue;
+			if (r != (ssize_t)sizeof(t))
+				throw Stalled{ std::string(who) + " has gone" };
+			if (t.seq == n)
+				return t;
+		}
 	}
 
-	/* the time pump() and the waits count in: clock's, else the wall
-	   clock's */
-	double t() const { return clock ? (*clock)() : now(); }
-
-	/* reads for t seconds (one poll at least) */
-	void pump(double t)
+	/* one turn of the line at its time: what waits goes to the modems
+	   (samples up to their limit, the DTEs' octets up to DTE_AHEAD),
+	   RTS and their CTS, and what they wrote is read: the DTE's onto buf[],
+	   the line's on to netsim or the other modem.  Whether more waits
+	   that can go now */
+	bool turn()
 	{
-		double end = this->t() + t;
-		do
-			pump_once(std::min(slice,
-					   std::max(0.0, end - this->t())));
-		while (this->t() < end);
-	}
-
-	/* s to modem k (the line runs meanwhile: a page waits for the
-	   modem to send it) */
-	void send(int k, const std::string &s)
-	{
-		state = WRITING;
-		write_all(fd[k], s);
-		state = DECIDING;
-	}
-	/* the command s (and CR) to modem k */
-	void cmd(int k, const std::string &s) { send(k, s + "\r"); }
-
-	/* (a relay's question) whether the line waits for us: we decide
-	   what to answer, or a modem's output waits to be read */
-	bool hold() const
-	{
-		if (!gate)
-			return false;
-		int st = state;
-		if (st == WRITING)
-			return false;
-		if (st == DECIDING)
-			return true;
-		struct pollfd p[2] = { { fd[0], POLLIN, 0 },
-				       { fd[1], POLLIN, 0 } };
-		return poll(p, 2, 0) > 0 &&
-		       ((p[0].revents | p[1].revents) & POLLIN);
-	}
-
-	/* reads until modem k's output from mark on has pat, t seconds at
-	   most; whether it came */
-	bool wait_from(int k, const std::regex &pat, size_t mark, double t)
-	{
-		double end = this->t() + t;
-		while (this->t() < end) {
-			pump(slice);
-			if (mark < buf[k].size() &&
-			    std::regex_search(buf[k].begin() + mark,
-					      buf[k].end(), pat))
+		Cts t[2];
+		unsigned long long asked[2];
+		for (int k = 0; k < 2; k++) {
+			End &x = e[k];
+			size_t n = x.limit > x.given ?
+				std::min<unsigned long long>(x.q.size() / 2,
+							     x.limit - x.given) : 0;
+			if (n) {
+				put(x.in.w, x.q.data(), 2 * n, NAME[k]);
+				x.q.erase(0, 2 * n);
+				x.given += n;
+			}
+			size_t ahead = x.dte_w - x.dte_in;
+			size_t m = fd[k] >= 0 && ahead < DTE_AHEAD ?
+				std::min(x.dte_q.size(), DTE_AHEAD - ahead) : 0;
+			if (m) {
+				put(fd[k], x.dte_q.data(), m, NAME[k]);
+				x.dte_q.erase(0, m);
+				x.dte_w += m;
+			}
+		}
+		/* (RTS to both before either's CTS: they work side by side) */
+		for (int k = 0; k < 2; k++) {
+			Rts q = {};
+			q.line_rx[0] = e[k].given;
+			q.dte_tx = e[k].dte_w;
+			asked[k] = rts(e[k].flow, q, NAME[k]);
+		}
+		for (int k = 0; k < 2; k++) {
+			End &x = e[k];
+			t[k] = cts(x.flow, asked[k], NAME[k]);
+			x.dte_in = t[k].dte_in;
+			std::string s;
+			if (t[k].line_tx[0] > x.got)
+				get(x.out.r, 2 * (t[k].line_tx[0] - x.got), &s,
+				    NAME[k]);
+			x.got = t[k].line_tx[0];
+			if (x.rec && !s.empty()) {
+				fwrite(s.data(), 1, s.size(), x.rec);
+				fflush(x.rec);
+			}
+			(net ? net_q[k] : e[1 - k].q) += s;
+			if (fd[k] >= 0 && t[k].dte_out > x.dte_r) {
+				get(fd[k], t[k].dte_out - x.dte_r, &buf[k], NAME[k]);
+				x.dte_r = t[k].dte_out;
+			}
+		}
+		if (net) {
+			Rts q = {};
+			/* (A's first, then B's: netsim takes them in this order
+			   each time) */
+			for (int k = 0; k < 2; k++) {
+				if (!net_q[k].empty())
+					put(net_in[k].w, net_q[k].data(),
+					    net_q[k].size(), "netsim");
+				net_given[k] += net_q[k].size() / 2;
+				net_q[k].clear();
+				q.line_rx[k] = net_given[k];
+			}
+			Cts n = cts(net_flow, rts(net_flow, q, "netsim"),
+					"netsim");
+			/* its direction 0 is A's to B, 1 B's to A */
+			for (int d = 0; d < 2; d++) {
+				int k = 1 - d;
+				if (n.line_tx[d] > net_got[k])
+					get(net_out[k].r,
+					    2 * (n.line_tx[d] - net_got[k]),
+					    &e[k].q, "netsim");
+				net_got[k] = n.line_tx[d];
+			}
+		}
+		for (int k = 0; k < 2; k++) {
+			End &x = e[k];
+			if (x.limit > x.given && x.q.size() >= 2)
+				return true;
+			if (fd[k] >= 0 && !x.dte_q.empty() &&
+			    x.dte_w - x.dte_in < DTE_AHEAD)
 				return true;
 		}
 		return false;
 	}
 
-	/* the same from the start of its buffer */
-	bool wait(int k, const std::regex &pat, double t)
+	/* the line at its time until nothing more can go (after a write to
+	   a DTE: the modems have it, and what they say at once is read) */
+	void settle()
 	{
-		return wait_from(k, pat, 0, t);
+		while (turn())
+			;
+	}
+	/* RTS and CTS with netsim once more: a signal sent to it has come
+	   before it gets more of the line */
+	void settle_net()
+	{
+		if (!net)
+			return;
+		Rts q = {};
+		q.line_rx[0] = net_given[0];
+		q.line_rx[1] = net_given[1];
+		cts(net_flow, rts(net_flow, q, "netsim"), "netsim");
+	}
+	/* one step of the line (with MODEM_REALTIME, at its time of the
+	   wall clock) */
+	void step()
+	{
+		if (!wall0)
+			wall0 = now();
+		us += STEP_US;
+		for (int k = 0; k < 2; k++)
+			e[k].limit = (unsigned long long)
+				((us - restart_us[k]) * e[k].rate / 1000000);
+		settle();
+		if (realtime)
+			sleep_s(wall0 + us * 1e-6 - now());
+		if (each_step && !in_each_step) {
+			in_each_step = true;
+			try {
+				each_step();
+			} catch (...) {
+				in_each_step = false;
+				throw;
+			}
+			in_each_step = false;
+		}
+	}
+	/* called after each step, if set (a DTE that answers one modem
+	   while the caller waits for the other); not from inside itself */
+	std::function<void()> each_step;
+	bool in_each_step = false;
+
+	/* the line for s seconds (one step at least) */
+	void pump(double s)
+	{
+		long long end = us + (long long)(s * 1e6 + 0.5);
+		do
+			step();
+		while (us < end);
+	}
+
+	/* s to modem k: it has it (or as much as it takes ahead) before
+	   the line goes on */
+	void send(int k, const std::string &s)
+	{
+		e[k].dte_q += s;
+		settle();
+	}
+	/* the command s (and CR) to modem k */
+	void cmd(int k, const std::string &s) { send(k, s + "\r"); }
+	/* the octets of send() that modem k's pty has not taken yet */
+	size_t unsent(int k) const { return e[k].dte_q.size(); }
+
+	/* the line goes on until modem k's output from mark on has pat, s
+	   seconds at most; whether it came */
+	bool wait_from(int k, const std::regex &pat, size_t mark, double s)
+	{
+		long long end = us + (long long)(s * 1e6 + 0.5);
+		for (;;) {
+			if (mark < buf[k].size() &&
+			    std::regex_search(buf[k].begin() + mark,
+					      buf[k].end(), pat))
+				return true;
+			if (us >= end)
+				return false;
+			step();
+		}
+	}
+
+	/* the same from the start of its buffer */
+	bool wait(int k, const std::regex &pat, double s)
+	{
+		return wait_from(k, pat, 0, s);
 	}
 };
-
-const char *const NAME[2] = { "modemA", "modemB" };
 
 /* EXPECT_A, EXPECT_B, REJECT_B, EXPECT_MIDCALL_A (_B): POSIX extended,
    in which '.' takes newlines ((?s) is Python's way of saying so); text
@@ -885,23 +1090,14 @@ bool v80_exchange(Dte &dte, long rate)
 			total += len;
 		}
 	}
-	size_t at[2] = { 0, 0 };
-	for (int f : dte.fd)
-		fcntl(f, F_SETFL, fcntl(f, F_GETFL) | O_NONBLOCK);
 	double end = dte.t() + 40 + 15.0 * total / 2 / rate;
-	while ((at[0] < out[0].size() || at[1] < out[1].size()) &&
-	       dte.t() < end) {
-		for (int k = 0; k < 2; k++)
-			if (at[k] < out[k].size()) {
-				ssize_t w = write(dte.fd[k], out[k].data() + at[k],
-						  out[k].size() - at[k]);
-				if (w > 0)
-					at[k] += w;
-			}
-		/* (the pty kept full: a DCE that runs out in a frame aborts
-		   it) */
+	/* (the ptys kept full: a DCE that runs out in a frame aborts it) */
+	for (int k = 0; k < 2; k++)
+		dte.send(k, out[k]);
+	while ((dte.unsent(0) || dte.unsent(1)) && dte.t() < end)
 		dte.pump(0.01);
-	}
+	size_t at[2] = { out[0].size() - dte.unsent(0),
+			 out[1].size() - dte.unsent(1) };
 	if (at[0] < out[0].size() || at[1] < out[1].size()) {
 		say("v80: only %zu and %zu of %zu, %zu octets written\n", at[0],
 		    at[1], out[0].size(), out[1].size());
@@ -978,6 +1174,31 @@ bool v80_exchange(Dte &dte, long rate)
 
 } // namespace
 
+namespace {
+
+/* The line's rate for a data call without NET (with it, NET names the
+   rates): LINE_RATE, else 9600 Hz for our modem at its
+   own rate (half_open) or a peer set to it (<NAME>_RATE=9600), else
+   8000 Hz */
+int plain_line_rate(const std::string &exe_a)
+{
+	if (getenv("LINE_RATE"))
+		return atoi(getenv("LINE_RATE"));
+	size_t sl = exe_a.rfind('/');
+	if (exe_a.substr(sl == std::string::npos ? 0 : sl + 1) == "half_open")
+		return 9600;
+	for (char **e = environ; *e; e++) {
+		std::string v = *e;
+		size_t q = v.find("_RATE=9600");
+		if (q != std::string::npos && q + 10 == v.size() &&
+		    v.compare(0, 5, "DATA_") && v.compare(0, 6, "CODEC_"))
+			return 9600;
+	}
+	return 8000;
+}
+
+} // namespace
+
 /* (interop_call.h) the modems (through netsim with NET) set up with
    ATZ and proto, CALLS calls of B answering and A dialing, then the
    data (two lines, STREAM, or BULK) both ways and checked, EXPECT_A
@@ -999,16 +1220,13 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 	std::string log_dir = env("LOG_DIR", ".");
 	make_dirs(log_dir);
 	std::string dbg = env("DBG", "3");
-	/* unpaced, the modems and netsim keep time by the line: the call's
-	   time is the line's (netsim's clock), and they run nicer than the
+	/* the modems and netsim keep time by the line, which the driver
+	   carries (Dte); without MODEM_REALTIME they run nicer than the
 	   paced calls next to them, which keep up with the wall clock */
 	bool unpaced = !getenv("MODEM_REALTIME");
 	int nice_inc = unpaced ? 10 : 0;
-	CallClock clock;
-
-	Pipe ab, ba;    /* A -> B, B -> A */
-	int a_in = ba.r, a_out = ab.w, b_in = ab.r, b_out = ba.w;
-	std::vector<int> fds = { ab.r, ab.w, ba.r, ba.w };
+	Dte dte;
+	std::vector<int> fds;
 	pid_t pn = -1;
 	std::string net = env("NET");
 	/* NET_RING: the modems' hooks to netsim, which rings B's line */
@@ -1025,10 +1243,12 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 			say("NET=%s: <rate A>:<rate B>:<law>\n", net.c_str());
 			return false;
 		}
-		Pipe an, na, bn, nb;
-		for (int f : { an.r, an.w, na.r, na.w, bn.r, bn.w, nb.r,
-			       nb.w })
-			fds.push_back(f);
+		dte.with_net();
+		dte.e[0].rate = atoi(r[0].c_str());
+		dte.e[1].rate = atoi(r[1].c_str());
+		/* netsim's ends: from A, to A, from B, to B */
+		int an_r = dte.net_in[0].r, na_w = dte.net_out[0].w,
+		    bn_r = dte.net_in[1].r, nb_w = dte.net_out[1].w;
 		if (!env("WAV").empty()) {
 			char *p = realpath(env("WAV").c_str(), nullptr);
 			std::string w = env("WAV");
@@ -1042,17 +1262,17 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		}
 		std::string netsim = env("NETSIM", "netsim");
 		std::vector<std::string> args = { netsim, r[0], r[1], r[2],
-			std::to_string(an.r), std::to_string(na.w),
-			std::to_string(bn.r), std::to_string(nb.w) };
+			std::to_string(an_r), std::to_string(na_w),
+			std::to_string(bn_r), std::to_string(nb_w) };
 		std::vector<char *> argv;
 		for (auto &s : args)
 			argv.push_back((char *)s.c_str());
 		argv.push_back(nullptr);
-		/* netsim's environment: ours, and the line's clock to tick */
+		/* netsim's environment: ours, and the socket of its flow
+		   control */
 		std::vector<std::string> envs;
-		if (unpaced && clock.open_line())
-			envs.push_back("NET_CLOCK_FD=" +
-				       std::to_string(clock.fd()));
+		envs.push_back("LINE_FLOW_FD=" +
+			       std::to_string(dte.net_flow_child));
 		if (ringing) {
 			envs.push_back("NET_HOOK_A=" + std::to_string(hook[0].r));
 			envs.push_back("NET_HOOK_B=" + std::to_string(hook[1].r));
@@ -1069,7 +1289,7 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 			die_with(parent);
 			if (nice_inc)
 				setpriority(PRIO_PROCESS, 0, nice_inc);
-			for (int f : { an.r, na.w, bn.r, nb.w, clock.fd(),
+			for (int f : { an_r, na_w, bn_r, nb_w, dte.net_flow_child,
 				       ringing ? hook[0].r : -1,
 				       ringing ? hook[1].r : -1 })
 				if (f >= 0)
@@ -1082,15 +1302,14 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 					envp.data());
 			_exit(127);
 		}
-		a_in = na.r;
-		a_out = an.w;
-		b_in = nb.r;
-		b_out = bn.w;
-	}
-
-	/* (polls short enough for the line's clock, which runs fast) */
-	Dte dte(clock.line() ? 0.01 : 0.1);
-	dte.clock = &clock;
+		/* netsim has its ends: ours of them closed (the pipes end
+		   when it does) */
+		Dte::given_away(&dte.net_flow_child);
+		for (int *f : { &dte.net_in[0].r, &dte.net_out[0].w,
+				&dte.net_in[1].r, &dte.net_out[1].w })
+			Dte::given_away(f);
+	} else
+		dte.e[0].rate = dte.e[1].rate = plain_line_rate(exe_a);
 	std::unique_ptr<Modem> m[2] = { std::make_unique<Modem>(),
 					std::make_unique<Modem>() };
 	for (int k = 0; k < 2; k++) {
@@ -1100,6 +1319,7 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		m[k]->country = env(k ? "COUNTRY_B" : "COUNTRY_A");
 	}
 	int wav_marks = 0;
+	bool stalled = false;   /* a program did not answer (Stalled) */
 	bool wav = pn > 0 && !env("WAV").empty();
 	/* NET_WAV's start (dial) or end (data done): SIGUSR2 to netsim, twice
 	   at most */
@@ -1107,6 +1327,10 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		if (wav && wav_marks < 2) {
 			kill(pn, SIGUSR2);
 			wav_marks++;
+			/* (not from done() after a Stalled: netsim may be the
+			   one) */
+			if (!stalled)
+				dte.settle_net();
 		}
 	};
 	/* the modems killed, the ptys and pipes closed, netsim given 5 s to
@@ -1122,6 +1346,8 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		for (int f : fds)
 			close(f);
 		fds.clear();
+		for (int k = 0; k < 2; k++)
+			Dte::given_away(&dte.net_in[k].w);
 		if (pn > 0) {
 			/* netsim ends on its inputs' end (and writes its
 			   WAV then) */
@@ -1192,15 +1418,17 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 
 	bool result;
 	try {
-		if (!m[0]->start(exe_a, "modemA", a_in, a_out, dbg,
-				 modem_env("ENV_A"),
+		if (!m[0]->start(exe_a, "modemA", dte.e[0].in.r, dte.e[0].out.w,
+				 dte.e[0].flow_child, dbg, modem_env("ENV_A"),
 				 log_dir + "/modemA.log") ||
-		    !m[1]->start(exe_b, "modemB", b_in, b_out, dbg,
-				 modem_env("ENV_B"),
+		    !m[1]->start(exe_b, "modemB", dte.e[1].in.r, dte.e[1].out.w,
+				 dte.e[1].flow_child, dbg, modem_env("ENV_B"),
 				 log_dir + "/modemB.log")) {
 			say("a modem did not start\n");
 			done(false);
 		}
+		for (auto &x : dte.e)
+			Dte::given_away(&x.flow_child);
 		for (int k = 0; k < 2; k++)
 			dte.fd[k] = open_pty(m[k]->pty);
 		static const std::regex ok_re("OK"), ok_err("OK|ERROR"),
@@ -1225,6 +1453,10 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 				dte.buf[k].clear();
 			}
 		};
+		/* the first command 0.25 s into the line: half way into the
+		   first period (0.5 s) of PIPE_SYNC, at which the modems
+		   take it */
+		dte.pump(0.25);
 		for (int k = 0; k < 2; k++)
 			dte.cmd(k, "ATZ");
 		for (int k = 0; k < 2; k++) {
@@ -1279,17 +1511,22 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 					m[1]->stop(true);
 					close(dte.fd[1]);
 					dte.fd[1] = -1;
+					dte.restart(1);
 					m[1] = std::make_unique<Modem>();
 					m[1]->nice_inc = nice_inc;
 					if (ringing)
 						m[1]->hook_fd = hook[1].w;
 					m[1]->country = env("COUNTRY_B");
-					if (!m[1]->start(exe_b, "modemB2", b_in,
-							 b_out, dbg, modem_env("ENV_B"),
+					if (!m[1]->start(exe_b, "modemB2",
+							 dte.e[1].in.r,
+							 dte.e[1].out.w,
+							 dte.e[1].flow_child, dbg,
+							 modem_env("ENV_B"),
 							 log_dir + "/modemB2.log")) {
 						say("modemB2 did not start\n");
 						done(false);
 					}
+					Dte::given_away(&dte.e[1].flow_child);
 					dte.fd[1] = open_pty(m[1]->pty);
 					dte.buf[1].clear();
 					dte.cmd(1, "ATZ");
@@ -1356,8 +1593,10 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		}
 		/* NET_SYNC: netsim's NET_DROP, NET_STEP and NET_NOISE times
 		   count from here */
-		if (pn > 0 && !env("NET_SYNC").empty())
+		if (pn > 0 && !env("NET_SYNC").empty()) {
 			kill(pn, SIGUSR1);
+			dte.settle_net();
+		}
 		/* the slowest direction sets how long the data takes (V.23:
 		   75 bit/s) */
 		long rate = 0;
@@ -1511,33 +1750,19 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 				bulk_n = s.size();
 			}
 			bench_t0 = dte.t();
-			size_t at[2] = { 0, 0 };
-			for (int f : dte.fd)
-				fcntl(f, F_SETFL, fcntl(f, F_GETFL) | O_NONBLOCK);
 			/* (as long as the wait for it below: a modem that
 			   stops taking data or goes away ends the call) */
 			double bulk_end = dte.t() + 40 + 15.0 * bulk_n / rate;
-			while (at[0] < msg[0].size() || at[1] < msg[1].size()) {
+			for (int k = 0; k < 2; k++)
+				dte.send(k, msg[k]);
+			while (dte.unsent(0) || dte.unsent(1)) {
 				if (dte.t() > bulk_end) {
 					say("bulk: only %zu and %zu of %zu octets "
-					    "written\n", at[0], at[1], bulk_n);
+					    "written\n",
+					    msg[0].size() - dte.unsent(0),
+					    msg[1].size() - dte.unsent(1), bulk_n);
 					done(false);
 				}
-				for (int k = 0; k < 2; k++)
-					if (at[k] < msg[k].size()) {
-						ssize_t w = write(dte.fd[k],
-							msg[k].data() + at[k],
-							std::min<size_t>(1024,
-							msg[k].size() - at[k]));
-						if (w > 0)
-							at[k] += w;
-						else if (w < 0 && errno != EAGAIN &&
-							 errno != EINTR) {
-							say("bulk: write to %c: %s\n",
-							    "AB"[k], strerror(errno));
-							done(false);
-						}
-					}
 				dte.pump(0.05);
 			}
 		} else
@@ -1600,6 +1825,12 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		result = false;
 	} catch (const Done &d) {
 		result = d.ok;
+	} catch (const Stalled &st) {
+		/* (done() may throw it again: its netsim signals) */
+		stalled = true;
+		say("the line stopped: %s\n", st.who.c_str());
+		say("FAIL\n");
+		result = false;
 	}
 	cleanup();
 	return result;
@@ -1658,18 +1889,13 @@ std::string unshield(const std::string &data, bool *ended, size_t *end)
 }
 
 struct FaxDte : Dte {
-	/* polls of 20 ms: the T.30 timing (the caller makes them shorter
-	   for the line's clock, which runs fast) */
-	FaxDte() : Dte(0.02) {}
-
-	/* a result code: the text before it and the code ("" if none came),
-	   both taken off the buffer */
+	/* a result code: the text before it and the code ("" if none came
+	   in t seconds of the line), both taken off the buffer */
 	std::string wait_code(int k, const std::regex &pat, double t,
 			      std::string *before = nullptr)
 	{
-		double end = this->t() + t;
-		while (this->t() < end) {
-			pump(0.02);
+		long long end = us + (long long)(t * 1e6 + 0.5);
+		for (;;) {
 			std::smatch m;
 			if (std::regex_search(buf[k], m, pat)) {
 				if (before)
@@ -1678,6 +1904,9 @@ struct FaxDte : Dte {
 				buf[k] = m.suffix();
 				return r;
 			}
+			if (us >= end)
+				break;
+			step();
 		}
 		if (before)
 			*before = buf[k];
@@ -1761,29 +1990,92 @@ struct Fax {
 		return fr;
 	}
 
-	/* frames up to the final one (control field 0x13); like fax
-	   software, +FRH again after a false start */
-	std::vector<std::string> recv_frames(int k)
-	{
+	/* Modem k receives HDLC frames up to the final one, as fax software
+	   does: +FRH=3 again at once after each frame (and after a false
+	   start, or +FCERROR), while the caller does something else with
+	   the line (poll() after each step).  A modem passes over a frame
+	   that comes while it has no +FRH: with the line's flow control, the
+	   driver cannot first wait for the sender's last result. */
+	struct Receiver {
+		Fax &fax;
+		int k;
 		std::vector<std::string> frames;
-		int retries = 0;
-		for (;;) {
-			std::string r;
-			std::string fr = recv_frame(k, &r);
-			if (r == "OK") {
-				frames.push_back(fr.substr(0, fr.size() - 2));
-				if (fr.size() > 1 && (unsigned char)fr[1] == 0x13)
-					return frames;
-			} else if (retries < 3)
-				retries++;
-			else
-				fail(std::string(FAX_NAME[k]) + ": bad frame " +
-				     show(fr));
-			r = cmd(k, "AT+FRH=3", &fax_result(), 10);
-			if (r != "CONNECT")
-				fail(std::string(FAX_NAME[k]) + " FRH: " + r);
+		bool done = false;
+		int retries = 0, fcerrors = 0;
+		enum { RESULT, DATA, FRAME_RESULT } st = RESULT;
+		std::string frame;
+
+		/* modem k's frames; it has its +FRH=3 (or its ATD) already */
+		Receiver(Fax &fax, int k) : fax(fax), k(k) {}
+
+		/* what modem k has said so far, acted on; fail() on a result
+		   that ends the reception */
+		void poll()
+		{
+			std::string &b = fax.dte.buf[k];
+			for (;;) {
+				std::smatch m;
+				if (done)
+					return;
+				if (st == DATA) {
+					bool ended;
+					size_t j;
+					std::string d = unshield(b, &ended, &j);
+					if (!ended)
+						return;
+					b.erase(0, j);
+					frame = d;
+					st = FRAME_RESULT;
+					continue;
+				}
+				if (!std::regex_search(b, m, fax_result()))
+					return;
+				std::string before = m.prefix(), r = m[1];
+				b = m.suffix();
+				if (st == RESULT) {
+					/* +FCERROR (T.31 8.3.6): +FRH heard a
+					   carrier that is not V.21's flags (the
+					   signals of an adaptive answer before
+					   its DIS).  A DTE gives +FRH=3 again */
+					if (r == "ERROR" && fcerrors < 20 &&
+					    before.size() >= 3 &&
+					    before.compare(before.size() - 3, 3,
+							   "+FC") == 0) {
+						fcerrors++;
+						say("%s: +FCERROR, AT+FRH=3 again\n",
+						    FAX_NAME[k]);
+						fax.dte.send(k, "AT+FRH=3\r");
+						continue;
+					}
+					say("%s: +FRH (or ATD) -> %s\n", FAX_NAME[k],
+					    r.c_str());
+					if (r != "CONNECT")
+						fail(std::string(FAX_NAME[k]) +
+						     " FRH: " + r);
+					st = DATA;
+					continue;
+				}
+				say("%s: got frame %s (%zu bytes) -> %s\n",
+				    FAX_NAME[k], hex(frame.substr(0, 3)).c_str(),
+				    frame.size(), r.c_str());
+				if (r == "OK") {
+					frames.push_back(
+						frame.substr(0, frame.size() - 2));
+					if (frame.size() > 1 &&
+					    (unsigned char)frame[1] == 0x13) {
+						done = true;
+						return;
+					}
+				} else if (retries < 3)
+					retries++;
+				else
+					fail(std::string(FAX_NAME[k]) +
+					     ": bad frame " + show(frame));
+				fax.dte.send(k, "AT+FRH=3\r");
+				st = RESULT;
+			}
 		}
-	}
+	};
 
 	/* tx sends HDLC frames to rx; like T.30, a command that got no
 	   answer is repeated */
@@ -1866,102 +2158,43 @@ bool fax_call(const std::string &exe_a, const std::string &exe_b, int mod,
 	std::string log_dir = env("LOG_DIR", ".");
 	make_dirs(log_dir);
 	std::string record = env("RECORD");
-	/* unpaced, the modems keep time by the line, and so does the call:
-	   by our relay of it (A's samples at LINE_RATE); they run nicer
-	   than the paced calls next to them.  Our modem and the original
-	   library's take the DTE's commands every 192 samples (PIPE_SYNC:
-	   their timers on the line's clock; 20 ms at 9600 Hz, the original
-	   library's frame: its V.17 receiver takes a short train or not
-	   depending on how its frames fall on it, so a training has to
-	   start at the same point of them every time, however late we
-	   answer), and go ten times as fast as real time at most
-	   (MODEM_SPEED): the fax modems take so little that the line would
-	   go a few hundred times as fast, and the milliseconds we take to
-	   answer what a modem said would be most of a second of it, past
-	   T.30's turnarounds */
+	/* The modems keep time by the line, which the driver carries (Dte),
+	   at LINE_RATE.  Our modem and the original library's take the
+	   DTE's commands every 192 samples (PIPE_SYNC; 20 ms at 9600 Hz,
+	   the original library's frame: its V.17 receiver takes a short
+	   train or not depending on how its frames fall on it, so a
+	   training has to start at the same point of them every time).
+	   Without MODEM_REALTIME they run nicer than the paced calls next
+	   to them. */
 	bool unpaced = !getenv("MODEM_REALTIME");
 	int rate = atoi(env("LINE_RATE", "8000").c_str());
-	CallClock clock;
-	long long *line_us = unpaced && rate > 0 ? clock.own_line() : nullptr;
 	std::vector<std::string> menv;
-	if (unpaced && !getenv("PIPE_SYNC"))
+	if (!getenv("PIPE_SYNC"))
 		menv.push_back("PIPE_SYNC=192");
-	if (unpaced && !getenv("MODEM_SPEED"))
-		menv.push_back("MODEM_SPEED=10");
-	Pipe ab, ba;
-	/* the line's writers first: the relays end on their end */
-	std::vector<int> fds = { ab.w, ba.w, ab.r, ba.r };
-	int a_in = ba.r, b_in = ab.r;
-	std::vector<std::thread> relays;
 	Modem m[2];
 	Fax fax;
 	FaxDte &dte = fax.dte;
-	dte.clock = &clock;
-	/* unpaced, the relays hold the line while we have not answered
-	   what a modem said: however late the scheduler lets us read and
-	   answer, the answer comes at the same point of the line (T.30's
-	   turnarounds, a frame after +FTH's CONNECT) */
-	if (line_us) {
-		dte.slice = 0.002;
-		dte.gate = true;
-	}
-	if (!record.empty() || line_us) {
+	dte.e[0].rate = dte.e[1].rate = rate > 0 ? rate : 8000;
+	if (!record.empty()) {
 		/* RECORD=<dir>: the line both ways (16 bit, the modems'
 		   rate) */
-		if (!record.empty())
-			make_dirs(record);
-		Pipe ra, rb;
-		for (int f : { ra.r, ra.w, rb.r, rb.w })
-			fds.push_back(f);
-		/* src to dst until src ends, recorded into path as it goes
-		   (if any), its samples counted into *us (if any); 64
-		   samples at a time, each when dte does not hold the line */
-		auto relay = [rate, &dte](int src, int dst, std::string path,
-					  long long *us) {
-			FILE *f = path.empty() ? nullptr :
-				fopen(path.c_str(), "wbe");
-			char b[4096];
-			ssize_t n;
-			long long bytes = 0;
-			while ((n = read(src, b, sizeof(b))) > 0) {
-				if (f) {
-					fwrite(b, 1, n, f);
-					fflush(f);
-				}
-				for (ssize_t i = 0; i < n; i += 128) {
-					ssize_t k = std::min<ssize_t>(128, n - i);
-					while (dte.hold())
-						usleep(100);
-					write_all(dst, std::string(b + i, k));
-					bytes += k;
-					if (us)
-						__atomic_store_n(us, bytes / 2 *
-							1000000 / rate,
-							__ATOMIC_RELAXED);
-				}
-			}
-			if (f)
-				fclose(f);
-		};
-		std::string rec = record.empty() ? "" : record + "/";
-		relays.emplace_back(relay, ab.r, rb.w,
-				    rec.empty() ? "" : rec + "a2b.raw",
-				    line_us);
-		relays.emplace_back(relay, ba.r, ra.w,
-				    rec.empty() ? "" : rec + "b2a.raw",
-				    nullptr);
-		a_in = ra.r;
-		b_in = rb.r;
+		make_dirs(record);
+		dte.e[0].rec = fopen((record + "/a2b.raw").c_str(), "wbe");
+		dte.e[1].rec = fopen((record + "/b2a.raw").c_str(), "wbe");
 	}
 	bool page_ok = false;
 	try {
 		for (auto &x : m)
 			x.nice_inc = unpaced ? 10 : 0;
-		if (!m[0].start(exe_a, "modemA", a_in, ab.w, "3", menv,
+		if (!m[0].start(exe_a, "modemA", dte.e[0].in.r, dte.e[0].out.w,
+				dte.e[0].flow_child, "3", menv,
 				log_dir + "/modemA.log") ||
-		    !m[1].start(exe_b, "modemB", b_in, ba.w, "3", menv,
+		    !m[1].start(exe_b, "modemB", dte.e[1].in.r, dte.e[1].out.w,
+				dte.e[1].flow_child, "3", menv,
 				log_dir + "/modemB.log"))
 			fail("a modem did not start");
+		for (auto &x : dte.e)
+			Dte::given_away(&x.flow_child);
 		for (int k = 0; k < 2; k++)
 			dte.fd[k] = open_pty(m[k].pty);
 
@@ -2029,13 +2262,19 @@ bool fax_call(const std::string &exe_a, const std::string &exe_b, int mod,
 		std::string dis("\xff\x13\x80\x00\xce\xf4\x80\x80\x81\x80\x80"
 				"\x80\x18", 13);
 		std::string dcs("\xff\x13\x83\x00\xc6\x74", 6);
-		fax.send_frames(1, { csi, dis });
-		r = dte.wait_code(0, fax_result(), 30);
-		say("A: ATD -> %s\n", r.empty() ? "None" : r.c_str());
-		if (r != "CONNECT")
-			fail("dial");
-		if (fax.recv_frames(0) != std::vector<std::string>{ csi, dis })
-			fail("A did not get CSI, DIS");
+		/* A receives them as they come (its ATD's CONNECT first) */
+		{
+			Fax::Receiver rx(fax, 0);
+			dte.each_step = [&rx] { rx.poll(); };
+			fax.send_frames(1, { csi, dis });
+			for (double end = dte.t() + 30; !rx.done && dte.t() < end;)
+				dte.step();
+			dte.each_step = nullptr;
+			if (!rx.done)
+				fail("dial");
+			if (rx.frames != std::vector<std::string>{ csi, dis })
+				fail("A did not get CSI, DIS");
+		}
 
 		/* DCS + TCF */
 		fax.exchange(0, 1, { dcs });
@@ -2178,30 +2417,12 @@ bool fax_call(const std::string &exe_a, const std::string &exe_b, int mod,
 	} catch (const Fail &f) {
 		say("FAIL: %s\n", f.msg.c_str());
 		page_ok = false;
+	} catch (const Stalled &st) {
+		say("FAIL: the line stopped: %s\n", st.who.c_str());
+		page_ok = false;
 	}
-	/* the line no longer waits for us: the relays run to the end */
-	dte.gate = false;
 	for (auto &x : m)
 		x.stop(false);
-	sleep_s(0.2);
-	for (int &f : dte.fd)
-		if (f >= 0) {
-			close(f);
-			f = -1;
-		}
-	close(ab.w);
-	close(ba.w);
-	/* the read ends the modems had (ra.r, rb.r): a relay stuck writing
-	   to a modem that stopped reading gets EPIPE */
-	for (size_t k = 4; k < fds.size(); k += 2) {
-		close(fds[k]);
-		fds[k] = -1;
-	}
-	for (auto &t : relays)
-		t.join();
-	for (size_t k = 2; k < fds.size(); k++)
-		if (fds[k] >= 0)
-			close(fds[k]);
 	return page_ok;
 }
 

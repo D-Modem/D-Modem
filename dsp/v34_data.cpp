@@ -38,7 +38,7 @@ static const unsigned char v34_sync_pattern[16] = {
 };
 
 /* 2D subset labels by ((x - 1) & 6) / 2 + 2 * ((y - 1) & 6) */
-static const unsigned char v34_subset[16] = {
+static constexpr unsigned char v34_subset[16] = {
 	0, 7, 4, 3, 5, 2, 1, 6, 4, 3, 0, 7, 1, 6, 5, 2
 };
 
@@ -93,35 +93,95 @@ static constexpr V34TrellisTab trellis_tab()
 				t.next[c][st][y] = static_cast<unsigned char>(
 					trellis_calc(static_cast<s16>(16 << c),
 						     st, y));
-	/* the decoder's ways in, by state from and then input */
+	/* the decoder's groups (see v34.h) */
 	t.ok = true;
 	for (s16 c = 0; c < 3; c++) {
-		s16 states = static_cast<s16>(16 << c), ny = c ? 16 : 4;
-		s16 n[64] = {};
-		for (s16 st = 0; st < states; st++)
-			for (s16 y = 0; y < ny; y++) {
-				s16 ns = t.next[c][st][y], k = n[ns]++;
-				if (ns >= states || k >= ny) {
+		const s16 states = static_cast<s16>(16 << c), ny = c ? 16 : 4;
+		const s16 gs = static_cast<s16>(states / 4);
+		s16 key[4] = {}, cnt[4] = {}, groups = 0, seen[64] = {};
+		for (s16 y = 0; y < 16; y++)
+			t.red[c][y] = static_cast<unsigned char>(
+				c == 1 ? (y & 3) | (y >> 3) << 2 : y);
+		/* the states that go to the same states are a group */
+		for (s16 st = 0; st < states; st++) {
+			s16 low = 64, g = 0;
+			for (s16 y = 0; y < ny; y++)
+				if (t.next[c][st][y] < low)
+					low = t.next[c][st][y];
+			while (g < groups && key[g] != low)
+				g++;
+			if (g == groups) {
+				if (groups == 4) {
 					t.ok = false;
 					continue;
 				}
-				t.pred_s[c][ns][k] = static_cast<unsigned char>(st);
-				t.pred_y[c][ns][k] = static_cast<unsigned char>(y);
-				t.dest[c][st][y] =
-					static_cast<unsigned short>(k * 64 + ns);
+				key[groups++] = low;
 			}
+			if (cnt[g] == gs) {
+				t.ok = false;
+				continue;
+			}
+			t.grp_src[c][g][cnt[g]++] = static_cast<unsigned char>(st);
+		}
+		for (s16 g = 0; g < 4; g++) {
+			if (cnt[g] != gs) {
+				t.ok = false;
+				continue;
+			}
+			const s16 s0 = t.grp_src[c][g][0];
+			for (s16 y = 0; y < ny; y++)
+				t.grp_dst[c][g][t.red[c][y]] = t.next[c][s0][y];
+			for (s16 u = 0; u < gs; u++)
+				seen[t.grp_dst[c][g][u]]++;
+			for (s16 i = 0; i < gs; i++) {
+				const s16 st = t.grp_src[c][g][i];
+				s16 w = -1;
+				for (s16 y = 0; y < ny; y++)
+					if (t.next[c][st][y] == t.grp_dst[c][g][0])
+						w = t.red[c][y];
+				if (w < 0) {
+					t.ok = false;
+					continue;
+				}
+				t.grp_w[c][g][i] = static_cast<unsigned char>(
+					w | (st & 1) << 4);
+				for (s16 y = 0; y < ny; y++)
+					if (t.red[c][y] >= gs ||
+					    t.next[c][st][y] !=
+					    t.grp_dst[c][g][t.red[c][y] ^ w])
+						t.ok = false;
+			}
+		}
 		for (s16 ns = 0; ns < states; ns++)
-			if (n[ns] != ny)
+			if (seen[ns] != 1)
 				t.ok = false;
 	}
 	for (s16 l0 = 0; l0 < 8; l0++)
 		for (s16 l1 = 0; l1 < 8; l1++)
 			t.conv[l0 * 8 + l1] =
 				static_cast<unsigned char>(conv_in(l0, l1));
+	/* the decoder's pairs of labels (see v34.h) */
+	for (s16 n = 0; n < 2; n++) {
+		const s16 ny = n ? 16 : 4;
+		s16 cnt[32] = {};
+		for (s16 l = 0; l < 64; l++) {
+			const s16 g = static_cast<s16>(
+				(t.conv[l] & (ny - 1)) +
+				(((l >> 3) ^ l) & 1) * ny);
+			if (cnt[g] == 32 / ny) {
+				t.ok = false;
+				continue;
+			}
+			t.pair[n][g][cnt[g]++] = static_cast<unsigned char>(l);
+		}
+		for (s16 g = 0; g < 2 * ny; g++)
+			if (cnt[g] != 32 / ny)
+				t.ok = false;
+	}
 	return t;
 }
 static constexpr V34TrellisTab v34_trellis_c = trellis_tab();
-static_assert(v34_trellis_c.ok, "a trellis state without ny ways in");
+static_assert(v34_trellis_c.ok, "a trellis code without the group form");
 const V34TrellisTab v34_trellis = v34_trellis_c;
 
 /* the next encoder state; its low bit is Y0 */
@@ -806,6 +866,85 @@ void V34DataRx::decode_frame(u32 *scr, s16 tap)
 #define UNPACK_X(v)     ((s16)((v) & 0xFFFF))
 #define UNPACK_Y(v)     ((v) >> 16)
 
+/* for each 2D subset label, the two residues (x mod 8, y mod 8) of its
+   points, from v34_subset[] by the compiler */
+struct SubsetCosets {
+	s16 rx[8][2]{}, ry[8][2]{};
+
+	/* fills the table */
+	constexpr SubsetCosets()
+	{
+		s16 n[8]{};
+		for (s16 i = 0; i < 16; i++) {
+			s16 l = v34_subset[i];
+			rx[l][n[l]] = static_cast<s16>(2 * (i % 4) + 1);
+			ry[l][n[l]] = static_cast<s16>(2 * (i / 4) + 1);
+			n[l]++;
+		}
+	}
+};
+static constexpr SubsetCosets subset_cosets;
+
+/* the point of residue r (mod 8) nearest to u (the lower one of two at
+   the same distance, as the searches) */
+static inline s32 coset_nearest(float u, s16 r)
+{
+	return r + 8 * static_cast<s32>(ceilf((u - r) / 8 - 0.5f));
+}
+
+/*
+ *    The nearest point of each 2D subset to (u, v) into dist[] and pt[]:
+ *    the nearer of the nearest points of its two residues (8 apart each
+ *    way), the same as a search of the 7 by 7 points around (u, v).
+ *    valid(x, y) says whether a point is in use; false (and dist[], pt[]
+ *    left as they may be) when one of the 16 is not, for the search.
+ */
+template <class Valid>
+static bool subset_cosets_nearest(float u, float v, Valid valid,
+				  float dist[8], s32 pt[8])
+{
+	s32 px[8][2], py[8][2];
+	s16 i, j;
+
+	for (i = 0; i < 8; i++)
+		for (j = 0; j < 2; j++) {
+			px[i][j] = coset_nearest(u, subset_cosets.rx[i][j]);
+			py[i][j] = coset_nearest(v, subset_cosets.ry[i][j]);
+			if (!valid(px[i][j], py[i][j]))
+				return false;
+		}
+	for (i = 0; i < 8; i++) {
+		float d0 = (u - px[i][0]) * (u - px[i][0]) +
+			   (v - py[i][0]) * (v - py[i][0]),
+		      d1 = (u - px[i][1]) * (u - px[i][1]) +
+			   (v - py[i][1]) * (v - py[i][1]);
+		/* (on a tie, the first in the search's order: x, then y) */
+		bool first0 = px[i][0] < px[i][1] ||
+			      (px[i][0] == px[i][1] && py[i][0] < py[i][1]);
+		s16 k = d0 < d1 || (d0 == d1 && first0) ? 0 : 1;
+		dist[i] = k ? d1 : d0;
+		pt[i] = static_cast<s32>((px[i][k] & 0xFFFF) |
+					 static_cast<u32>(py[i][k]) << 16);
+	}
+	return true;
+}
+
+/* (see v34.h) */
+bool v34_subset_nearest_grid(float u, float v, s16 lim, float dist[8],
+			     s32 pt[8])
+{
+	s32 x0 = 2 * static_cast<s32>(floorf(u / 2)) + 1,
+	    y0 = 2 * static_cast<s32>(floorf(v / 2)) + 1;
+	if (x0 < -lim + 6 || x0 > lim - 6 || y0 < -lim + 6 || y0 > lim - 6)
+		return false;
+	return subset_cosets_nearest(
+		u, v,
+		[lim](s32 x, s32 y) {
+			return x >= -lim && x <= lim && y >= -lim && y <= lim;
+		},
+		dist, pt);
+}
+
 /* the nearest point of each 2D subset to (u, v) (in units of the grid):
    among the points in use, or with precoding on the whole grid */
 void V34Params::subset_points(float u, float v, float dist[8],
@@ -814,6 +953,25 @@ void V34Params::subset_points(float u, float v, float dist[8],
 	s32 x0 = 2 * static_cast<s32>(floorf(u / 2)) + 1,
 	    y0 = 2 * static_cast<s32>(floorf(v / 2)) + 1;
 	s16 dx, dy, i, lim = M << q, edge = precode ? 261 : 45;
+
+	/* inside: each subset's nearest point is the nearer of the
+	   nearest points of its two residues, if all of them are in the
+	   constellation; else the search below */
+	if (x0 >= -edge + 6 && x0 <= edge - 6 && y0 >= -edge + 6 &&
+	    y0 <= edge - 6 &&
+	    subset_cosets_nearest(
+		    u, v,
+		    [this, lim](s32 x, s32 y) {
+			    s16 e;
+			    if (precode)
+				    return true;
+			    if (x < -45 || x > 45 || y < -45 || y > 45)
+				    return false;
+			    e = lookup[(x + 45) / 2][(y + 45) / 2];
+			    return e >= 0 && (e & 511) < lim;
+		    },
+		    dist, pt))
+		return;
 
 	/* outside: from the edge */
 	if (x0 > edge) x0 = edge;

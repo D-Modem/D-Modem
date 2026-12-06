@@ -276,7 +276,7 @@ std::vector<Setting> Config::model(const Modem &m)
 	v.push_back(pick("compression", "Error control", "Compression",
 			 "%C (S104): needs error correction",
 			 "%%C%s", { { "0", "off", "None" },
-				    { "1", "mnp5", "MNP 5" },
+				    { "1", "mnp5", "MNP 5 or 7" },
 				    { "2", "v42bis-v44", "V.42bis or V.44" },
 				    { "3", "auto", "Either" } }));
 	v.back().get = reg(SREG_COMP);

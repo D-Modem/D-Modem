@@ -22,7 +22,7 @@ A AT-SEC=?\r
 A AT-K1-Q0)M2@M30*H2\r
 A AT-SEC=2\r
 A AT-SEC=1,31\r
-A AT@M31\r
+A AT@M37\r
 A AT*H3\r
 # USRobotics' own (Sportster, Courier)
 A AT&F1&H1&R2&B1&I0&M4&N0&K1\r

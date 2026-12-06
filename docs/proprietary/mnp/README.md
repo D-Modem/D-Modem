@@ -19,7 +19,7 @@ what D-Modem does with it now.
 | [MNP 4](mnp4.md) | Data phase optimization and adaptive packet assembly | V.42 Annex A (parameter 8), US 4,691,314 | Optimization supported. The LT size does not change. |
 | [MNP 5](mnp5.md) | Data compression: run-length and adaptive frequency coding | No | Supported. V.42bis in place of MNP 5 is also supported ([V.42bis in MNP](mnp5.md#v42bis-in-mnp)). |
 | [MNP 6](mnp6.md) | Universal Link Negotiation and statistical duplexing | No (decoded from AX/9624c firmware) | Not supported. D-Modem ignores parameter 0x0A, thus the call stays at 2400 bit/s. |
-| [MNP 7](mnp7.md) | Enhanced data compression (Huffman coding with a Markov model) | No | Not supported |
+| [MNP 7](mnp7.md) | Enhanced data compression (adaptive Huffman coding with a Markov model) | No (decoded from QX/12K firmware) | Supported |
 | MNP 8 | No product is known. Refer to [MNP 7](mnp7.md#mnp-8). | No | Not applicable |
 | [MNP 9](mnp9.md) | MNP 7 on V.32, with better acknowledgements | No | Not supported |
 | [MNP 10](mnp10.md) | Adverse channel enhancements: line probes, packet size, rate shifts | No | Supported (from the DeskPorte firmware) |
@@ -92,9 +92,6 @@ These items are not known. Firmware of a modem with MNP 7 or 9 can
 answer them. A ROM from a Microcom modem of the late 1980s is the most
 probable source.
 
-- The LR parameter or bit that offers MNP 7. The DeskPorte does not
-  read the 0x02 bit of parameter 9 (refer to [firmware-findings.md](firmware-findings.md#f5-parameter-9)).
-- The MNP 7 code tables and the model of the Huffman coder.
 - The frame formats of the MNP 9 acknowledgement and of selective
   retransmission.
 - The data pump changes of MNP 10EC (Rockwell DSP code, not in a

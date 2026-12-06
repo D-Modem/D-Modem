@@ -240,6 +240,11 @@ struct V34DataTx {
    4D symbol from its two labels, and the next encoder state (16, 32 or 64
    states; its low bit is Y0) */
 s16 v34_subset_label(s16 x, s16 y);
+/* the nearest point of each 2D subset to (u, v) on the grid of odd
+   coordinates up to lim, from the subsets' residues; false when a point
+   it needs is past lim (the caller then searches) */
+bool v34_subset_nearest_grid(float u, float v, s16 lim, float dist[8],
+			     s32 pt[8]);
 s16 v34_conv_in(s16 s0, s16 s1);
 /* the non-linear encoder (9.7/V.34) on a point s in units of the
    training points (their mean energy 2), and its inverse */
@@ -251,16 +256,25 @@ s16 v34_trellis_next(s16 states, s16 st, s16 y);
    and 32 rows); the same as v34_trellis_next(), looked up */
 struct V34TrellisTab {
 	unsigned char next[3][64][16];
-	/* the Viterbi decoder's view (Viterbi4d::step()): the ny inputs
-	   (4 for 16 states, 16 else) into each state, in the order the
-	   decoder meets them (by state from, then input): pred_s, pred_y
-	   their state and input; dest the place of each (state, input)
-	   in that order, k * 64 + next state for the k-th way in */
-	unsigned char pred_s[3][64][16], pred_y[3][64][16];
-	unsigned short dest[3][64][16];
+	/* the Viterbi decoder's view (Viterbi4d::step()).  Each code is
+	   four groups of states / 4 states: every state of a group goes
+	   to every state of one group, and to no other.  red[c][y]: the
+	   input y without the bits that do not change the next state
+	   (the 32 state code's Y3; y itself else).  grp_src[c][g]: the
+	   states of group g, lowest first.  grp_dst[c][g][u]: the state
+	   that the first of them goes to with the input of red u.
+	   grp_w[c][g][i]: state i of the group goes to grp_dst[c][g][u]
+	   with the input of red u ^ (grp_w[c][g][i] & 15); bit 4 of
+	   grp_w[c][g][i] is the state's Y0.  pair[n][g]: the pairs of
+	   subset labels l0 * 8 + l1 of each input and Y0 (g: the input,
+	   + ny with Y0 1), lowest first; n 0: the 16 state code (8
+	   inputs with Y0, 8 pairs each), n 1: the others (32, 2 each) */
+	unsigned char red[3][16];
+	unsigned char pair[2][32][8];
+	unsigned char grp_src[3][4][16], grp_dst[3][4][16], grp_w[3][4][16];
 	/* v34_conv_in(l0, l1) by l0 * 8 + l1 */
 	unsigned char conv[64];
-	bool ok;                /* every state has ny ways in */
+	bool ok;                /* each code has that form */
 };
 extern const V34TrellisTab v34_trellis;
 /* the rows of the code of states (16, 32 or 64) */
@@ -282,7 +296,10 @@ template <s16 TB>
 struct Viterbi4d {
 	float metric[V34_STATES];
 	unsigned char prev[TB][V34_STATES];
-	s32 pa[TB][V34_STATES], pb[TB][V34_STATES];
+	/* the path into each state at each time: the state before, and
+	   which of that time's points (ga, gb) the 4D symbol was */
+	unsigned char sel[TB][V34_STATES];
+	s32 ga[TB][32], gb[TB][32];
 	s16 t;
 	s32 n;                  /* symbols decoded (it grows with the call) */
 
@@ -296,6 +313,65 @@ struct Viterbi4d {
 		t = n = 0;
 	}
 
+	/* add, compare and select for step() on code c (groups of GS
+	   states), a group at a time: each state of the group (lowest
+	   first) to each state it goes to; that state keeps the first
+	   strictly smallest under 1e30.  A state with no path (metric
+	   1e30) gives none.  In: gx and gi of step();
+	   out: the new metrics m2, and the paths at t.  GS is a constant,
+	   thus the compiler opens the loops and keeps a group's best
+	   metrics in registers */
+	template <int GS>
+	void acs(s16 c, s16 v0, const float gx[2][4][16],
+		 const unsigned char gi[32], float *m2)
+	{
+		const s16 tt = t;
+		v0 &= 1;
+		for (s16 grp = 0; grp < 4; grp++) {
+			const unsigned char *src = v34_trellis.grp_src[c][grp];
+			const unsigned char *dst = v34_trellis.grp_dst[c][grp];
+			const unsigned char *wt = v34_trellis.grp_w[c][grp];
+			float bm[GS];
+			s32 bk[GS];
+			for (s32 u = 0; u < GS; u++) {
+				bm[u] = 1e30f;
+				bk[u] = -1;
+			}
+			for (s32 i = 0; i < GS; i++) {
+				const s32 from = src[i];
+				const float ms = metric[from];
+				if (ms >= 1e29f)
+					continue;
+				/* U0 = Y0 ^ V0 (no precoding: C0 = 0) */
+				const float *row =
+					gx[(wt[i] >> 4) ^ v0][wt[i] & 3];
+				const s32 wh = wt[i] & 12;
+				for (s32 ub = 0; ub < GS; ub += 4) {
+					const float *gp = row + (ub ^ wh);
+					for (s32 e = 0; e < 4; e++) {
+						/* (as masks, which vectorise) */
+						const float cv = ms + gp[e];
+						const float bv = bm[ub + e];
+						const s32 lt =
+							-static_cast<s32>(cv < bv);
+						bm[ub + e] = cv < bv ? cv : bv;
+						bk[ub + e] = (bk[ub + e] & ~lt) |
+							     (i & lt);
+					}
+				}
+			}
+			for (s32 u = 0; u < GS; u++) {
+				const s32 ns = dst[u];
+				m2[ns] = bm[u];
+				if (bk[u] < 0)
+					continue;
+				const s32 from = src[bk[u]];
+				sel[tt][ns] = gi[u ^ wt[bk[u]] ^ v0 << 4];
+				prev[tt][ns] = static_cast<unsigned char>(from);
+			}
+		}
+	}
+
 	/* a 4D symbol on a code of states (16, 32 or 64): its halves'
 	   subset metrics da, db and points ca, cb; v0 inverts Y0 (V.34's
 	   superframe sync, 0 else).  1 with out[] the points of the 4D
@@ -305,79 +381,73 @@ struct Viterbi4d {
 		 const s32 cb[8], s32 out[2])
 	{
 		float gm[32], m2[V34_STATES], best;
-		s32 ga[32], gb[32];
-		s16 l0, l1, g, s, y, bs, k, tt = t;
+		s16 g, s, y, bs, k, tt = t;
 		/* the 16 state code only uses Y1 and Y2 */
 		s16 ny = states == 16 ? 4 : 16;
 
 		/* the best pair of subsets for each encoder input (Y1 Y2,
-		   or Y1 to Y4) and Y0 */
-		for (g = 0; g < 2 * ny; g++)
-			gm[g] = 1e30f;
-		for (l0 = 0; l0 < 8; l0++)
-			for (l1 = 0; l1 < 8; l1++) {
-				float m = da[l0] + db[l1];
-				g = (v34_trellis.conv[l0 * 8 + l1] & (ny - 1)) +
-				    ((l0 ^ l1) & 1) * ny;
-				if (m < gm[g]) {
-					gm[g] = m;
-					ga[g] = ca[l0];
-					gb[g] = cb[l1];
-				}
+		   or Y1 to Y4) and Y0: the first of the smallest */
+		const unsigned char (*pair)[8] = v34_trellis.pair[ny == 16];
+		const s16 np = 32 / ny;
+		for (g = 0; g < 2 * ny; g++) {
+			s32 bp = pair[g][0];
+			float m = da[bp >> 3] + db[bp & 7];
+			for (k = 1; k < np; k++) {
+				const s32 q = pair[g][k];
+				const float mq = da[q >> 3] + db[q & 7];
+				bp = mq < m ? q : bp;
+				m = mq < m ? mq : m;
 			}
-		/* add: every way into every state, laid out by the state it
-		   goes to (cand[k * 64 + ns]: the k-th way into ns, the
-		   order the paths' states and inputs come in); a state
-		   with no path (metric 1e30) gives none */
+			gm[g] = m;
+			ga[tt][g] = ca[bp >> 3];
+			gb[tt][g] = cb[bp & 7];
+		}
+		/* the inputs that go to the same state (red): the better of
+		   them, the lower input when they are equal.  gi: its place
+		   in gm, by Y0 * 16 + red */
 		const s16 c = v34_trellis_code(states);
-		const unsigned short (*dest)[16] = v34_trellis.dest[c];
-		float cand[16 * V34_STATES];
-		for (s = 0; s < states; s++) {
-			/* U0 = Y0 ^ V0 (no precoding: C0 = 0) */
-			const s16 y0 = (s ^ v0) & 1;
-			const float ms = metric[s];
-			const float *gmy = gm + y0 * ny;
-			const unsigned short *d = dest[s];
-			if (ms >= 1e29f) {
-				for (y = 0; y < ny; y++)
-					cand[d[y]] = HUGE_VALF;
-				continue;
-			}
-			for (y = 0; y < ny; y++)
-				cand[d[y]] = ms + gmy[y];
-		}
-		/* compare and select: each state's ways in, in that order, the
-		   first strictly smallest under 1e30 (as one pass over the
-		   states and inputs, each way taken when it beats the best
-		   before it) */
-		float bm[V34_STATES];
-		s32 bk[V34_STATES];
-		for (s32 i = 0; i < states; i++) {
-			bm[i] = 1e30f;
-			bk[i] = -1;
-		}
-		for (s32 kk = 0; kk < ny; kk++) {
-			const float *ck = cand + kk * V34_STATES;
-			for (s32 i = 0; i < states; i += 16)
-				for (s32 j = 0; j < 16; j++) {
-					/* (as masks, which vectorise) */
-					const float cv = ck[i + j], bv = bm[i + j];
-					const s32 lt = -static_cast<s32>(cv < bv);
-					bm[i + j] = cv < bv ? cv : bv;
-					bk[i + j] = (bk[i + j] & ~lt) | (kk & lt);
+		float gr[2][16];
+		unsigned char gi[32];
+		for (g = 0; g < 2; g++)
+			for (y = 0; y < 16; y++)
+				gr[g][y] = HUGE_VALF;
+		if (c != 1) {
+			for (g = 0; g < 2; g++)
+				for (y = 0; y < ny; y++) {
+					gr[g][y] = gm[g * ny + y];
+					gi[g * 16 + y] = static_cast<
+						unsigned char>(g * ny + y);
 				}
+		} else {
+			const unsigned char *red = v34_trellis.red[c];
+			for (g = 0; g < 2; g++) {
+				for (y = 0; y < ny; y++) {
+					const s16 r = red[y], i = g * ny + y;
+					if (gm[i] < gr[g][r]) {
+						gr[g][r] = gm[i];
+						gi[g * 16 + r] = static_cast<
+							unsigned char>(i);
+					}
+				}
+			}
 		}
-		const unsigned char (*ps)[16] = v34_trellis.pred_s[c];
-		const unsigned char (*py)[16] = v34_trellis.pred_y[c];
-		for (s = 0; s < states; s++) {
-			m2[s] = bm[s];
-			if (bk[s] < 0)
-				continue;
-			const s16 from = ps[s][bk[s]], yy = py[s][bk[s]];
-			const s16 gi = yy + ((from ^ v0) & 1) * ny;
-			prev[tt][s] = static_cast<unsigned char>(from);
-			pa[tt][s] = ga[gi];
-			pb[tt][s] = gb[gi];
+		/* gx[y0][x][u] = gr[y0][u ^ x], x 0 to 3: a state's metrics
+		   to the states of its group, in the order of u, are then
+		   in rows of four */
+		float gx[2][4][16];
+		for (g = 0; g < 2; g++)
+			for (s16 x = 0; x < 4; x++)
+				for (s16 u = 0; u < 16; u++)
+					gx[g][x][u] = gr[g][u ^ x];
+		switch (c) {
+		case 0:
+			acs<4>(c, v0, gx, gi, m2);
+			break;
+		case 1:
+			acs<8>(c, v0, gx, gi, m2);
+			break;
+		default:
+			acs<16>(c, v0, gx, gi, m2);
 		}
 		best = m2[0];
 		bs = 0;
@@ -396,10 +466,10 @@ struct Viterbi4d {
 		s = bs;
 		for (k = 0; k < TB - 1; k++) {
 			s = prev[tt][s];
-			tt = (tt + TB - 1) % TB;
+			tt = tt ? tt - 1 : TB - 1;
 		}
-		out[0] = pa[tt][s];
-		out[1] = pb[tt][s];
+		out[0] = ga[tt][sel[tt][s]];
+		out[1] = gb[tt][sel[tt][s]];
 		return 1;
 	}
 
@@ -416,8 +486,8 @@ struct Viterbi4d {
 				bs = s;
 		s = bs;
 		for (k = m - 1; k >= 0; k--) {
-			out[k][0] = pa[tt][s];
-			out[k][1] = pb[tt][s];
+			out[k][0] = ga[tt][sel[tt][s]];
+			out[k][1] = gb[tt][sel[tt][s]];
 			s = prev[tt][s];
 			tt = static_cast<s16>((tt + TB - 1) % TB);
 		}

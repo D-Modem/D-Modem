@@ -158,7 +158,7 @@ const struct {
 	s16 reg, lo, hi;
 } mnp10_cmds[] = {
 	{ "-K", SREG_MNP10_UPGRADE, 0, 2 }, { "-Q", SREG_MNP10_LOWEST, 0, 2 },
-	{ ")M", SREG_MNP10_CELLULAR, 0, 2 }, { "@M", SREG_MNP10_LEVEL, 0, 30 },
+	{ ")M", SREG_MNP10_CELLULAR, 0, 3 }, { "@M", SREG_MNP10_LEVEL, 0, 36 },
 	{ "*H", SREG_MNP10_START, 0, 2 }, { ":T19", SREG_MNP10_T19, 0, 1 },
 };
 
@@ -929,14 +929,15 @@ bool Modem::mnp10_command(const char *p, s16 *len, s16 *ret)
  *    ZyXEL's security (zyxel_sec.h) and stored numbers
  */
 
-/* p is one of ZyXEL's security commands: *G, *V, *HS, *Hn= (*H0 to *H2
-   without '=' are MNP 10's) */
+/* p is one of ZyXEL's star commands: the security commands *G, *V,
+   *HS, *Hn= (*H0 to *H2 without '=' are MNP 10's), and the secondary
+   channel *S0, *S1 */
 bool Modem::zyxel_star(const char *p)
 {
 	if (p[0] != '*')
 		return false;
 	char c = upper(p[1]);
-	return c == 'G' || c == 'V' ||
+	return c == 'G' || c == 'V' || c == 'S' ||
 		(c == 'H' && (upper(p[2]) == 'S' ||
 			      (is_digit(p[2]) && p[3] == '=')));
 }
@@ -983,10 +984,19 @@ bool Modem::sec_unlocked(std::string &arg) const
    *Hn=[<super>,]<password> the user password n (none: the slot
    empty); *HS=[<old>,]<password> the supervisory one; *V[=<super>]
    the table: *G, then each slot set, its password and its stored
-   number */
+   number; *S0, *S1 the secondary channel off or on (on: V.34's
+   auxiliary channel asked for, MDMPRM_V34_AUX) */
 s16 Modem::at_star(char *p, s16 *len)
 {
 	char c = upper(p[1]);
+	if (c == 'S') {
+		s16 v = is_digit(p[2]) ? p[2] - '0' : 0;
+		*len = static_cast<s16>(2 + is_digit(p[2]));
+		if (v > 1)
+			return -1;
+		sec_channel_ = v;
+		return 0;
+	}
 	if (c == 'G') {
 		s16 v = is_digit(p[2]) ? p[2] - '0' : 0;
 		*len = static_cast<s16>(2 + is_digit(p[2]));
