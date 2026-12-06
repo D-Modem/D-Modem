@@ -143,6 +143,15 @@ bool ScShape::ldpc(const Table &t) const
 }
 
 /* See varc_sc.h. */
+u16 ScShape::ldpc_frame(const Table &t) const
+{
+	if (!ldpc(t))
+		return 0;
+	u16 f = static_cast<u16>(8 * t.entries[0] + (t.entries[1] & 7));
+	return std::min(std::max(f, CELLS_LEAST), CELLS_MOST);
+}
+
+/* See varc_sc.h. */
 s32 ScShape::group_bits(u8 bits) const
 {
 	if (!bits)
@@ -169,7 +178,7 @@ s32 ScShape::block(const Table &t) const
 s32 ScShape::block_bits(const Table &t) const
 {
 	if (ldpc(t))
-		return 0;
+		return CellGrid::block_bits(ldpc_frame(t));
 	u16 f = coded(t);
 	if (f)
 		return TrellisGrid::block_bits(f, block(t) * SC_GROUP);
@@ -323,6 +332,11 @@ cd ScTx::symbol()
 		if (queue_.empty()) {
 			if (!bits) {
 				queue_.push_back(cd());
+			} else if (cells_) {
+				/* a block of the low-density code: one
+				   codeword */
+				std::vector<cd> b = cells_->encode(&reader_);
+				queue_.insert(queue_.end(), b.begin(), b.end());
 			} else if (grid_) {
 				/* a block is coded whole */
 				std::vector<cd> b = grid_->encode(
@@ -346,6 +360,8 @@ cd ScTx::symbol()
 			table_ = next_table_;
 			u16 f = shape_.coded(table_);
 			grid_.reset(f ? new TrellisGrid(f) : nullptr);
+			u16 lf = shape_.ldpc_frame(table_);
+			cells_.reset(lf ? new CellGrid(lf) : nullptr);
 			queue_.clear();
 		}
 	}
@@ -400,12 +416,13 @@ double ScTx::next()
 /* See varc_sc.h. */
 void ScTx::adopt(u8 mark, const Table &t)
 {
-	/* the low-density code is for wide lines: not on this side */
-	if (shape_.ldpc(t))
-		return;
 	Table n = t;
 	u16 f = shape_.coded(t);
-	if (f) {
+	if (u16 lf = shape_.ldpc_frame(t)) {
+		/* the low-density code (11.10) */
+		n.entries = { static_cast<u8>(lf / 8),
+			      static_cast<u8>(lf % 8), 1 };
+	} else if (f) {
 		n.entries = { static_cast<u8>(f / 8), static_cast<u8>(f % 8) };
 	} else {
 		u8 least = shape_.real ? 1 : 2;

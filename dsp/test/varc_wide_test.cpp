@@ -345,13 +345,16 @@ struct Pipe {
 };
 
 /* D-Modem (calling, or answering) against binmodem-pipe at 48000 Hz,
-   +MS=ms: CONNECT, then a text each way */
+   +MS=ms: CONNECT, then a text each way; the line runs until
+   binmodem-pipe ends by itself (3 s after it received D-Modem's text) */
 void binmodem(bool dmodem_calls, const char *ms)
 {
 	const char *path = getenv("DMODEM_BINMODEM_PIPE");
 	if (!path || !*path)
 		GTEST_SKIP() << "DMODEM_BINMODEM_PIPE is not set";
 	const int32_t rate = 48000;
+	/* binmodem-pipe ends by itself: a write to it then fails */
+	signal(SIGPIPE, SIG_IGN);
 	dmodem_init();
 	debug();
 	std::string b_text, d_text;
@@ -392,9 +395,6 @@ void binmodem(bool dmodem_calls, const char *ms)
 			d.dte.write_some(d_text, 0);
 			sent = true;
 		}
-		if (d.data.find(b_text) != std::string::npos && sent &&
-		    t >= online_at + 8)
-			break;
 	}
 	int st = bm.status();
 	printf("D-Modem: %s", d.text.substr(0, 40).c_str());
@@ -420,6 +420,19 @@ TEST(VarcWideBinModem, DmtAnswer)
 TEST(VarcWideBinModem, DmtCall)
 {
 	binmodem(true, "VARC");
+}
+
+/* V.ARC/QAM at 48000 Hz: BinModem asks for the low-density code;
+   D-Modem calls */
+TEST(VarcWideBinModem, QamCall)
+{
+	binmodem(true, "VARCQ");
+}
+
+/* V.ARC/QAM at 48000 Hz: D-Modem answers */
+TEST(VarcWideBinModem, QamAnswer)
+{
+	binmodem(false, "VARCQ");
 }
 
 /* V.ARC/PCM as a waveform at 48000 Hz: D-Modem calls */

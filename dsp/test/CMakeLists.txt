@@ -162,7 +162,7 @@ dmodem_gtest(rs_test LABELS quick)
 # compression, with link/'s V.42bis and V.44
 dmodem_test_exe(varc_test varc_test.cpp ${S}/varc.cpp ${S}/varc_dmt.cpp
 	${S}/varc_locked.cpp ${S}/varc_sc.cpp ${S}/varc_pace.cpp
-	${S}/varc_trellis.cpp ${S}/varc_hello.cpp ${S}/varc_lz.cpp
+	${S}/varc_trellis.cpp ${S}/varc_ldpc.cpp ${S}/varc_hello.cpp ${S}/varc_lz.cpp
 	${S}/varc_squeeze.cpp ${S}/vwb.cpp ${S}/rs.cpp
 	${DMODEM_LINK_DIR}/v42bis.cpp ${DMODEM_LINK_DIR}/v44.cpp
 	${DMODEM_CORE_NEW_DIR}/varcz.cpp)

@@ -19,11 +19,10 @@ This edition specifies these parts:
 - The two direct modes: V.ARC/G.711 and V.ARC/L16 (section 7).
 - V.ARC/DMT, the multicarrier mode (section 9).
 - V.ARC/PCM locked to G.711 (section 10).
-- V.ARC/QAM and V.ARC/PCM as waveforms (section 11).
+- V.ARC/QAM and V.ARC/PCM as waveforms (section 11), with the
+  low-density parity-check code of V.ARC/QAM on wide lines (section
+  11.10).
 - The compression of the stream (section 12).
-
-A later edition will specify the low-density parity-check code of
-V.ARC/QAM on wide lines.
 
 ## 1. Conventions
 
@@ -1202,7 +1201,7 @@ mark is 1, else +1. `B` is -1 if bit 1 of the mark is 1, else +1.
 |---|---|
 | 1: `b` | A plain grid of `b` bits a symbol: QAM 2 to 24, PCM 1 to 16 |
 | 2: `w`, `f` | QAM only: the trellis code of section 11.6, with `8w + (f AND 7)` data bits for each frame of 8 symbols (24 to 196) |
-| 3: `w`, `f`, 1 | QAM only: a low-density parity-check code for wide lines. A later edition will specify it |
+| 3: `w`, `f`, 1 | QAM only: the low-density parity-check code of section 11.10, with `F = 8w + (f AND 7)` data bits for each frame of 8 symbols (36 to 203). Its block is 8 groups (1984 symbols) |
 
 The starting table is a plain grid of 2 bits (QAM) or 1 bit (PCM). Its
 `P` is the `P` of section 6.9 for code rate 0.5 and the room of its
@@ -1217,7 +1216,8 @@ The data bits of a group:
 | Trellis code, `F` bits a frame | `31 × F` |
 
 The room of a block is its data bits divided by 8. For the trellis code
-the data bits of a block of `n` symbols are `(n / 8) × F - 8`.
+the data bits of a block of `n` symbols are `(n / 8) × F - 8`. For the
+low-density code the data bits of a block are `248 × F`.
 
 ### 11.5 The symbols of a plain grid
 
@@ -1340,6 +1340,91 @@ receiver can resample as it chooses.
 |---|---|---|
 | V.ARC/QAM | 2583 bit/s | about 23 000 bit/s (D-Modem's receiver); 37 000 bit/s with fit 1 and the trellis code (BinModem's receiver) |
 | V.ARC/PCM | 2250 bit/s | about 20 000 to 22 500 bit/s |
+
+### 11.10 The low-density code
+
+The low-density code is a quasi-cyclic low-density parity-check code. A
+receiver asks for it with a table of 3 entries (section 11.4). BinModem
+asks for it on a wide line with a high SNR, with `P = 0`. The code can
+find a block that it did not read. Thus the block has no Reed-Solomon
+checks.
+
+**The code.** A codeword has 7936 bits: 6696 data bits, then 1240 check
+bits. The check matrix has 5 rows and 32 columns of squares. Each square
+is 248 × 248 bits. A square is empty, or it is the identity matrix turned
+by `t` places. Bit `c × 248 + i` of the codeword is bit `i` of column
+`c`. Check `r × 248 + z` of row `r` adds bit `(z + t) mod 248` of each
+column `c` that has a square in row `r`. A codeword makes each check 0.
+
+The squares, as `column:t`:
+
+| Row | Squares |
+|---|---|
+| 0 | 0:226 2:34 3:125 5:200 6:11 9:208 10:226 12:237 13:151 15:177 16:118 19:154 20:58 22:55 23:124 25:114 26:30 27:1 28:0 |
+| 1 | 0:201 1:168 3:172 4:143 6:149 8:221 10:140 11:245 13:208 14:98 16:61 18:183 20:49 21:114 23:114 24:169 26:239 28:0 29:0 |
+| 2 | 0:92 1:97 2:241 7:186 8:240 9:226 10:14 11:26 12:149 17:219 18:131 19:195 20:35 21:126 22:81 27:0 29:0 30:0 |
+| 3 | 3:13 4:9 5:201 7:221 8:9 9:154 13:69 14:200 15:73 17:213 18:121 19:9 23:6 24:139 25:188 30:0 31:0 |
+| 4 | 1:105 2:245 4:112 5:0 6:210 7:179 11:4 12:201 14:194 15:124 16:183 17:62 21:170 22:218 24:245 25:67 26:189 27:1 31:0 |
+
+Columns 0 to 26 are the data. Columns 27 to 31 are the checks. To make
+the checks, let `S_r(z)` be the sum (XOR) of the data bits of check
+`r × 248 + z`. Then, for `z` = 0 to 247, with indexes mod 248:
+
+1. Column 27: `p27(z) = S_0(z) XOR S_1(z) XOR S_2(z) XOR S_3(z) XOR S_4(z)`.
+2. Column 28: `p28(z) = S_0(z) XOR p27(z + 1)`.
+3. Column 29: `p29(z) = S_1(z) XOR p28(z)`.
+4. Column 30: `p30(z) = S_2(z) XOR p29(z) XOR p27(z)`.
+5. Column 31: `p31(z) = S_3(z) XOR p30(z)`.
+
+**The points.** The points are `(x, y)` with odd whole numbers, times a
+scale. Along each axis, the points are in runs of 4 kinds:
+`x = 8a + 2k + 1`, where `a` is the cell and `k` (0 to 3) is the kind.
+Two bits `(b0, b1)` select the kind: `k = 0, 1, 3, 2` for `2 × b0 + b1`
+= 0, 1, 2, 3. Thus neighbours differ in one bit. A cell `(a, b)` holds 16
+points, one of each pair of kinds.
+
+The block has 1984 symbols. Symbol `s` takes bits `4s` to `4s + 3` of the
+codeword: `(b0, b1)` of `x`, then `(b0, b1)` of `y`.
+
+**The cells for `F` data bits a frame.** Let `free = F - 27`.
+
+1. `fine = ceil((free - 80) / 16)` if `free > 80`, else 0.
+   `rest = free - 16 × fine`.
+2. `inner = max(floor(rest / 8) - 3, 0)`. `shell = rest - 8 × inner`.
+3. `rings = 1` if `shell = 0`, else `ceil(1.2 × 2^(shell / 8))`.
+4. List the cells `(a, b)` with `-H ≤ a, b < H`, with
+   `H = ceil(sqrt(rings × 2^inner / π)) + 3` rounded down to an even
+   number. Sort them by `(8a + 4)² + (8b + 4)²`, then by `a`, then by
+   `b`. Keep the first `rings × 2^inner` cells. Ring `r` is cells
+   `r × 2^inner` to `(r + 1) × 2^inner - 1`.
+5. If `fine > 0`, each listed cell `(a, b)` is a tile of
+   `2^fine × 2^fine` cells: `(a × 2^fine + i, b × 2^fine + j)` for `i`,
+   `j` = 0 to `2^fine - 1`.
+6. Scale the points to a mean power of 1. A tile's points along an axis
+   are `across = 4 × 2^fine` odd numbers about the middle
+   `2^fine × (8a + 4)`. The energy of a ring is the sum over its cells of
+   `4^fine × ((8a + 4)² + (8b + 4)²) + 2 × (across² - 1) / 3`, divided by
+   `2^inner`. Weight each ring by its use from the shell mapper, as in
+   section 11.6.
+
+**The bits of a block.** The block takes 6696 bits first: the data of
+the codeword. Then each frame of 8 symbols takes `shell` bits: the
+number of the frame. The shell mapper of section 11.6 changes it into 8
+rings. Then each symbol of the frame takes, in order:
+
+1. `inner` bits: the cell in its ring. The cell is listed cell
+   `ring × 2^inner + inner`.
+2. `2 × fine` bits: the place in the tile. The top `fine` bits are `i`
+   and the low `fine` bits are `j`.
+
+The data bits of a block are `248 × F`: 6696 bits of the code, then
+`248 × (F - 27)` bits that select the cells.
+
+How the receiver reads the code is the choice of the implementer. D-Modem
+reads it with layered min-sum (40 turns, the least of the others times
+0.8), then takes the nearest point of the kinds that the codeword gives.
+D-Modem's receiver does not ask for this code. Its transmitter sends it
+when the far modem asks for it.
 
 ## 12. The compression of the stream
 

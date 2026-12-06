@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "varc.h"
+#include "varc_ldpc.h"
 #include "varc_map.h"
 #include "varc_trellis.h"
 
@@ -82,6 +83,9 @@ struct ScShape {
 	u16 coded(const Table &t) const;
 	/* True if t is a table of the low-density code. */
 	bool ldpc(const Table &t) const;
+	/* The data bits a frame of eight symbols of a table t of the
+	   low-density code, 0 if t is not one. */
+	u16 ldpc_frame(const Table &t) const;
 	/* The bits a group with a plain grid of bits bits. */
 	s32 group_bits(u8 bits) const;
 	/* The groups of each block of table t. */
@@ -153,6 +157,7 @@ private:
 	bool wanting_ = false;
 	std::deque<std::complex<double>> queue_;
 	std::unique_ptr<TrellisGrid> grid_;
+	std::unique_ptr<CellGrid> cells_;
 	double sum_ = 0;
 	std::deque<std::complex<double>> recent_;
 	s32 phase_ = 0;

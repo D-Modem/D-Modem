@@ -28,6 +28,7 @@
 #include "varc.h"
 #include "varc_dmt.h"
 #include "varc_hello.h"
+#include "varc_ldpc.h"
 #include "varc_locked.h"
 #include "varc_pace.h"
 #include "varc_sc.h"
@@ -1037,5 +1038,128 @@ TEST(Varc, WatchMessages)
 		EXPECT_LE(slowed, 3) << k;
 		EXPECT_GE(again, 1) << k;
 		EXPECT_FALSE(a.saying());
+	}
+}
+
+/* the low-density code (11.10): each data column has three squares, no
+   two columns meet twice in the same pair of rows (no loop of four); a
+   codeword meets every check, and one bit changed does not; a word
+   through noise 1.5 dB from the limit is read, and through much more
+   noise it is not and the decoder says so */
+TEST(Varc, LdpcCode)
+{
+	std::vector<s32> in_column(LDPC_COLUMNS, 0);
+	for (s32 r = 0; r < LDPC_ROWS; r++)
+		for (const LdpcSquare &sq : ldpc_row(r))
+			in_column[sq.column]++;
+	for (s32 c = 0; c < LDPC_COLUMNS - LDPC_ROWS; c++)
+		EXPECT_EQ(in_column[c], 3) << c;
+	for (s32 c1 = 0; c1 < LDPC_COLUMNS; c1++)
+		for (s32 c2 = c1 + 1; c2 < LDPC_COLUMNS; c2++)
+			for (s32 r1 = 0; r1 < LDPC_ROWS; r1++)
+				for (s32 r2 = r1 + 1; r2 < LDPC_ROWS; r2++) {
+					s32 t[2][2] = { { -1, -1 }, { -1, -1 } };
+					for (const LdpcSquare &sq : ldpc_row(r1)) {
+						if (sq.column == c1) t[0][0] = sq.turn;
+						if (sq.column == c2) t[0][1] = sq.turn;
+					}
+					for (const LdpcSquare &sq : ldpc_row(r2)) {
+						if (sq.column == c1) t[1][0] = sq.turn;
+						if (sq.column == c2) t[1][1] = sq.turn;
+					}
+					if (t[0][0] < 0 || t[0][1] < 0 ||
+					    t[1][0] < 0 || t[1][1] < 0)
+						continue;
+					s32 d = t[0][0] - t[1][0] - t[0][1] + t[1][1];
+					EXPECT_NE(((d % LDPC_SIDE) + LDPC_SIDE) % LDPC_SIDE, 0)
+						<< c1 << " " << c2;
+				}
+	std::mt19937 rng(3);
+	std::normal_distribution<double> g(0, 1);
+	const double rate = static_cast<double>(LDPC_DATA) / LDPC_LENGTH;
+	for (s32 k = 0; k < 6; k++) {
+		std::vector<u8> data(LDPC_DATA);
+		for (u8 &b : data)
+			b = rng() & 1;
+		std::vector<u8> word = ldpc_encode(data);
+		ASSERT_EQ(word.size(), static_cast<size_t>(LDPC_LENGTH));
+		EXPECT_TRUE(std::equal(data.begin(), data.end(), word.begin()));
+		EXPECT_TRUE(ldpc_holds(word));
+		std::vector<u8> wrong = word;
+		wrong[rng() % LDPC_LENGTH] ^= 1;
+		EXPECT_FALSE(ldpc_holds(wrong));
+		/* two levels through noise at Eb/N0 3.7 dB (k < 4), and at
+		   1 dB */
+		double ebn0 = k < 4 ? 3.7 : 1.0;
+		double sigma = std::sqrt(1 / (2 * rate *
+					      std::pow(10.0, ebn0 / 10)));
+		std::vector<float> sure(LDPC_LENGTH);
+		for (s32 i = 0; i < LDPC_LENGTH; i++) {
+			double x = (word[i] ? -1.0 : 1.0) + sigma * g(rng);
+			sure[i] = static_cast<float>(2 * x / (sigma * sigma));
+		}
+		std::vector<u8> got;
+		bool read = ldpc_decode(sure, &got);
+		if (k < 4) {
+			EXPECT_TRUE(read) << k;
+			EXPECT_TRUE(got == word) << k;
+		} else {
+			EXPECT_FALSE(read) << k;
+		}
+	}
+}
+
+/* the grid of the low-density code (11.10): each frame number of a
+   small grid has its own rings and comes back from them; the points have a mean power of
+   1; a block comes back as it went, without noise, and through noise
+   2.6 dB above the limit of its bits from 104 bits a frame (13 a
+   symbol, the least that BinModem asks for) */
+TEST(Varc, LdpcCells)
+{
+	for (u16 f : { 36, 40, 43 }) {
+		CellGrid g(f);
+		ASSERT_LE(g.shell_bits(), 16u);
+		std::set<std::array<s32, CELLS_FRAME>> seen;
+		for (u64 n = 0; n < (1ull << g.shell_bits()); n++) {
+			auto r = g.rings_for(n);
+			for (s32 x : r)
+				EXPECT_LT(x, g.rings());
+			EXPECT_TRUE(seen.insert(r).second) << f << " " << n;
+			EXPECT_EQ(g.number_of(r), n) << f;
+		}
+	}
+	std::mt19937 rng(5);
+	std::normal_distribution<double> gauss(0, 1);
+	for (u16 f : { 36, 64, 104, 123, 160, 181, 203 }) {
+		CellGrid g(f);
+		size_t octets = static_cast<size_t>(CellGrid::block_bits(f) / 8);
+		for (s32 k = 0; k < 2; k++) {
+			std::vector<u8> d(octets);
+			for (u8 &o : d)
+				o = static_cast<u8>(rng());
+			BitReader r;
+			r.init(d.data(), d.size());
+			std::vector<std::complex<double>> z = g.encode(&r);
+			ASSERT_EQ(z.size(), static_cast<size_t>(CELLS_BLOCK));
+			double p = 0;
+			for (auto &v : z)
+				p += std::norm(v);
+			EXPECT_NEAR(10 * std::log10(p / CELLS_BLOCK), 0, 0.3) << f;
+			/* k 1: noise 2.6 dB above the limit of f / 8 bits a
+			   symbol */
+			double noise = 1e-12;
+			if (k == 1 && f < 104)
+				continue;
+			if (k == 1)
+				noise = std::pow(10.0, -(10 * std::log10(
+					std::pow(2.0, f / 8.0) - 1) + 2.6) / 10);
+			double sigma = std::sqrt(noise / 2);
+			for (auto &v : z)
+				v += std::complex<double>(sigma * gauss(rng),
+							  sigma * gauss(rng));
+			BitWriter w;
+			EXPECT_TRUE(g.decode(z, noise, &w)) << f << " " << k;
+			EXPECT_TRUE(w.finish(octets) == d) << f << " " << k;
+		}
 	}
 }
