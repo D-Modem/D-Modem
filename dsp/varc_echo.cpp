@@ -61,7 +61,7 @@ bool toeplitz_solve(const std::vector<double> &r,
 	const size_t n = b.size();
 	if (n == 0 || r.size() < n || r[0] <= 0)
 		return false;
-	std::vector<double> f(1, 1 / r[0]), back, x(1, b[0] / r[0]);
+	std::vector<double> f(1, 1 / r[0]), x(1, b[0] / r[0]);
 	f.reserve(n);
 	x.reserve(n);
 	for (size_t m = 1; m < n; m++) {
