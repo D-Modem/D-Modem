@@ -1468,30 +1468,33 @@ private:
 	Srtp() = default;
 	struct srtp *tx_ = nullptr, *rx_ = nullptr;
 
-	/* p (n octets) through ctx, encrypting or not, RTP or RTCP: see
-	   protect() */
+	/* p (n octets) through ctx in place, encrypting or not, RTP or
+	   RTCP: see protect().  No buffer is allocated: libre's mbuf is
+	   p itself.  Its size is n, and TAG_MAX more to encrypt, which
+	   each suite of ours needs at the most (RFC 3711: an HMAC-SHA1
+	   tag of 10 octets, and SRTCP's index of 4 before it; libre also
+	   writes the ROC, 4 octets, where the tag goes).  Thus libre never
+	   grows the buffer, which is not one of its own. */
 	static size_t run(struct srtp *ctx, u8 *p, size_t n, bool encrypt,
 			  bool rtcp = false)
 	{
-		struct mbuf *mb = mbuf_alloc(n + TAG_MAX);
-		size_t out = 0;
+		struct mbuf mb;
 
-		if (!mb)
+		mb.buf = p;
+		mb.size = n + (encrypt ? TAG_MAX : 0);
+		mb.pos = 0;
+		mb.end = n;
+		int err = rtcp ?
+			(encrypt ? srtcp_encrypt(ctx, &mb) :
+			 srtcp_decrypt(ctx, &mb)) :
+			(encrypt ? srtp_encrypt(ctx, &mb) :
+			 srtp_decrypt(ctx, &mb));
+		if (err || mb.buf != p || mb.end > n + TAG_MAX ||
+		    mb.pos > mb.end)
 			return 0;
-		if (!mbuf_write_mem(mb, p, n)) {
-			mbuf_set_pos(mb, 0);
-			int err = rtcp ?
-				(encrypt ? srtcp_encrypt(ctx, mb) :
-				 srtcp_decrypt(ctx, mb)) :
-				(encrypt ? srtp_encrypt(ctx, mb) :
-				 srtp_decrypt(ctx, mb));
-			if (!err &&
-			    mb->end - mb->pos <= n + TAG_MAX) {
-				out = mb->end - mb->pos;
-				memcpy(p, mb->buf + mb->pos, out);
-			}
-		}
-		mem_deref(mb);
+		size_t out = mb.end - mb.pos;
+		if (mb.pos)
+			memmove(p, p + mb.pos, out);
 		return out;
 	}
 };
