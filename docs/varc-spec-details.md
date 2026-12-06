@@ -17,9 +17,10 @@ This edition specifies these parts:
 - The framing layer (section 5).
 - The link layer (section 6).
 - The two direct modes: V.ARC/G.711 and V.ARC/L16 (section 7).
+- V.ARC/DMT, the multicarrier mode (section 9).
 
-A later edition will specify V.ARC/PCM, V.ARC/QAM, V.ARC/DMT, the LZ
-compression of V.ARC and the V.ARC block in V.8 bis.
+A later edition will specify V.ARC/PCM, V.ARC/QAM, the LZ compression of
+V.ARC and the V.ARC block in V.8 bis.
 
 ## 1. Conventions
 
@@ -42,7 +43,7 @@ compression of V.ARC and the V.ARC block in V.8 bis.
 | 1 | V.8: ANSam, CM, JM, CJ. Each modem says in its menu that it has V.ARC | 3 |
 | 2 | Each modem keeps the line quiet for 0.4 s | 3.3 |
 | 3 | The V.ARC handshake: CL, MS, ACK | 4 |
-| 4 | The mode that the handshake selected | 7 |
+| 4 | The mode that the handshake selected | 7, 9 |
 
 If one menu does not have the V.ARC block, the call continues as the mode
 that V.8 selected. Step 2 and the steps after it do not occur.
@@ -536,6 +537,37 @@ A sound card with two channels can carry two V.ARC lines. Each line has
 its tables. DATA frames go on the channel that has room first. TABLE_FOR
 carries a table for a different channel. A SIP call has one channel.
 
+### 6.9 Codes
+
+In a modulated mode (V.ARC/DMT, and later V.ARC/QAM and V.ARC/PCM), the
+receiver selects the bits of each carrier or symbol and the code
+together. For each code in this table, it calculates the bits with the
+margin of the code. Then it selects the code that gives the highest
+payload rate.
+
+| Rate of the code | Margin under the Shannon bound |
+|---|---|
+| 1.0 (no check octets) | 11.5 dB |
+| 0.99 | 10.0 dB |
+| The default (16 check octets) | 8.0 dB |
+| 0.75 | 5.0 dB |
+| 0.5 | 3.0 dB |
+| 0.33 | 2.0 dB |
+| 0.25 | 1.5 dB |
+
+The number of check octets `P` for a code of rate `r` on a block of `C`
+octets:
+
+1. If `r` is more than 0.995, `P = 0`.
+2. If `r` is more than 0.97, `P = 2`.
+3. If not: `W` = `C / 255`, rounded up (minimum 1), and `n = C / W`
+   (rounded down). `P` = `(1 - r) * n`, rounded to the nearest integer
+   (0.5 rounds up). Then `P` is limited to the range 16 to the larger of
+   `n - 8` and 16, and to 246 or less.
+
+Example: `r = 0.75` and `C = 765` give `P = 64`. `r = 0.25` and
+`C = 1000` give `P = 188`.
+
 ## 7. The direct modes
 
 On a SIP call, the numbers that the call carries can be the data. The
@@ -638,15 +670,15 @@ note) stops the direct mode in these conditions:
 - It has found no sync word for 4 s after the start of the mode.
 - 10 s have elapsed since the start of the mode.
 
-Then it starts again as V.ARC/DMT at the rate of the call. The agreement of
-the handshake stays. The handshake does not occur again.
+Then it starts again as V.ARC/DMT (section 9) at the rate of the call. The
+agreement of the handshake stays. The handshake does not occur again. The
+stream and its sequence numbers stay. The link layer starts again with
+mark 0.
 
 Note: a channel is loaded when the far transmitter uses a table that this
 receiver asked for, and this transmitter uses a table that the far
 receiver asked for.
 
-A later edition will specify V.ARC/DMT. Until then, a modem that does not
-have V.ARC/DMT stops the call at this point.
 
 ### 7.6 V.ARC/L16
 
@@ -680,3 +712,159 @@ as the start of a hole. There is no "two codewords for zero" rule.
 | Direct mode: no sync word | 4 s |
 | Direct mode: no loaded channel | 10 s |
 | Direct mode: clean blocks before the light code | 40 blocks |
+
+## 9. V.ARC/DMT
+
+V.ARC/DMT is the multicarrier mode. The handshake selects it when the
+modulation is multicarrier and "direct" is not set (section 4.5). A direct
+mode that fails also continues as V.ARC/DMT (section 7.5).
+
+The signal is real and at baseband. It is not modulated onto a carrier
+frequency.
+
+### 9.1 The plan
+
+| Item | Value |
+|---|---|
+| Body of a symbol (`n` samples) | 512 below 30 kHz, 1024 below 60 kHz, 2048 below 120 kHz, 4096 at 120 kHz and more |
+| Guard (`g` samples) | `n / 16`, a copy of the last `g` samples of the body, sent before the body |
+| Carriers | `k` = 1 to `n / 2 - 1`, at `k * fs / n` Hz. Carrier 0 is not used |
+| Highest carrier with bits (`top`) | `(n / 2) * 43 / 50`, rounded down |
+| Pilot carriers | Each `k` with `k mod 32 = 16`. A pilot always sends its known point |
+| Superframe | One sync symbol, then 32 data symbols |
+| Level | 0.16 RMS (-16 dBFS) |
+
+At 8000 Hz: `n = 512`, `g = 32`, the carriers are 15.625 Hz apart,
+`top = 220`, and a superframe is 17 952 samples (2.244 s).
+
+**Known points.** Each symbol has a row of known points, one point for
+each carrier `k` = 0 to `n / 2 - 1`. Rows 0 to 3 are the sync rows, one
+for each mark. Rows 4 to 35 are for the data symbols 1 to 32. The rows
+come from a xorshift generator. The start value depends on the colour
+`c`:
+
+```
+x = 0x5EEDA5C1 XOR (c * 0x9E3779B9)        (modulo 2^32)
+for each row, for each carrier k from 0:
+    x = x XOR (x << 13)
+    x = x XOR (x >> 17)
+    x = x XOR (x << 5)                     (all modulo 2^32)
+    I = +sqrt(1/2) if bit 8 of x is 1, else -sqrt(1/2)
+    Q = +sqrt(1/2) if bit 9 of x is 1, else -sqrt(1/2)
+```
+
+The caller sends with colour 0. The answerer sends with colour 8. Thus,
+each receiver uses the colour of the far modem.
+
+Example, the signs of (I, Q) for carriers 0 to 7:
+
+| Colour | Row 0 | Row 1 |
+|---|---|---|
+| 0 | `+- ++ ++ -- ++ +- +- ++` | `-+ +- ++ ++ ++ ++ -+ -+` |
+| 8 | `+- +- ++ +- ++ +- -- +-` | `-- -- ++ -+ +- ++ +- +-` |
+
+### 9.2 The points
+
+A point of `b` bits has `bi = ceil(b / 2)` bits on the I axis and
+`bq = floor(b / 2)` bits on the Q axis. For an even `b` the grid is
+square. For an odd `b` it is a 2:1 rectangle. `b` is 0 to 24.
+
+1. The value `v` of the point has `b` bits. Its high `bi` bits go to I.
+   Its low `bq` bits go to Q.
+2. Each axis is a Gray-coded ladder of `M = 2^m` levels: the index is the
+   Gray decode of the value (`i = v XOR (v >> 1) XOR (v >> 2) ...`), and
+   the level is `2i - (M - 1)`.
+3. The point is `(I level, Q level)` times `s`. `s` gives a mean power of
+   1: `s = 1 / sqrt(((2^bi)^2 - 1 + (2^bq)^2 - 1) / 3)`.
+
+Example: a point of 2 bits with `v = 2` is `(+sqrt(1/2), -sqrt(1/2))`.
+
+The bits of a block go to the points in order. The first bit of the block
+is bit 0 of its first octet. The first bit that a point takes is bit 0 of
+its value.
+
+### 9.3 The symbols
+
+The transmitter makes each symbol from a point `X(k)` for each carrier.
+
+- The sync symbol: each carrier sends the known point of the sync row of
+  the mark in use.
+- A data symbol under a table of mark 1, 2 or 3: in order of `k`, each
+  carrier with `b > 0` bits in the table sends a point of `b` bits from
+  the block. Each other carrier sends its known point.
+- A data symbol under the starting table (mark 0): refer to section 9.4.
+
+The samples of the body are
+
+```
+x(i) = 2 * s * Re( sum over k = 1 .. n/2 - 1 of X(k) * exp(+j 2 pi k i / n) )
+s = 0.16 / sqrt(2 * (n/2 - 1))
+```
+
+for `i` = 0 to `n - 1`. The transmitter sends the last `g` samples of the
+body, then the body. A sample that is more than 1.0 or less than -1.0 is
+sent as 1.0 or -1.0.
+
+### 9.4 The starting table and the groups
+
+**The starting table (mark 0)** must operate on a line about which nothing
+is known. Each data symbol carries 48 points of 2 bits. Each point goes on
+many carriers:
+
+1. The carriers `k` = 2 to `top`, without the pilots, get a turn number
+   0, 1, 2 and so on, from the lowest carrier.
+2. Carrier `k` with turn `t` sends point `t mod 48`, multiplied by its
+   known point in the row of the symbol.
+3. The other carriers (1, the pilots, and those above `top`) send their
+   known points.
+
+The receiver adds the copies of each point, with a weight for the quality
+of each carrier. As a table, mark 0 has `P = 64` and 2 bits on the first
+48 carriers that have a turn: 96 bits a symbol.
+
+**Groups.** The data symbols of a superframe are divided into groups. A
+group is one block of the framing layer (section 5).
+
+- A group has 1, 2, 4, 8, 16 or 32 symbols: the smallest of these that
+  holds 200 octets or more (`group * bits / 8`), or 32.
+- The room of the block is `C = group * bits / 8` octets, rounded down.
+  `bits` is the sum of the bits of all the carriers of the table.
+- `P` is the check octets of the table.
+
+At 8000 Hz the starting table gives groups of 32 symbols, `C = 384`,
+`P = 64`, and a payload of 256 octets in each superframe: 912 bit/s.
+
+**Tables.** A V.ARC/DMT table (section 6.2) has `n / 2` entries: the bits
+of each carrier, 0 to 24. The transmitter ignores the entries of carrier 0
+and of the pilots. It uses a new table, or mark 0 after RESET, from the
+next sync symbol. The sync symbol of each superframe gives the mark of the
+table of its data symbols. A loaded table usually has `P = 16` or the `P`
+of its code (section 6.9).
+
+### 9.5 The receiver
+
+How the receiver operates is the choice of the implementer. It must do
+these tasks:
+
+1. Find the symbols (the guard is a copy of the end of the body) and the
+   sync symbol (it matches one of the four sync rows).
+2. Find the mark from the sync symbol of each superframe.
+3. Measure the signal-to-noise ratio of each carrier on the starting
+   table.
+4. Select the table: for each code of section 6.9,
+   `b(k) = floor(log2(1 + SNR(k) / gap))`, limited to 0 to 24, with
+   `gap` the margin of the code. Carrier 0, the pilots and the carriers
+   above `top` get 0. Then select the code that gives the highest payload
+   rate.
+5. Ask for a lower table when codewords fail (section 6.4), and for a
+   higher table when the line stays better than the table.
+
+The level control of section 6.6 applies.
+
+### 9.6 Rates on a G.711 call
+
+| Table | Rate in each direction |
+|---|---|
+| Mark 0 (starting table) | 912 bit/s |
+| Loaded, G.711 with no other impairment | about 25 000 bit/s |
+| Loaded, with a 6 dB digital pad | about 22 000 bit/s |

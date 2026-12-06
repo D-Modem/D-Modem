@@ -158,9 +158,9 @@ dmodem_gtest(x2_rx_test LABELS quick)
 dmodem_test_exe(rs_test rs_test.cpp ${S}/rs.cpp)
 dmodem_gtest(rs_test LABELS quick)
 # V.ARC: the examples of its specification, the framing and link layers,
-# V.ARC/G.711 and the handshake back to back
-dmodem_test_exe(varc_test varc_test.cpp ${S}/varc.cpp ${S}/varc_hello.cpp
-	${S}/rs.cpp)
+# V.ARC/G.711, V.ARC/DMT and the handshake back to back
+dmodem_test_exe(varc_test varc_test.cpp ${S}/varc.cpp ${S}/varc_dmt.cpp
+	${S}/varc_hello.cpp ${S}/vwb.cpp ${S}/rs.cpp)
 dmodem_gtest(varc_test LABELS quick)
 # jbig.h: T.82's coder test and artificial image (sequential and
 # progressive), its tables, T.85's markers
@@ -434,7 +434,7 @@ endforeach()
 
 # V.ARC against BinModem (docs/varc-spec.md): varc_binmodem.py puts
 # half_open8 and binmodem-pipe back to back on a G.711 line, each way and
-# in each law.  binmodem-pipe links BinModem (GPL-3.0) and is not part of
+# in each law, in V.ARC/G.711 and in V.ARC/DMT.  binmodem-pipe links BinModem (GPL-3.0) and is not part of
 # D-Modem: give its path in DMODEM_BINMODEM_PIPE; without it the tests are
 # skipped.
 set(DMODEM_BINMODEM_PIPE "" CACHE FILEPATH
@@ -457,6 +457,34 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 			set_tests_properties(${_t} PROPERTIES LABELS binmodem
 				SKIP_RETURN_CODE 77 TIMEOUT 120)
 		endforeach()
+	endforeach()
+	# V.ARC/DMT: a 6 dB pad changes the codewords, so V.ARC/G.711
+	# gives way to V.ARC/DMT (7.5); or BinModem says that its line is
+	# not a G.711 call, so the handshake selects V.ARC/DMT
+	foreach(_case "mu;pad;answer" "a;pad;call" "mu;wave;answer"
+			"a;wave;call")
+		list(GET _case 0 _law)
+		list(GET _case 1 _how)
+		list(GET _case 2 _dir)
+		set(_t varc_binmodem_dmt_${_how}_${_law}law_${_dir})
+		set(_x "")
+		if(_dir STREQUAL "call")
+			set(_x --dmodem-calls)
+		endif()
+		if(_how STREQUAL "pad")
+			list(APPEND _x --pad 6)
+		else()
+			list(APPEND _x --line wave)
+		endif()
+		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+			--half $<TARGET_FILE:half_open8>
+			--binmodem "${DMODEM_BINMODEM_PIPE}"
+			--law ${_law} ${_x} --seconds 90
+			--expect-mode "V.ARC/DMT loaded"
+			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+		set_tests_properties(${_t} PROPERTIES LABELS binmodem
+			SKIP_RETURN_CODE 77 TIMEOUT 300)
 	endforeach()
 endif()
 

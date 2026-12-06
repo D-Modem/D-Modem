@@ -6,18 +6,21 @@
  *                    docs/varc-spec-details.md, the framing layer with
  *                    frames that cross blocks and with erasures, the
  *                    link layer with lost blocks, two V.ARC/G.711 ends
- *                    back to back, and two handshakes back to back
+ *                    back to back, two V.ARC/DMT ends back to back,
+ *                    and two handshakes back to back
  *
  */
 
 #include <cstring>
 #include <random>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "g711.h"
 #include "varc.h"
+#include "varc_dmt.h"
 #include "varc_hello.h"
 
 using namespace dsp;
@@ -291,4 +294,128 @@ TEST(Varc, Hello)
 	EXPECT_EQ(h[0].selected(), SEL_DIRECT);
 	EXPECT_EQ(h[1].selected(), SEL_DIRECT);
 	EXPECT_LT(n, 8000 * 2);
+}
+
+/* 9.2: each value of a ladder and of a grid has its own point, which
+   slices back; neighbouring levels differ in one bit; a grid's mean
+   power is 1 */
+TEST(Varc, Points)
+{
+	for (u32 bits = 1; bits <= 12; bits++) {
+		s32 m = 1 << bits;
+		std::vector<u32> by_level(static_cast<size_t>(m));
+		for (u32 v = 0; v < static_cast<u32>(m); v++) {
+			s32 l = pam_level(v, bits), back;
+			EXPECT_EQ(pam_slice(l + 0.4, bits, &back), v);
+			EXPECT_EQ(back, l);
+			by_level[static_cast<size_t>((l + m - 1) / 2)] = v;
+		}
+		for (size_t i = 1; i < by_level.size(); i++)
+			EXPECT_EQ(__builtin_popcount(by_level[i] ^
+						     by_level[i - 1]), 1);
+	}
+	for (u8 bits = 1; bits <= 14; bits++) {
+		double p = 0;
+		for (u32 v = 0; v < (1u << bits); v++) {
+			std::complex<double> z = qam_point(v, bits);
+			p += std::norm(z);
+			EXPECT_EQ(qam_slice(z, bits), v);
+		}
+		EXPECT_NEAR(p / (1u << bits), 1.0, 1e-9);
+	}
+	/* 2 bits: (I, Q) from the high and the low bit */
+	EXPECT_NEAR(qam_point(2, 2).real(), std::sqrt(0.5), 1e-12);
+	EXPECT_NEAR(qam_point(2, 2).imag(), -std::sqrt(0.5), 1e-12);
+}
+
+/* 9.1: the plan at 8000 Hz, the starting table and its rate, and the
+   first known points */
+TEST(Varc, DmtPlan)
+{
+	DmtPlan p = DmtPlan::for_rate(8000);
+	EXPECT_EQ(p.n, 512);
+	EXPECT_EQ(p.cp, 32);
+	EXPECT_EQ(p.top(), 220);
+	std::vector<s16> s = p.spread();
+	EXPECT_EQ(s[1], -1);
+	EXPECT_EQ(s[2], 0);
+	EXPECT_EQ(s[16], -1);
+	EXPECT_EQ(s[17], 14);
+	EXPECT_EQ(s[221], -1);
+	Table t = p.start_table();
+	EXPECT_EQ(table_bits(t), 96);
+	EXPECT_EQ(p.group(t), 32);
+	Layout l;
+	ASSERT_TRUE(p.layout(t, &l));
+	EXPECT_EQ(l.room, 384);
+	EXPECT_EQ(l.payload, 256);
+	EXPECT_EQ(p.net(t), 912);
+	/* the signs of carriers 0 to 7 of rows 0 and 1, colours 0 and 8 */
+	auto signs = [](const std::vector<std::complex<double>> &row) {
+		std::string o;
+		for (size_t i = 0; i < 8; i++) {
+			o += row[i].real() > 0 ? '+' : '-';
+			o += row[i].imag() > 0 ? '+' : '-';
+		}
+		return o;
+	};
+	auto k = p.known();
+	EXPECT_EQ(k.size(), 36u);
+	EXPECT_EQ(signs(k[0]), "+-++++--+++-+-++");
+	EXPECT_EQ(signs(k[1]), "-++-++++++++-+-+");
+	p.colour = 8;
+	k = p.known();
+	EXPECT_EQ(signs(k[0]), "+-+-+++-+++---+-");
+	EXPECT_EQ(signs(k[1]), "----++-++-+++-+-");
+	EXPECT_EQ(checks_for(0.75, 765), 64);
+	EXPECT_EQ(checks_for(1.0, 765), 0);
+	EXPECT_EQ(checks_for(0.99, 765), 2);
+	EXPECT_EQ(checks_for(0.25, 1000), 188);
+}
+
+/* two V.ARC/DMT ends back to back at 8000 Hz through mu-law, one with
+   a delay: they load the line and carry a stream each way */
+TEST(Varc, DmtStations)
+{
+	DmtPlan plan = DmtPlan::for_rate(8000);
+	Station s[2];
+	for (auto &st : s)
+		st.init(std::make_unique<DmtTx>(plan),
+			std::make_unique<DmtRx>(plan), 8000, LineKind::WAVE);
+	std::vector<u8> d0 = stream(1, 20000), d1 = stream(2, 15000);
+	std::vector<u8> r0, r1;
+	std::deque<double> delay(37, 0.0);
+	double x[2] = { 0, 0 };
+	auto law = [](double v) {
+		s32 c = static_cast<s32>(std::lround(v * 32767));
+		return g711::ulaw2lin(g711::lin2ulaw(c)) / 32768.0;
+	};
+	u64 loaded_at = 0;
+	for (u64 n = 0; n < 8000 * 40; n++) {
+		if (n == 8000 * 2) {
+			s[0].arq.write(d0.data(), d0.size());
+			s[1].arq.write(d1.data(), d1.size());
+		}
+		double y0 = s[0].step(x[1]);
+		double y1 = s[1].step(x[0]);
+		delay.push_back(law(y0));
+		x[0] = delay.front();
+		delay.pop_front();
+		x[1] = law(y1);
+		s[0].arq.read(&r1);
+		s[1].arq.read(&r0);
+		if (!loaded_at && s[0].loaded() && s[1].loaded())
+			loaded_at = n;
+		if (r0.size() == d0.size() && r1.size() == d1.size())
+			break;
+	}
+	printf("loaded at %.1f s, %d and %d bit/s, %llu failed\n",
+	       loaded_at / 8000.0, s[0].tx_bps(), s[1].tx_bps(),
+	       static_cast<unsigned long long>(s[0].failed + s[1].failed));
+	EXPECT_GT(loaded_at, 0u);
+	EXPECT_LT(loaded_at, 8000u * 20);
+	EXPECT_GT(s[0].tx_bps(), 20000);
+	EXPECT_GT(s[1].tx_bps(), 20000);
+	EXPECT_EQ(r0, d0);
+	EXPECT_EQ(r1, d1);
 }

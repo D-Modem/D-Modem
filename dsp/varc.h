@@ -206,6 +206,18 @@ struct Table {
 	static bool decode(const u8 *p, size_t n, Table *t);
 };
 
+/* A code and its margin (6.9): the rate of the code (0 for the table's
+   own check octets) and the margin under the Shannon bound, dB. */
+struct Code {
+	double rate;
+	double gap_db;
+};
+/* The codes that a receiver of a modulated mode tries (6.9). */
+extern const Code CODES[7];
+/* The check octets of a codeword for a code of rate on a block of
+   capacity octets (6.9). */
+u8 checks_for(double rate, s32 capacity);
+
 /* Selective repeat of the stream (6.5): DATA and ACK frames. */
 class Arq {
 public:
@@ -250,6 +262,197 @@ private:
 	bool ack_due_ = false;
 };
 
+/* What a receiver found: a block, or a lost one. */
+struct Arrived {
+	bool lost = false;
+	std::vector<u8> line, erased;   /* erased: empty if none known */
+	Layout layout;
+};
+
+/* What a receiver tells of its line. */
+struct Health {
+	bool locked = false;    /* in step with the far transmitter */
+	bool steady = false;    /* the line is measured */
+	double snr_db = 0;      /* the SNR in the band in use, when steady */
+};
+
+/* The transmitter of a mode: it gives the line its samples, and takes
+   its blocks from the link layer. */
+class Sender {
+public:
+	/* (an interface) */
+	virtual ~Sender() = default;
+	/* The layout of the block that the transmitter needs now: true if
+	   it needs one. */
+	virtual bool wants(Layout *l) const = 0;
+	/* The block (l.room octets) for the layout of wants(). */
+	virtual void give(const u8 *line) = 0;
+	/* The next sample: a level (-1 to 1), or in a direct mode the
+	   number that the line carries. */
+	virtual double next() = 0;
+	/* Use table t under mark from the next sync. */
+	virtual void adopt(u8 mark, const Table &t) = 0;
+	/* Go back to mark 0 from the next sync. */
+	virtual void reset() = 0;
+	/* The mark in use, or that will be in use from the next sync. */
+	virtual u8 id() const = 0;
+	/* The payload bit/s of the table in use. */
+	virtual s32 bps() const = 0;
+	/* Send db below the level of the mode (0 or more). */
+	virtual void trim(double db) { (void)db; }
+	/* Samples that were at full scale. */
+	virtual u64 clipped() const { return 0; }
+};
+
+/* The receiver of a mode: it takes the line's samples, and gives the
+   link layer its blocks. */
+class Receiver {
+public:
+	/* (an interface) */
+	virtual ~Receiver() = default;
+	/* One sample off the line (see Sender::next()). */
+	virtual void feed(double x) = 0;
+	/* The next block found (or lost): true and *a. */
+	virtual bool take(Arrived *a) = 0;
+	/* The table that the receiver asks for: true, once, and *t. */
+	virtual bool proposal(Table *t) = 0;
+	/* The table t is what the far end will send under mark. */
+	virtual void expect(u8 mark, const Table &t) = 0;
+	/* The mark of the last sync, -1 when hunting. */
+	virtual s16 id() const = 0;
+	/* Codewords failed: ask for a table with db more margin. */
+	virtual void back_off(double db) = 0;
+	/* Measure the line again, then ask for a table with db more
+	   margin. */
+	virtual void remeasure(double db) = 0;
+	/* What it knows of the line. */
+	virtual Health health() const = 0;
+	/* The payload bit/s of the table that the far end uses, 0 when
+	   hunting. */
+	virtual s32 bps() const = 0;
+	/* True for a direct mode (7): the line's numbers are the data, and
+	   the level does not change. */
+	virtual bool direct() const { return false; }
+};
+
+/* What a REPORT says (6.6). */
+struct Report {
+	u8 level = 255, peak = 255;     /* -2 times dBFS */
+	u16 clipped = 0;
+	u16 snr = 0;                    /* 0.1 dB */
+	u8 trim = 0;                    /* 0.5 dB */
+
+	/* The REPORT's 8 octets. */
+	std::vector<u8> encode() const;
+	/* The REPORT of the n octets at p into *r: false if it is not
+	   one. */
+	static bool decode(const u8 *p, size_t n, Report *r);
+};
+
+/* How the line carries the samples of a Station. */
+enum class LineKind { WAVE, MU, ALAW };
+
+/* One V.ARC end on one channel: a transmitter and a receiver of a mode,
+   the line one sample at a time both ways, and the stream through the
+   link layer (6). */
+class Station {
+public:
+	/* (holds its transmitter and receiver) */
+	virtual ~Station() = default;
+	/* An end of transmitter tx and receiver rx, at fs samples a second
+	   on a line of kind line. */
+	void init(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
+		  double fs, LineKind line);
+	/* Another mode on the same link, on a line of kind line: the stream
+	   and its numbers stay. */
+	void change(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
+		    LineKind line);
+	/* One sample in, one out (see Sender::next()). */
+	double step(double in);
+
+	/* The stream to send, and the stream that arrived. */
+	Arq arq;
+
+	/* True if the far end sends with the table that this end asked
+	   for, and this end with a table that the far end asked for. */
+	bool loaded() const { return hears_loaded() && sends_loaded(); }
+	/* (see loaded()) */
+	bool hears_loaded() const
+	{
+		return offered_ && rx_->id() == offered_mark_;
+	}
+	/* (see loaded()) */
+	bool sends_loaded() const { return tx_->id() != 0; }
+	/* True if the receiver is in step with the far transmitter. */
+	bool locked() const { return rx_->id() >= 0; }
+	/* The payload bit/s of each direction. */
+	s32 tx_bps() const { return tx_->bps(); }
+	/* (see tx_bps()) */
+	s32 rx_bps() const { return rx_->bps(); }
+	/* The samples since the start. */
+	u64 now() const { return now_; }
+	/* The samples since the start of the mode when the first sync was
+	   found, 0 for none. */
+	u64 first_sync() const { return first_sync_; }
+	/* The samples since the start of the mode. */
+	u64 in_mode() const { return now_ - mode_at_; }
+	/* What the receiver knows of the line. */
+	Health health() const { return rx_->health(); }
+	/* The mark of the last sync, -1 when hunting. */
+	s16 rx_mark() const { return rx_->id(); }
+	/* The mark that the transmitter uses. */
+	u8 tx_mark() const { return tx_->id(); }
+	/* The reduction of the level, dB. */
+	double trim_db() const { return trim_db_; }
+	/* The receiver of the mode. */
+	const Receiver &receiver() const { return *rx_; }
+
+	/* What went by. */
+	u64 blocks = 0, lost = 0, words = 0, failed = 0, corrected = 0,
+	    resets = 0, proposals = 0, levels = 0;
+
+protected:
+	/* (see init()) */
+	Sender &tx() { return *tx_; }
+	/* (see init()) */
+	Receiver &rx() { return *rx_; }
+
+private:
+	void measure(double in);
+	void hear(double in);
+	double speak();
+	void mind_level(const Report &r);
+
+	std::unique_ptr<Sender> tx_;
+	std::unique_ptr<Receiver> rx_;
+	double fs_ = 8000;
+	LineKind line_ = LineKind::WAVE;
+	Packer packer_;
+	Unpacker unpacker_;
+	u64 now_ = 0, first_sync_ = 0, mode_at_ = 0;
+	u8 next_mark_ = 1;
+	bool offered_ = false;
+	u8 offered_mark_ = 0;
+	Table offered_table_;
+	u32 lost_run_ = 0;
+	bool wants_reset_ = false;
+	u64 silent_for_ = 0;
+	s64 starved_since_ = -1;
+	s32 trouble_ = 0;
+	u64 words_lately_ = 0, failed_lately_ = 0;
+	u64 proposed_at_ = 0, weighed_at_ = 0;
+	/* the level: the reduction, when it last changed, LEVEL to send */
+	double trim_db_ = 0;
+	u64 trimmed_at_ = 0;
+	bool level_owed_ = false;
+	/* the second being measured: sum of squares, peak, at full scale,
+	   samples */
+	double sq_ = 0, peak_ = 0;
+	u32 clip_ = 0, heard_ = 0;
+	bool report_owed_ = false;
+	Report here_;
+};
+
 /*
  *    V.ARC/G.711 (7.1 to 7.4)
  */
@@ -266,22 +469,27 @@ const u8 G711_FULL = 48;
 void g711_sync(u8 mark, u8 *out);
 
 /* The transmitter: sync words and blocks of codewords. */
-class G711Tx {
+class G711Tx : public Sender {
 public:
-	/* The layout of the block that the transmitter needs now: true if
-	   it needs one. */
-	bool wants(Layout *l) const;
-	/* The block (G711_BLOCK octets) for the layout of wants(). */
-	void give(const u8 *line);
+	/* See Sender. */
+	bool wants(Layout *l) const override;
+	/* See Sender: G711_BLOCK octets. */
+	void give(const u8 *line) override;
+	/* See Sender: the next codeword. */
+	double next() override { return next_octet(); }
 	/* The next codeword. */
-	u8 next();
-	/* Use table t under mark at the start of the next block. */
-	void adopt(u8 mark, const Table &t);
-	/* Go back to mark 0 at the start of the next block. */
-	void reset() { next_ = 0; }
-	/* The mark that the transmitter uses, or will use from its next
-	   block. */
-	u8 id() const { return next_ >= 0 ? static_cast<u8>(next_) : id_; }
+	u8 next_octet();
+	/* See Sender. */
+	void adopt(u8 mark, const Table &t) override;
+	/* See Sender. */
+	void reset() override { next_ = 0; }
+	/* See Sender. */
+	u8 id() const override
+	{
+		return next_ >= 0 ? static_cast<u8>(next_) : id_;
+	}
+	/* See Sender. */
+	s32 bps() const override;
 	/* The check octets of the mark in use now. */
 	u8 check() const { return check_[id_ & 3]; }
 
@@ -294,37 +502,38 @@ private:
 	u8 check_[4] = { G711_FULL, G711_FULL, G711_FULL, G711_FULL };
 };
 
-/* What the receiver found: a block, or a lost one. */
-struct Arrived {
-	bool lost = false;
-	std::vector<u8> line, erased;
-	Layout layout;
-};
-
 /* The receiver: sync words, blocks, erasures and its table. */
-class G711Rx {
+class G711Rx : public Receiver {
 public:
 	/* The receiver of a line in A-law (alaw) or mu-law. */
 	void init(bool alaw);
+	/* See Receiver: the codeword. */
+	void feed(double x) override { feed_octet(static_cast<u8>(x)); }
 	/* One codeword off the line. */
-	void feed(u8 octet);
-	/* The next block found (or lost): true and *a. */
-	bool take(Arrived *a);
-	/* The table that the receiver asks for: true, once, and *t. */
-	bool proposal(Table *t);
-	/* The table t is what the far end will send under mark. */
-	void expect(u8 mark, const Table &t);
-	/* The mark of the last sync word, -1 when hunting. */
-	s16 id() const { return id_; }
-	/* Ask for the full code again. */
-	void back_off() { strong(); }
-	/* Measure again: the light code is not asked for until the blocks
+	void feed_octet(u8 octet);
+	/* See Receiver. */
+	bool take(Arrived *a) override;
+	/* See Receiver. */
+	bool proposal(Table *t) override;
+	/* See Receiver. */
+	void expect(u8 mark, const Table &t) override;
+	/* See Receiver. */
+	s16 id() const override { return id_; }
+	/* See Receiver: ask for the full code again. */
+	void back_off(double) override { strong(); }
+	/* See Receiver: the light code is not asked for until the blocks
 	   are clean again. */
-	void remeasure()
+	void remeasure(double) override
 	{
 		asked_ = light_;
 		strong();
 	}
+	/* See Receiver. */
+	Health health() const override;
+	/* See Receiver. */
+	s32 bps() const override;
+	/* See Receiver. */
+	bool direct() const override { return true; }
 
 	u64 blocks = 0, erased = 0, losses = 0, syncs = 0;
 
@@ -354,83 +563,15 @@ private:
 	s32 clean_ = 0;
 };
 
-/* What a REPORT says (6.6). */
-struct Report {
-	u8 level = 255, peak = 255;     /* -2 times dBFS */
-	u16 clipped = 0;
-	u16 snr = 0;                    /* 0.1 dB */
-	u8 trim = 0;
-
-	/* The REPORT's 8 octets. */
-	std::vector<u8> encode() const;
-};
-
-/* One V.ARC/G.711 end: the line one codeword at a time both ways, and
-   the stream through the link layer. */
-class G711Station {
+/* One V.ARC/G.711 end: the line one codeword at a time both ways. */
+class G711Station : public Station {
 public:
 	/* An end on a line in A-law (alaw) or mu-law. */
 	void init(bool alaw);
 	/* One codeword in, one out. */
-	u8 step(u8 in);
-
-	/* The stream to send, and the stream that arrived. */
-	Arq arq;
-
-	/* True if the far end sends with the table that this end asked
-	   for, and this end with a table that the far end asked for. */
-	bool loaded() const { return hears_loaded() && sends_loaded(); }
-	/* (see loaded()) */
-	bool hears_loaded() const
-	{
-		return offered_ && rx_.id() == offered_mark_;
-	}
-	/* (see loaded()) */
-	bool sends_loaded() const { return tx_.id() != 0; }
-	/* True if a sync word was found in the last G711_SYNC codewords
-	   after a block, or a block is under way. */
-	bool locked() const { return rx_.id() >= 0; }
-	/* The payload bit/s of each direction. */
-	s32 tx_bps() const;
-	/* (see tx_bps()) */
-	s32 rx_bps() const;
-	/* The codewords since the start. */
-	u64 now() const { return now_; }
-	/* The codewords since the start when the first sync word was
-	   found, 0 for none. */
-	u64 first_sync() const { return first_sync_; }
-
-	/* What went by. */
-	u64 blocks = 0, lost = 0, words = 0, failed = 0, corrected = 0,
-	    resets = 0, proposals = 0;
+	u8 step(u8 in) { return static_cast<u8>(Station::step(in)); }
 	/* The receiver, for its counts. */
-	const G711Rx &rx() const { return rx_; }
-
-private:
-	void hear(u8 in);
-	u8 speak();
-
-	bool alaw_ = false;
-	G711Tx tx_;
-	G711Rx rx_;
-	Packer packer_;
-	Unpacker unpacker_;
-	u64 now_ = 0, first_sync_ = 0;
-	u8 next_mark_ = 1;
-	bool offered_ = false;
-	u8 offered_mark_ = 0;
-	Table offered_table_;
-	u32 lost_run_ = 0;
-	bool wants_reset_ = false;
-	u64 silent_for_ = 0;
-	s64 starved_since_ = -1;
-	/* the second being measured: sum of squares, peak, at full scale,
-	   codewords */
-	double sq_ = 0;
-	s32 peak_ = 0;
-	u32 clip_ = 0, heard_ = 0;
-	bool report_owed_ = false;
-	Report here_;
+	const G711Rx &g711_rx() { return static_cast<G711Rx &>(rx()); }
 };
 
 } // namespace varc

@@ -10,7 +10,9 @@ V.ARC is for lines that are better than a telephone channel:
   1 Mbit/s on such a line.
 - A SIP call between two softmodems. On a G.711 call, V.ARC/G.711 sends
   the codewords of the call as data: 56 832 bit/s in mu-law and
-  60 928 bit/s in A-law, in each direction at the same time.
+  60 928 bit/s in A-law, in each direction at the same time. If the path
+  changes the codewords, V.ARC/DMT (a multicarrier mode) continues the
+  call at about 25 000 bit/s.
 
 A V.ARC call starts with V.8. Each modem puts a block in the non-standard
 facilities category of its CM or JM. If the two modems have the block,
@@ -36,7 +38,8 @@ BinModem code.
 | The framing layer and the link layer | Yes | Yes |
 | V.ARC/G.711 | Yes | Yes |
 | V.ARC/L16 | Yes | Not yet |
-| V.ARC/PCM, V.ARC/QAM and V.ARC/DMT | Not yet | Not yet |
+| V.ARC/DMT | Yes | Yes, at 8000 Hz |
+| V.ARC/PCM and V.ARC/QAM | Not yet | Not yet |
 | V.ARC LZ compression | Not yet | Not yet |
 | The V.ARC block in V.8 bis | Not yet | Not yet |
 

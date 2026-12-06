@@ -40,7 +40,7 @@ operation of the receiver, refer to [the technical details](dsp-details.md).
 | V.29, V.33, V.27ter | 9600, 14400, 4800 bit/s | classic modems for 4-wire [leased lines](../leased.md) |
 | V.26, Bell 201, 202, 208 | 2400, 2400, 1200, 4800 bit/s | older 4-wire [leased line](../leased.md) modems |
 | [V.cvm](vcvm.md) | 175 to 3500 bit/s | the proposal of D-Modem for data through mobile telephone calls |
-| [V.ARC](varc.md) | 48640 to 60928 bit/s each way | the wideband mode of BinModem, on a G.711 call with a BinModem or a D-Modem at the far end |
+| [V.ARC](varc.md) | 48640 to 60928 bit/s each way (V.ARC/G.711), about 25000 (V.ARC/DMT) | the wideband mode of BinModem, on a G.711 call with a BinModem or a D-Modem at the far end |
 | [V.wb](vwb.md) | about 149000 bit/s each way | the own mode of D-Modem for a bare pair of wires |
 | Text telephones | 45 to 1200 bit/s | TTY (Baudot), DTMF, EDT, Bell 103, V.23 (Minitel), V.21 and the own mode of V.18, with V.18 automatic detection, for deaf users and users who are hard of hearing |
 | Contact ID | (DTMF digits) | alarm panels that send reports to a monitoring centre. D-Modem can be the two ends |

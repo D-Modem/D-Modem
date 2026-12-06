@@ -1111,6 +1111,15 @@ std::vector<Call> calls()
 	    { "NET=8000:8000:alaw", "DSP_G711=alaw", "STREAM=10",
 	      "EXPECT_A=varc: V.ARC/G.711 loaded",
 	      "EXPECT_B=varc: V.ARC/G.711 loaded" });
+	/* a digital pad changes the codewords to A: A finds no sync word,
+	   B's channel is not loaded, and the call goes on as V.ARC/DMT
+	   (7.5) */
+	add("open", "open_varc_dmt", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "NET_PAD=6", "NET_RBS_TO=a", "STREAM=10",
+	      "EXPECT_A=(?s)no sync word in 4 s: on as V.ARC/DMT.*"
+	      "varc: V.ARC/DMT loaded",
+	      "EXPECT_B=(?s)not loaded in 10 s: on as V.ARC/DMT.*"
+	      "varc: V.ARC/DMT loaded" });
 	/* V.cvm on a line without a codec (G.711 alone): zstd from the
 	   dictionary (Annex F), offered in XID by both */
 	add("open", "open_vcvm", "open8", "open8", "ATX3;AT+MS=VCVM",

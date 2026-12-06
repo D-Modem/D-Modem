@@ -12,14 +12,16 @@
  *                  link layer corrects the errors itself.
  *
  *    The pump runs only on a G.711 line at 8000 Hz.  When the handshake
- *    selects a different mode, or the path changes the codewords (no
- *    sync word in 4 s, or the channel not loaded in 10 s), the call
- *    fails: D-Modem does not have V.ARC/DMT yet (7.5).
+ *    selects V.ARC/DMT, or the path changes the codewords of V.ARC/G.711
+ *    (no sync word in 4 s, or the channel not loaded in 10 s), the call
+ *    goes on as V.ARC/DMT at 8000 Hz (7.5, 9).  Other modes are not
+ *    supported yet: the call then fails.
  *
  */
 
 #include <algorithm>
 #include <cinttypes>
+#include <memory>
 #include <vector>
 
 #include "dm_types.h"
@@ -27,6 +29,7 @@
 #include "g711.h"
 #include "pump.h"
 #include "varc.h"
+#include "varc_dmt.h"
 #include "varc_hello.h"
 
 namespace dsp {
@@ -54,6 +57,7 @@ public:
 
 private:
 	s16 run_block(const s16 *in, s16 *out, s32 cnt);
+	void to_dmt();
 	s32 dte_char();
 	void to_link(const std::vector<u8> &b);
 
@@ -61,11 +65,12 @@ private:
 	varc::Caps own_;
 	varc::Hello hello_;
 	varc::G711Station st_;
+	bool direct_ = true;            /* V.ARC/G.711, not V.ARC/DMT */
 	bool up_ = false;               /* CONNECT reported */
 	bool moving_ = false;           /* the data moves (a block after
 					   CONNECT) */
 	s32 tx_bps_ = 0, rx_bps_ = 0;
-	u64 logged_resets_ = 0;
+	u64 logged_resets_ = 0, logged_proposals_ = 0;
 };
 
 /* the pump at 8000 Hz on a G.711 line, after V.8 agreed on V.ARC: 0,
@@ -138,8 +143,13 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 		}
 	}
 	for (s32 i = 0; i < cnt; i++) {
-		u8 cw = g711::encode(alaw_, in[i]);
-		out[i] = g711::decode(alaw_, st_.step(cw));
+		if (direct_) {
+			u8 cw = g711::encode(alaw_, in[i]);
+			out[i] = g711::decode(alaw_, st_.step(cw));
+		} else {
+			double y = st_.Station::step(in[i] / 32768.0);
+			out[i] = dsp_clip16(static_cast<float>(y * 32767));
+		}
 	}
 	if (moving_) {
 		std::vector<u8> got;
@@ -170,18 +180,66 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 		tx_bps_ = st_.tx_bps();
 		rx_bps_ = st_.rx_bps();
 		stat_line(8000, 0, 8000, 0);
-		DSP_DBG("varc: V.ARC/G.711 loaded: transmitting %" PRId32
-			", receiving %" PRId32 "\n", tx_bps_, rx_bps_);
+		DSP_DBG("varc: %s loaded: transmitting %" PRId32
+			", receiving %" PRId32 "\n", direct_ ? "V.ARC/G.711" :
+			"V.ARC/DMT", tx_bps_, rx_bps_);
 		return connect_at(tx_bps_, rx_bps_);
 	}
-	/* 7.5: no sync word in 4 s, or not loaded in 10 s */
-	if ((!st_.first_sync() && count >= 4 * 8000) || count >= 10 * 8000) {
-		DSP_DBG("varc: %s: V.ARC/DMT is not supported\n",
-			st_.first_sync() ? "the channel is not loaded in 10 s" :
-					   "no sync word in 4 s");
+	u64 t = st_.in_mode();
+	if (!direct_ && t / 16000 != (t - static_cast<u64>(cnt)) / 16000) {
+		varc::Health h = st_.health();
+		DSP_DBG("varc: DMT: %s, SNR %.1f dB, %" PRIu64 " blocks, %"
+			PRIu64 " lost, %" PRIu64 " of %" PRIu64 " codewords "
+			"failed, mark %d, sends mark %d, %.1f dB down\n",
+			h.steady ? "measured" : h.locked ? "in step" : "hunting",
+			h.snr_db, st_.blocks, st_.lost, st_.failed, st_.words,
+			st_.rx_mark(), st_.tx_mark(), st_.trim_db());
+	}
+	if (!direct_ && st_.proposals != logged_proposals_) {
+		logged_proposals_ = st_.proposals;
+		const auto *rx = dynamic_cast<const varc::DmtRx *>(
+			&st_.receiver());
+		if (rx) {
+			varc::Table tb = rx->load();
+			char snr[200];
+			s32 at = 0;
+			for (s32 k = 8; k < 220 && at < 180; k += 16)
+				at += snprintf(snr + at, sizeof(snr) - at, " %.0f",
+					       rx->snr_db(k));
+			DSP_DBG("varc: DMT: table asked for: %" PRId32 " bits a "
+				"symbol, %u check octets; SNR (dB) every 16th "
+				"carrier:%s\n", varc::table_bits(tb), tb.check,
+				snr);
+		}
+	}
+	if (direct_) {
+		/* 7.5: no sync word in 4 s, or not loaded in 10 s */
+		if ((!st_.first_sync() && t >= 4 * 8000) || t >= 10 * 8000) {
+			DSP_DBG("varc: %s: on as V.ARC/DMT\n",
+				st_.first_sync() ?
+				"the channel is not loaded in 10 s" :
+				"no sync word in 4 s");
+			to_dmt();
+		}
+	} else if (t >= 40 * 8000) {
+		DSP_DBG("varc: V.ARC/DMT: the channel is not loaded in 40 s\n");
 		return DPSTAT_ERROR;
 	}
 	return ret;
+}
+
+/* V.ARC/DMT at 8000 Hz from now, on the same link */
+void VarcPump::to_dmt()
+{
+	/* the caller's known points are colour 0, the answerer's 8 (9.1) */
+	varc::DmtPlan plan = varc::DmtPlan::for_rate(8000);
+	varc::DmtPlan sends = plan, hears = plan;
+	sends.colour = caller ? 0 : 8;
+	hears.colour = caller ? 8 : 0;
+	st_.change(std::make_unique<varc::DmtTx>(sends),
+		   std::make_unique<varc::DmtRx>(hears), varc::LineKind::WAVE);
+	direct_ = false;
+	DSP_DBG("varc: V.ARC/DMT\n");
 }
 
 /* cnt of the line's samples in, cnt out: the quiet time, the handshake,
@@ -218,10 +276,9 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 		if (hello_.state() == varc::Hello::DONE) {
 			u8 sel = hello_.selected();
 			DSP_DBG("varc: %s; mode %02x\n", hello_.why(), sel);
-			if ((sel & 3) != varc::MOD_DMT ||
-			    !(sel & varc::SEL_DIRECT)) {
+			if ((sel & 3) != varc::MOD_DMT) {
 				DSP_DBG("varc: the selected mode is not "
-					"V.ARC/G.711: not supported\n");
+					"supported\n");
 				return DPSTAT_ERROR;
 			}
 			st_.init(alaw_);
@@ -229,7 +286,10 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 			if (rt)
 				rt->pcm = 1;
 			set_state(VarcSt::RUN);
-			DSP_DBG("varc: V.ARC/G.711\n");
+			if (sel & varc::SEL_DIRECT)
+				DSP_DBG("varc: V.ARC/G.711\n");
+			else
+				to_dmt();
 		}
 		if (total >= timeout) {
 			DSP_DBG("varc: handshake timeout\n");

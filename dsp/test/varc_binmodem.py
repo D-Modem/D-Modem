@@ -13,7 +13,14 @@
 #
 #   varc_binmodem.py --half PATH --binmodem PATH [--law mu|a]
 #                    [--dmodem-calls] [--seconds S] [--log FILE]
-#                    [--after S]
+#                    [--after S] [--line codeword|wave] [--pad DB]
+#                    [--expect-mode TEXT]
+#
+# --line wave tells BinModem that its line is not a G.711 call, so the
+# handshake selects V.ARC/DMT. --pad DB puts a digital pad of DB dB on
+# the path in each direction: it changes the codewords, so V.ARC/G.711
+# finds no sync word and the two modems go on as V.ARC/DMT.
+# --expect-mode TEXT: D-Modem's log must have TEXT.
 #
 # The call passes when the two modems connect and each receives the text
 # of the other. The exit status is 0 for a pass, 1 for a failure and 77
@@ -88,6 +95,9 @@ def main():
     ap.add_argument("--log", default=None)
     ap.add_argument("--after", type=float, default=1,
                     help="seconds after CONNECT before each modem sends")
+    ap.add_argument("--line", default="codeword")
+    ap.add_argument("--pad", type=float, default=0)
+    ap.add_argument("--expect-mode", default=None)
     o = ap.parse_args()
     for p in (o.half, o.binmodem):
         if not os.access(p, os.X_OK):
@@ -98,6 +108,9 @@ def main():
     enc = nearest_table(dec)
     dec_t = [dec(c) for c in range(256)]
     quiet = 0xD5 if alaw else 0xFF
+    # the pad: each codeword decoded, made lower and encoded again
+    gain = 10 ** (-o.pad / 20)
+    pad_t = bytes(enc(int(round(dec(c) * gain))) for c in range(256))
 
     # codewords for D-Modem, as samples, and back: high fds, so that
     # fds 3 and 4 of the child are free for them
@@ -134,9 +147,12 @@ def main():
         half.kill()
         return 1
     # the rest of its output (its log) to the log file
+    d_log = []
+
     def copy_log():
         """Copy half_open8's output to the log until it ends."""
         for ln in half.stdout:
+            d_log.append(ln)
             if o.log:
                 log.write(ln)
                 log.flush()
@@ -148,6 +164,7 @@ def main():
     bm = subprocess.Popen(
         [o.binmodem, "--law", o.law,
          "--answer" if o.dmodem_calls else "--call", "--ms", "VARC",
+         "--line", o.line, "--linger", "5",
          "--send", b_text, "--send-after", str(o.after),
          "--expect", d_text, "--seconds", str(o.seconds)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -210,6 +227,8 @@ def main():
                 b_out += bytes([quiet]) * (160 - len(b_out))
             except (BrokenPipeError, OSError):
                 b_out = bytes([quiet]) * 160
+        if o.pad:
+            d_out, b_out = d_out.translate(pad_t), b_out.translate(pad_t)
         to_bm, to_dm = d_out, b_out
         n += 160
         dte_read()
@@ -245,7 +264,12 @@ def main():
     print(f"varc_binmodem: D-Modem received BinModem's text: {got_b}")
     print(f"varc_binmodem: BinModem exit {bm.returncode} "
           f"(0: it received D-Modem's text)")
-    return 0 if ok and got_b and bm.returncode == 0 else 1
+    mode_ok = True
+    if o.expect_mode:
+        mode_ok = o.expect_mode.encode() in b"".join(d_log)
+        print(f"varc_binmodem: D-Modem's log has {o.expect_mode!r}: "
+              f"{mode_ok}")
+    return 0 if ok and got_b and bm.returncode == 0 and mode_ok else 1
 
 
 sys.exit(main())

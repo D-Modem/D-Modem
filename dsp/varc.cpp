@@ -554,6 +554,26 @@ bool Table::decode(const u8 *p, size_t n, Table *t)
 }
 
 /* See varc.h. */
+const Code CODES[7] = {
+	{ 1.0, 11.5 }, { 0.99, 10.0 }, { 0, 8.0 }, { 0.75, 5.0 },
+	{ 0.5, 3.0 }, { 0.33, 2.0 }, { 0.25, 1.5 },
+};
+
+/* See varc.h. */
+u8 checks_for(double rate, s32 capacity)
+{
+	if (rate > 0.995)
+		return 0;
+	if (rate > 0.97)
+		return 2;
+	s32 words = std::max<s32>(1, (capacity + 254) / 255);
+	s32 n = capacity / words;
+	s32 c = static_cast<s32>(std::lround((1 - rate) * n));
+	c = std::max(16, std::min(c, std::max(n - 8, 16)));
+	return static_cast<u8>(std::min(c, 246));
+}
+
+/* See varc.h. */
 void Arq::write(const u8 *p, size_t n)
 {
 	outbox_.insert(outbox_.end(), p, p + n);
@@ -734,7 +754,7 @@ void G711Tx::give(const u8 *line)
 }
 
 /* See varc.h. */
-u8 G711Tx::next()
+u8 G711Tx::next_octet()
 {
 	static u8 sync[4][G711_SYNC];
 	static bool made = false;
@@ -862,7 +882,7 @@ void G711Rx::finish()
 }
 
 /* See varc.h. */
-void G711Rx::feed(u8 octet)
+void G711Rx::feed_octet(u8 octet)
 {
 	/* mu-law's other zero is read as silence (7.2) */
 	if (blind_ && octet == 0x7F)
@@ -934,6 +954,33 @@ void G711Rx::expect(u8 mark, const Table &t)
 		check_[mark & 3] = t.check;
 }
 
+/* the payload bit/s of V.ARC/G.711 with p check octets */
+static s32 g711_bps(u8 p)
+{
+	return g711_layout(p).payload * 8 * 8;
+}
+
+/* See varc.h. */
+s32 G711Tx::bps() const
+{
+	return g711_bps(check());
+}
+
+/* See varc.h. */
+Health G711Rx::health() const
+{
+	Health h;
+	h.locked = h.steady = id_ >= 0;
+	h.snr_db = h.locked ? 50 : 0;
+	return h;
+}
+
+/* See varc.h. */
+s32 G711Rx::bps() const
+{
+	return id_ < 0 ? 0 : g711_bps(check_[id_ & 3]);
+}
+
 /* See varc.h. */
 std::vector<u8> Report::encode() const
 {
@@ -942,58 +989,155 @@ std::vector<u8> Report::encode() const
 		 static_cast<u8>(snr >> 8), trim };
 }
 
-/* the codewords a second of V.ARC/G.711 */
-static const u64 FS = 8000;
+/* See varc.h. */
+bool Report::decode(const u8 *p, size_t n, Report *r)
+{
+	if (n < 8 || p[0] != 1)
+		return false;
+	r->level = p[1];
+	r->peak = p[2];
+	r->clipped = static_cast<u16>(p[3] | p[4] << 8);
+	r->snr = static_cast<u16>(p[5] | p[6] << 8);
+	r->trim = p[7];
+	return true;
+}
+
+/*
+ *    The station (6)
+ */
+
+/* the full scale of a level, as a REPORT counts it */
+static const double FULL_SCALE = 0.999;
+/* the level control (6.6): the peak to aim at, the most reduction, the
+   peak under which some of the reduction comes back off, all dB */
+static const double PEAK_AIM_DB = -4.0;
+static const double MOST_TRIM_DB = 60.0;
+static const double PEAK_LOW_DB = -14.0;
+/* a table gets lower when one codeword in this many fails */
+static const u64 FAILED_ONE_IN = 25;
 
 /* See varc.h. */
-void G711Station::init(bool alaw)
+void Station::init(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
+		   double fs, LineKind line)
 {
-	alaw_ = alaw;
-	rx_.init(alaw);
-	arq.set_rate(FS);
-}
-
-/* the payload bit/s of V.ARC/G.711 with p check octets */
-static s32 g711_bps(u8 p)
-{
-	return g711_layout(p).payload * 8 * 8;
+	fs_ = fs;
+	arq.set_rate(fs);
+	change(std::move(tx), std::move(rx), line);
 }
 
 /* See varc.h. */
-s32 G711Station::tx_bps() const
+void Station::change(std::unique_ptr<Sender> tx, std::unique_ptr<Receiver> rx,
+		     LineKind line)
 {
-	return g711_bps(tx_.check());
+	line_ = line;
+	tx_ = std::move(tx);
+	rx_ = std::move(rx);
+	packer_ = Packer();
+	unpacker_ = Unpacker();
+	mode_at_ = now_;
+	first_sync_ = 0;
+	next_mark_ = 1;
+	offered_ = false;
+	lost_run_ = 0;
+	wants_reset_ = false;
+	silent_for_ = 0;
+	starved_since_ = -1;
+	trouble_ = 0;
+	words_lately_ = failed_lately_ = 0;
+	proposed_at_ = weighed_at_ = 0;
+	/* a REPORT of the mode before is not acted on */
+	trimmed_at_ = std::max<u64>(now_, 1);
+	level_owed_ = false;
+	sq_ = peak_ = 0;
+	clip_ = heard_ = 0;
+	report_owed_ = false;
+	if (trim_db_ > 0)
+		tx_->trim(trim_db_);
 }
 
-/* See varc.h. */
-s32 G711Station::rx_bps() const
+/* in into the measure of the second, and the REPORT at its end (6.6) */
+void Station::measure(double in)
 {
-	return rx_.id() < 0 ? 0 : g711_bps(offered_ && rx_.id() == offered_mark_ ?
-					   offered_table_.check : G711_FULL);
+	double v = in;
+	if (line_ == LineKind::MU || line_ == LineKind::ALAW)
+		v = g711::decode(line_ == LineKind::ALAW,
+				 static_cast<u8>(in)) / 32768.0;
+	double mag = std::fabs(v);
+	sq_ += v * v;
+	peak_ = std::max(peak_, mag);
+	clip_ += mag >= (line_ == LineKind::WAVE ? FULL_SCALE :
+			 32124.0 / 32768) ? 1 : 0;
+	if (++heard_ < static_cast<u32>(fs_))
+		return;
+	auto db2 = [](double x) {
+		double d = 20 * std::log10(std::max(x, 1e-7));
+		d = std::min(0.0, std::max(-127.5, d));
+		return static_cast<u8>(-2 * d + 0.5);
+	};
+	Health h = rx_->health();
+	here_.level = db2(std::sqrt(sq_ / heard_));
+	here_.peak = db2(peak_);
+	here_.clipped = static_cast<u16>(std::min<u32>(clip_, 65535));
+	here_.snr = h.steady ? static_cast<u16>(std::min(6553.5,
+		std::max(0.0, h.snr_db)) * 10 + 0.5) : 0;
+	here_.trim = static_cast<u8>(std::min(255.0, 2 * trim_db_ + 0.5));
+	report_owed_ = true;
+	sq_ = peak_ = 0;
+	clip_ = heard_ = 0;
 }
 
-/* one codeword off the line and what follows from it */
-void G711Station::hear(u8 in)
+/* what the far end hears: a lower level when it hears clipped peaks, a
+   higher one (to the level of the mode) when it has much room; each
+   change restarts the line from mark 0 (6.6) */
+void Station::mind_level(const Report &r)
 {
-	rx_.feed(in);
-	if (rx_.id() >= 0 && !first_sync_)
-		first_sync_ = now_ ? now_ : 1;
+	if (rx_->direct())
+		return;
+	if (trimmed_at_ && now_ - trimmed_at_ < static_cast<u64>(3 * fs_))
+		return;
+	double peak = -r.peak / 2.0, level = -r.level / 2.0;
+	double change = 0;
+	if (r.clipped > 0 || peak > -1.0) {
+		double over = r.clipped > 100 ? 9.0 : 3.0;
+		change = std::max(0.0, peak - PEAK_AIM_DB) +
+			(r.clipped > 0 ? over : 0.0);
+	} else if (trim_db_ > 0 && peak < PEAK_LOW_DB && level > -60) {
+		change = -std::min(PEAK_AIM_DB - 2.0 - peak, trim_db_);
+	}
+	double trim = std::min(MOST_TRIM_DB, std::max(0.0, trim_db_ + change));
+	if (std::fabs(trim - trim_db_) < 0.5)
+		return;
+	trim_db_ = trim;
+	trimmed_at_ = std::max<u64>(now_, 1);
+	tx_->trim(trim);
+	tx_->reset();
+	level_owed_ = true;
+	levels++;
+}
+
+/* one sample off the line and what follows from it */
+void Station::hear(double in)
+{
+	rx_->feed(in);
+	if (rx_->id() >= 0 && !first_sync_)
+		first_sync_ = std::max<u64>(now_ - mode_at_, 1);
 	Table t;
-	if (rx_.proposal(&t)) {
+	if (rx_->proposal(&t)) {
 		/* never the mark that arrives now (6.3) */
 		auto after = [](u8 m) { return static_cast<u8>(m + 1 >= 4 ? 1 :
 							       m + 1); };
-		u8 mark = rx_.id() == next_mark_ ? after(next_mark_) :
+		u8 mark = rx_->id() == next_mark_ ? after(next_mark_) :
 			next_mark_;
 		next_mark_ = after(mark);
-		rx_.expect(mark, t);
+		rx_->expect(mark, t);
 		offered_ = true;
 		offered_mark_ = mark;
 		offered_table_ = t;
+		proposed_at_ = now_;
 		proposals++;
 	}
 	Arrived a;
-	while (rx_.take(&a)) {
+	while (rx_->take(&a)) {
 		if (a.lost) {
 			lost++;
 			lost_run_++;
@@ -1001,60 +1145,84 @@ void G711Station::hear(u8 in)
 			continue;
 		}
 		Decoded d = unpacker_.take(a.line.data(), a.layout,
+					   a.erased.empty() ? nullptr :
 					   a.erased.data());
 		blocks++;
 		words += static_cast<u64>(d.words);
 		failed += static_cast<u64>(d.failed);
 		corrected += static_cast<u64>(d.corrected);
+		words_lately_ += static_cast<u64>(d.words);
+		failed_lately_ += static_cast<u64>(d.failed);
 		lost_run_ = 0;
+		trouble_ = d.failed ? trouble_ + 4 : std::max(0, trouble_ - 1);
 		if (d.failed * 4 >= d.words * 3) {
 			if (starved_since_ < 0)
 				starved_since_ = static_cast<s64>(now_);
 		} else {
 			starved_since_ = -1;
 		}
-		if (d.failed)
-			rx_.back_off();
+		if (d.failed && rx_->direct())
+			rx_->back_off(0);
 	}
 	bool own = hears_loaded();
 	silent_for_++;
-	if (rx_.id() > 0 && silent_for_ > FS * 5 / 2) {
+	if (rx_->id() > 0 && silent_for_ > static_cast<u64>(fs_ * 2.5)) {
 		/* no frame for 2.5 s on a table other than mark 0 (6.4) */
 		resets++;
 		silent_for_ = 0;
 		starved_since_ = -1;
+		trouble_ = 0;
 		offered_ = false;
 		wants_reset_ = true;
-		tx_.reset();
-		rx_.remeasure();
+		tx_->reset();
+		rx_->remeasure(own ? 3.0 : 0.0);
 	} else if (own && starved_since_ >= 0 &&
-		   now_ - static_cast<u64>(starved_since_) > FS) {
+		   now_ - static_cast<u64>(starved_since_) >
+		   static_cast<u64>(fs_)) {
+		/* nearly all codewords fail for 1 s (6.4) */
 		resets++;
 		starved_since_ = -1;
+		trouble_ = 0;
 		offered_ = false;
 		wants_reset_ = true;
-		tx_.reset();
-		rx_.remeasure();
+		tx_->reset();
+		rx_->remeasure(3.0);
+	} else if (!rx_->direct() && trouble_ >= 12 && own &&
+		   now_ - std::max(proposed_at_, weighed_at_) >
+		   static_cast<u64>(2 * fs_)) {
+		/* codewords fail now and then: a lower table when one in
+		   FAILED_ONE_IN fails */
+		bool many = failed_lately_ * FAILED_ONE_IN >= words_lately_;
+		trouble_ = 0;
+		words_lately_ = failed_lately_ = 0;
+		weighed_at_ = now_;
+		if (many)
+			rx_->back_off(1.5);
 	}
-	if (rx_.id() == 0)
+	if (rx_->id() == 0)
 		wants_reset_ = false;
 	u8 kind;
 	std::vector<u8> body;
+	Report r;
 	while (unpacker_.pop(&kind, &body)) {
 		silent_for_ = 0;
 		switch (kind) {
 		case K_TABLE:
 			if (body.size() >= 1 && body[0] >= 1 && body[0] <= 3 &&
-			    body[0] != tx_.id() &&
+			    body[0] != tx_->id() &&
 			    Table::decode(body.data() + 1, body.size() - 1, &t))
-				tx_.adopt(body[0], t);
+				tx_->adopt(body[0], t);
 			break;
 		case K_RESET:
-			if (tx_.id() != 0)
-				tx_.reset();
+			if (tx_->id() != 0)
+				tx_->reset();
+			break;
+		case K_REPORT:
+			if (Report::decode(body.data(), body.size(), &r))
+				mind_level(r);
 			break;
 		case K_LEVEL:
-			rx_.remeasure();
+			rx_->remeasure(0);
 			offered_ = false;
 			break;
 		case K_DATA:
@@ -1064,27 +1232,32 @@ void G711Station::hear(u8 in)
 			arq.on_ack(now_, body);
 			break;
 		default:
-			/* REPORT: a direct mode does not change its level;
-			   SQUEEZE: no compression, the far end sends the
+			/* SQUEEZE: no compression, the far end sends the
 			   stream as it is (6.7) */
 			break;
 		}
 	}
 }
 
-/* the next codeword to the line */
-u8 G711Station::speak()
+/* the next sample to the line */
+double Station::speak()
 {
 	Layout l;
-	if (tx_.wants(&l)) {
+	if (tx_->wants(&l)) {
 		if (!packer_.urgent_waiting()) {
 			if (lost_run_ >= 2 || wants_reset_) {
 				packer_.push_urgent(K_RESET, nullptr, 0);
-			} else if (offered_ && rx_.id() != offered_mark_) {
+			} else if (offered_ && rx_->id() != offered_mark_) {
 				std::vector<u8> b(1, offered_mark_);
 				std::vector<u8> e = offered_table_.encode();
 				b.insert(b.end(), e.begin(), e.end());
 				packer_.push_urgent(K_TABLE, b.data(), b.size());
+			}
+			/* LEVEL on mark 0, which the far end reads at any
+			   level */
+			if (level_owed_ && tx_->id() == 0) {
+				level_owed_ = false;
+				packer_.push_urgent(K_LEVEL, nullptr, 0);
 			}
 			if (report_owed_) {
 				report_owed_ = false;
@@ -1095,7 +1268,7 @@ u8 G711Station::speak()
 		size_t room = static_cast<size_t>(l.payload);
 		size_t chunk = std::min<size_t>(
 			std::max<size_t>(room > 16 ? room - 16 : 0, 32), CHUNK);
-		bool live = locked() || sends_loaded();
+		bool live = rx_->health().locked || sends_loaded();
 		u8 kind;
 		std::vector<u8> body;
 		while (live && packer_.backlog() < room &&
@@ -1107,40 +1280,28 @@ u8 G711Station::speak()
 		}
 		std::vector<u8> line(static_cast<size_t>(l.room));
 		packer_.fill(l, line.data());
-		tx_.give(line.data());
+		tx_->give(line.data());
 	}
-	return tx_.next();
+	return tx_->next();
 }
 
 /* See varc.h. */
-u8 G711Station::step(u8 in)
+double Station::step(double in)
 {
-	/* what this end hears in each second, for its REPORT (6.6) */
-	s32 v = g711::decode(alaw_, in);
-	s32 mag = v < 0 ? -v : v;
-	sq_ += static_cast<double>(v) * v;
-	peak_ = std::max(peak_, mag);
-	clip_ += mag >= 32124 ? 1 : 0;
-	if (++heard_ >= FS) {
-		auto db2 = [](double x) {
-			double d = 20 * std::log10(std::max(x, 1e-7));
-			d = std::min(0.0, std::max(-127.5, d));
-			return static_cast<u8>(-2 * d + 0.5);
-		};
-		here_.level = db2(std::sqrt(sq_ / heard_) / 32768);
-		here_.peak = db2(peak_ / 32768.0);
-		here_.clipped = static_cast<u16>(std::min<u32>(clip_, 65535));
-		here_.snr = locked() ? 500 : 0;
-		here_.trim = 0;
-		report_owed_ = true;
-		sq_ = 0;
-		peak_ = 0;
-		clip_ = heard_ = 0;
-	}
+	measure(in);
 	hear(in);
-	u8 out = speak();
+	double out = speak();
 	now_++;
 	return out;
+}
+
+/* See varc.h. */
+void G711Station::init(bool alaw)
+{
+	auto rx = std::make_unique<G711Rx>();
+	rx->init(alaw);
+	Station::init(std::make_unique<G711Tx>(), std::move(rx), 8000,
+		      alaw ? LineKind::ALAW : LineKind::MU);
 }
 
 } // namespace varc
