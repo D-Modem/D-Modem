@@ -544,6 +544,16 @@ if(DMODEM_DMODEMD)
 			$<TARGET_FILE:dmodemd>)
 		set_tests_properties(dmodemd_clearmode PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# RFC 3261 18.1.1: a request over 1300 octets on TCP, on UDP
+		# when TCP is refused (the fork's libre only: an installed
+		# libre does not do it)
+		if(NOT LIBRE_FOUND)
+			dmodem_add_test(dmodemd_sip_tcp ${Python3_EXECUTABLE}
+				${CMAKE_CURRENT_SOURCE_DIR}/test/sip_tcp_test.py
+				$<TARGET_FILE:dmodemd>)
+			set_tests_properties(dmodemd_sip_tcp PROPERTIES
+				LABELS quick TIMEOUT 60)
+		endif()
 		# the hosts that can send requests (SIP_ACCEPT_FROM): the
 		# script's own registrar and an other host; 77: the machine
 		# has no other address

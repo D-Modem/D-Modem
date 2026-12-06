@@ -3,9 +3,9 @@
 # Copyright (C) 2026 D-Modem Authors
 #
 # sip_tcp_test.py <dmodemd>: RFC 3261 18.1.1 at dmodemd (libre's
-# src/sip/request.c, the D-Modem/re fork).  A request larger than 1300
-# octets goes over TCP, not UDP.  If the TCP connection is refused, the
-# request goes over UDP.
+# src/sip/request.c, the D-Modem/re fork from v4.13.0-dmodem.2).  A
+# request larger than 1300 octets goes over TCP, not UDP.  If the TCP
+# connection is refused, the request goes over UDP.
 #
 # This script is the SIP peer on 127.0.0.1.  It listens on UDP and TCP on
 # the same port.  dmodemd has a long user name and dials a long number,
