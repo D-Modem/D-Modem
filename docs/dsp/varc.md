@@ -94,6 +94,15 @@ modem, and the call is V.ARC/DMT, V.ARC/QAM or V.ARC/PCM as a waveform
 at the line's rate. The line's rate must be a whole number of times
 8000 Hz.
 
+When the agreement sets the two-wires bit, the two modems take turns on
+the line before the mode starts (section 4.8 of the technical details,
+`varc::Turns` in `dsp/varc_hello.cpp`). BinModem learns its echo in its
+own turn. D-Modem has no echo canceller, but it keeps to the turns, so
+that BinModem does not wait for them. The turns take about 4.5 s
+between two D-Modems. Against BinModem, they start after its probe of
+the line (2 s), and the call is loaded about 8 to 11 s after the
+handshake (before: about 10 to 17 s).
+
 The link layer of V.ARC corrects the errors. Thus, the modem does not
 use LAPM or MNP on a V.ARC call. A block of a fast mode can hold many
 kilobytes. The pump gives the stream to the DTE at not more than twice
@@ -108,7 +117,7 @@ the receiving rate, so that the buffer of the DTE does not overflow.
 | `dsp/varc_dmt.h`, `dsp/varc_dmt.cpp` | V.ARC/DMT: the plan, the transmitter and D-Modem's receiver |
 | `dsp/varc_locked.h`, `dsp/varc_locked.cpp` | V.ARC/PCM locked to G.711: the sync word, the starting table, the transmitter, and the receiver that learns the codewords and selects the set |
 | `dsp/varc_sc.h`, `dsp/varc_sc.cpp` | V.ARC/QAM and V.ARC/PCM as waveforms: the shape, the sync word, the transmitter and D-Modem's receiver |
-| `dsp/varc_trellis.h`, `dsp/varc_trellis.cpp` | The trellis code and the shell mapper of V.ARC/QAM : the encoder, and the Viterbi decoder of the receiver |
+| `dsp/varc_trellis.h`, `dsp/varc_trellis.cpp` | The trellis code and the shell mapper of V.ARC/QAM: the encoder, and the Viterbi decoder of the receiver |
 | `dsp/varc_ldpc.h`, `dsp/varc_ldpc.cpp` | The low-density parity-check code of V.ARC/QAM on a wide line and its grid of cells: the encoder, and the layered min-sum decoder of the receiver |
 | `dsp/varc_pace.h`, `dsp/varc_pace.cpp` | A mode at another rate: twice as fast (V.ARC/PCM), slower, or resampled (a fit) |
 | `dsp/varc_lz.h`, `dsp/varc_lz.cpp` | The LZ of V.ARC: matches against 256 KiB of history and a range coder |
@@ -220,9 +229,12 @@ character at a time.
 - D-Modem's receiver asks for the low-density parity-check code of
   V.ARC/QAM when the line is good for 13 bits a symbol or more. This
   occurs on a wide line with a high SNR, not on a G.711 line.
-- On a wideband line, BinModem probes the line and learns its echo
-  after the handshake. D-Modem does not do these steps. BinModem waits
-  for them, and then continues the call (about 14 s more).
+- On a wideband line, BinModem probes the whole band of the line after
+  the handshake (2 s). D-Modem does not send a probe. Thus BinModem
+  uses its carrier as built.
+- D-Modem keeps to the turns on one pair of wires, but it does not
+  learn or cancel its echo. On a line with an echo, the far end's
+  signal must be well above the echo.
 - The two ends must hear and send at the same rate. D-Modem does not
   convert a rate.
 
@@ -237,7 +249,11 @@ character at a time.
   through mu-law, and two handshakes back to back. It also checks LZ
   against the example of the technical details and on a long stream,
   and the agreement of the compression (with lost SQUEEZE frames, with
-  no common method, and with a far modem that has none).
+  the one lost frame that tells a modem that the far modem knows its
+  method, with no common method, and with a far modem that has none).
+  `Varc.TurnsOnePair` and `Varc.TurnsNoCaller` check the turns on one
+  pair of wires: two ends on one line, and an answerer that hears no
+  turn of the caller.
 - The interop tests `open_varc` and `open_varc_alaw` make D-Modem to
   D-Modem calls through netsim. `open_varc_dmt` puts a 6 dB pad on the
   path, so the call continues as V.ARC/DMT. `open_varcp`,

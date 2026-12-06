@@ -14,7 +14,9 @@
  *    The pump runs on a G.711 or L16 line at 8000 Hz, and on a wideband
  *    line (a sound card, 48000 Hz and more), where V.8 ran at 8000 Hz
  *    before it and the waveform modes run at the line's rate (the line
- *    is then 0, a waveform, in the handshake).  Its id tells the
+ *    is then 0, a waveform, in the handshake).  There, on one pair of
+ *    wires, the two ends take turns alone on the line before the mode
+ *    (4.8), as BinModem does to learn its echo.  Its id tells the
  *    modulation that the modem is set to: DP_VARC multicarrier, DP_VARCQ
  *    QAM, DP_VARCP PCM.  When the handshake selects V.ARC/DMT, or the
  *    path changes the codewords of V.ARC/G.711 (no sync word in 4 s, or
@@ -51,7 +53,7 @@
 
 namespace dsp {
 
-enum class VarcSt { QUIET, HELLO, RUN };
+enum class VarcSt { QUIET, HELLO, TURNS, RUN };
 
 class VarcPump : public PumpBase<VarcPump, VarcSt> {
 public:
@@ -87,6 +89,7 @@ private:
 	s32 dte_char();
 	void dte_chars(size_t most, std::vector<u8> *w);
 	void to_link(const std::vector<u8> &b);
+	double alone_sample();
 
 	/* the DTE's bits taken from the core and not yet a whole
 	   character */
@@ -124,6 +127,14 @@ private:
 	bool again_heard_ = false;
 	u32 again_ = 0;
 	u64 again_at_ = 0;
+	/* the turns on one pair of wires (4.8): the far end's power in
+	   the handshake, the turns, and what this end sends in its own
+	   turn (the mode's transmitter on blocks of noise) */
+	double spoke_ = 0;
+	varc::Turns turns_;
+	std::unique_ptr<varc::Sender> alone_;
+	u32 noise_ = 1;
+	u64 turns_at_ = 0;
 };
 
 namespace {
@@ -742,7 +753,10 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 		total++;
 	}
 	while (i < cnt && state == VarcSt::HELLO) {
-		float y = hello_.sample(src[i] / 32768.0f);
+		double x = src[i] / 32768.0;
+		/* the far end's power over about 50 ms (4.8) */
+		spoke_ += (x * x - spoke_) / (0.05 * srate);
+		float y = hello_.sample(static_cast<float>(x));
 		dst[i++] = dsp_clip16(y * 32767);
 		count++;
 		total++;
@@ -776,10 +790,44 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 				DSP_DBG("varc: V.ARC/G.711\n");
 			else
 				to_dmt();
+			/* a sound card on one pair of wires: the turns
+			   first (4.8) */
+			if (wide_ && !direct_ && (sel & varc::SEL_TWO_WIRE)) {
+				turns_.init(caller, srate, spoke_);
+				alone_ = make_tx(sends_speed_);
+				turns_at_ = total;
+				set_state(VarcSt::TURNS);
+				DSP_DBG("varc: one pair of wires: the turns "
+					"(waiting for the line to go quiet)\n");
+			}
 		}
 		if (total >= timeout) {
 			DSP_DBG("varc: handshake timeout\n");
 			return DPSTAT_ERROR;
+		}
+	}
+	while (i < cnt && state == VarcSt::TURNS) {
+		varc::Turns::Step was = turns_.step();
+		varc::Turns::Step now = turns_.hear(src[i] / 32768.0);
+		double y = now == varc::Turns::MINE ? alone_sample() : 0;
+		dst[i++] = dsp_clip16(static_cast<float>(y * 32767));
+		count++;
+		total++;
+		if (now == was)
+			continue;
+		double t = static_cast<double>(total - turns_at_) / srate;
+		if (now == varc::Turns::MINE)
+			DSP_DBG("varc: %.2f s: this end's turn, alone on the "
+				"line\n", t);
+		else if (now == varc::Turns::THEIRS)
+			DSP_DBG("varc: %.2f s: silent in the far end's turn\n",
+				t);
+		if (now == varc::Turns::BOTH) {
+			DSP_DBG("varc: %.2f s: the turns are over%s; %s\n", t,
+				turns_.heard_far() ? "" :
+				" (no turn of the far end heard)", mode_);
+			alone_.reset();
+			set_state(VarcSt::RUN);
 		}
 	}
 	if (i < cnt && state == VarcSt::RUN) {
@@ -789,6 +837,22 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 		total += n;
 	}
 	return ret;
+}
+
+/* the next sample of this end's turn (4.8): the transmitter of the
+   mode on blocks of noise, which the far end does not read */
+double VarcPump::alone_sample()
+{
+	varc::Layout l;
+	while (alone_->wants(&l)) {
+		std::vector<u8> b(static_cast<size_t>(l.room));
+		for (u8 &o : b) {
+			noise_ = noise_ * 1103515245u + 12345u;
+			o = static_cast<u8>(noise_ >> 16);
+		}
+		alone_->give(b.data());
+	}
+	return alone_->next();
 }
 
 /* registers the pump as DP_VARC, DP_VARCQ and DP_VARCP */

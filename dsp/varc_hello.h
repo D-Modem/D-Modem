@@ -169,6 +169,40 @@ private:
 	HelloVoice voice_;
 };
 
+/* The turns of a sound card on one pair of wires (4.8), after the
+   handshake and before the mode: the caller sends alone, then the
+   answerer, then the two send together.  BinModem learns its echo in
+   its own turn; D-Modem has no echo canceller and keeps to the turns so
+   that BinModem can.  The end is muted while it is not its turn. */
+class Turns {
+public:
+	/* The steps of the turns. */
+	enum Step { QUIET, MINE, THEIRS, BOTH };
+
+	/* The turns of the caller or the answerer, at fs samples/s, after a
+	   handshake whose far signal had the mean power spoke. */
+	void init(bool caller, double fs, double spoke);
+	/* One sample from the line: the step after it. */
+	Step hear(double x);
+	/* The step now. */
+	Step step() const { return step_; }
+	/* True while this end must not send. */
+	bool muted() const { return step_ != MINE && step_ != BOTH; }
+	/* True if the far end was heard in its turn. */
+	bool heard_far() const { return heard_; }
+
+private:
+	void to(Step s);
+
+	bool caller_ = false;
+	double fs_ = 8000;
+	Step step_ = BOTH;
+	double spoke_ = 0, loud_ = 0, floor_ = 0, level_ = 0;
+	/* samples: in this step, still or gone, left of a turn */
+	double waited_ = 0, still_ = 0, left_ = 0;
+	bool armed_ = false, heard_ = false;
+};
+
 } // namespace varc
 } // namespace dsp
 

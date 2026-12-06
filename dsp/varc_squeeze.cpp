@@ -218,14 +218,19 @@ bool Squeeze::say(u64 now, double fs, std::vector<u8> *body)
 	bool waiting = has_mine_ && !agreed_;
 	bool due = (unanswered || waiting) && since > 0.25 * fs;
 	/* something new at once, but not twice in a tenth of a second */
-	if (!due && !(owed_ && since > 0.1 * fs))
+	bool owed = owed_ && since > 0.1 * fs;
+	if (!due && !owed)
 		return false;
+	/* still waiting with nothing new: Heard all ones, which the far
+	   end answers (12.1, rule 5) with its Heard, in case its answer
+	   was lost; a frame that is not numbered is not sent again */
+	bool ask = !owed && waiting;
 	owed_ = false;
 	said_ = true;
 	said_at_ = now;
 	body->assign({ VERSION, can_, has_mine_ ? mine_ : u8(0) });
 	put_u64(has_mine_ ? mine_at_ : NOWHERE, body);
-	put_u64(has_theirs_ ? theirs_at_ : NOWHERE, body);
+	put_u64(has_theirs_ && !ask ? theirs_at_ : NOWHERE, body);
 	return true;
 }
 

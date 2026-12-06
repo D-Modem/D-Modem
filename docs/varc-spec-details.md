@@ -415,20 +415,42 @@ again.
 ### 4.8 The steps of a sound card
 
 On a line faster than 16 000 Hz, BinModem 6.3.1 does more steps after the
-handshake and before the mode. This edition does not specify their
-signals. BinModem notes them as follows:
+handshake and before the mode:
 
-1. It probes the whole band of the line for about 2 s.
-2. It waits for the line to go quiet.
-3. Each end in turn is silent while the far end learns its echo. Then it
-   learns its own echo, alone on the line.
-4. It starts the mode.
+1. If the two lines are 0 (sound card), it probes the whole band of the
+   line for about 2 s. This edition does not specify the probe. A modem
+   that does not probe does not have to do anything: BinModem notes that
+   the far end sent no probe and uses the carrier as built.
+2. If the agreement sets the two-wires bit, the two modems take turns on
+   the line, as follows. Each modem learns its echo in its own turn.
 
-A modem that does not do these steps can connect to BinModem. It starts
-the mode at once and sends its starting table. BinModem notes that the
-far end sent no probe, does its steps, and then measures the line. The
-call is loaded about 14 s after the handshake, against about 1 s between
-two modems that do not do the steps.
+The turns use the power of the line, `P`, averaged over about 2 ms.
+"Quiet" is less than 1/100 of the power of the far handshake signal.
+At the end of step a, the modem keeps `F`, the smaller of `P` and quiet.
+"A signal" is more than `10 × F`. While it is not its turn, a modem
+sends nothing, and its receiver does not use the line. (BinModem's
+transmitter runs and is not heard. D-Modem's transmitter starts at
+step d.)
+
+| Step | Caller | Answerer |
+|---|---|---|
+| a. Quiet | Wait for 0.15 s of quiet, 4 s at most (BinModem: 1.5 s at most). D-Modem also waits 0.5 s at least, for the probe of step 1 to start | Wait for 0.05 s of quiet, 4 s at most |
+| b. The caller's turn | Send the mode alone for 2 s | Wait for a signal, 4 s at most. Then wait until `P` is less than 1/100 of the highest `P` of the caller, or less than a signal, for 0.1 s (4 s at most). If no signal comes, go to step c |
+| c. The answerer's turn | Wait for 10 ms with no signal (0.5 s at most). Then wait for a signal, 4 s at most, and count 2 s from its start. If no signal comes, go to step d | Send the mode alone for 2 s |
+| d. Both | Start the mode | Start the mode |
+
+In its own turn, a modem sends the transmitter of the mode. The far
+modem does not read it. D-Modem sends blocks of noise. At step d, the
+receiver starts on the starting table.
+
+BinModem sends 6 dB below its level on two wires. If it finds no echo
+in its turn, it goes back to its level at step d. D-Modem does not learn
+or cancel its echo.
+
+A modem that does not do the turns can connect to BinModem: BinModem
+waits 4 s for quiet and 4 s for a turn, and then continues. The call is
+then loaded about 10 to 17 s after the handshake, against 8 to 11 s with
+the turns.
 
 ## 5. The framing layer
 
@@ -1476,6 +1498,12 @@ The sequence:
    At in Heard.
 5. If a SQUEEZE frame has the At that this modem knows and Heard is all
    ones, the modem sends a SQUEEZE frame again.
+
+A SQUEEZE frame is not sent again as a DATA frame is. Thus the frame of
+rule 4 can be lost, and then the far modem holds its stream for all of
+the call. D-Modem prevents this: when it sends the frame of step 3 again
+and has nothing new to tell, it sends Heard all ones. The far modem then
+sends its frame again (rule 5), with this modem's At in Heard.
 
 A modem sends a SQUEEZE frame at once when it has new information, but
 not two in 0.1 s.

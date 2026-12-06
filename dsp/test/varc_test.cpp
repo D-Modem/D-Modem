@@ -1083,6 +1083,50 @@ TEST(Varc, SqueezeLostFrames)
 	EXPECT_EQ(p.s[0].held(), 0u);
 }
 
+/* the one frame that tells end 0 that end 1 knows its method is lost:
+   end 0 asks again, and end 1 answers (12.1) */
+TEST(Varc, SqueezeLostAnswer)
+{
+	ZPair p;
+	p.s[0].offer(Z_ALL, nullptr);
+	p.s[1].offer(Z_ALL, nullptr);
+	std::vector<u8> sent;
+	bool dropped = false;
+	for (int i = 0; i < 40; i++) {
+		std::vector<u8> t = text(200, i);
+		p.write(0, t);
+		sent.insert(sent.end(), t.begin(), t.end());
+		p.now += 801;
+		std::vector<u8> b[2];
+		bool said[2];
+		for (int k = 0; k < 2; k++)
+			said[k] = p.s[k].say(p.now, 8000, &b[k]);
+		for (int k = 0; k < 2; k++) {
+			if (!said[k])
+				continue;
+			/* end 1's first frame with Heard: lost */
+			bool heard = b[k].size() >= 19 &&
+				!std::all_of(b[k].begin() + 11, b[k].begin() + 19,
+					     [](u8 o) { return o == 0xFF; });
+			if (k == 1 && heard && !dropped) {
+				dropped = true;
+				continue;
+			}
+			p.s[1 - k].hear(b[k].data(), b[k].size(),
+					&p.line[1 - k]);
+		}
+		for (int k = 0; k < 2; k++) {
+			p.s[1 - k].read(p.line[k].data(), p.line[k].size(),
+					&p.got[1 - k]);
+			p.line[k].clear();
+		}
+	}
+	EXPECT_TRUE(dropped);
+	EXPECT_TRUE(p.got[1] == sent);
+	EXPECT_EQ(p.s[0].method_out(), Z_LZ);
+	EXPECT_EQ(p.s[0].held(), 0u);
+}
+
 /* no common method, or a far end without compression: the stream as it
    is */
 TEST(Varc, SqueezeNone)
@@ -1272,4 +1316,69 @@ TEST(Varc, LdpcCells)
 			EXPECT_TRUE(w.finish(octets) == d) << f << " " << k;
 		}
 	}
+}
+
+/* The turns of two sound cards on one pair of wires (4.8): the caller
+   sends alone, then the answerer, then the two together; never two
+   alone at once.  The line adds the two ends, and a little noise. */
+TEST(Varc, TurnsOnePair)
+{
+	const double fs = 48000;
+	varc::Turns c, a;
+	/* the handshake's power: a tone at 0.3 */
+	c.init(true, fs, 0.045);
+	a.init(false, fs, 0.045);
+	std::mt19937 rng(7);
+	std::normal_distribution<double> n(0, 1e-4);
+	double sc = 0, sa = 0;
+	s64 c_mine = -1, a_mine = -1, c_both = -1, a_both = -1;
+	for (s64 k = 0; k < static_cast<s64>(20 * fs); k++) {
+		double tone = 0.3 * std::sin(2 * M_PI * 1800 * k / fs);
+		/* what each end sent at the last sample */
+		double line = sc + sa + n(rng);
+		varc::Turns::Step s1 = c.hear(line);
+		varc::Turns::Step s2 = a.hear(line);
+		EXPECT_FALSE(s1 == varc::Turns::MINE &&
+			     s2 == varc::Turns::MINE) << k;
+		if (s1 == varc::Turns::MINE && c_mine < 0)
+			c_mine = k;
+		if (s2 == varc::Turns::MINE && a_mine < 0)
+			a_mine = k;
+		if (s1 == varc::Turns::BOTH && c_both < 0)
+			c_both = k;
+		if (s2 == varc::Turns::BOTH && a_both < 0)
+			a_both = k;
+		sc = c.muted() ? 0 : tone;
+		sa = a.muted() ? 0 : tone;
+	}
+	ASSERT_GE(c_mine, 0);
+	ASSERT_GT(a_mine, c_mine);
+	EXPECT_TRUE(c.heard_far());
+	EXPECT_TRUE(a.heard_far());
+	/* the caller's turn is 2 s; the answerer's starts 0.1 s after */
+	EXPECT_NEAR(static_cast<double>(a_mine - c_mine) / fs, 2.1, 0.05);
+	/* the two go on together within 50 ms, 4 s after the turns
+	   start */
+	EXPECT_NEAR(static_cast<double>(c_both - a_both) / fs, 0, 0.05);
+	EXPECT_LT(static_cast<double>(a_both) / fs, 5.0);
+}
+
+/* An answerer that hears no turn of the caller takes its own after
+   4 s, then goes on (4.8). */
+TEST(Varc, TurnsNoCaller)
+{
+	const double fs = 48000;
+	varc::Turns a;
+	a.init(false, fs, 0.045);
+	s64 mine = -1, both = -1;
+	for (s64 k = 0; k < static_cast<s64>(10 * fs); k++) {
+		varc::Turns::Step s = a.hear(0);
+		if (s == varc::Turns::MINE && mine < 0)
+			mine = k;
+		if (s == varc::Turns::BOTH && both < 0)
+			both = k;
+	}
+	EXPECT_FALSE(a.heard_far());
+	EXPECT_NEAR(static_cast<double>(mine) / fs, 4.05, 0.05);
+	EXPECT_NEAR(static_cast<double>(both - mine) / fs, 2.0, 0.01);
 }

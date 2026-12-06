@@ -10,6 +10,7 @@
 
 #include "varc_hello.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace dsp {
@@ -450,6 +451,115 @@ void Watch::tell(u8 speed)
 void Watch::tell_again()
 {
 	three({ static_cast<u8>(0x10 | M_AGAIN) });
+}
+
+namespace {
+/* a turn alone on the line, s */
+const double ALONE_S = 2.0;
+/* the quiet that ends the handshake, s: the caller, the answerer; the
+   least time before the caller's turn (the far end's probe of the
+   line starts after the handshake); the most time */
+const double QUIET_CALLER_S = 0.15, QUIET_ANSWERER_S = 0.05;
+const double QUIET_LEAST_S = 0.5, QUIET_MOST_S = 4.0;
+/* the far end's turn: the most time to wait for it, s */
+const double THEIRS_MOST_S = 4.0;
+} // namespace
+
+/* See varc_hello.h. */
+void Turns::init(bool caller, double fs, double spoke)
+{
+	caller_ = caller;
+	fs_ = fs;
+	spoke_ = spoke;
+	loud_ = spoke;
+	floor_ = level_ = 0;
+	heard_ = false;
+	to(QUIET);
+}
+
+/* the step s from now, with its counts at 0 */
+void Turns::to(Step s)
+{
+	step_ = s;
+	waited_ = still_ = 0;
+	armed_ = false;
+	left_ = s == MINE ? ALONE_S * fs_ : 0;
+}
+
+/* See varc_hello.h. */
+Turns::Step Turns::hear(double x)
+{
+	/* the power over about 2 ms */
+	loud_ += (x * x - loud_) / (0.002 * fs_);
+	/* quiet: a hundredth of the handshake; a signal: ten times the
+	   line with no one on it */
+	double quiet = std::max(0.01 * spoke_, 1e-9);
+	double signal = std::max(10 * floor_, 1e-8);
+	switch (step_) {
+	case QUIET: {
+		still_ = loud_ < quiet ? still_ + 1 : 0;
+		waited_++;
+		double enough = (caller_ ? QUIET_CALLER_S : QUIET_ANSWERER_S) *
+			fs_;
+		bool least = !caller_ || waited_ > QUIET_LEAST_S * fs_;
+		if ((least && still_ > enough) || waited_ > QUIET_MOST_S * fs_) {
+			floor_ = std::min(loud_, quiet);
+			if (caller_) {
+				to(MINE);
+			} else {
+				to(THEIRS);
+				armed_ = true;
+			}
+		}
+		break;
+	}
+	case MINE:
+		if (--left_ > 0)
+			break;
+		if (caller_)
+			to(THEIRS);
+		else
+			to(BOTH);
+		break;
+	case THEIRS:
+		if (!armed_) {
+			/* the end of this end's own turn on the line: 10 ms
+			   of quiet, or 0.5 s */
+			still_ = loud_ < signal ? still_ + 1 : 0;
+			if (still_ > 0.01 * fs_ || ++waited_ > 0.5 * fs_) {
+				armed_ = true;
+				waited_ = still_ = 0;
+			}
+		} else if (!heard_) {
+			if (loud_ > signal) {
+				heard_ = true;
+				level_ = loud_;
+				waited_ = 0;
+				left_ = ALONE_S * fs_;
+			} else if (++waited_ > THEIRS_MOST_S * fs_) {
+				/* no turn heard: the answerer takes its own */
+				to(caller_ ? BOTH : MINE);
+			}
+		} else if (caller_) {
+			/* the caller counts the answerer's turn from its
+			   start: the answerer goes on after it */
+			if (--left_ <= 0)
+				to(BOTH);
+		} else {
+			/* the answerer waits for the caller to stop: a
+			   hundredth of its loudest, for 0.1 s */
+			level_ = std::max(level_, loud_);
+			still_ = loud_ < std::max(0.01 * level_, signal) ?
+				still_ + 1 : 0;
+			if (still_ > 0.1 * fs_ ||
+			    ++waited_ > (ALONE_S + 2) * fs_)
+				to(MINE);
+		}
+		break;
+	case BOTH:
+		break;
+	}
+	return step_;
 }
 
 } // namespace varc
