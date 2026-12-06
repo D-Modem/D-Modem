@@ -1423,8 +1423,12 @@ The data bits of a block are `248 × F`: 6696 bits of the code, then
 How the receiver reads the code is the choice of the implementer. D-Modem
 reads it with layered min-sum (40 turns, the least of the others times
 0.8), then takes the nearest point of the kinds that the codeword gives.
-D-Modem's receiver does not ask for this code. Its transmitter sends it
-when the far modem asks for it.
+D-Modem reads every block with noise 2 dB above the limit of `F / 8`
+bits a symbol. D-Modem's receiver asks for this code when the line is
+good for 104 data bits a frame (13 bits a symbol) or more. It uses a
+gap of 3 dB, and the margin of 1.5 dB of section 11.7. If a codeword
+does not meet its checks, the receiver tells the link layer that each
+octet of the block is unknown. Thus each word of the block fails.
 
 ## 12. The compression of the stream
 

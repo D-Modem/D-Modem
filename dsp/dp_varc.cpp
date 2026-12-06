@@ -383,6 +383,19 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 				"carrier:%s\n", varc::table_bits(tb), tb.check,
 				snr);
 		}
+		const auto *sc = dynamic_cast<const varc::ScRx *>(
+			&st_.receiver());
+		if (sc) {
+			varc::Table tb = sc->load();
+			DSP_DBG("varc: %s: table asked for: %u entries, first "
+				"%u, %u check octets, %" PRId32 " bit/s; %"
+				PRIu64 " of %" PRIu64 " blocks of the "
+				"low-density code not read\n", mode_ + 6,
+				static_cast<unsigned>(tb.entries.size()),
+				tb.entries.empty() ? 0u : tb.entries[0],
+				tb.check, sc->bps(), sc->ldpc_unread,
+				sc->ldpc_blocks);
+		}
 	}
 	if (locked_) {
 		/* 10.6: no sync word in 4 s, or not loaded in 10 s: the

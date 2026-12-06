@@ -590,6 +590,61 @@ TEST(Varc, QamStations)
 	}, 18000, 60);
 }
 
+/* V.ARC/QAM at 48000 Hz through noise 50 dB down: the receiver asks
+   for the low-density code (11.10), and reads each block of it */
+TEST(Varc, QamLdpcReceiver)
+{
+	ScShape s = ScShape::qam();
+	ScTx tx(s);
+	ScRx rx(s);
+	tx.reset();
+	std::mt19937 rng(11);
+	std::normal_distribution<double> gauss(0, 1);
+	std::set<std::vector<u8>> given;
+	double sigma = SC_LEVEL * std::pow(10.0, -50.0 / 20);
+	bool asked = false;
+	s32 after = 0, read = 0, unread = 0;
+	for (s64 n = 0; n < 48000 * 8 && after < 48000 * 3; n++) {
+		Layout l;
+		if (tx.wants(&l)) {
+			std::vector<u8> line(static_cast<size_t>(l.room));
+			for (u8 &o : line)
+				o = static_cast<u8>(rng());
+			tx.give(line.data());
+			given.insert(line);
+		}
+		rx.feed(tx.next() + sigma * gauss(rng));
+		Table t;
+		if (rx.proposal(&t) && !asked) {
+			ASSERT_EQ(t.entries.size(), 3u) << rx.health().snr_db;
+			EXPECT_EQ(t.entries[2], 1);
+			EXPECT_EQ(t.check, 0);
+			EXPECT_GE(8 * t.entries[0] + t.entries[1], 104);
+			rx.expect(1, t);
+			tx.adopt(1, t);
+			asked = true;
+		}
+		if (asked)
+			after++;
+		Arrived a;
+		while (rx.take(&a)) {
+			if (a.lost || rx.id() != 1)
+				continue;
+			if (!a.erased.empty())
+				unread++;
+			else if (given.count(a.line))
+				read++;
+		}
+	}
+	printf("SNR %.1f dB, %d bit/s, %d blocks read, %d not\n",
+	       rx.health().snr_db, rx.bps(), read, unread);
+	EXPECT_TRUE(asked);
+	EXPECT_GT(read, 20);
+	EXPECT_EQ(unread, 0);
+	EXPECT_EQ(rx.ldpc_unread, 0u);
+	EXPECT_GT(rx.bps(), 230000);
+}
+
 /* V.ARC/PCM as a waveform at 8000 Hz: 5333 baud */
 TEST(Varc, PcmWaveStations)
 {

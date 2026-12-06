@@ -27,6 +27,12 @@ static const double PULSE_BETA = 8.0;
 static const s32 LDPC_GROUPS = 8;
 /* the octets that a block holds at least */
 static const s32 BLOCK_OCTETS = 200;
+/* the gap of the low-density code, dB: D-Modem's decoder reads every
+   block 2 dB from the limit, and this keeps 1 dB more in hand */
+static const double LDPC_GAP_DB = 3.0;
+/* the fewest data bits a frame that the receiver asks for with the
+   low-density code: 13 a symbol, so that a block is soon over */
+static const u16 LDPC_ASK_LEAST = 104;
 
 /* the receiver: the samples of the line kept; the equaliser's reach
    each side of a symbol, in samples */
@@ -624,15 +630,29 @@ void ScRx::data(cd z)
 {
 	const Table &t = tables_[id_ & 3];
 	u8 bits = shape_.bits_of(t);
+	const CellGrid *cells = cells_for(t);
 	cd p;
-	u32 v = shape_.slice(z, bits, &p);
-	block_.push_back(v);
+	double d;
+	if (cells) {
+		/* the low-density code: the symbol is kept for the
+		   decoder, and the nearest point of odd whole numbers
+		   teaches the equaliser */
+		double sc = cells->scale();
+		auto odd = [sc](double x) {
+			return sc * (2 * std::floor(x / (2 * sc)) + 1);
+		};
+		p = cd(odd(z.real()), odd(z.imag()));
+		heard_block_.push_back(z);
+		d = sc * sc;
+	} else {
+		block_.push_back(shape_.slice(z, bits, &p));
+		/* a point that was not read teaches nothing */
+		d = shape_.real ? pam_scale(bits) * pam_scale(bits) :
+			qam_scale(bits) * qam_scale(bits);
+	}
 	cd err = z - p;
 	double e = shape_.real ? err.real() * err.real() : std::norm(err);
 
-	/* a point that was not read teaches nothing */
-	double d = shape_.real ? pam_scale(bits) * pam_scale(bits) :
-		qam_scale(bits) * qam_scale(bits);
 	if (e < d) {
 		adapt(centre_, err);
 		if (id_ == 0 && stage_ == TRAIN && ++settled_ > SETTLE) {
@@ -650,7 +670,9 @@ void ScRx::data(cd z)
 			noise_ = noise_ * (1 - 1.0 / 4096) + e / 4096;
 		}
 	}
-	if (static_cast<s32>(block_.size()) == shape_.block(t) * SC_GROUP)
+	s32 held = static_cast<s32>(cells ? heard_block_.size() :
+					    block_.size());
+	if (held == shape_.block(t) * SC_GROUP)
 		finish_block();
 	if (stage_ == STEADY && symbol_ == SC_SUPER - 1 && noise_ > 0) {
 		/* once a superframe: is the line better than the table? */
@@ -679,6 +701,25 @@ void ScRx::finish_block()
 	const Table &t = tables_[id_ & 3];
 	u8 bits = shape_.bits_of(t);
 	BitWriter w;
+	Arrived a;
+	if (const CellGrid *cells = cells_for(t)) {
+		/* one codeword; if it does not meet its checks, the link
+		   layer is told that each octet is unknown */
+		double noise = noise_ > 0 ? noise_ :
+			1 / std::max(measured_, 1e-12);
+		bool read = cells->decode(heard_block_, noise, &w);
+		heard_block_.clear();
+		if (!shape_.layout(t, &a.layout))
+			return;
+		a.line = w.finish(static_cast<size_t>(a.layout.room));
+		if (!read) {
+			a.erased.assign(a.line.size(), 1);
+			ldpc_unread++;
+		}
+		ldpc_blocks++;
+		arrived_.push_back(std::move(a));
+		return;
+	}
 	if (shape_.real) {
 		u32 top = 1u << (bits - 1);
 		for (size_t i = 0; i + SC_DC_BLOCK <= block_.size();
@@ -696,7 +737,6 @@ void ScRx::finish_block()
 			w.put(v, bits);
 	}
 	block_.clear();
-	Arrived a;
 	if (!shape_.layout(t, &a.layout))
 		return;
 	a.line = w.finish(static_cast<size_t>(a.layout.room));
@@ -709,6 +749,7 @@ void ScRx::lose()
 	locked_ = false;
 	stage_ = HUNT;
 	block_.clear();
+	heard_block_.clear();
 	best_ = 0;
 	best_at_ = -1;
 	losses++;
@@ -743,7 +784,36 @@ Table ScRx::load() const
 			best = t;
 		}
 	}
+	if (!shape_.real) {
+		/* the low-density code (11.10), on a line good for enough
+		   bits a symbol */
+		double gap = std::pow(10.0, (LDPC_GAP_DB + SC_MARGIN_DB +
+					     extra_db_) / 10);
+		double f = std::floor(8 * std::log2(1 + measured_ / gap));
+		if (f >= LDPC_ASK_LEAST) {
+			u16 lf = static_cast<u16>(std::min<double>(f, CELLS_MOST));
+			Table t;
+			t.check = 0;
+			t.entries = { static_cast<u8>(lf / 8),
+				      static_cast<u8>(lf % 8), 1 };
+			if (shape_.net(t) > most)
+				best = t;
+		}
+	}
 	return best;
+}
+
+/* the grid of the low-density code for table t, 0 if t is not one */
+const CellGrid *ScRx::cells_for(const Table &t)
+{
+	u16 f = shape_.ldpc_frame(t);
+	if (!f)
+		return nullptr;
+	if (!cells_ || cells_frame_ != f) {
+		cells_.reset(new CellGrid(f));
+		cells_frame_ = f;
+	}
+	return cells_.get();
 }
 
 /* ask for the table that the line bears */

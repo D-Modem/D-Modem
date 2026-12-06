@@ -16,9 +16,9 @@ D-Modem has five V.ARC modes:
   direction.
 - V.ARC/QAM, one carrier, at a third of the sample rate in baud: at
   8000 Hz 2667 baud (or 3700 baud with a fit), at about 23000 to 37000
-  bit/s in each direction; at 48000 Hz 16000 baud, at about 246 000 bit/s
-  (about 290 000 bit/s from D-Modem to BinModem, with the low-density
-  code).
+  bit/s in each direction; at 48000 Hz 16000 baud, at about 283 000
+  bit/s with the low-density code (about 290 000 bit/s from D-Modem to
+  BinModem).
 - V.ARC/PCM as a waveform, levels on one axis at two thirds of the sample
   rate in baud: at 8000 Hz 5333 baud, at about 20000 to 22500 bit/s in
   each direction; at 48000 Hz 32000 baud, at about 242 000 bit/s.
@@ -109,7 +109,7 @@ the receiving rate, so that the buffer of the DTE does not overflow.
 | `dsp/varc_locked.h`, `dsp/varc_locked.cpp` | V.ARC/PCM locked to G.711: the sync word, the starting table, the transmitter, and the receiver that learns the codewords and selects the set |
 | `dsp/varc_sc.h`, `dsp/varc_sc.cpp` | V.ARC/QAM and V.ARC/PCM as waveforms: the shape, the sync word, the transmitter and D-Modem's receiver |
 | `dsp/varc_trellis.h`, `dsp/varc_trellis.cpp` | The trellis code and the shell mapper of V.ARC/QAM (the transmitter's half) |
-| `dsp/varc_ldpc.h`, `dsp/varc_ldpc.cpp` | The low-density parity-check code of V.ARC/QAM on a wide line and its grid of cells: the encoder, and a min-sum decoder for the tests |
+| `dsp/varc_ldpc.h`, `dsp/varc_ldpc.cpp` | The low-density parity-check code of V.ARC/QAM on a wide line and its grid of cells: the encoder, and the layered min-sum decoder of the receiver |
 | `dsp/varc_pace.h`, `dsp/varc_pace.cpp` | A mode at another rate: twice as fast (V.ARC/PCM), slower, or resampled (a fit) |
 | `dsp/varc_lz.h`, `dsp/varc_lz.cpp` | The LZ of V.ARC: matches against 256 KiB of history and a range coder |
 | `dsp/varc_squeeze.h`, `dsp/varc_squeeze.cpp` | The compression of the stream and the SQUEEZE frames that agree on it |
@@ -180,9 +180,9 @@ While the carrier sends a message, the transmitter of the mode waits.
   far modem sends V.ARC/QAM at 2667 baud.
 - D-Modem's receiver asks for plain grids, not for the trellis code. Its
   transmitter sends the trellis code when the far modem asks for it.
-- D-Modem's receiver does not ask for the low-density parity-check code
-  of V.ARC/QAM. Its transmitter sends it when the far modem asks for it
-  (BinModem asks for it on a wide line with a high SNR).
+- D-Modem's receiver asks for the low-density parity-check code of
+  V.ARC/QAM when the line is good for 13 bits a symbol or more. This
+  occurs on a wide line with a high SNR, not on a G.711 line.
 - On a wideband line, BinModem probes the line and learns its echo
   after the handshake. D-Modem does not do these steps. BinModem waits
   for them, and then continues the call (about 14 s more).
@@ -218,7 +218,9 @@ While the carrier sends a message, the transmitter of the mode waits.
 - `Varc.LdpcCode` checks the check matrix (three squares in each data
   column, no loop of four), the codewords, and the decoder through noise.
   `Varc.LdpcCells` checks the shell mapper of the grid, the power and a
-  block through the grid and back.
+  block through the grid and back. `Varc.QamLdpcReceiver` sends
+  V.ARC/QAM at 48000 Hz through noise 50 dB down. The receiver must ask
+  for the low-density code and read each block of it.
 - `Varc.L16Sync` and `Varc.L16Stations` check the sync word of 7.6 and
   two V.ARC/L16 ends back to back with lost packets. The interop test
   `open_varc_l16` makes an L16 call through netsim (`NET=...:l16`), and
