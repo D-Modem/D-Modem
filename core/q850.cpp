@@ -162,7 +162,7 @@ u8 from_reason(std::string_view value)
 						return NONE;
 					n = n * 10 + static_cast<unsigned>(c - '0');
 				}
-				return n <= 127 ? static_cast<u8>(n) : NONE;
+				return n <= 127 ? static_cast<u8>(n) : static_cast<u8>(NONE);
 			}
 		}
 		at = end + 1;
