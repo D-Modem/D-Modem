@@ -59,11 +59,10 @@ same as on the [TBR 21 page](tbr21-details.md#tbr-21-in-d-modem).
 | 5.3.2.1 Message length | A message longer than 176 octets gets DLL_SMS_ERROR 02. A line from the DTE that makes a TPDU longer than 176 octets gets `ERROR`. Before this audit, the limit was 255. | Obeys |
 | 5.3.2.1 Checksum | Calculated and examined, then 10 mark bits | Obeys |
 | 5.3.2.2 Errors | Codes 01, 02, 03 and 04. The last message goes again. A second DLL_SMS_ERROR ends the call. Before this audit, the message went again with no limit. | Obeys |
-| 5.3.2.3 T12 | The calling side waits 4 s, then releases the call. The answering side waits 5 s, because the calling side sends DLL_SMS_REL only after 3 s with no data from its DTE. Before this audit, the wait was 3 s and the message went out three times. | Obeys (calling side); Partly (answering side, 1 s longer) |
-| 5.3.3 Transfer layer | SMS-SUBMIT and SMS-DELIVER are made and read. Other TPDUs go to and from the DTE in hex. The answering side confirms each DLL_SMS_DATA with DLL_SMS_ACK and an empty SMS-DELIVER-REPORT. It does not send an SMS-SUBMIT-REPORT. | Partly |
+| 5.3.2.3 T12 | The two sides wait 4 s, then release the call. The calling side sends DLL_SMS_REL 3 s after the last message of the answering side, if its DTE has no data, thus before T12 expires. Before this audit, the wait was 3 s and the message went out three times. | Obeys |
+| 5.3.3 Transfer layer | SMS-SUBMIT and SMS-DELIVER are made and read. Other TPDUs go to and from the DTE in hex. The answering side confirms each DLL_SMS_DATA with DLL_SMS_ACK. Its payload is an SMS-SUBMIT-REPORT with the time stamp for an SMS-SUBMIT, and an SMS-DELIVER-REPORT for an SMS-DELIVER (`sms::report()`, test `SmsPdu.Reports`). | Obeys |
 | Protocol 2 (clause 6) | Not supported | Does not obey (optional) |
 | 5.2.2, 5.5 Caller ID of the SM-SC, deliver mode, ringing, memory | The modem gives the caller ID to the DTE (`NMBR =`). The DTE must compare it with its SM-SC numbers and choose to answer. | Not applicable (DTE) |
 
-The modem cannot make an end-to-end test of the SMS pump yet: the
-loopback test (`dsp/test/loopback.h`) sends only random bits. A test
-with two SMS pumps is a task for a later batch.
+The tests `CoreSms.SubmitsThenReleases`, `CoreSms.Delivers` and
+`CoreSms.NothingToSend` connect two modems with SMS pumps, end to end.

@@ -2033,7 +2033,9 @@ message themselves.
   {\thd{Value} & \thd{Function}}
 0 & Off (\emph{default}). \\ \hline
 1 & The fields: \rc{DATE = }, \rc{TIME = }, \rc{NMBR = }, \rc{NAME = },
-  a line each. \\ \hline
+  a line each.  A message waiting indication gives \rc{MWI = ON} or
+  \rc{MWI = OFF}, and \rc{MSGS = } with the number of messages.  An Advice
+  of Charge or an \std{SMS} message gives \rc{MESG = }. \\ \hline
 2 & All of the message in hexadecimal: \rc{MESG = }. \\ \hline
 \end{vtable}
 \example{Example output: AT\#CID=1, then a call}

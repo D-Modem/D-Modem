@@ -119,12 +119,12 @@ The status values are the same as on the
 | 1/6.1.1 During the ring signal | The receiver listens for 4 s from the first ring pulse (`CID_MS`) | Obeys |
 | 1/6.1.2 b RP-AS | The RP-AS is a ring pulse. The receiver starts at its first pulse. | Not measured |
 | 1/6.1.2 c Line reversal and DT-AS | On a host that reports a line reversal, the receiver listens for 5 s (`CID_PRE_MS`) | Obeys |
-| 1/6.1.2 a DT-AS alone | The modem does not detect the DT-AS on hook. On a host that gives the audio of the idle line (`idle_audio()`), the receiver listens all the time, so it receives the message. On other hosts, the message is lost. | Partly |
+| 1/6.1.2 a DT-AS alone | On a host that gives the audio of the idle line (`idle_audio()`), the receiver listens all the time, so it receives the message with no DT-AS detector. A host that gives no audio on hook cannot hear the DT-AS either; it must report a line reversal or a ring. | Obeys (hosts with the audio of the idle line) |
 | 2 Off-hook data | Type II caller ID of North America (the CAS of 2130 Hz and 2750 Hz for 80 ms, then DTMF `A`) in voice mode. The off-hook method of part 2 is not tested. | Not measured |
 | 1/Annex B DTMF caller ID | `A` or `D`, then the number. `B` and two digits for the reason: `00` not available, `01` private (`10` is also private, for networks that send it). `D` with two digits or fewer is also a reason. `C`, `#` or a pause of 0.5 s ends the information. | Obeys |
 | 1/Annex B Segments in any order | Each start code starts a segment. The first number is reported. A second number (a redirecting number after `D`) is not reported. A reason is reported only if there is no number. | Obeys |
 | 3/5.2 Call Set-up (0x80) | Received. `AT#CID=1` reports DATE, TIME, NMBR and NAME. Other `#CID` values report the message in hexadecimal. | Obeys |
-| 3/5.2 Message Waiting Indicator (0x82), Advice of Charge (0x86), SMS (0x89) | Not received: the receiver accepts only 0x04 (SDMF) and 0x80 as the first octet | Does not obey (the modem cannot report message waiting) |
+| 3/5.2 Message Waiting Indicator (0x82), Advice of Charge (0x86), SMS (0x89) | Received. MWI gives `MWI = ON` or `MWI = OFF`, and `MSGS = <n>` when parameter 0x0B gives a number of messages. The SDMF MWI of GR-30 (0x06) gives the same. Advice of Charge and SMS give `MESG = <hex>`. Test `Core.CallerIdBeforeRing`. | Obeys |
 | 3/5.3 Parameters 0x01, 0x02, 0x04, 0x07, 0x08 | Reported as fields | Obeys |
 | 3/5.3 Other parameters | Skipped with their length (reported in the hexadecimal format) | Obeys |
 | 3/5.1.3 Duplicate parameters | Each copy is reported | Not measured |

@@ -329,6 +329,10 @@ void dp_runtime_delete(void *runtime)
  *      (0x04) or MDMF (0x80, ETSI's Call Set-up) message, its checksum
  *      checked.  The parameters of both are the same: 0x01 date and
  *      time, 0x02 number, 0x04 its absence, 0x07 name, 0x08 its absence.
+ *      The messages without a call are taken too (EN 300 659-3 5.2):
+ *      Message Waiting Indicator (0x82, its parameter 0x0B the visual
+ *      indicator; GR-30's SDMF 0x06), Advice of Charge (0x86) and Short
+ *      Message Service (0x89, reported in hex).
  *    - DTMF (ETSI EN 300 659-1 Annex B: Denmark, the Netherlands, Sweden,
  *      Finland, Brazil, India...): segments, each a start code and its
  *      digits, ended with C or # or by a pause; A or D then the number
@@ -383,6 +387,8 @@ struct CallerId {
 
 	void send(const char *s);
 	void field(const char *tag, const u8 *p, s16 n);
+	void report_hex();
+	void mwi(u8 v);
 	void report();
 	void report_fields();
 	s16 dtmf_digit(char d);
@@ -390,6 +396,13 @@ struct CallerId {
 	s16 dtmf_done();
 	s16 process(void *in, s32 count);
 };
+
+/* t is the type of a message that the receiver takes (see above) */
+static bool cid_type(u8 t)
+{
+	return t == 0x04 || t == 0x06 || t == 0x80 || t == 0x82 ||
+	       t == 0x86 || t == 0x89;
+}
 
 /* a caller ID receiver at rate Hz, cid_val the report format (1:
    formatted fields), packet the voice mode's; NULL when out of memory */
@@ -457,16 +470,15 @@ void CallerId::report_fields()
 {
 	const u8 *p = msg + 2;
 	s16 n = msg[1];
-	char buf[8];
 
-	if (format != 1) {
-		s16 i;
-		send("MESG = ");
-		for (i = 0; i < len; i++) {
-			snprintf(buf, sizeof(buf), "%02X", msg[i]);
-			send(buf);
-		}
-		send("\r\n");
+	/* (Advice of Charge and SMS: no fields of their own) */
+	if (format != 1 || msg[0] == 0x86 || msg[0] == 0x89) {
+		report_hex();
+		return;
+	}
+	if (msg[0] == 0x06) {        /* SDMF MWI: 0x42 x3 on, 0x6F x3 off */
+		if (n >= 1 && (p[0] == 0x42 || p[0] == 0x6F))
+			mwi(p[0] == 0x42 ? 0xFF : 0);
 		return;
 	}
 	if (msg[0] == 0x04) {        /* SDMF: MMDDHHMM number */
@@ -498,6 +510,11 @@ void CallerId::report_fields()
 			      1);
 			break;
 		case 0x07: field("NAME", p + 2, l); break;
+		/* the visual indicator of a message waiting (MWI) */
+		case 0x0B:
+			if (l >= 1)
+				mwi(p[2]);
+			break;
 		case 0x08:
 			field("NAME",
 			      l >= 1 ? p + 2 :
@@ -511,6 +528,32 @@ void CallerId::report_fields()
 	}
 }
 
+/* all of the message in hex: "MESG = <hex>" */
+void CallerId::report_hex()
+{
+	char buf[8];
+	send("MESG = ");
+	for (s16 i = 0; i < len; i++) {
+		snprintf(buf, sizeof(buf), "%02X", msg[i]);
+		send(buf);
+	}
+	send("\r\n");
+}
+
+/* the message waiting indicator v (EN 300 659-3: 0 off, 0xFF on, 1 to
+   254 on with that number of messages): "MWI = ON" or "MWI = OFF", and
+   "MSGS = <n>" with a number */
+void CallerId::mwi(u8 v)
+{
+	field("MWI", reinterpret_cast<const u8 *>(v ? "ON" : "OFF"),
+	      v ? 2 : 3);
+	if (v && v != 0xFF) {
+		char buf[4];
+		s16 k = static_cast<s16>(snprintf(buf, sizeof(buf), "%u", v));
+		field("MSGS", reinterpret_cast<const u8 *>(buf), k);
+	}
+}
+
 /* a message octet: 0 to continue, 1 when msg is a whole message with
    a good checksum, -1 for a bad one or an overflow (the message
    dropped, the channel ready for the next) */
@@ -518,7 +561,7 @@ s16 CidFsk::byte(u8 b)
 {
 	u8 sum = 0;
 
-	if (len == 0 && b != 0x04 && b != 0x80)
+	if (len == 0 && !cid_type(b))
 		return 0;
 	msg[len++] = b;
 	if (len < 2 || len < msg[1] + 3)
@@ -694,7 +737,7 @@ int CID_report(struct modem *m, unsigned cid_val, int packet,
 	const u8 *b = static_cast<const u8 *>(msg);
 
 	if (len < 3 || len > CID_MAX_MSG || b[1] + 3 != len ||
-	    (b[0] != 0x04 && b[0] != 0x80))
+	    !cid_type(b[0]))
 		return -1;
 	CallerId *c = static_cast<CallerId *>(CID_create(m, 8000, cid_val,
 							 packet));

@@ -26,8 +26,10 @@
  *    0x95 SMS_ACK    the data taken (0, 0)
  *    0x96 SMS_NACK   the data refused (0, its cause, 0)
  *
- *    The answerer receives: SMS_EST first, then SMS_ACK for each
- *    SMS_DATA; each one's lines go to the DTE (+CMT: for a delivery,
+ *    The answerer sends SMS_EST first, then SMS_ACK for each
+ *    SMS_DATA, with the transfer layer's report (an SMS-SUBMIT-REPORT
+ *    for an SMS-SUBMIT, else an SMS-DELIVER-REPORT); each one's lines
+ *    go to the DTE (+CMT: for a delivery,
  *    +SUBMIT: for a submission, sms_pdu.h).  SMS_REL ends the call.
  *
  *    The caller sends: after SMS_EST, each line the DTE types, the next
@@ -40,8 +42,7 @@
  *    message, one over 176 octets, no answer in 4 s, or two SMS_ERROR).
  *
  *    Either side hangs up when nothing comes back to its message
- *    within T12, 4 s (the answerer 5 s: the caller's DTE may still be
- *    typing).  Neither listens
+ *    within T12, 4 s.  Neither listens
  *    while it sends.  The DTE's characters and the lines to it are the
  *    core's asynchronous link's (8N1, no error correction); the call
  *    is up (CONNECT 1200) from the answerer's start and the caller's
@@ -73,10 +74,10 @@ namespace dsp {
 #define SMS_PAUSE_MS     100       /* T11 at least */
 /* the receiver deaf after our carrier stops */
 #define SMS_DEAF_MS      20
-/* nothing heard after our message: the call over (T12; the answerer
-   waits longer: the caller's DTE may still be typing) */
+/* nothing heard after our message: the call over (T12, both sides:
+   the caller's SMS_REL comes SMS_REL_MS after the answerer's last
+   message, before T12) */
 #define SMS_REPLY_MS     4000
-#define SMS_WAIT_MS      5000
 /* a message refused this many times (SMS_ERROR): the call over */
 #define SMS_TRIES        2
 /* the caller: no line from the DTE, SMS_REL */
@@ -368,8 +369,12 @@ s16 SmsPump::got_message()
 			return DPSTAT_OK;
 		}
 		to_link(sms::to_dte(imsg + 2, imsg[1]));
-		static const u8 ack[2] = { 0, 0 };
-		send(SMS_ACK, ack, 2, SMS_PAUSE_MS);
+		/* (its transfer layer's report: SMS-SUBMIT-REPORT for a
+		   submission, SMS-DELIVER-REPORT for a delivery) */
+		std::vector<u8> ack;
+		sms::report(&ack, imsg + 2, imsg[1], sms::now());
+		send(SMS_ACK, ack.data(), static_cast<s16>(ack.size()),
+		     SMS_PAUSE_MS);
 		return DPSTAT_OK;
 	}
 	switch (type) {
@@ -493,7 +498,7 @@ s16 SmsPump::sample(float x, float *y)
 		}
 		if (caller && !est)
 			break;
-		if (quiet >= ms(caller ? SMS_REPLY_MS : SMS_WAIT_MS)) {
+		if (quiet >= ms(SMS_REPLY_MS)) {
 			DSP_DBG("sms: no reply\n");
 			if (caller)
 				to_link("ERROR\r\n");

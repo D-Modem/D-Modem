@@ -1188,6 +1188,26 @@ TEST(Core, CallerIdBeforeRing)
 	std::vector<u8> bad = msg;
 	bad.back() ^= 1;
 	EXPECT_EQ(idle(fsk(bad, 1300, 2100)), "");
+	/* EN 300 659-3 5.2: a message waiting indicator (0x82, on, off,
+	   a number of messages; GR-30's SDMF 0x06), Advice of Charge
+	   (0x86) and SMS (0x89) in hex */
+	std::vector<u8> mwi = mdmf({ { 0x01, "10301043" },
+				     { 0x0B, std::string(1, '\xFF') } });
+	mwi[0] = 0x82;
+	mwi.back() = static_cast<u8>(mwi.back() - 2);
+	EXPECT_EQ(idle(fsk(mwi, 1300, 2100)),
+		  "\r\nDATE = 1030\r\nTIME = 1043\r\nMWI = ON\r\n");
+	std::vector<u8> three = { 0x82, 3, 0x0B, 1, 3, 0 };
+	three.back() = static_cast<u8>(-(0x82 + 3 + 0x0B + 1 + 3));
+	EXPECT_EQ(idle(fsk(three, 1300, 2100)),
+		  "\r\nMWI = ON\r\nMSGS = 3\r\n");
+	std::vector<u8> off = { 0x06, 3, 0x6F, 0x6F, 0x6F, 0 };
+	off.back() = static_cast<u8>(-(0x06 + 3 + 3 * 0x6F));
+	EXPECT_EQ(idle(fsk(off, 1200, 2200)), "\r\nMWI = OFF\r\n");
+	std::vector<u8> sms = { 0x89, 2, 0x11, 0x00, 0 };
+	sms.back() = static_cast<u8>(-(0x89 + 2 + 0x11));
+	EXPECT_EQ(idle(fsk(sms, 1300, 2100)),
+		  "\r\nMESG = 8902110064\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+VCID=0\r"), "\r\nOK\r\n");
 	EXPECT_EQ(idle(fsk(msg, 1300, 2100)), "");
 	delete m;
