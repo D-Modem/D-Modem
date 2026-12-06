@@ -218,17 +218,22 @@ s32 VarcPump::dte_char()
 	return c;
 }
 
-/* octets to the DTE, each in 8N1 */
+/* octets to the DTE, each in 8N1, in one call: the link then gives
+   the DTE all of them in one write */
 void VarcPump::to_link(const std::vector<u8> &b)
 {
+	std::vector<u8> bits(b.size() * CHAR_BITS);
+	u8 *p = bits.data();
 	for (u8 o : b) {
-		u8 bits[CHAR_BITS];
-		bits[0] = 0;
+		p[0] = 0;
 		for (s16 i = 0; i < 8; i++)
-			bits[1 + i] = (o >> i) & 1;
-		bits[9] = 1;
-		modem_put_bits(modem, 1, bits, CHAR_BITS);
+			p[1 + i] = (o >> i) & 1;
+		p[9] = 1;
+		p += CHAR_BITS;
 	}
+	if (!bits.empty())
+		modem_put_bits(modem, 1, bits.data(),
+			       static_cast<int>(bits.size()));
 }
 
 /* cnt samples of V.ARC/G.711: CONNECT once the channel is loaded, then
