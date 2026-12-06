@@ -21,6 +21,8 @@
 #define DMODEM_LINK_MNP7_H
 
 
+#include <new>
+
 #include "dm_types.h"
 
 namespace dlink {
@@ -58,8 +60,7 @@ private:
 
 	static u16 addr(s16 i);
 	static s16 index(u16 a);
-	/* the node at the firmware address a */
-	Node &node(u16 a) { return node_[index(a)]; }
+	Node &node(u16 a);
 	bool is_node(u16 a) const;
 	/* the entry of p that holds the value c (0 or 1) */
 	static s16 slot(const Node &p, u16 c) { return p.v[0] == c ? 0 : 1; }
@@ -88,7 +89,10 @@ private:
 	s16 dec_leaf(s16 k);
 	s16 dec_literal();
 
-	Node node_[NODES];
+	/* the pool, a node at each node's address less the first node's
+	   (0xA214): ARENA octets */
+	static const s32 ARENA = 14228;
+	alignas(Node) u8 arena_[ARENA];
 	u16 free_ = 0;
 	/* the root of each previous character's tree (0: none) */
 	u16 tab_[256];

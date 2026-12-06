@@ -49,23 +49,53 @@ u16 Mnp7::addr(s16 i)
 				(i % PER_PAGE) * NODE_SIZE);
 }
 
-/* the node at address a (the inverse of addr()) */
+/* the octets from the first node's address to the end of the last
+   node */
+static constexpr s32 SPAN = 0xA300 + ((Mnp7::NODES - FIRST_PAGE - 1) /
+			PER_PAGE) * 0x100 + ((Mnp7::NODES - FIRST_PAGE - 1) %
+			PER_PAGE) * NODE_SIZE + NODE_SIZE - POOL;
+
+/* the node index of each even address from the first node's address
+   (-1: no node there), made by the compiler */
+struct IndexTable {
+	s16 t[SPAN / 2];
+
+	/* every entry -1, then each node's address (as addr()) set */
+	constexpr IndexTable() : t()
+	{
+		for (s32 i = 0; i < SPAN / 2; i++)
+			t[i] = -1;
+		for (s32 i = 0; i < Mnp7::NODES; i++) {
+			s32 a = i < FIRST_PAGE ? POOL + i * NODE_SIZE :
+				0xA300 + (i - FIRST_PAGE) / PER_PAGE * 0x100 +
+				(i - FIRST_PAGE) % PER_PAGE * NODE_SIZE;
+			t[(a - POOL) / 2] = static_cast<s16>(i);
+		}
+	}
+};
+static constexpr IndexTable INDEX{};
+
+/* the node at address a (the inverse of addr()), -1 if none */
 s16 Mnp7::index(u16 a)
 {
-	if (a >> 8 == POOL >> 8)
-		return static_cast<s16>(((a & 0xFF) - (POOL & 0xFF)) /
-					NODE_SIZE);
-	return static_cast<s16>(FIRST_PAGE + ((a >> 8) - 0xA3) * PER_PAGE +
-				(a & 0xFF) / NODE_SIZE);
+	const s32 off = static_cast<s32>(a) - POOL;
+	if (off < 0 || off >= SPAN || (off & 1))
+		return -1;
+	return INDEX.t[off / 2];
+}
+
+static_assert(SPAN == 14228, "Mnp7::ARENA is the pool's span");
+
+/* the node at address a, which is a node's address */
+Mnp7::Node &Mnp7::node(u16 a)
+{
+	return *std::launder(reinterpret_cast<Node *>(arena_ + (a - POOL)));
 }
 
 /* is a a node's address (not a leaf, none, or the ROM's) */
 bool Mnp7::is_node(u16 a) const
 {
-	if (a < POOL)
-		return false;
-	s16 i = index(a);
-	return i >= 0 && i < NODES && addr(i) == a;
+	return index(a) >= 0;
 }
 
 /* a pointer entry's node gets parent (the ROM writes to its ROM for
@@ -89,8 +119,9 @@ void Mnp7::init()
 {
 	u16 prev = 0;
 	for (s16 i = 0; i < NODES; i++) {
-		clear(node_[i]);
-		node_[i].prev = prev;
+		Node &n = *new (arena_ + (addr(i) - POOL)) Node;
+		clear(n);
+		n.prev = prev;
 		prev = addr(i);
 	}
 	free_ = prev;
@@ -385,28 +416,41 @@ void Mnp7::reclaim()
 /* one bit out, from each octet's least significant bit (0x976F) */
 void Mnp7::bit(s16 b)
 {
-	acc_ |= static_cast<u32>(b & 1) << nbits_;
-	if (++nbits_ == 8) {
+	bits(static_cast<u32>(b & 1), 1);
+}
+
+/* n bits of v out (n at most 24), the least significant first */
+void Mnp7::bits(u32 v, s16 n)
+{
+	acc_ |= (v & ((1u << n) - 1)) << nbits_;
+	nbits_ = static_cast<s16>(nbits_ + n);
+	while (nbits_ >= 8) {
 		out_char(static_cast<u8>(acc_), 1);
-		acc_ = 0;
-		nbits_ = 0;
+		acc_ >>= 8;
+		nbits_ = static_cast<s16>(nbits_ - 8);
 	}
 }
 
-/* n bits of v out, the least significant first */
-void Mnp7::bits(u32 v, s16 n)
-{
-	for (s16 i = 0; i < n; i++)
-		bit(static_cast<s16>(v >> i & 1));
-}
-
 /* the path from the root to node x: 0 for entry 0, 1 for entry 1
-   (0x9819) */
+   (0x9819); up to 24 levels as one word (the root's bit in bit 0),
+   deeper ones bit by bit */
 void Mnp7::path(u16 x)
 {
-	u8 b[NODES];
+	u32 w = 0;
 	s16 n = 0;
 	u16 a = x;
+	for (u16 par; (par = node(a).parent) && n < 24; a = par) {
+		w = w << 1 | (node(par).v[0] == a ? 0 : 1);
+		n++;
+	}
+	if (!node(a).parent) {
+		if (n)
+			bits(w, n);
+		return;
+	}
+	u8 b[NODES];
+	n = 0;
+	a = x;
 	while (node(a).parent && n < NODES) {
 		const Node &p = node(node(a).parent);
 		b[n++] = p.v[0] == a ? 0 : 1;
@@ -489,9 +533,7 @@ void Mnp7::flush()
 	run_ = 0;
 	if (tab_[ctx_])
 		escape(last_node(tab_[ctx_]));
-	const s16 ones = static_cast<s16>(16 - nbits_);
-	for (s16 i = 0; i < ones; i++)
-		bit(1);
+	bits(0xFFFF, static_cast<s16>(16 - nbits_));
 }
 
 /* the encoder: when no node is free, the flush and the reclaim first
@@ -663,11 +705,16 @@ void Mnp7::out_char(u8 ch, s16 n)
 /* the output so far, up to n octets; how many */
 s16 Mnp7::out(u8 *buf, s16 n)
 {
+	const s16 size = static_cast<s16>(sizeof(obuf_));
 	s16 k = 0;
 	while (k < n && olen_) {
-		buf[k++] = obuf_[ohead_];
-		ohead_ = (ohead_ + 1) % static_cast<s16>(sizeof(obuf_));
-		olen_--;
+		s16 run = olen_ < n - k ? olen_ : static_cast<s16>(n - k);
+		if (run > size - ohead_)
+			run = static_cast<s16>(size - ohead_);
+		memcpy(buf + k, obuf_ + ohead_, static_cast<size_t>(run));
+		k = static_cast<s16>(k + run);
+		ohead_ = static_cast<s16>((ohead_ + run) % size);
+		olen_ = static_cast<s16>(olen_ - run);
 	}
 	return k;
 }

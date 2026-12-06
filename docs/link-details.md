@@ -466,6 +466,23 @@ with a flush at the end only (bulk data, where the DTE always has more):
   and decodes at 58 to 275 MB/s. V.44 encodes at 14 to 144 MB/s and
   decodes at 13 to 183 MB/s. V.cvm needs half a kB/s.
 
+**MNP 5 and MNP 7** (on 0.5 to 1 MB of each type, one core of the same
+Xeon, with a flush at the end only):
+
+| | MNP 5 | MNP 7 | V.42bis | V.44 |
+|---|---|---|---|---|
+| docs (Markdown) | 1.46 | 1.94 | 1.97 | 2.20 |
+| C++ source | 1.40 | 2.06 | 2.14 | 2.58 |
+| ELF binary | 1.32 | 1.54 | 1.62 | 1.88 |
+| random | 0.89 | 0.81 | 1.00 | 1.00 |
+
+- MNP 7 is almost as good as V.42bis on text. MNP 5 is not as good.
+- MNP 7 has no transparent mode. Random data becomes 24% larger
+  (MNP 5: 13% larger).
+- **Speed.** MNP 7 encodes at 12 to 17 MB/s and decodes at 12 to
+  15 MB/s. MNP 5 encodes and decodes at 15 to 35 MB/s. A line at 33600
+  bit/s needs 4 kB/s.
+
 **V.cvm calls over G.711 alone** (CONNECT 3500, 32 kB in the two
 directions, with the two directions checked): the data rate on the clock
 of the call, in kbit/s.
