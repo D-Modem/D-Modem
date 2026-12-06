@@ -144,6 +144,11 @@ class ClearEnd:
         self.run = self.tail = self.mark = 0
         self.rx_bits = []
         self.stop = False
+        # RFC 3550 8.2: with collide, our SSRC becomes dmodemd's after
+        # its tenth packet; dm_ssrcs has dmodemd's SSRCs in order
+        self.collide = False
+        self.dm_ssrcs = []
+        self.dm_packets = 0
         self.lock = threading.Lock()
         threading.Thread(target=self.loop, daemon=True).start()
     # a string's characters, 8N1, LSB first
@@ -226,6 +231,13 @@ class ClearEnd:
                 # (RFC 4040 3: a clear channel's marker bit is 0)
                 if len(d) > 12 and d[1] & 0x80:
                     fail("a CLEARMODE packet with the marker bit set")
+                if len(d) > 12:
+                    s = int.from_bytes(d[8:12], "big")
+                    if s not in self.dm_ssrcs:
+                        self.dm_ssrcs.append(s)
+                    self.dm_packets += 1
+                    if self.collide and self.dm_packets == 10:
+                        ssrc = s
                 if len(d) > 12 and d[1] & 0x7F == self.pt:
                     self.longest = max(self.longest, len(d) - 12)
                     for o in d[12:]:
@@ -584,7 +596,12 @@ def outgoing():
         far = ClearEnd(rtp, dm_rtp, int(fmts[0]),
                        OUR_KEY if SRTP else None, theirs,
                        RED_PT if RED else None)
+        far.collide = not SRTP
         data_both_ways(dte, far)
+        # (RFC 3550 8.2: dmodemd took a new SSRC when ours became its)
+        if far.collide and len(far.dm_ssrcs) != 2:
+            fail("dmodemd's SSRCs after ours became its own: %r" %
+                 ["%08x" % s for s in far.dm_ssrcs])
         check_ptime(far)
         check_rtcp(dm_rtp, theirs)
         red = ""
@@ -594,10 +611,11 @@ def outgoing():
                 contact, hdrs["to"] + ";tag=far1", hdrs["from"],
                 hdrs["call-id"], 1, far)
         far.stop = True
-        print("out: CONNECT 64000 in CLEARMODE%s, data both ways, RTCP%s" % (
+        print("out: CONNECT 64000 in CLEARMODE%s, data both ways, RTCP%s%s" % (
             " over SRTP" if SRTP else
             " over a lossy trunk with redundancy" if RED else
-            " in packets of 10 ms" if PTIME10 else "", red),
+            " in packets of 10 ms" if PTIME10 else "", red,
+            ", a new SSRC after a collision" if far.collide else ""),
             flush=True)
     finally:
         p.kill()

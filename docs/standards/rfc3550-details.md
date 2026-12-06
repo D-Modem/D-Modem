@@ -40,6 +40,6 @@ The status values are the same as on the
 | 6.6 | BYE when a source stops | At the end of the call, if a report went | Obeys (fixed in batch F) |
 | A.2 | The validity check of an RTCP packet that comes in | `dmd::rtcp::parse()`. RTCP comes only from the host of the far end. | Obeys (fixed in batch F) |
 | 6.5.1 | The CNAME is unique and does not change in the session | Random for each call (RFC 7022) | Obeys |
-| 8.2 | Find SSRC collisions and loops | No check. A call has two participants, thus a collision is very rare. | Gap |
+| 8.2 | Find SSRC collisions and loops | When a packet from the far end has the SSRC of D-Modem, D-Modem sends an RTCP BYE with the old SSRC and changes to a new random SSRC (`ssrc_collision()` in `sip.cpp`). A second collision in the call is a loop: D-Modem only records it in the log. | Obeys |
 | RFC 3551 6 | PCMU is payload type 0, PCMA is 8, both at 8000 Hz, mono | As required | Obeys |
 | RFC 3551 4.2 | The default packet time is 20 ms | 20 ms, or less if the far end asks ([V.152](v152.md)) | Obeys |

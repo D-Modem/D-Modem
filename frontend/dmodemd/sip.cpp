@@ -1839,6 +1839,9 @@ private:
 	u16 seq_;
 	u32 ts_, ssrc_;
 	bool marker_ = true;
+	/* the far end's packets had our SSRC (RFC 3550 8.2): ours was
+	   changed once; after that it is a loop, only logged */
+	bool collided_ = false;
 
 	/* RTCP (RFC 3550 6): the far end's source's statistics, what we
 	   sent (all of it, and since the last report), our CNAME, the
@@ -2030,6 +2033,8 @@ private:
 			     u32{b[6]} << 8 | b[7];
 			ssrc = static_cast<u32>(b[8]) << 24 |
 			       u32{b[9]} << 16 | u32{b[10]} << 8 | b[11];
+			if (ssrc == ssrc_)
+				ssrc_collision();
 			rtcp_rx_.packet(ssrc,
 					static_cast<u16>(b[2] << 8 | b[3]),
 					ts, arrival);
@@ -2393,6 +2398,36 @@ private:
 			return;
 		send_rtcp(p, n);
 		rtcp_sent_ = true;
+	}
+
+	/* the far end's RTP has our SSRC (RFC 3550 8.2): a BYE for it,
+	   and a new random one for us, with new sender statistics.  The
+	   second time it is taken as a loop of our own packets: it is
+	   logged, and the SSRC stays */
+	void ssrc_collision()
+	{
+		if (collided_) {
+			say(4, "call %" PRIu32 ": RTP: our SSRC %08" PRIx32
+			    " again from the far end (a loop)", serial_,
+			    ssrc_);
+			return;
+		}
+		collided_ = true;
+		const u32 old = ssrc_;
+		if (rtcp_ >= 0 && rtcp_len_tick_) {
+			u8 p[dmd::rtcp::MAX_PACKET + Srtp::TAG_MAX];
+			size_t n = dmd::rtcp::bye(p, dmd::rtcp::MAX_PACKET,
+						  old, cname_);
+			if (n)
+				send_rtcp(p, n);
+		}
+		do
+			ssrc_ = rand_u32();
+		while (ssrc_ == old);
+		rtcp_tx_ = dmd::rtcp::Sender();
+		sent_since_report_ = false;
+		say(3, "call %" PRIu32 ": RTP: the far end has our SSRC %08"
+		    PRIx32 ": ours is %08" PRIx32 " now", serial_, old, ssrc_);
 	}
 
 	/* our BYE (RFC 3550 6.6), if we sent a report */

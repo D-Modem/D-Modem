@@ -47,7 +47,7 @@ The status values are the same as on the
 | Clause | Requirement | D-Modem | Status |
 |---|---|---|---|
 | 18 | All SIP elements must implement UDP and TCP. | UDP on each address, and TCP on the same port (`SIP_TCP=no` disables TCP). | Obeys |
-| 18.1.1 | A request that is larger than 1300 octets (the path MTU is not known) must go on TCP. | libre sends a request on the transport that the URI or DNS gives. An INVITE with SRTP, redundancy and V.150.1 can be larger than 1300 octets on UDP. | Gap |
+| 18.1.1 | A request that is larger than 1300 octets (the path MTU is not known) must go on TCP. | The D-Modem fork of libre (`src/sip/request.c`, from `v4.13.0-dmodem.2`) sends a request that is larger than 1300 octets on TCP, with a Via of `SIP/2.0/TCP`. If the far end refuses the TCP connection, libre sends the request again on UDP. A libre that is not the fork (`DMODEM_LIBRE=system`) does not do this. Test: `sip_tcp_test.py`. | Obeys |
 | 26.3.1 | A user agent should be able to start TLS. | No TLS and no `sips:` URIs. | Gap |
 | 22, 26.3.1 | A user agent must implement Digest authentication. | libre answers 401 and 407 with Digest, MD5 or SHA-256 (RFC 8760). | Obeys |
 | 11 | All user agents must support OPTIONS. | 200 with `Allow` and `Accept: application/sdp`. 403 to a host that is not allowed. | Obeys |
