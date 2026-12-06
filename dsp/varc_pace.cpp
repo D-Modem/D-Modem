@@ -1,0 +1,262 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Copyright (C) 2026 D-Modem Authors
+ *
+ *    varc_pace.cpp - a V.ARC mode at a rate other than the line's
+ *                    (varc_pace.h, docs/varc-spec-details.md, 11.8)
+ *
+ */
+
+#include "varc_pace.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace dsp {
+namespace varc {
+
+/* the resampler: input samples that the kernel reaches each side at the
+   input's half rate, the places between two inputs, its window */
+static const s32 REACH = 72;
+static const s32 PHASES = 256;
+static const double BETA = 7.0;
+
+/* I0, the modified Bessel function of order 0 */
+static double i0(double x)
+{
+	double sum = 1, term = 1, q = x * x / 4;
+	for (s32 k = 1; k < 60; k++) {
+		term *= q / (static_cast<double>(k) * k);
+		sum += term;
+		if (term < sum * 1e-17)
+			break;
+	}
+	return sum;
+}
+
+/* See varc_pace.h. */
+std::vector<double> pace_filter(s32 times)
+{
+	s32 len = 64 * times + 1;
+	double mid = len / 2;
+	double cutoff = 0.93 * 0.5 / times;
+	double norm = i0(7.0), sum = 0;
+	std::vector<double> taps;
+	for (s32 i = 0; i < len; i++) {
+		double x = i - mid;
+		double sinc = x == 0 ? 2 * cutoff :
+			std::sin(2 * M_PI * cutoff * x) / (M_PI * x);
+		double r = x / mid;
+		taps.push_back(sinc * i0(7.0 * std::sqrt(std::max(0.0, 1 - r * r))) /
+			       norm);
+		sum += taps.back();
+	}
+	for (double &t : taps)
+		t /= sum;
+	return taps;
+}
+
+/* See varc_pace.h. */
+Twice::Twice(std::unique_ptr<Sender> inner)
+	: SenderWrap(std::move(inner)), taps_(pace_filter(2)),
+	  past_(taps_.size())
+{
+}
+
+/* See varc_pace.h. */
+double Twice::next()
+{
+	for (s32 i = 0; i < 2; i++)
+		past_.push(inner_->next());
+	const double *p = past_.newest();
+	double y = 0;
+	for (size_t i = 0; i < taps_.size(); i++)
+		y += taps_[i] * p[i];
+	return y;
+}
+
+/* See varc_pace.h. */
+Half::Half(std::unique_ptr<Receiver> inner)
+	: ReceiverWrap(std::move(inner)), taps_(pace_filter(2)),
+	  past_(taps_.size() / 2 + 1)
+{
+	/* the taps of each phase */
+	for (size_t phase = 0; phase < 2; phase++)
+		for (size_t i = 0; phase + 2 * i < taps_.size(); i++)
+			phased_[phase].push_back(taps_[phase + 2 * i]);
+}
+
+/* See varc_pace.h. */
+void Half::feed(double x)
+{
+	past_.push(x);
+	const double *p = past_.newest();
+	for (size_t phase = 0; phase < 2; phase++) {
+		const std::vector<double> &h = phased_[phase];
+		double y = 0;
+		for (size_t i = 0; i < h.size(); i++)
+			y += h[i] * p[i];
+		inner_->feed(2 * y);
+	}
+}
+
+/* See varc_pace.h. */
+Faster::Faster(std::unique_ptr<Sender> inner, s32 times, double scale)
+	: SenderWrap(std::move(inner)), times_(std::max(times, 1)),
+	  scale_(scale), taps_(pace_filter(times_)),
+	  past_(taps_.size() / static_cast<size_t>(times_) + 1, 0.0)
+{
+}
+
+/* See varc_pace.h. */
+double Faster::next()
+{
+	if (times_ == 1)
+		return inner_->next();
+	if (phase_ == 0) {
+		past_.pop_back();
+		past_.push_front(inner_->next());
+	}
+	double y = 0;
+	for (size_t i = 0; static_cast<size_t>(phase_) + i * times_ <
+		     taps_.size(); i++)
+		y += taps_[static_cast<size_t>(phase_) + i * times_] * past_[i];
+	phase_ = (phase_ + 1) % times_;
+	return y * times_;
+}
+
+/* See varc_pace.h. */
+Slower::Slower(std::unique_ptr<Receiver> inner, s32 times, double scale)
+	: ReceiverWrap(std::move(inner)), times_(std::max(times, 1)),
+	  scale_(scale), taps_(pace_filter(times_)), past_(taps_.size(), 0.0)
+{
+}
+
+/* See varc_pace.h. */
+void Slower::feed(double x)
+{
+	if (times_ == 1) {
+		inner_->feed(x);
+		return;
+	}
+	past_.pop_back();
+	past_.push_front(x);
+	if (++count_ < times_)
+		return;
+	count_ = 0;
+	double y = 0;
+	for (size_t i = 0; i < taps_.size(); i++)
+		y += taps_[i] * past_[i];
+	inner_->feed(y);
+}
+
+/* See varc_pace.h. */
+Resampler::Resampler(double from, double to)
+{
+	double cutoff = std::min(to / from, 1.0);
+	half_ = static_cast<s32>(std::ceil(REACH / cutoff));
+	s32 taps = 2 * half_;
+	double norm = i0(BETA);
+	table_.assign(static_cast<size_t>((PHASES + 1) * taps), 0.0);
+	for (s32 ph = 0; ph <= PHASES; ph++) {
+		double frac = static_cast<double>(ph) / PHASES;
+		for (s32 j = 0; j < taps; j++) {
+			/* tap j is the input j - (half - 1) samples on from
+			   the one at or before the point */
+			double x = j - (half_ - 1.0) - frac;
+			double sinc = std::fabs(x) < 1e-12 ? 1 :
+				std::sin(M_PI * cutoff * x) / (M_PI * cutoff * x);
+			double r = x / half_;
+			double w = std::fabs(r) >= 1 ? 0 :
+				i0(BETA * std::sqrt(1 - r * r)) / norm;
+			table_[static_cast<size_t>(ph * taps + j)] =
+				cutoff * sinc * w;
+		}
+	}
+	past_.assign(static_cast<size_t>(taps), 0.0);
+	step_ = from / to;
+	at_ = half_ - 1;
+}
+
+/* See varc_pace.h. */
+void Resampler::feed(double x, std::vector<double> *out)
+{
+	past_.push_back(x);
+	s32 taps = 2 * half_;
+	while (static_cast<size_t>(std::floor(at_)) + static_cast<size_t>(half_) <
+	       past_.size()) {
+		double whole = std::floor(at_);
+		double place = (at_ - whole) * PHASES;
+		s32 ph = std::min(static_cast<s32>(std::floor(place)),
+				  PHASES - 1);
+		double part = place - ph;
+		size_t first = static_cast<size_t>(whole) + 1 -
+			static_cast<size_t>(half_);
+		const double *low = &table_[static_cast<size_t>(ph * taps)];
+		const double *high = &table_[static_cast<size_t>((ph + 1) * taps)];
+		double sum = 0;
+		for (s32 j = 0; j < taps; j++)
+			sum += past_[first + static_cast<size_t>(j)] *
+				(low[j] + part * (high[j] - low[j]));
+		out->push_back(sum);
+		at_ += step_;
+	}
+	/* let go of what no later output reaches */
+	s64 spare = static_cast<s64>(std::floor(at_)) + 1 - half_;
+	for (s64 i = 0; i < spare; i++)
+		past_.pop_front();
+	if (spare > 0)
+		at_ -= static_cast<double>(spare);
+}
+
+/* See varc_pace.h. */
+bool Resampler::wants() const
+{
+	return static_cast<size_t>(std::floor(at_)) + static_cast<size_t>(half_) >=
+		past_.size();
+}
+
+/* See varc_pace.h. */
+Fitted::Fitted(std::unique_ptr<Sender> inner, double own, double line)
+	: SenderWrap(std::move(inner)), r_(own, line)
+{
+}
+
+/* See varc_pace.h. */
+double Fitted::next()
+{
+	/* one sample of the mode at a time, so that it asks for its next
+	   block no sooner than it would */
+	if (ready_.empty() && r_.wants()) {
+		out_.clear();
+		r_.feed(inner_->next(), &out_);
+		ready_.insert(ready_.end(), out_.begin(), out_.end());
+	}
+	while (ready_.empty()) {
+		out_.clear();
+		r_.feed(inner_->next(), &out_);
+		ready_.insert(ready_.end(), out_.begin(), out_.end());
+	}
+	double y = ready_.front();
+	ready_.pop_front();
+	return std::max(-1.0, std::min(1.0, y));
+}
+
+/* See varc_pace.h. */
+Unfitted::Unfitted(std::unique_ptr<Receiver> inner, double own,
+		   double line)
+	: ReceiverWrap(std::move(inner)), r_(line, own)
+{
+}
+
+/* See varc_pace.h. */
+void Unfitted::feed(double x)
+{
+	out_.clear();
+	r_.feed(x, &out_);
+	for (double y : out_)
+		inner_->feed(y);
+}
+
+} // namespace varc
+} // namespace dsp

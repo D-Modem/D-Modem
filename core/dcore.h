@@ -336,6 +336,12 @@ public:
 	/* the characters dte_input() takes now (in V.80's Synchronous
 	   Access Mode, up to +ITF's <off> in the buffer) */
 	s16 dte_space() const;
+	/* the DTE's characters that wait for the line: those held at the
+	   escape, then the buffer's (MDMPRM_DTE_WAITING) */
+	s32 dte_waiting() const
+	{
+		return xmit_count_ + static_cast<s32>(esc_held_.size());
+	}
 	/* the line's samples, while started(): n in, n out */
 	void process(const s16 *in, s16 *out, s32 n);
 	/* the timers: what is due now; the ms until the next one, or -1 */
@@ -439,6 +445,11 @@ public:
 	   which have no answer tone to wait for;
 	   the voice band's others listen for the answerer's tone first */
 	bool leased_direct() const;
+	/* V.ARC on a wideband line whose rate is a whole number of times
+	   8000 Hz: that number (call progress and V.8 run at 8000 Hz on
+	   the line's samples, as BinModem runs V.8 on a sound card); else
+	   1 */
+	s32 varc_narrow() const;
 	/* the call is on a clear 64 kbit/s channel: +MS=CLEAR, or the
 	   line says so (Host::clear_line()), on a digital line at 8000 Hz:
 	   the clear channel pump at once, as on a leased line */
@@ -680,6 +691,7 @@ private:
 	s16 check_escape(const char *buf, s32 n);
 	void run(s16 *in, s16 *out, s32 n);
 	void dp_process(s16 *in, s16 *out, s32 n);
+	int narrow_process(s16 *in, s16 *out, s32 n);
 	void cid_process(s16 *in, s16 *out, s32 n);
 	void cid_stop();
 	s16 cid_start(u32 ms);
@@ -716,6 +728,10 @@ private:
 	/* the call starts with V.8 bis (+A8E's <v8b> 1): a data call that
 	   starts with V.8, not on a leased line */
 	bool v8bis_call() const;
+	/* the V.ARC mode that V.8 bis and V.8 offer (MDMPRM_VARC_OFFER):
+	   the one +MS names, else +VARCBIS's, 0 on a call that is not
+	   data */
+	s32 varc_offer() const;
 	/* and offers V.70's DSVD in it (+DSVD=1) */
 	bool dsvd_offered() const;
 	/* and offers V.61's ASVD in it (+ASVD=1) */
@@ -874,6 +890,14 @@ private:
 	const char *name_, *dev_name_, *serial_;
 	s32 srate_;
 	s32 frag_;
+	/* V.8 before V.ARC on a wideband line: the pump runs at 8000 Hz
+	   and has 1 of each narrow_ of the line's samples (their mean),
+	   and each of its samples goes out narrow_ times; 1 when the pump
+	   runs at the line's rate */
+	s32 narrow_ = 1;
+	s32 narrow_sum_ = 0, narrow_count_ = 0;
+	std::vector<s16> narrow_in_, narrow_out_;
+	std::deque<s16> narrow_held_;
 
 	/* the call */
 	u16 state_ = IDLE;
@@ -1295,6 +1319,8 @@ private:
 	struct dp_text text_ = {};
 	/* DP_RELAY's way to the Host (MDMPRM_RELAY) */
 	struct dp_relay relay_ = {};
+	/* a V.ARC call's compression (MDMPRM_VARCZ): +VARCZ, +DS, +DS44 */
+	struct dp_varcz varcz_ = {};
 	/* DP_V61's way to the voice path (MDMPRM_VOICE) */
 	struct dp_voice asvd_voice_ = {};
 	u32 mv18s_[5] = {};

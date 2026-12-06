@@ -167,6 +167,19 @@ enum MODEM_PARAMETER_NAMES {
 	MDMPRM_V34_AUX      = 81,  /* 1: ask for V.34's auxiliary
 				      channel in MP (ZyXEL's AT*S1, the
 				      secondary channel); 0: do not */
+	MDMPRM_VARCZ        = 82,  /* the struct dp_varcz * of a V.ARC
+				      call's compression; -1 or 0 from a
+				      core that has none */
+	MDMPRM_VARC_OFFER   = 83,  /* the V.ARC mode that V.8 bis and V.8
+				      offer (DP_VARC, DP_VARCQ, DP_VARCP):
+				      the one +MS names, else +VARCBIS's;
+				      0 for none, -1 from a core that has
+				      none */
+	MDMPRM_DTE_WAITING  = 84,  /* get: the DTE's characters that wait
+				      for the line (a pump can take that
+				      many start-stop characters of bits
+				      in one modem_get_bits()); -1 from a
+				      core that does not know */
 };
 
 /*

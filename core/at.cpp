@@ -284,6 +284,16 @@ const struct Kept {
 	   modem.cpp's ebcdic() reads it */
 	{ "+DEBC", 3, { 1, 0, ebcdic::DEFAULT_PAGE },
 	  "(0-2),(0,1),(37,273,275,277,278,280,284,285,297,500,871,1047)" },
+	/* D-Modem's own, as BinModem's: what a V.ARC call compresses its
+	   stream with, 0 nothing, 1 V.42bis and V.44 as %C, +DS and +DS44
+	   allow them, 2 V.ARC's LZ as well; interface.cpp reads it
+	   (MDMPRM_VARCZ) */
+	{ "+VARCZ", 1, { 2 }, "(0-2)" },
+	/* D-Modem's own, as BinModem's: V.ARC offered in V.8 bis and V.8
+	   when +MS names another modulation, <mode> 0 not, 1 multicarrier,
+	   2 QAM, 3 PCM; <wires> 1 one pair of wires (kept, not used);
+	   interface.cpp reads it (MDMPRM_VARC_OFFER) */
+	{ "+VARCBIS", 2, { 0, 0 }, "(0-3),(0,1)" },
 };
 const s16 KEPT_COUNT = static_cast<s16>(std::size(kept_params));
 static_assert(KEPT_COUNT <= Modem::KEPT_PARAMS,
@@ -336,7 +346,8 @@ const struct {
 	{ "V92", DP_V92 }, { "B103", DP_B103 }, { "BELL103", DP_B103 },
 	{ "B212", DP_B212 }, { "BELL212A", DP_B212 }, { "K56", DP_K56 },
 	{ "X2", DP_X2 },
-	{ "VCVM", DP_VCVM }, { "V_CVM", DP_VCVM }, { "VWB", DP_VWB },
+	{ "VCVM", DP_VCVM }, { "V_CVM", DP_VCVM }, { "VARC", DP_VARC },
+	{ "VARCQ", DP_VARCQ }, { "VARCP", DP_VARCP }, { "VWB", DP_VWB },
 	{ "PEP", DP_PEP },
 	{ "V26", DP_V26 }, { "V26T", DP_V26TER }, { "V26TER", DP_V26TER },
 	{ "V26B", DP_V26BIS }, { "V26BIS", DP_V26BIS },

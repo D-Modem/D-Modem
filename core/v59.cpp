@@ -453,7 +453,8 @@ std::string Modem::v59_value(u16 tag) const
 			{ DP_V26TER, "V.26ter" }, { DP_V26BIS, "V.26bis" },
 			{ DP_V29FP, "V.29FastPOS" }, { DP_HST, "HST" },
 			{ DP_B103, "Bell103" }, { DP_B212, "Bell212A" },
-			{ DP_VCVM, "V.cvm" }, { DP_VWB, "V.wb" },
+			{ DP_VCVM, "V.cvm" }, { DP_VARC, "V.ARC" },
+			{ DP_VWB, "V.wb" },
 		};
 		std::string s;
 		for (const auto &o : other)

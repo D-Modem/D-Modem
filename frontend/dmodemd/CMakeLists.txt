@@ -537,6 +537,14 @@ if(DMODEM_DMODEMD)
 			$<TARGET_FILE:dmodemd>)
 		set_tests_properties(dmodemd_clearmode PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# 16-bit linear samples over SIP (L16/8000) for V.ARC/L16:
+		# offered first with SIP_L16=yes, and taken when an offer has
+		# it first, against the script's own SIP peer
+		dmodem_add_test(dmodemd_l16 ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/test/l16_test.py
+			$<TARGET_FILE:dmodemd>)
+		set_tests_properties(dmodemd_l16 PROPERTIES LABELS quick
+			TIMEOUT 60)
 		# the hosts that can send requests (SIP_ACCEPT_FROM): the
 		# script's own registrar and an other host; 77: the machine
 		# has no other address
