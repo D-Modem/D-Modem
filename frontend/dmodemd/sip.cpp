@@ -186,6 +186,8 @@ const s16 RED_MAX = 3;
    double trans-compression, the audio's answer tone, the modulations
    of v150.h's OUR_MODS) */
 const s16 SSE_PT = 118;
+/* L16/8000 (RFC 3551): the payload type of ours in an offer */
+const s16 L16_PT = 107;
 const s16 SPRT_PT = 120;
 const u16 EV_ANSAM = 34;
 const char *const SPRT_FMTP = "mr=1;mg=2;CDSCselect=1;mrmods=1,3-4,12;"
@@ -209,7 +211,8 @@ s32 log_level = 4;
 dmd::LineRecorder rec;
 int ctl[2] = { -1, -1 };        /* our lines: written to [0] */
 /* the current call's format: 1 PCMU, 2 PCMA, 3 CLEARMODE (its octets
-   taken as A-law samples, which give each one back), 0 not known yet */
+   taken as A-law samples, which give each one back), 4 L16 (16-bit
+   linear samples, the most significant octet first), 0 not known yet */
 std::atomic<s16> law_{0};
 /* the current call is a clear channel: its offer asked for CLEARMODE
    first, or its audio is in CLEARMODE */
@@ -849,8 +852,8 @@ bool is_vbd(const SdpMedia &m, const std::string &f)
 }
 
 /* the first G.711 format of audio line m, or CLEARMODE (RFC 4040)
-   unless $SIP_CLEARMODE is "no", its law into *law (1 mu-law, 2 A-law,
-   3 CLEARMODE); with V.152 on, a G.711 format marked for voice band
+   unless $SIP_CLEARMODE is "no", or L16/8000 unless $SIP_L16 is "no",
+   its law into *law (1 mu-law, 2 A-law, 3 CLEARMODE, 4 L16); with V.152 on, a G.711 format marked for voice band
    data rather than the first (unless that is CLEARMODE); -1 if it has
    none, or its security is not what we take (secure_ok()) */
 s16 g711_pt(const SdpMedia &m, s16 *law)
@@ -883,15 +886,18 @@ s16 g711_pt(const SdpMedia &m, s16 *law)
 		else if (cfg_.clearmode &&
 			 enc.compare(0, 14, "clearmode/8000") == 0)
 			l = 3;
+		else if (cfg_.l16 && (enc == "l16/8000" ||
+				      enc == "l16/8000/1"))
+			l = 4;
 		else
 			continue;
 		if (first < 0) {
 			first = static_cast<s16>(pt);
 			first_law = l;
-			if (l == 3 || !cfg_.v152)
+			if (l >= 3 || !cfg_.v152)
 				break;
 		}
-		if (l != 3 && is_vbd(m, f)) {
+		if (l < 3 && is_vbd(m, f)) {
 			*law = l;
 			return static_cast<s16>(pt);
 		}
@@ -1146,8 +1152,9 @@ Line audio_answer(const Sdp &s, const SdpMedia &m)
 	l.pt = g711_pt(m, &l.law);
 	/* (no events on a clear channel: their tones would be data) */
 	l.te = l.law == 3 ? -1 : te_pt(m);
-	l.red = cfg_.red > 0 && l.pt >= 0 ? red_pt(m, l.pt, &l.red_level) :
-		-1;
+	/* (no redundancy for L16: its packets are twice as long) */
+	l.red = cfg_.red > 0 && l.pt >= 0 && l.law != 4 ?
+		red_pt(m, l.pt, &l.red_level) : -1;
 	if (is_savp(m)) {
 		Crypto c = crypto_of(m);
 		l.crypto = c.tag;
@@ -1279,14 +1286,26 @@ public:
 	/* its delay from the next start on: ms */
 	void delay(s16 ms) { delay_ = ms * static_cast<s32>(RATE / 1000); }
 
-	/* a packet of n G.711 octets (alaw: A-law) at ts from source ssrc;
-	   why the buffer started over for it, or NULL */
+	/* the sample k of a packet p in law (G.711's: 1 mu-law, 2 and 3
+	   A-law; 4 L16, two octets a sample, the most significant first) */
+	static s16 sample(const u8 *p, size_t k, s16 law)
+	{
+		if (law == 4)
+			return static_cast<s16>(static_cast<u16>(
+				p[2 * k] << 8 | p[2 * k + 1]));
+		return static_cast<s16>(dsp::g711::decode(law >= 2, p[k]));
+	}
+
+	/* a packet of octets (n of them) in law (see sample()) at ts from
+	   source ssrc; why the buffer started over for it, or NULL */
 	const char *put(u32 ssrc, u32 ts, const u8 *p,
-			size_t n, bool alaw)
+			size_t n, s16 law)
 	{
 		const char *why = nullptr;
 		s32 d;
 
+		if (law == 4)
+			n /= 2;
 		if (!n || n > static_cast<size_t>(JB_MAX))
 			return nullptr;
 		packets++;
@@ -1323,8 +1342,7 @@ public:
 			if (d + static_cast<s32>(k) < 0)
 				continue;
 			i = (ts + static_cast<u32>(k)) & MASK;
-			buf_[i] = static_cast<s16>(
-				dsp::g711::decode(alaw, p[k]));
+			buf_[i] = sample(p, k, law);
 			valid_[i] = 1;
 		}
 		if (static_cast<s32>(ts + static_cast<u32>(n) - end_) >
@@ -1333,15 +1351,17 @@ public:
 		return why;
 	}
 
-	/* a redundant copy (RFC 2198) of n G.711 octets at ts from source
-	   ssrc, of a packet that may not have come: the samples of it
-	   that have not, while there is time to play them (none if the
-	   buffer has not started, or has another source); true if it had
-	   any */
-	bool fill(u32 ssrc, u32 ts, const u8 *p, size_t n, bool alaw)
+	/* a redundant copy (RFC 2198) of n octets in law (see sample())
+	   at ts from source ssrc, of a packet that may not have come: the
+	   samples of it that have not, while there is time to play them
+	   (none if the buffer has not started, or has another source);
+	   true if it had any */
+	bool fill(u32 ssrc, u32 ts, const u8 *p, size_t n, s16 law)
 	{
 		bool any = false;
 
+		if (law == 4)
+			n /= 2;
 		if (!started_ || ssrc != ssrc_ || !n ||
 		    n > static_cast<size_t>(JB_MAX))
 			return false;
@@ -1356,8 +1376,7 @@ public:
 			i = (ts + static_cast<u32>(k)) & MASK;
 			if (valid_[i])
 				continue;
-			buf_[i] = static_cast<s16>(
-				dsp::g711::decode(alaw, p[k]));
+			buf_[i] = sample(p, k, law);
 			valid_[i] = 1;
 			any = true;
 		}
@@ -1863,7 +1882,7 @@ private:
 		u32 ts;
 		s16 pt;
 		u16 n;                  /* its samples in d */
-		u8 d[SAMPLES];
+		u8 d[2 * SAMPLES];      /* (two octets a sample in L16) */
 	};
 	std::vector<Past> past_;
 	u32 red_sent_ = 0;
@@ -1945,7 +1964,7 @@ private:
 
 	/* a block of audio, format p, n octets at ts from ssrc (primary:
 	   the packet's own, else a redundant copy): to the jitter buffer
-	   if it is in G.711 (pt of law, or a static one) */
+	   if it is in G.711 or L16 (pt of law, or a static G.711 one) */
 	void audio_in(s16 p, u32 ssrc, u32 ts, const u8 *d, size_t n,
 		      bool primary, s16 pt, s16 law)
 	{
@@ -1958,10 +1977,10 @@ private:
 		else
 			return;
 		if (!primary) {
-			jb_.fill(ssrc, ts, d, n, l >= 2);
+			jb_.fill(ssrc, ts, d, n, l);
 			return;
 		}
-		const char *why = jb_.put(ssrc, ts, d, n, l >= 2);
+		const char *why = jb_.put(ssrc, ts, d, n, l);
 		if (why)
 			say(3, "call %" PRIu32 ": the jitter buffer "
 			    "starts over (%s)", serial_, why);
@@ -2126,7 +2145,7 @@ private:
 		       s16 red, s16 level,
 		       const struct sockaddr_storage &peer, socklen_t len)
 	{
-		u8 p[12 + 4 * RED_MAX + 1 + (RED_MAX + 1) * SAMPLES +
+		u8 p[12 + 4 * RED_MAX + 1 + (RED_MAX + 1) * 2 * SAMPLES +
 		     Srtp::TAG_MAX];
 		Past now;
 		/* (the marker on the first packet after a start, RFC 3551
@@ -2136,15 +2155,25 @@ private:
 		now.ts = ts;
 		now.pt = pt;
 		now.n = n;
-		for (u16 i = 0; i < n; i++)
-			now.d[i] = dsp::g711::encode(law >= 2, out[i]);
+		if (law == 4) {
+			/* L16: the most significant octet first */
+			for (u16 i = 0; i < n; i++) {
+				now.d[2 * i] = static_cast<u8>(
+					static_cast<u16>(out[i]) >> 8);
+				now.d[2 * i + 1] = static_cast<u8>(out[i]);
+			}
+		} else {
+			for (u16 i = 0; i < n; i++)
+				now.d[i] = dsp::g711::encode(law >= 2, out[i]);
+		}
+		const u16 octets = static_cast<u16>(law == 4 ? 2 * n : n);
 		/* (a new start: none before it to go again) */
 		if (marker_ || red < 0 || level <= 0)
 			past_.clear();
 		if (red < 0 || level <= 0) {
 			header(p, pt, mark, ts);
-			memcpy(p + 12, now.d, n);
-			send_packet(p, 12 + n, peer, len);
+			memcpy(p + 12, now.d, octets);
+			send_packet(p, 12 + octets, peer, len);
 			marker_ = false;
 			return;
 		}
@@ -2152,7 +2181,8 @@ private:
 		size_t nr = 0;
 		for (const Past &x : past_)
 			r[nr++] = { static_cast<u8>(x.pt), x.ts, x.d, x.n };
-		dmd::red::Block pri = { static_cast<u8>(pt), ts, now.d, n };
+		dmd::red::Block pri = { static_cast<u8>(pt), ts, now.d,
+					octets };
 		header(p, red, mark, ts);
 		size_t m = dmd::red::encode(r, nr, pri, p + 12,
 					    sizeof(p) - 12 - Srtp::TAG_MAX);
@@ -2697,17 +2727,25 @@ struct Call {
 								"\r\n";
 						}
 					}
-					m += (clear ? cl + " 8 0 " : "0 8 ") + te +
+					/* $SIP_L16=yes: L16 first, for
+					   V.ARC/L16 */
+					bool l16 = !clear && cfg_.l16 == 2;
+					std::string l16s = std::to_string(L16_PT);
+					m += (clear ? cl + " 8 0 " : l16 ?
+					      l16s + " 0 8 " : "0 8 ") + te +
 						(l.sse >= 0 ? " " + se : "") +
 						reds + "\r\n";
 					if (cfg_.v152)
-						m += maxmptime(clear ? 3 : 2,
+						m += maxmptime(clear || l16 ? 3 : 2,
 							       1 + (l.sse >= 0) +
 							       (cfg_.red > 0 ?
 								(clear ? 3 : 2) : 0));
 					if (clear)
 						m += "a=rtpmap:" + cl +
 							" CLEARMODE/8000\r\n";
+					if (l16)
+						m += "a=rtpmap:" + l16s +
+							" L16/8000\r\n";
 					m += "a=rtpmap:0 PCMU/8000\r\n"
 						"a=rtpmap:8 PCMA/8000\r\n"
 						"a=rtpmap:" + te +
@@ -2741,6 +2779,7 @@ struct Call {
 							       (l.red >= 0));
 					m += "a=rtpmap:" + pt +
 						(l.law == 3 ? " CLEARMODE" :
+						 l.law == 4 ? " L16" :
 						 l.law == 2 ? " PCMA" : " PCMU") +
 						"/8000\r\n";
 					if (l.te >= 0)
@@ -2760,7 +2799,7 @@ struct Call {
 							dmd::red::fmtp(l.pt,
 								       l.red_level) +
 							"\r\n";
-					if (cfg_.v152 && l.law != 3)
+					if (cfg_.v152 && l.law < 3)
 						m += "a=gpmd:" + pt +
 							" vbd=yes\r\n";
 					if (srtp && l.suite)
@@ -3171,7 +3210,7 @@ bool take_audio(Call *c, const Sdp &s, const SdpMedia &m)
 	}
 	s16 te = law == 3 ? -1 : te_pt(m);
 	s16 level = 0;
-	s16 red = cfg_.red > 0 ? red_pt(m, pt, &level) : -1;
+	s16 red = cfg_.red > 0 && law != 4 ? red_pt(m, pt, &level) : -1;
 	/* SRTP: ours in the suite agreed with our key, theirs with
 	   theirs */
 	std::shared_ptr<Srtp> srtp;
@@ -3228,7 +3267,8 @@ bool take_audio(Call *c, const Sdp &s, const SdpMedia &m)
 		say(3, "call %" PRIu32 ": media up%s, %s%s, to %s:%" PRId32,
 		    c->serial,
 		    c->incoming || c->confirmed ? "" : " (early media)",
-		    law == 1 ? "PCMU" : law == 2 ? "PCMA" : "CLEARMODE",
+		    law == 1 ? "PCMU" : law == 2 ? "PCMA" :
+		    law == 4 ? "L16" : "CLEARMODE",
 		    red < 0 ? "" : level == 1 ?
 		    ", a frame again in each packet (RFC 2198)" :
 		    level == 2 ? ", 2 frames again in each packet (RFC 2198)" :
@@ -4189,6 +4229,7 @@ bool config_from_env(Config &cfg, bool listen)
 	const char *rec_base = getenv("DMODEM_REC");
 	const char *t38 = getenv("SIP_T38");
 	const char *clearmode = getenv("SIP_CLEARMODE");
+	const char *l16 = getenv("SIP_L16");
 	const char *srtp = getenv("SIP_SRTP");
 	const char *v152 = getenv("SIP_V152");
 	const char *v150 = getenv("SIP_V150");
@@ -4238,6 +4279,13 @@ bool config_from_env(Config &cfg, bool listen)
 		  std::string_view(clearmode) == "0" ||
 		  dcore::same_nocase(clearmode, "off") ||
 		  dcore::same_nocase(clearmode, "false"));
+	cfg.l16 = !l16 ? 1 :
+		dcore::same_nocase(l16, "yes") || std::string_view(l16) == "1" ||
+		dcore::same_nocase(l16, "on") ||
+		dcore::same_nocase(l16, "true") ? 2 :
+		dcore::same_nocase(l16, "no") || std::string_view(l16) == "0" ||
+		dcore::same_nocase(l16, "off") ||
+		dcore::same_nocase(l16, "false") ? 0 : 1;
 	cfg.srtp = 1;
 	if (srtp && (dcore::same_nocase(srtp, "no") ||
 		     std::string_view(srtp) == "0" ||

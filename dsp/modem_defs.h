@@ -281,6 +281,14 @@ enum DP_ID {
 				   Telebit's S50=255 */
 	DP_VWB      = 200,      /* V.wb: wideband DMT on a bare pair, at
 				   48000 Hz or more (dsp/vwb.h) */
+	DP_VARC     = 152,      /* V.ARC, BinModem's wideband mode, after
+				   V.8 (docs/varc-spec.md), set to the
+				   multicarrier modulation: V.ARC/G.711 and
+				   V.ARC/DMT (dp_varc.cpp); not in V.250,
+				   the number is D-Modem's */
+	DP_VARCQ    = 153,      /* V.ARC set to QAM (+MS=VARCQ) */
+	DP_VARCP    = 154,      /* V.ARC set to PCM (+MS=VARCP): on a G.711
+				   call, V.ARC/PCM locked to the codec */
 	DP_RELAY    = 151,      /* the call's data relayed by the host, not
 				   modulated (V.150.1's modem relay over
 				   SIP): dp_relay.cpp, struct dp_relay */
@@ -289,6 +297,11 @@ enum DP_ID {
 	DP_B202     = 202,      /* Bell 202: 1200 bit/s FSK, 4-wire duplex */
 	DP_B208     = 208,      /* Bell 208: 4800 bit/s 8-phase, 4-wire */
 };
+
+/* True for the pump ids of V.ARC (each modulation that it can be set
+   to) */
+#define DP_IS_VARC(id) ((id) == DP_VARC || (id) == DP_VARCQ || \
+			(id) == DP_VARCP)
 
 /*
  *    What a pump's process() returns, numbered as V.250's numeric result
@@ -413,6 +426,28 @@ struct dp_relay {
 	int (*read)(void *ctx, unsigned char *buf, int max);
 	/* n octets to the far end: how many it took (0: no room now) */
 	int (*write)(void *ctx, const unsigned char *buf, int n);
+};
+
+/*
+ *    The compression of a V.ARC call's stream (+VARCZ, +DS, +DS44): what
+ *    MDMPRM_VARCZ gives.  The pump has V.ARC's own LZ; the core gives
+ *    V.42bis and V.44 (link/), with the largest dictionaries.
+ */
+struct dp_varcz {
+	/* the methods that the DTE allows: bit 0 V.42bis, bit 1 V.44, bit 2
+	   LZ */
+	int methods;
+	/* a new coder of V.42bis (method 1) or V.44 (method 2), an encoder
+	   (encode 1) or a decoder (0); NULL if none */
+	void *(*open)(int method, int encode);
+	/* n octets through coder: put(ctx, ...) gets what comes out.  An
+	   encoder flushes at the end, so that the far end can read all of
+	   it.  0, or -1 if a decoder found an error */
+	int (*run)(void *coder, const unsigned char *in, int n,
+		   void (*put)(void *ctx, const unsigned char *p, int n),
+		   void *ctx);
+	/* frees coder */
+	void (*close)(void *coder);
 };
 
 /*

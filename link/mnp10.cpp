@@ -462,10 +462,11 @@ s16 Mnp::upgrade_params(u8 *b, s16 n, bool initiator)
 	tmp[k++] = PI_OPT;
 	tmp[k++] = 1;
 	tmp[k++] = static_cast<u8>(initiator ? our_opt_ | OPT_M10 : opt_);
-	if (our_mnp5_) {
+	if (our_mnp5_ || our_mnp7_) {
 		tmp[k++] = PI_COMP;
 		tmp[k++] = 1;
-		tmp[k++] = 1;
+		tmp[k++] = static_cast<u8>((our_mnp5_ ? 1 : 0) |
+					   (our_mnp7_ ? 2 : 0));
 	}
 	const bool was = initiator_, lng = cfg_long_;
 	initiator_ = true;      /* (0x0C, 0x0D and 0xC0 fit; 0x11 not) */

@@ -842,6 +842,8 @@ the terms that are less frequent.
 \cmdl[plusES]{+ES} & Error control. & \cmdl[plusESA]{+ESA} & \std{V.80} synchronous access. \\ \hline
 \cmdl[plusITF]{+ITF} & \std{V.80} transmit buffer. & \cmdl[plusDS]{+DS} & \std{V.42bis}. \\ \hline
 \cmdl[plusDS44]{+DS44} & \std{V.44}. & \cmdl[plusDSZ]{+DSZ} & zstd compression. \\ \hline
+\cmdl[plusVARCZ]{+VARCZ} & \std{V.ARC} compression. & \cmdl[plusVARCBIS]{+VARCBIS} & \std{V.ARC} offered in \std{V.8 bis}. \\ \hline
+\cmdl[plusVARC]{+VARC} & \std{V.ARC} set by hand. & & \\ \hline
 \cmdl[plusB2]{+B2, +CBST, +CRC} & B-channel protocol, \std{V.110}, ring type. & \cmdl[plusIFC]{+IFC, +ICF, +IPR} & \std{DTE} interface. \\ \hline
 \cmdl[plusILRR]{+ILRR, +IDSR, +ILSD} & \std{DTE} interface (kept). & \cmdl[plusMR]{+MR, +ER, +DR} & Reports (kept). \\ \hline
 \cmdl[plusPCW]{+PCW, +PIG} & \std{V.92} options (kept). & \cmdl[plusPMH]{+PMH, +PMHT} & Modem-on-hold. \\ \hline
@@ -1052,7 +1054,7 @@ give the fourth line.
   \cmd{V32bis}, \ldots). & 1000 plus its number (1092, 1034, 1132, \ldots). \\ \hline
 2 & \rc{Protocol: LAPM}, \cmd{MNP} or \cmd{NONE}, the error correction
   (the \std{LAPM} of \std{V.42}, \std{MNP} 2 to 4). & 77, 78, 76. \\ \hline
-1 and 2 & \rc{Compression: V44}, \cmd{V42bis}, \cmd{MNP5}, \cmd{ZSTD}
+1 and 2 & \rc{Compression: V44}, \cmd{V42bis}, \cmd{MNP5}, \cmd{MNP7} (as 66), \cmd{ZSTD}
   (Annex F of \std{V.cvm}) or \cmd{NONE}: the compression that \std{V.42} or \std{MNP} agreed. & 68, 67,
   66, 70, 69. \\ \hline
 4 & \rc{TxRate: \p{rate}}, the rate at which the modem sends. & None. \\ \hline
@@ -1175,7 +1177,7 @@ LAST TX rate, LAST RX rate & The rates now, or at the end, as
   \p{n}\cmd{ BPS}.  Rockwell rounds a \std{PCM} rate (\cmd{53333}). \\ \hline
 HIGHEST TX rate, HIGHEST RX rate & The highest rates of the call. \\ \hline
 PROTOCOL & \cmd{LAPM}, \cmd{MNP} or \cmd{NONE}. \\ \hline
-COMPRESSION & \cmd{V44}, \cmd{V42Bis}, \cmd{MNP5}, \cmd{ZSTD} or \cmd{NONE}. \\ \hline
+COMPRESSION & \cmd{V44}, \cmd{V42Bis}, \cmd{MNP5}, \cmd{MNP7}, \cmd{ZSTD} or \cmd{NONE}. \\ \hline
 Line QUALITY & The mean squared error of the receiver, as the Rockwell
   three-digit value (the \std{NMSE} times 128: a lower value is better). \\ \hline
 Rx LEVEL & The received power in dBm0 without its sign, three digits (\cmd{015} for $-15$\,dBm0). \\ \hline
@@ -1439,7 +1441,7 @@ Symbol Rate (Tx/Rx) & The symbols each second in each direction (\std{V.22} to \
 Carrier Frequency (Hz, Tx/Rx) & The carrier of each direction.  \cmd{PCM} for
   a \std{V.90}, \std{V.91} or \std{V.92} \std{PCM} direction. \\ \hline
 Protocol Negotiation Result & \cmd{LAPM}, \cmd{MNP} or \cmd{NONE}. \\ \hline
-Data Compression Result & \cmd{V44}, \cmd{V42bis}, \cmd{MNP5},
+Data Compression Result & \cmd{V44}, \cmd{V42bis}, \cmd{MNP5}, \cmd{MNP7},
   \cmd{ZSTD} or \cmd{NONE}. \\ \hline
 Trellis Code, Nonlinear Encoding, Precoding, Shaping (Tx/Rx) & The coding
   of \std{V.34} in each direction (\cmd{16S-4D}, \cmd{ON}, \cmd{OFF}.  \cmd{-} for a \std{PCM}
@@ -2323,6 +2325,15 @@ directions (the modem sends it in its \std{MP} sequences).
   with x2. \\ \hline
 150 & VCVM & \std{V.cvm} & Data on mobile speech paths, \std{175} to \std{3500}
   bit/s, after \std{V.8} (\cmdl[plusCVM]{+CVM}). \\ \hline
+152 & VARC & \std{V.ARC} & BinModem's wideband mode on a \std{G.711} call,
+  after \std{V.8}: \std{48640} to \std{60928} bit/s in each direction
+  (\std{V.ARC/G.711}).  Only with a modem that has V.ARC. \\ \hline
+153 & VARCQ & \std{V.ARC} & V.ARC set to QAM: one carrier, about
+  \std{23000} to \std{37000} bit/s in each direction
+  (\std{V.ARC/QAM}). \\ \hline
+154 & VARCP & \std{V.ARC} & V.ARC set to PCM: on a \std{G.711} call, one
+  codeword of the codec in each sample, up to \std{53312} bit/s in each
+  direction (\std{V.ARC/PCM} locked). \\ \hline
 200 & VWB & \std{V.wb} & Wideband \std{DMT} on a dry pair, at 48000 Hz or more,
   up to \std{148656} bit/s in each direction. \\ \hline
 255 & PEP & Telebit \std{PEP} & Up to 511 carriers, half duplex with turns, up to about
@@ -2456,6 +2467,32 @@ codec (\std{AMR}, AMR-WB).  These calls cannot carry \std{V.34} or
 mode for it.  The start takes 15 to 21~s.  Make sure that \sreg{7} is
 sufficiently long for it.  The connection uses \std{LAPM}.  The modem
 also accepts \cmd{V\_CVM}, its old name.
+
+\paragraph{V.ARC.}  \cmd{VARC} is the wideband mode of BinModem, a
+softmodem of another project (\cmd{docs/varc-spec.md}).  The modem puts
+the V.ARC block in its \std{V.8} menu, together with its usual
+modulations.  If the far modem also has the block, the two modems do the
+V.ARC handshake and then \std{V.ARC/G.711}: the codewords of the call are
+the data.  If the far modem does not have the block, the call continues as
+a usual \std{V.8} call.  The modem must be on a \std{G.711} line at 8000
+Hz, with no transcoding.  The connection starts at \std{48640} bit/s.
+After 5~s with no lost packets it goes to \std{56832} bit/s (mu-law) or
+\std{60928} bit/s (A-law).  The link layer of V.ARC corrects the errors, so
+the modem does not use \std{LAPM}.  If the path changes the codewords,
+the call continues as \std{V.ARC/DMT}, at about \std{25000} bit/s.
+\cmd{VARCP} asks for \std{V.ARC/PCM}: if the two modems ask for it on
+\std{G.711} lines, each modem learns what each codeword of the far
+modem arrives as, and selects 128 codewords or fewer.  The connection
+then goes to \std{53312} bit/s.  This mode also operates when the two
+ends use different laws.  If the path does not carry the codewords, the
+call continues as \std{V.ARC/PCM} with levels at 5333 baud.  \cmd{VARCQ}
+asks for \std{V.ARC/QAM}, one carrier at 2667 or 3700 baud: each modem
+measures the probe tones of the far modem and asks for the widest fit
+that the line passes.  \cmd{VARC2W}, \cmd{VARCQ2W} and \cmd{VARCP2W} are
+the same modes, with the bit of one pair of wires in the \std{V.ARC}
+block of \std{V.8} (the agreement does not use it).
+\cmdl[plusVARC]{+VARC} sets the baud, the code and the bits that the far
+modem sends with.
 
 \paragraph{V.wb.}  \cmd{VWB} is the mode of D-Modem for a dry copper pair
 between two D-Modem modems (the WB stick of pico-serial, a codec at 96
@@ -3173,6 +3210,79 @@ strings tx, rx & 32--255 & The longest strings.  A maximum of 255. \\ \hline
 history tx, rx & 512--65535 & The history, in each direction.  A maximum of 12288. \\ \hline
 \end{vtable}
 For each pair, the modem uses the smaller value in the two directions.
+\end{command}
+
+\begin{command}{plusVARCZ}{+VARCZ}{V.ARC Compression}
+This command is from BinModem.  It selects the compression of the stream
+on a \std{V.ARC} call (\cmdl[plusMS]{+MS=VARC}).  A \std{V.ARC} call has
+no \std{V.42}, so \cmdl[plusDS]{+DS} and \cmdl[plusDS44]{+DS44} do not
+apply directly.  Each direction uses the best method that the two modems
+have: the LZ of \std{V.ARC}, then \std{V.44}, then \std{V.42bis}.
+\begin{syntax}
+\item +VARCZ=[\p{level}]
+\item +VARCZ? (gives \rc{+VARCZ: 2})
+\item +VARCZ=? (gives \rc{+VARCZ: (0-2)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For a value outside its range.}
+\end{results}
+\begin{vtable}{2}{|C{0.15\textwidth}|L{0.65\textwidth}|}{+VARCZ Levels}
+  {\thd{Level} & \thd{Methods}}
+0 & None. \\ \hline
+1 & \std{V.42bis} and \std{V.44}, if \cmdl[pctC]{\%C},
+  \cmdl[plusDS]{+DS} and \cmdl[plusDS44]{+DS44} allow them. \\ \hline
+2 & The same, and the LZ of \std{V.ARC} (\emph{default}). \\ \hline
+\end{vtable}
+\end{command}
+
+\begin{command}{plusVARCBIS}{+VARCBIS}{V.ARC in V.8 bis and V.8}
+This command is from BinModem.  It offers \std{V.ARC} when
+\cmdl[plusMS]{+MS} selects a different modulation (for example
+\cmd{+MS=34}).  With \p{mode} not 0, the CL of \std{V.8 bis}
+(\cmdl[plusA8E]{+A8E}) and the menu of \std{V.8} have the \std{V.ARC}
+block.  If the far modem has \std{V.ARC}, the call is a \std{V.ARC} call
+in the mode that \p{mode} gives.  If not, the call uses the modulation of
+\cmdl[plusMS]{+MS}.  When \cmdl[plusMS]{+MS} selects a \std{V.ARC} mode,
+the modem offers that mode, and \p{mode} does not apply.  With \p{wires}
+1, the block has the bit of one pair of wires (the agreement does not
+use it).
+\begin{syntax}
+\item +VARCBIS=[\p{mode}][,[\p{wires}]]
+\item +VARCBIS? (gives \rc{+VARCBIS: 0,0})
+\item +VARCBIS=? (gives \rc{+VARCBIS: (0-3),(0,1)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For a value outside its range.}
+\end{results}
+\begin{vtable}{2}{|C{0.15\textwidth}|L{0.65\textwidth}|}{+VARCBIS Modes}
+  {\thd{Mode} & \thd{Offer}}
+0 & No \std{V.ARC} (\emph{default}). \\ \hline
+1 & \std{V.ARC}, multicarrier (as \cmd{+MS=VARC}). \\ \hline
+2 & \std{V.ARC/QAM} (as \cmd{+MS=VARCQ}). \\ \hline
+3 & \std{V.ARC/PCM} (as \cmd{+MS=VARCP}). \\ \hline
+\end{vtable}
+\end{command}
+
+\begin{command}{plusVARC}{+VARC}{V.ARC Set by Hand}
+This command is from BinModem.  It sets what a \std{V.ARC/QAM} or
+\std{V.ARC/PCM} call asks the far modem to send with.  \p{baud} goes to
+the far modem in the handshake, and the far modem uses the speed whose
+baud is nearest to it.  \p{code} is the percentage of each codeword that
+is data, and \p{bits} the bits of each symbol: the receiver asks for
+them in its tables.  0 lets the modem select the value.  For example,
+\cmd{+VARC=8000,50,4} on a sound card at 48000 Hz gives 8000 baud, 16
+points and a code of one half.
+\begin{syntax}
+\item +VARC=[\p{baud}][,[\p{code}][,[\p{bits}]]]
+\item +VARC? (gives \rc{+VARC: 0,0,0})
+\item +VARC=? (gives \rc{+VARC: (0,250-128000),(0-99),(0-24)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For a value outside its range.}
+\end{results}
 \end{command}
 
 \begin{command}{plusDSZ}{+DSZ}{zstd Data Compression}

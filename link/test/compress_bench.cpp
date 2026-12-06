@@ -2,9 +2,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (C) 2026 D-Modem Authors
  *
- *    compress_bench.cpp - the link's compressors (V.42bis, V.44 with and
- *                         without V.cvm's preset, zstd with and without
- *                         V.cvm's dictionary) on files, as the link
+ *    compress_bench.cpp - the link's compressors (MNP 5, MNP 7,
+ *                         V.42bis, V.44 with and without V.cvm's
+ *                         preset, zstd with and without V.cvm's
+ *                         dictionary) on files, as the link
  *                         runs them: the ratio and the speed, each
  *                         stream decoded again and compared; libzstd's
  *                         as a reference where it is found
@@ -40,6 +41,8 @@
 #include <zstd.h>
 #endif
 
+#include "mnp5.h"
+#include "mnp7.h"
 #include "v42bis.h"
 #include "v44.h"
 #include "v44_preset.h"
@@ -52,7 +55,7 @@ using Bytes = std::vector<unsigned char>;
 using Clock = std::chrono::steady_clock;
 
 /* the compressors */
-enum class Kind { V42bis, V44, V44Preset, Zstd, ZstdDict, Lib3, Lib3Dict,
+enum class Kind { Mnp5, Mnp7, V42bis, V44, V44Preset, Zstd, ZstdDict, Lib3, Lib3Dict,
 		  Lib19 };
 
 struct Codec {
@@ -61,6 +64,7 @@ struct Codec {
 };
 
 const Codec codecs[] = {
+	{ Kind::Mnp5, "mnp5" }, { Kind::Mnp7, "mnp7" },
 	{ Kind::V42bis, "v42bis" }, { Kind::V44, "v44" },
 	{ Kind::V44Preset, "v44+preset" }, { Kind::Zstd, "zstd" },
 	{ Kind::ZstdDict, "zstd+dict" },
@@ -102,6 +106,36 @@ void drain(C &c, Bytes &o)
 			break;
 		o.insert(o.end(), b, b + n);
 	}
+}
+
+/* (MNP 5 and MNP 7: no has_out(); out() gives 0 when empty) */
+void drain(dlink::Mnp5 &c, Bytes &o)
+{
+	unsigned char b[4096];
+	s16 n;
+	while ((n = c.out(b, sizeof b)) > 0)
+		o.insert(o.end(), b, b + n);
+}
+
+/* (see the MNP 5 drain) */
+void drain(dlink::Mnp7 &c, Bytes &o)
+{
+	unsigned char b[4096];
+	s16 n;
+	while ((n = c.out(b, sizeof b)) > 0)
+		o.insert(o.end(), b, b + n);
+}
+
+/* (MNP 5: a new stream) */
+void setup(dlink::Mnp5 &c, Kind)
+{
+	c.init();
+}
+
+/* (MNP 7: a new stream) */
+void setup(dlink::Mnp7 &c, Kind)
+{
+	c.init();
 }
 
 /* compressor c of kind k set up as the link does it, both ends alike */
@@ -224,6 +258,10 @@ Result run_lib(const Bytes &in, size_t flush, int level, bool dict)
 Result run(Kind k, const Bytes &in, size_t flush)
 {
 	switch (k) {
+	case Kind::Mnp5:
+		return run_ours<dlink::Mnp5>(in, flush, k);
+	case Kind::Mnp7:
+		return run_ours<dlink::Mnp7>(in, flush, k);
 	case Kind::V42bis:
 		return run_ours<dlink::V42bis>(in, flush, k);
 	case Kind::V44:

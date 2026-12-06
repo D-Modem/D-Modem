@@ -544,6 +544,14 @@ if(DMODEM_DMODEMD)
 			$<TARGET_FILE:dmodemd>)
 		set_tests_properties(dmodemd_clearmode PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# 16-bit linear samples over SIP (L16/8000) for V.ARC/L16:
+		# offered first with SIP_L16=yes, and taken when an offer has
+		# it first, against the script's own SIP peer
+		dmodem_add_test(dmodemd_l16 ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/test/l16_test.py
+			$<TARGET_FILE:dmodemd>)
+		set_tests_properties(dmodemd_l16 PROPERTIES LABELS quick
+			TIMEOUT 60)
 		# RFC 3261 18.1.1: a request over 1300 octets on TCP, on UDP
 		# when TCP is refused (the fork's libre only: an installed
 		# libre does not do it)

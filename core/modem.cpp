@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include <dsplibs.h>
 #include <link.h>
@@ -284,7 +285,7 @@ struct LinkOwner final : public dlink::Owner {
 	/* what XID or MNP's LRs agreed */
 	void negotiated(const dlink::Config &c) override {
 		m_.negotiated(c.comp, c.v44, c.zstd, c.dict_size,
-			      c.max_string, c.mnp5, c.adc);
+			      c.max_string, c.mnp5, c.adc, c.mnp7);
 	}
 	/* MNP 10's rate shifts (mnp.h) */
 	u32 mnp10_mods() override { return m_.mnp10_mods(); }
@@ -1131,6 +1132,9 @@ void Modem::setup_config()
 	/* V.42bis with LAPM (XID) or with MNP (its LR: docs/proprietary/mnp/mnp5.md) */
 	c.comp = (c.ec || c.mnp) && (comp & 2) ? 3 : 0;
 	c.mnp5 = c.mnp && (comp & 1);
+	/* MNP 7 offered with MNP 5 (parameter 9 0x03, as the QX/12K's
+	   default "ALL": docs/proprietary/mnp/mnp7.md) */
+	c.mnp7 = c.mnp5;
 	c.dict_size = dlink::V42BIS_MAX_CODEWORDS;
 	c.max_string = dlink::V42BIS_MAX_STRING;
 	c.v44 = false;
@@ -1182,6 +1186,7 @@ s16 Modem::link_init()
 	c.required = cfg_.required;
 	c.mnp_info = cfg_.mnp_info;
 	c.mnp5 = cfg_.mnp5;
+	c.mnp7 = cfg_.mnp7;
 	c.mnp_v42_offer = sregs_[SREG_MNP_V42BIS] != 0;
 	c.tx_win = cfg_.tx_win;
 	c.rx_win = cfg_.rx_win;
@@ -1544,7 +1549,7 @@ void Modem::shift_end(bool ok)
 
 /* what XID or MNP's LRs agreed: the call's compression */
 void Modem::negotiated(s16 comp, bool v44, bool zstd, s32 dict_size,
-		       s32 max_string, bool mnp5, bool adc)
+		       s32 max_string, bool mnp5, bool adc, bool mnp7)
 {
 	cfg_.comp = comp;
 	cfg_.adc = adc;
@@ -1553,12 +1558,13 @@ void Modem::negotiated(s16 comp, bool v44, bool zstd, s32 dict_size,
 	cfg_.dict_size = dict_size;
 	cfg_.max_string = max_string;
 	cfg_.mnp5 = mnp5;
+	cfg_.mnp7 = mnp7;
 	logf("negotiated: compression %d%s, %" PRId32 " codewords, strings of %"
 	     PRId32 "%s\n",
 	     comp, adc ? " (ADC)" : zstd ? " (zstd)" : v44 ? " (V.44)" : "",
 	     dict_size,
 	     max_string,
-	     mnp5 ? ", MNP 5" : "");
+	     mnp7 ? ", MNP 7" : mnp5 ? ", MNP 5" : "");
 }
 
 /* the call's modulation (dcore.h): the pump table's name of the
@@ -1737,7 +1743,8 @@ void Modem::connect_reports(s16 m)
 const char *Modem::compression_name() const
 {
 	if (cfg_.mnp_on)
-		return cfg_.comp ? "V42bis" : cfg_.mnp5 ? "MNP5" : "NONE";
+		return cfg_.comp ? "V42bis" : cfg_.mnp7 ? "MNP7" :
+			cfg_.mnp5 ? "MNP5" : "NONE";
 	if (cfg_.ec && cfg_.comp)
 		return cfg_.adc ? "ADC" : cfg_.zstd ? "ZSTD" :
 			cfg_.v44 ? "V44" : "V42bis";
@@ -1774,7 +1781,8 @@ void Modem::update_status(Status s)
 					dp_->id == DP_B103TXT ||
 					dp_->id == DP_CONTACTID ||
 					dp_->id == DP_SMS ||
-					dp_->id == DP_RELAY))) {
+					dp_->id == DP_RELAY ||
+					DP_IS_VARC(dp_->id)))) {
 			cfg_.ec = false;
 			cfg_.mnp = false;
 		}
@@ -2518,9 +2526,10 @@ bool Modem::rate_limit(u32 tx, u32 rx)
 #endif
 
 /* the DTE's retrain (what 1) or rate renegotiation (2) for the pump to
-   start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92, V.61 or
-   the V.32 family (their data modes take it; V.32's renegotiation is a
-   retrain); false (logged) where it cannot be */
+   start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92, V.61,
+   the V.32 family or V.ARC (their data modes take it; V.32's
+   renegotiation is a retrain, V.ARC has none); false (logged) where it
+   cannot be */
 bool Modem::link_req(s32 what)
 {
 	const char *n = what == 1 ? "retrain" : "rate renegotiation";
@@ -2530,7 +2539,7 @@ bool Modem::link_req(s32 what)
 	    (id != DP_V8 && id != DP_V34 && id != DP_V90 && id != DP_V92 &&
 	     id != DP_K56 && id != DP_X2 && id != DP_V32 &&
 	     id != DP_V32BIS && id != DP_V32TERBO && id != DP_ZYX &&
-	     id != DP_V61)) {
+	     id != DP_V61 && !DP_IS_VARC(id))) {
 		logf("%s asked: not with this modulation\n", n);
 		return false;
 	}
@@ -2887,6 +2896,42 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 	}
 }
 
+/* n of the line's samples through a pump at 8000 Hz on a wideband line
+   (narrow_): the mean of each narrow_ samples in, each of its samples
+   out narrow_ times (V.8's tones and its 300 bit/s are far below
+   4000 Hz); the pump's status */
+int Modem::narrow_process(s16 *in, s16 *out, s32 n)
+{
+	narrow_in_.clear();
+	for (s32 i = 0; i < n; i++) {
+		narrow_sum_ += in[i];
+		if (++narrow_count_ == narrow_) {
+			narrow_in_.push_back(static_cast<s16>(narrow_sum_ /
+							      narrow_));
+			narrow_sum_ = narrow_count_ = 0;
+		}
+	}
+	int st = DPSTAT_OK;
+	if (!narrow_in_.empty()) {
+		narrow_out_.assign(narrow_in_.size(), 0);
+		st = dp_->op->process(dp_, narrow_in_.data(),
+				      narrow_out_.data(),
+				      static_cast<int>(narrow_in_.size()));
+		for (s16 y : narrow_out_)
+			narrow_held_.insert(narrow_held_.end(),
+					    static_cast<size_t>(narrow_), y);
+	}
+	for (s32 i = 0; i < n; i++) {
+		if (narrow_held_.empty()) {
+			out[i] = 0;
+			continue;
+		}
+		out[i] = narrow_held_.front();
+		narrow_held_.pop_front();
+	}
+	return st;
+}
+
 /* the samples through the current pump, frag_ at most at a time, each
    piece's status acted on; silence once there is no pump; after a
    failure the rest goes to the pump, and from the next samples on
@@ -2902,7 +2947,8 @@ void Modem::dp_process(s16 *in, s16 *out, s32 n)
 			std::fill_n(out + done, n - done, 0);
 			break;
 		}
-		st = dp_->op->process(dp_, in + done, out + done, len);
+		st = narrow_ > 1 ? narrow_process(in + done, out + done, len) :
+			dp_->op->process(dp_, in + done, out + done, len);
 		done += len;
 		switch (st) {
 		case DPSTAT_OK:
@@ -3029,7 +3075,8 @@ void Modem::change_dp()
 		} else if (host_.analog_line(*this) && id == DP_CLEAR)
 			id = DP_V34;
 		drv = id == DP_V34 || id == DP_V90 || id == DP_V91 ||
-				      id == DP_V92 || id == DP_VCVM ?
+				      id == DP_V92 || id == DP_VCVM ||
+				      DP_IS_VARC(id) ?
 			      static_cast<u32>(DP_V8) :
 			      id;
 		/* the answerer's V.8 bis first (+A8E), then this again */
@@ -3055,8 +3102,12 @@ void Modem::change_dp()
 	logf("pump %u (driver %u), %s\n", id, drv,
 	     caller_ ? "caller" : "answerer");
 	/* the voice band's pumps at 8000 or 9600 Hz alone, the wideband
-	   one at 48000 Hz and up (it refuses less itself) */
-	if (wideband() && drv != DP_VWB) {
+	   one at 48000 Hz and up (it refuses less itself), and V.ARC at
+	   any rate.  V.ARC's V.8 on a wideband line runs at 8000 Hz on
+	   the line's samples narrow_ at a time, as BinModem does it on a
+	   sound card; then V.ARC at the line's rate */
+	s32 narrow = drv == DP_V8 && DP_IS_VARC(id) ? varc_narrow() : 1;
+	if (wideband() && drv != DP_VWB && !DP_IS_VARC(drv) && narrow == 1) {
 		log_printf(1, "err: %s: pump %u needs 8000 or 9600 Hz, not "
 			   "%" PRId32 " (AT+MS=VWB)\n", name_, id, srate_);
 		hup(true);
@@ -3069,14 +3120,20 @@ void Modem::change_dp()
 	d = dp_driver(drv);
 	if (d && d->op)
 		dp = d->op->create(handle(), static_cast<enum DP_ID>(id),
-				   caller_, srate_, frag_, d->op);
+				   caller_, srate_ / narrow, frag_ / narrow,
+				   d->op);
 	if (!dp) {
 		log_printf(1, "err: %s: cannot create pump %u\n", name_, id);
 		hup(true);
 		return;
 	}
+	if (narrow > 1)
+		logf("V.8 at 8000 Hz on the line's %" PRId32 " Hz\n", srate_);
 	old = dp_;
 	dp_ = dp;
+	narrow_ = narrow;
+	narrow_sum_ = narrow_count_ = 0;
+	narrow_held_.clear();
 	run_ = Run::Dp;
 	if (old)
 		old->op->destroy(old);
@@ -3138,9 +3195,14 @@ s16 Modem::dial_start()
 	   for the answer tone) */
 	if (!host_.analog_line(*this) || leased())
 		dialing_[0] = '\0';
+	/* (V.ARC on a wideband line: at 8000 Hz, varc_narrow()) */
+	const s32 narrow = varc_narrow();
 	if (d && d->op)
-		dp_ = d->op->create(handle(), DP_CALLPROG, 1, srate_, frag_,
-				    d->op);
+		dp_ = d->op->create(handle(), DP_CALLPROG, 1, srate_ / narrow,
+				    frag_ / narrow, d->op);
+	narrow_ = narrow;
+	narrow_sum_ = narrow_count_ = 0;
+	narrow_held_.clear();
 	dialing_[0] = first;
 	if (!dp_) {
 		log_printf(1, "err: %s: cannot create CALLPROG.\n", name_);
@@ -3299,9 +3361,20 @@ s16 Modem::dial(const char *number)
 }
 
 /* see dcore.h */
+s32 Modem::varc_narrow() const
+{
+	if (!wideband() || !DP_IS_VARC(sregs_[SREG_DP]) || srate_ % 8000 ||
+	    frag_ % (srate_ / 8000))
+		return 1;
+	return srate_ / 8000;
+}
+
+/* see dcore.h */
 bool Modem::leased_direct() const
 {
-	if (wideband() || clear_channel())
+	/* (V.ARC on a wideband line: call progress and V.8 at 8000 Hz
+	   first, varc_narrow()) */
+	if ((wideband() && varc_narrow() == 1) || clear_channel())
 		return true;
 	if (!sregs_[SREG_LEASED])
 		return false;
@@ -3364,6 +3437,29 @@ bool Modem::relay_channel() const
 }
 
 /* see dcore.h */
+s32 Modem::varc_offer() const
+{
+	static const s32 mode_dp[] = { 0, DP_VARC, DP_VARCQ, DP_VARCP };
+	const u32 id = sregs_[SREG_DP];
+	if (mode_ != MODEM_MODE_DATA || leased() || relay_channel() ||
+	    clear_channel())
+		return 0;
+	if (DP_IS_VARC(id))
+		return static_cast<s32>(id);
+	const u32 *b = kept("+VARCBIS");
+	return b && b[0] < std::size(mode_dp) ? mode_dp[b[0]] : 0;
+}
+
+/* see dcore.h */
+bool Modem::varc_wires() const
+{
+	if (DP_IS_VARC(sregs_[SREG_DP]))
+		return ms_two_wire_;
+	const u32 *b = kept("+VARCBIS");
+	return b && b[1] == 1;
+}
+
+/* see dcore.h */
 bool Modem::v8bis_call() const
 {
 	Modem &self = const_cast<Modem &>(*this);
@@ -3375,7 +3471,8 @@ bool Modem::v8bis_call() const
 	if (host_.analog_line(self) && id == DP_CLEAR)
 		id = DP_V34;
 	return id == DP_V8 || id == DP_V34 || id == DP_V90 ||
-	       id == DP_V91 || id == DP_V92 || id == DP_VCVM || id == DP_K56 ||
+	       id == DP_V91 || id == DP_V92 || id == DP_VCVM ||
+	       DP_IS_VARC(id) || id == DP_K56 ||
 	       id == DP_X2;
 }
 
@@ -3913,7 +4010,8 @@ void Modem::report(Result r)
 			if (verbose)
 				line = "Compression: " + std::string(c);
 			else
-				line = dec(c == "MNP5" ? 66 : c == "V42bis" ? 67 :
+				line = dec(c == "MNP5" || c == "MNP7" ? 66 :
+					   c == "V42bis" ? 67 :
 					   c == "V44" || c == "ADC" ? 68 :
 					   c == "ZSTD" ? 70 : 69);
 			puts(line);
@@ -4258,7 +4356,8 @@ void Modem::rockwell_stats()
 	row("HIGHEST RX rate", rate(highest(stats_.rx0, rx, stats_.rx_hist,
 					      stats_.rx_hist_n)));
 	/* Rockwell's words: NONE, MNP, LAPM (CELLULAR for MNP 10, which we
-	   have not); MNP5, V42Bis (V44 as Conexant's later builds) */
+	   have not); MNP5, V42Bis (V44 as Conexant's later builds; MNP7
+	   ours) */
 	row("PROTOCOL", protocol_name());
 	std::string comp = compression_name();
 	row("COMPRESSION", comp == "V42bis" ? "V42Bis" : comp);
@@ -4466,7 +4565,8 @@ void Modem::unimodem_diag()
 			num(0x43, l.naks > 0xFF ? 0xFF : l.naks, 2);
 		}
 		const std::string_view c = compression_name();
-		num(0x44, c == "V42bis" ? 0x1 : c == "MNP5" ? 0x80 :
+		num(0x44, c == "V42bis" ? 0x1 :
+		    c == "MNP5" || c == "MNP7" ? 0x80 :
 		    c == "V44" ? 0x81 : c == "ZSTD" ? 0x82 : 0x0);
 		/* V.42bis's dictionary (P1) */
 		if (c == "V42bis")

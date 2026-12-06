@@ -69,16 +69,19 @@ void tree_encode(const Tree &t, std::vector<u8> *out);
 bool tree_decode(const u8 *p, size_t n, size_t *pos, Tree *t);
 
 /* a message: its type and revision, the I and S fields' trees (an ACK's
-   and a NAK's are empty) */
+   and a NAK's are empty), and the non-standard field as it is on the line
+   (8.5: blocks, each its length octet first; empty when the I field's
+   NPar(1) has no ID_NS) */
 struct Msg {
 	u8 type = 0;
 	u8 rev = REVISION;
 	Tree id, s;
+	std::vector<u8> ns;
 };
 /* m as an information field (no FCS) */
 std::vector<u8> msg_encode(const Msg &m);
-/* an information field p of n octets into *m (the non-standard field
-   left out): false when it is short or its type is not one of Table 3's */
+/* an information field p of n octets into *m: false when it is short or
+   its type is not one of Table 3's */
 bool msg_decode(const u8 *p, size_t n, Msg *m);
 /* a type's name, for the log */
 const char *type_name(u8 type);
@@ -90,6 +93,20 @@ const char *type_name(u8 type);
    and bit 0 of its octet 6 is set; it is all in the message.  Its octet 7
    is the version octet (issue #246, docs/dsp/v8bis-details.md) */
 long k56flex_block(const u8 *p, size_t n, u8 type);
+
+/* V.ARC's block in the non-standard field (BinModem's, 3.4 of
+   docs/varc-spec-details.md): the length 9, the country 0xff 0xff, the
+   provider code's length 4, "BinM", the edition 1 and the flags (bits 0
+   and 1 the modulation, 0 multicarrier, 1 QAM, 2 PCM; bit 2 two wires).
+   The country and the provider code are not registered */
+constexpr size_t VARC_BLOCK = 10;
+/* m with V.ARC's block of flags added: the block at the end of the NS
+   field, ID_NS in the I field and DATA_NS in the data mode (if m has
+   it) */
+void add_varc(Msg *m, u8 flags);
+/* the flags of the first V.ARC block of edition 1 in m's NS field, or
+   -1 when it has none */
+int varc_of(const Msg &m);
 
 /* the I field's NPar(1) (Table 5-1) */
 enum IdPar : u8 {

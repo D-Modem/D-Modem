@@ -110,6 +110,12 @@ makes the delay longer. If a packet does not come, the modem plays silence for i
 If the modem made artificial audio instead, the modem would receive incorrect data with no indication of
 the error. With silence, V.42 sees the error and sends the data again.
 
+`SIP_L16` controls 16-bit linear samples (L16/8000, RFC 3551). V.ARC
+uses them as the data (V.ARC/L16, refer to [V.ARC in D-Modem](dsp/varc.md)).
+By default, dmodemd accepts L16 when an offer has it first.
+`SIP_L16=yes` also puts L16 first in the offers of dmodemd.
+`SIP_L16=no` disables L16.
+
 `SIP_V150=yes` adds the modem relay of V.150.1. On a data call with a gateway
 that has it, the gateway terminates the modulation of its modem. Then the data
 goes as bytes over SPRT, and SPRT sends lost data again. dmodemd

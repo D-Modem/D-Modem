@@ -44,6 +44,8 @@
 #include "k56flex_rx.h"
 #include "x2.h"
 #include "x2_rx.h"
+#include "x2s.h"
+#include "g711.h"
 #include "v90.h"
 #include "v90a.h"
 #include "v91.h"
@@ -51,6 +53,7 @@
 #include "v92a.h"
 #include "v8bis.h"
 #include "vcvm_startup.h"
+#include "varc.h"
 
 namespace dsp {
 
@@ -368,6 +371,8 @@ enum v34_state {
 	P4U_FDATA,      /* E2u, FB1u, B1u; until B1d */
 	/* V.91 (v91.cpp) from the end of V.8 on */
 	V91_RUN,
+	/* symmetric x2 (x2s.cpp) from the end of phase 2's tones on */
+	X2S_RUN,
 	V92_RUN,        /* V.92 PCM upstream from phase 3 on */
 	/* V.34 half-duplex phase 2 (12.2/V.34), the source modem: our tone
 	   until the remote reverses its tone, ours 40 ms later and 10 ms
@@ -643,7 +648,7 @@ struct V34V8 {
 	u32 v8_sr;              /* bit window, newest in bit 19 */
 	s16 v8_sync;
 	s32 v8_bits;
-	unsigned char v8_rx[32], v8_last[32];
+	unsigned char v8_rx[64], v8_last[64];
 	s16 v8_n, v8_last_n;
 	s16 v8_ok;              /* two identical CM / JM */
 	s16 v8_zeros;           /* zero octets in a row (CJ) */
@@ -653,11 +658,11 @@ struct V34V8 {
 	   under it) */
 	float v8_blk_e, v8_cm_e;
 	s16 v8_blk_n, v8_quiet;
-	unsigned char v8_remote[32];
+	unsigned char v8_remote[64];
 	s16 v8_remote_n;
 	/* our CM / JM's octets (from the call function on), for the
 	   call's statistics (v8_stats()) */
-	unsigned char v8_own[32];
+	unsigned char v8_own[64];
 	s16 v8_own_n;
 	void v8_stats();
 	/* answer tone analysis (caller) */
@@ -687,6 +692,8 @@ struct V34V8 {
 	s16 v8_v90a();
 	s16 v8_v91();
 	s16 v8_vcvm();
+	s16 v8_varc();
+	const char *v8_varc_wires();
 	void v8_rx_bit(s16 bit);
 	void v8_quiet_run(float x);
 	void ans_analyse(float x);
@@ -941,7 +948,21 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 				   CM / JM's non-standard facilities),
 				   with V.22 and V.21 for the fallback */
 	VcvmCaps vcvm_caps;
+	s16 varc;               /* offer V.ARC (BinModem's block in CM /
+				   JM's non-standard facilities), on a
+				   G.711 line at 8000 Hz: its pump id
+				   (DP_VARC, DP_VARCQ or DP_VARCP), 0 for
+				   no */
+	bool varc_wires = false; /* its block tells one pair of wires */
 	s16 v91_on;             /* V.91 agreed in V.8 */
+	/* symmetric x2 (x2s.h, docs/dsp/x2-symmetric-details.md): offered
+	   (+MS=X2 on a digital line; DSP_X2S=0 leaves it out), agreed by
+	   INFO0 (the answerer), the caller's receiver looking for the
+	   source during tone B, and the start-up and data */
+	s16 x2s;
+	s16 x2s_on;
+	s16 x2s_hunt;
+	X2Sym xs;
 	s16 v90a;               /* offer V.90 as the analogue modem */
 	s16 v90a_on;            /* V.90 agreed in V.8, we the analogue
 				   modem */
@@ -1120,6 +1141,8 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 info0_rx_len() const { return v90a_on ? 42 + 16 : 29 + 16; }
 	s16 info_expected();
 	void v91_start(s16 leased = 0);
+	void x2s_start();
+	s16 x2s_escape(const char *why);
 	void v92_start();
 	s16 v91_escape();
 	void ec_schedule();
@@ -1249,7 +1272,11 @@ void V34Info0<P>::make_info0(BitQ *q)
 		/* power reduction: x2's client (as the Courier's INFO0c),
 		   its mark to the server */
 		q->put(self.x2c && self.caller && !self.retraining, 1);
-		q->put(0, 3);        /* symbol rate difference */
+		/* symbol rate difference: 6 (bit 23) offers symmetric x2
+		   (x2-symmetric-details.md 2.2); no CME, so that a server
+		   without it still takes us as its client */
+		q->put(self.x2s && self.x2c && self.caller &&
+		       !self.retraining ? 6 : 0, 3);
 		q->put(0, 1);        /* CME */
 	}
 	q->put(1, 1);        /* 1664 point constellations */
@@ -1598,6 +1625,18 @@ void V34V8<P>::v8_make_msg(BitQ *q)
 		for (s16 j = 0; j < n; j++)
 			put(ns[j]);
 	}
+	/* V.ARC's block (3.3 of docs/varc-spec-details.md); in a JM
+	   where the CM had it */
+	if (self.varc && (self.caller || v8_varc())) {
+		u8 b[varc::V8_OCTETS];
+		u8 mod = self.varc == DP_VARCQ ? varc::MOD_QAM :
+			self.varc == DP_VARCP ? varc::MOD_PCM : varc::MOD_DMT;
+		if (self.varc_wires)
+			mod |= varc::V8_TWO_WIRE;
+		s16 n = varc::v8_block(mod, b);
+		for (s16 j = 0; j < n; j++)
+			put(b[j]);
+	}
 	v8tx_repeat = 1;
 	v8_stats();
 }
@@ -1682,6 +1721,7 @@ s16 V34V8<P>::v8_remote_mod(s16 k)
 template <class P>
 s16 V34V8<P>::v8_choice()
 {
+	P &self = static_cast<P &>(*this);
 	s16 m2 = v8_remote_mod(1), m3 = v8_remote_mod(2);
 	if (v8_low)
 		return (v8_low == DP_V21 ? m3 & V8_MOD3_V21 :
@@ -1689,6 +1729,8 @@ s16 V34V8<P>::v8_choice()
 			m2 & V8_MOD2_V22) ? v8_low : 0;
 	if (v8_vcvm())
 		return DP_VCVM;
+	if (v8_varc())
+		return self.varc;
 	if (m2 & V8_MOD2_V32)
 		return DP_V32BIS;
 	if (m2 & V8_MOD2_V22)
@@ -1703,7 +1745,7 @@ s16 V34V8<P>::v8_choice()
 /* the name of a low speed modulation V.8 agreed on, for the log */
 static const char *v8_dp_name(s16 dp)
 {
-	return dp == DP_VCVM ? "V.cvm" :
+	return dp == DP_VCVM ? "V.cvm" : DP_IS_VARC(dp) ? "V.ARC" :
 		dp == DP_V32BIS ? "V.32bis" : dp == DP_V22BIS ? "V.22bis" :
 		dp == DP_V22 ? "V.22" : dp == DP_V23 ? "V.23" : "V.21";
 }
@@ -1803,6 +1845,26 @@ s16 V34V8<P>::v8_vcvm()
 	P &self = static_cast<P &>(*this);
 	VcvmCaps c;
 	return self.vcvm && vcvm_v8_find(v8_remote, v8_remote_n, &c);
+}
+
+/* " (the far end set to one pair of wires)" when the remote's V.ARC
+   block has its bit, else "" (for the log) */
+template <class P>
+const char *V34V8<P>::v8_varc_wires()
+{
+	u8 f = 0;
+	if (!v8_varc() || !varc::v8_find(v8_remote, v8_remote_n, &f) ||
+	    !(f & varc::V8_TWO_WIRE))
+		return "";
+	return " (the far end set to one pair of wires)";
+}
+
+/* V.ARC: both offer it (its block in the remote's CM or JM) */
+template <class P>
+s16 V34V8<P>::v8_varc()
+{
+	P &self = static_cast<P &>(*this);
+	return self.varc && varc::v8_find(v8_remote, v8_remote_n, nullptr);
 }
 
 /* one bit of the V.21 receiver (V.8 at 300 bit/s): QC1a frames
@@ -2596,6 +2658,27 @@ void V34Cc<P>::info_frame(CcRx *r)
 		    (rinfo0.max_diff & 4) && rinfo0.cme && !self.x2c_on) {
 			self.x2c_on = 1;
 			DSP_DBG("v34: INFO0a: an x2 server\n");
+		}
+		/* symmetric x2's gate (x2-symmetric-details.md 2.3): the
+		   remote's bits 18 (3200 high) and 23, and ours 23.  The
+		   answerer decides here; the caller looks for the source
+		   from now on, as an x2 server without the symmetric mode
+		   sends bit 23 too (10.1) */
+		if (self.x2s && !self.retraining && !self.pcm &&
+		    (rinfo0.rates & 0x40) && (rinfo0.max_diff & 4)) {
+			if (!self.caller && self.x2 && !self.x2s_on) {
+				self.x2s_on = 1;
+				DSP_DBG("v34: INFO0c: symmetric x2\n");
+			} else if (self.caller && self.x2c &&
+				   !self.x2s_hunt &&
+				   /* (test: DSP_X2S_HUNT=0, bit 23 alone,
+				      as a caller without the mode) */
+				   env_on("DSP_X2S_HUNT")) {
+				self.x2s_hunt = 1;
+				self.xs.init(1);
+				DSP_DBG("v34: INFO0a: symmetric x2 possible, "
+					"its source looked for\n");
+			}
 		}
 		self.info0_at = self.total;
 		self.v92_on = self.pcm && self.v92 && rinfo0.v92;
@@ -5217,6 +5300,49 @@ void V34Pump::v91_start(s16 leased)
 	set_state(V91_RUN);
 }
 
+/* symmetric x2 from here on, at 8000 Hz in process(): the answerer's
+   source at once; the caller's receiver goes on from the run that it
+   found, its transmitter idle until the answerer's source is in */
+void V34Pump::x2s_start()
+{
+	DSP_DBG("v34: symmetric x2, the %s\n", caller ?
+		"answerer's source found" : "source");
+	if (!caller)
+		xs.init(0);
+	/* (test: DSP_X2S_MASK, our first mask; 0 gives no rate) */
+	xs.mask = static_cast<u16>(env_int("DSP_X2S_MASK", X2S_MASK0));
+	x2s_hunt = 0;
+	xs.link.modem = modem;
+	if (rt)
+		rt->pcm = 1;
+	set_state(X2S_RUN);
+}
+
+/* symmetric x2's start-up failed before the data mode
+   (x2-symmetric-details.md 10.3, 10.4): V.34 from phase 2 on, as
+   v91_escape(), our INFO0 again with no offer of symmetric x2.  A V.34
+   peer takes it as phase 2's recovery, and a peer in the start-up does
+   the same in its turn; why: for the log */
+s16 V34Pump::x2s_escape(const char *why)
+{
+	DSP_DBG("v34: symmetric x2: %s, V.34\n", why);
+	x2s = x2s_on = x2s_hunt = 0;
+	/* (the start-up of V.34 from here: the time of a retrain's) */
+	timeout = total + ms2samples(30000, srate);
+	if (rt)
+		rt->pcm = 0;
+	if (caller) {
+		set_state(P2C_INFO0);
+		cc.init(srate, 1200, CC_BAUD, 0.5f, 4, 1, V34_TONE_AMP);
+	} else {
+		set_state(P2A_INFO0);
+		cc.init(srate, 2400, CC_BAUD, 0.5f, 4, 1, V34_TONE_AMP);
+	}
+	make_info0(&cctx);
+	cc_send();
+	return 0;
+}
+
 /* 8.3/V.91: V.34 from phase 2 on instead */
 s16 V34Pump::v91_escape()
 {
@@ -5337,14 +5463,15 @@ s16 V34V8<P>::v8_step(s32 c)
 				return DPSTAT_ERROR;
 			}
 			v8_dp = 0;
-			if (!v8_remote_v34()) {
+			if (!v8_remote_v34() || v8_varc()) {
 				/* JM (what both have), CJ, then the best of it
-				   (our CM's offer is all of them) */
+				   (our CM's offer is all of them); V.ARC
+				   before V.34 */
 				v8_dp = v8_choice();
 				if (!v8_dp)
 					return self.fallback("no V.34 in CM");
-				DSP_DBG("v34: V.8 agreed on %s\n",
-					v8_dp_name(v8_dp));
+				DSP_DBG("v34: V.8 agreed on %s%s\n",
+					v8_dp_name(v8_dp), v8_varc_wires());
 				self.set_state(V8A_JM);
 				v8_make_msg(&v8tx);
 				fsk.init(1650, 1850, V34_TONE_AMP, 300,
@@ -5502,13 +5629,14 @@ s16 V34V8<P>::v8_step(s32 c)
 		}
 		if (v8_ok && fsk.edge() && v8tx.pos % 10 == 0) {
 			v8_dp = 0;
-			if (!v8_remote_v34()) {
-				/* CJ, then what the JM has (9.2/V.8) */
+			if (!v8_remote_v34() || v8_varc()) {
+				/* CJ, then what the JM has (9.2/V.8); V.ARC
+				   before V.34 */
 				v8_dp = v8_choice();
 				if (!v8_dp)
 					return self.fallback("no V.34 in JM");
-				DSP_DBG("v34: V.8 agreed on %s\n",
-					v8_dp_name(v8_dp));
+				DSP_DBG("v34: V.8 agreed on %s%s\n",
+					v8_dp_name(v8_dp), v8_varc_wires());
 				self.set_state(V8C_CJ);
 				v8tx.make_cj();
 				v8tx_repeat = 0;
@@ -5528,8 +5656,13 @@ s16 V34V8<P>::v8_step(s32 c)
 			/* (the analogue modem is the V.34 answerer: the
 			   digital modem's INFO0d comes at 1200 Hz) */
 			self.ccr.init(self.v90a_on ? 1200 : 2400);
-		} else if (c >= ms2samples(5000, self.srate))
+		} else if (c >= ms2samples(self.varc ? 8000 : 5000,
+					   self.srate)) {
+			/* (a CM and JM with V.ARC's block take 0.8 s a
+			   copy: two of each, after V.8 bis too, can take
+			   more than 5 s) */
 			return self.fallback("no JM");
+		}
 		break;
 	case V8C_CJ:
 		if (v8tx.pos >= v8tx.n && fsk.edge()) {
@@ -6579,6 +6712,7 @@ s16 V34Pump::handshake()
 		return qc_step(c);
 	case V91_RUN:           /* process() runs it */
 	case V92_RUN:
+	case X2S_RUN:
 		break;
 	case P2H_S_TONE: case P2H_S_40: case P2H_S_REV: case P2H_S_L1:
 	case P2H_S_L2: case P2H_S_INFOH: case P2H_R_TONE: case P2H_R_REV:
@@ -6619,6 +6753,13 @@ s16 V34Pump::handshake()
 		/* phase 2's recovery: our INFO0 again */
 		if (info0_resend(c))
 			break;
+		/* symmetric x2: tone A for 400 ms, then the source, no
+		   reversal (x2-symmetric-details.md 10.2) */
+		if (x2s_on && !retraining) {
+			if (c >= ms2samples(400, srate))
+				x2s_start();
+			break;
+		}
 		/* V.92's short phase 2: the digital modem reverses B
 		   first, ours 40 ms after it (9.4.2.1.3/V.92) */
 		if (v92a_short2) {
@@ -8200,6 +8341,52 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 	std::fill_n(dst, cnt, 0);
 	stat_link();
 	for (i = 0; i < cnt; i++) {
+		/* symmetric x2's caller: the answerer's source instead of
+		   its tone A's reversal (x2-symmetric-details.md 10.2) */
+		if (x2s_hunt && state == P2C_B) {
+			xs.rx(g711::encode(alaw, src[i]));
+			if (xs.synced())
+				x2s_start();
+		}
+		if (state == X2S_RUN) {
+			s16 ev, ev2;
+			unsigned char o = xs.tx(&ev);
+			dst[i] = g711::decode(alaw, o);
+			ev2 = xs.rx(g711::encode(alaw, src[i]));
+			if ((ev == X2S_FAIL || ev2 == X2S_FAIL) &&
+			    connected) {
+				DSP_DBG("v34: symmetric x2 ends: the peer "
+					"has gone\n");
+				return DPSTAT_ERROR;
+			}
+			/* before the data mode: V.34.  No rate, the
+			   start-up's limit, or (the answerer) no source
+			   from the caller in 3 s: a caller that sent bit
+			   23 without the symmetric mode */
+			if (ev == X2S_FAIL || ev2 == X2S_FAIL) {
+				x2s_escape(xs.merged && !xs.rate ?
+					   "no rate" : "no data mode in time");
+				continue;
+			}
+			if (!caller && !xs.synced() &&
+			    xs.sent >= X2S_NO_PEER) {
+				x2s_escape("no source from the caller");
+				continue;
+			}
+			if (ev == X2S_CONNECT || ev2 == X2S_CONNECT) {
+				rate_tx = rate_rx = xs.rate;
+				set_rates(rate_tx, rate_rx);
+				connected = 1;
+				DSP_DBG("v34: symmetric x2 connect " RATE_FMT
+					" (map %02x, ours %02x, mask %02x, "
+					"%s)\n", rate_tx, rate_rx, xs.map,
+					xs.own_map, xs.mask, xs.dm_peer ?
+					"D-Modem" : "I-modem");
+				stat_dp(DP_X2);
+				ret = DPSTAT_CONNECT;
+			}
+			continue;
+		}
 		if (state == V91_RUN) {
 			s16 y91, ev = v91m.sample(src[i], &y91);
 			dst[i] = static_cast<s16>(y91);
@@ -8465,6 +8652,14 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	/* V.cvm (+MS=VCVM): its field after +CVM's mode set, the pump
 	   at 8000 Hz (a 9600 Hz line through converters) */
 	vcvm = id == DP_VCVM;
+	varc = DP_IS_VARC(id) ? static_cast<s16>(id) : 0;
+	varc_wires = modem_get_param(m, MDMPRM_VARC_WIRES) == 1;
+	/* +VARCBIS: V.ARC offered beside the modulation that +MS names */
+	if (!varc && !vcvm) {
+		intptr_t v = modem_get_param(m, MDMPRM_VARC_OFFER);
+		if (DP_IS_VARC(v))
+			varc = static_cast<s16>(v);
+	}
 	vfc = id == DP_VFC;
 	vfc_on = 0;
 	{
@@ -8485,12 +8680,12 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	if (rt)
 		rt->vcvm_peer = 0;
 	if (v8_low)
-		vcvm = 0;
+		vcvm = varc = 0;
 	/* an analogue line (dp_runtime_set_analog()), at 9600 or 8000 Hz,
 	   has none of the digital modem's modes */
 	analog = line_rate == 9600 || (rt && rt->analog);
 	if (analog)
-		v90 = v91 = v92 = k56 = 0;
+		v90 = v91 = v92 = k56 = varc = 0;
 	/* a digital line: 8000 Hz G.711 that is not an analogue one (SIP,
 	   a telephone system's line).  Its samples are the network's own
 	   codes on the network's clock, the best case of the analogue
@@ -8514,6 +8709,10 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	   alone, the server known by its INFO0 */
 	x2c = x2c && (digital_line || line_rate == V34_SRATE) &&
 		env_on("DSP_X2C");
+	/* symmetric x2 between two digital lines (DSP_X2S=0 leaves it
+	   out) */
+	x2s = (x2 || x2c) && digital_line && env_on("DSP_X2S");
+	x2s_on = x2s_hunt = 0;
 	/* V.90 as the analogue modem (DSP_V90A=0 leaves it out), on an
 	   analogue line at 9600 Hz, and on a digital line besides the
 	   digital modem's V.90 (the V.8 exchange chooses the end,

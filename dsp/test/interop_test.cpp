@@ -584,11 +584,15 @@ std::vector<Call> calls()
 	      ".*K56flex connect [0-9]+/54000 \\(analogue modem\\)",
 	      "EXPECT_B=(?s)the caller's J \\(16 point, robbed bits 0x40\\)"
 	      ".*K56flex connect 54000/" });
+	/* (the robbed positions in the client's 6 symbols: those of
+	   NET_RBS at any phase, which the call's timing gives) */
 	add("open", "open_k56flex_rbs", "open", "open8", "ATX3;AT+MS=56",
 	    { "NET=9600:8000:ulaw", "NET_RBS=0x24", "BULK=100000",
-	      "EXPECT_A=(?s)k56rx: TRN1B: pad 0 dB, robbed bits 0x12"
-	      ".*K56flex connect [0-9]+/5[0-9]000 \\(analogue modem\\)",
-	      "EXPECT_B=(?s)robbed bits 0x12\\).*K56flex connect 5[0-9]000/" });
+	      "EXPECT_A=(?s)k56rx: TRN1B: pad 0 dB, robbed bits "
+	      "0x(09|12|24).*K56flex connect [0-9]+/5[0-9]000 "
+	      "\\(analogue modem\\)",
+	      "EXPECT_B=(?s)robbed bits 0x(09|12|24)\\).*"
+	      "K56flex connect 5[0-9]000/" });
 	/* (the pattern as the receiver's frame of 6 meets it: 0x21 turned
 	   by the call's alignment) */
 	add("open", "open_k56flex_pad6_rbs", "open", "open8", "ATX3;AT+MS=56",
@@ -1133,6 +1137,47 @@ std::vector<Call> calls()
 	add("open", "open_digital_v91", "open8", "open8", "ATX3;AT+MS=V91",
 	    { "NET=8000:8000:ulaw", "BULK=50000",
 	      "EXPECT_A=V.91 connect", "EXPECT_B=V.91 connect" });
+	/* symmetric x2 (docs/dsp/x2-symmetric-details.md): two digital
+	   modems with +MS=X2, 64000 bit/s both ways on a clean line */
+	add("open", "open_digital_x2s", "open8", "open8", "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "BULK=100000",
+	      "EXPECT_A=symmetric x2 connect 64000/64000",
+	      "EXPECT_B=symmetric x2 connect 64000/64000" });
+	/* robbed bits (one octet in 6) toward the caller only: the merged
+	   map, 56000 bit/s both ways */
+	add("open", "open_digital_x2s_rbs", "open8", "open8",
+	    "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "NET_RBS=0x01", "NET_RBS_TO=a",
+	      "BULK=100000",
+	      "EXPECT_A=symmetric x2 connect 56000/56000",
+	      "EXPECT_B=symmetric x2 connect 56000/56000" });
+	/* the start-up fails (robbed bits to the caller, and
+	   DSP_X2S_MASK=0 at the answering end: no 56000 bit/s, no rate at
+	   either end): both go back to V.34's phase 2 */
+	add("open", "open_digital_x2s_norate", "open8", "open8",
+	    "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "NET_RBS=0x01", "NET_RBS_TO=a",
+	      "BULK=50000", "ENV_B=DSP_X2S_MASK=0",
+	      "EXPECT_A=(?s)symmetric x2: no rate, V.34.*"
+	      "x2 connect [0-9]+/32000 \\(client\\)",
+	      "EXPECT_B=(?s)symmetric x2: no data mode in time, V.34.*"
+	      "x2 connect 32000/",
+	      "REJECT_A=symmetric x2 connect" });
+	/* a caller with bit 23 but without the symmetric mode
+	   (DSP_X2S_HUNT=0): no source from it, the answerer goes back to
+	   V.34 */
+	add("open", "open_digital_x2s_nohunt", "open8", "open8",
+	    "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "BULK=50000", "ENV_A=DSP_X2S_HUNT=0",
+	      "EXPECT_B=(?s)symmetric x2: no source from the caller, "
+	      "V.34.*x2 connect 32000/",
+	      "REJECT_A=symmetric x2 connect" });
+	/* and DSP_X2S=0 at the answering end: no symmetric x2 */
+	add("open", "open_digital_x2s_off", "open8", "open8",
+	    "ATX3;AT+MS=X2",
+	    { "NET=8000:8000:ulaw", "BULK=50000", "ENV_B=DSP_X2S=0",
+	      "REJECT_A=symmetric x2 connect",
+	      "REJECT_B=symmetric x2 connect" });
 	/* (#176) an answerer that offers V.91 and the two ends: the
 	   caller's CM has no V.91, so V.92 with the caller the analogue
 	   modem */
@@ -1198,8 +1243,10 @@ std::vector<Call> calls()
 	      "EXPECT_A=(?s)V.8bis ACK\\(1\\): K56flex.*"
 	      "K56flex connect [0-9]+/56000 \\(analogue modem\\)",
 	      "EXPECT_B=K56flex connect 56000/" });
+	/* (DSP_X2S=0 at the answering end: else symmetric x2,
+	   open_digital_x2s) */
 	add("open", "open_digital_x2", "open8", "open8", "ATX3;AT+MS=X2",
-	    { "NET=8000:8000:ulaw", "BULK=100000",
+	    { "NET=8000:8000:ulaw", "BULK=100000", "ENV_B=DSP_X2S=0",
 	      "EXPECT_A=(?s)INFO0a: an x2 server.*"
 	      "x2 connect [0-9]+/32000 \\(client\\)",
 	      "EXPECT_B=x2 connect 32000/" });
@@ -1226,7 +1273,7 @@ std::vector<Call> calls()
 	add("open", "open_digital_x2_gap", "open8", "open8",
 	    "ATX3;AT+MS=X2",
 	    { "NET=8000:8000:ulaw", "NET_DROP=20:20", "NET_SLIP=22:168:a",
-	      "STREAM=12",
+	      "STREAM=12", "ENV_B=DSP_X2S=0",
 	      "EXPECT_A=x2 connect [0-9]+/32000 \\(client\\)",
 	      "REJECT_A=retrain [0-9]|timed out" });
 #ifdef INTEROP_HAVE_AMR
@@ -1253,6 +1300,154 @@ std::vector<Call> calls()
 	    { "NET=8000:8000:ulaw", "NET_CODEC=amrwb:23.85", "STREAM=10",
 	      "EXPECT_A=vcvm: phase 4", "EXPECT_B=vcvm: phase 4" });
 #endif
+	/* V.ARC (+MS=VARC): V.8 finds the block in CM and JM, the
+	   handshake selects V.ARC/G.711, and the codewords of the call
+	   carry the stream (docs/varc-spec-details.md) */
+	add("open", "open_varc", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*(compression LZ out, LZ in"
+	      ".*V.ARC/G.711 loaded|V.ARC/G.711 loaded.*compression LZ out, "
+	      "LZ in)",
+	      "EXPECT_B=(?s)V.8 agreed on V.ARC.*(compression LZ out, LZ in"
+	      ".*V.ARC/G.711 loaded|V.ARC/G.711 loaded.*compression LZ out, "
+	      "LZ in)" });
+	/* the compression of the stream (12): V.44 when both ends allow
+	   only V.42bis and V.44 (+VARCZ=1); V.42bis when one end also has
+	   no V.44; none when one end has none (+VARCZ=0) */
+	add("open", "open_varc_v44", "open8", "open8",
+	    "ATX3+VARCZ=1;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=varc: compression V.44 out, V.44 in",
+	      "EXPECT_B=varc: compression V.44 out, V.44 in" });
+	add("open", "open_varc_v42bis", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:alaw", "PROTO_B=ATX3+VARCZ=1+DS44=0;AT+MS=VARC",
+	      "STREAM=10",
+	      "EXPECT_A=varc: compression V.42bis out, V.42bis in",
+	      "EXPECT_B=varc: compression V.42bis out, V.42bis in" });
+	add("open", "open_varc_plain", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3+VARCZ=0;AT+MS=VARC",
+	      "STREAM=10", "EXPECT_A=varc: V.ARC/G.711 loaded",
+	      "EXPECT_B=varc: compression offered: none",
+	      "REJECT_A=varc: compression LZ", "REJECT_B=varc: compression LZ" });
+	/* +VARC=1333,50,4 at the caller: it hears at 1333 baud (QAM
+	   slowed once on a G.711 call), 16 points, a code of one half; the
+	   other way the fit that the probe gave */
+	add("open", "open_varcq_asked", "open8", "open8",
+	    "ATX3+VARC=1333,50,4;AT+MS=VARCQ",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=VARCQ", "STREAM=5",
+	      "EXPECT_A=varc: bauds asked for: 3700 out, 1333 in",
+	      "EXPECT_B=varc: bauds asked for: 1333 out, 3700 in",
+	      "EXPECT_A=table asked for: 1 entries, first 4,",
+	      "EXPECT_A=varc: V.ARC/QAM loaded" });
+	/* +MS=VARCQ2W: V.ARC/QAM, the bit of one pair of wires in the
+	   V.8 block (the agreement does not use it) */
+	add("open", "open_varcq_2w", "open8", "open8", "ATX3;AT+MS=VARCQ2W",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=VARCQ", "STREAM=5",
+	      "EXPECT_B=V.8 agreed on V.ARC.*one pair of wires",
+	      "EXPECT_A=varc: V.ARC/QAM loaded",
+	      "REJECT_A=one pair of wires" });
+	/* V.8 bis first (+A8E): +VARCBIS offers V.ARC/QAM beside V.34;
+	   the CL has the V.ARC block, the MS selects V.ARC, V.8 follows
+	   and agrees on V.ARC (3.4) */
+	add("open", "open_varc_bis", "open8", "open8",
+	    "ATX3+A8E=1,1,,1+VARCBIS=2;AT+MS=34",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=(?s)v8bis: CL: V.ARC at both ends.*V.8 agreed on "
+	      "V.ARC.*varc: V.ARC/QAM loaded",
+	      "EXPECT_B=(?s)v8bis: MS: V.ARC, V.8 next.*varc: V.ARC/QAM "
+	      "loaded" });
+	/* +MS=VARCQ with V.8 bis: the same, the mode from +MS */
+	add("open", "open_varcq_v8bis", "open8", "open8",
+	    "ATX3+A8E=1,1,,1;AT+MS=VARCQ",
+	    { "NET=8000:8000:ulaw", "STREAM=5",
+	      "EXPECT_A=(?s)v8bis: CL: V.ARC at both ends.*varc: V.ARC/QAM "
+	      "loaded",
+	      "EXPECT_B=(?s)v8bis: MS: V.ARC, V.8 next.*varc: V.ARC/QAM "
+	      "loaded" });
+	/* +VARCBIS at one end only: no V.ARC block in the MS; V.8 bis and
+	   V.8 go on to V.34 */
+	add("open", "open_varc_bis_one", "open8", "open8",
+	    "ATX3+A8E=1,1,,1;AT+MS=34",
+	    { "NET=8000:8000:ulaw",
+	      "PROTO_B=ATX3+A8E=1,1,,1+VARCBIS=1;AT+MS=34", "STREAM=5",
+	      "EXPECT_B=(?s)v8bis: CL out \\(with V.ARC\\).*"
+	      "v8bis: MS: data", "REJECT_A=varc: start",
+	      "REJECT_B=varc: start" });
+	/* a far modem without V.ARC: V.8 goes on to V.34 (each way) */
+	add("open", "open_varc_v34", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=34", "STREAM=5",
+	      "EXPECT_A=v34: V.8 JM received", "REJECT_A=varc: start",
+	      "REJECT_B=varc: start" });
+	add("open", "open_v34_varc", "open8", "open8", "ATX3;AT+MS=34",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=VARC", "STREAM=5",
+	      "EXPECT_B=v34: V.8 CM received", "REJECT_A=varc: start",
+	      "REJECT_B=varc: start" });
+	add("open", "open_varc_alaw", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:alaw", "DSP_G711=alaw", "STREAM=10",
+	      "EXPECT_A=varc: V.ARC/G.711 loaded",
+	      "EXPECT_B=varc: V.ARC/G.711 loaded" });
+	/* a line of 16-bit linear samples (an L16 call): both ends say so
+	   in the handshake, and the samples are the data (7.6); a lost
+	   packet of 20 ms: the full code again */
+	add("open", "open_varc_l16", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:l16", "DSP_G711=l16", "STREAM=10",
+	      "NET_DROP=14:20",
+	      "EXPECT_A=(?s)varc: V.ARC/L16.*varc: V.ARC/L16 loaded",
+	      "EXPECT_B=varc: V.ARC/L16 loaded" });
+	/* L16 at one end only: the lines differ, so the handshake selects
+	   V.ARC/DMT */
+	add("open", "open_varc_l16_one", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "ENV_A=DSP_G711=l16", "STREAM=10",
+	      "EXPECT_A=varc: V.ARC/DMT loaded",
+	      "EXPECT_B=varc: V.ARC/DMT loaded" });
+	/* a digital pad changes the codewords to A: A finds no sync word,
+	   B's channel is not loaded, and the call goes on as V.ARC/DMT
+	   (7.5) */
+	add("open", "open_varc_dmt", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "NET_PAD=6", "NET_RBS_TO=a", "STREAM=10",
+	      "EXPECT_A=(?s)no sync word in 4 s: on as V.ARC/DMT.*"
+	      "varc: V.ARC/DMT loaded",
+	      "EXPECT_B=(?s)not loaded in 10 s: on as V.ARC/DMT.*"
+	      "varc: V.ARC/DMT loaded" });
+	/* V.ARC/PCM locked to G.711 (+MS=VARCP at both ends, 10): seven
+	   bits a sample each way; a digital pad to A: a smaller set from B
+	   (10.4) */
+	add("open", "open_varcp", "open8", "open8", "ATX3;AT+MS=VARCP",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*varc: V.ARC/PCM locked "
+	      "loaded.*varc: rates 53312/53312",
+	      "EXPECT_B=varc: V.ARC/PCM locked loaded" });
+	add("open", "open_varcp_alaw", "open8", "open8", "ATX3;AT+MS=VARCP",
+	    { "NET=8000:8000:alaw", "DSP_G711=alaw", "STREAM=10",
+	      "EXPECT_A=varc: V.ARC/PCM locked loaded",
+	      "EXPECT_B=varc: V.ARC/PCM locked loaded" });
+	add("open", "open_varcp_pad", "open8", "open8", "ATX3;AT+MS=VARCP",
+	    { "NET=8000:8000:ulaw", "NET_PAD=6", "NET_RBS_TO=a", "STREAM=10",
+	      "EXPECT_A=varc: V.ARC/PCM locked loaded",
+	      "EXPECT_B=varc: V.ARC/PCM locked loaded" });
+	/* V.ARC/QAM (+MS=VARCQ, 11): the carrier as built each way, both
+	   ends hear with fit 0 */
+	add("open", "open_varcq", "open8", "open8", "ATX3;AT+MS=VARCQ",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*the far end's probe.*fit 1 "
+	      "asked for, fit 1 sent.*varc: V.ARC/QAM at 3700 baud, "
+	      "fitted.*varc: V.ARC/QAM loaded",
+	      "EXPECT_B=varc: V.ARC/QAM loaded" });
+	/* the DTE's retrain (ATO1) in V.ARC/QAM: AGAIN on the handshake's
+	   carrier (4.7), and both ends train again; the stream goes on */
+	add("open", "open_varcq_again", "open8", "open8", "ATX3;AT+MS=VARCQ",
+	    { "NET=8000:8000:ulaw", "STREAM=25", "MIDCALL_A=6:WAIT 0",
+	      "MIDCALL_ATO_A=ATO1",
+	      "EXPECT_A=(?s)AGAIN said \\(asked for\\).*V.ARC/QAM trains "
+	      "again \\(asked for\\)",
+	      "EXPECT_B=V.ARC/QAM trains again \\(the far end asked\\)" });
+	/* V.ARC/PCM where the handshake does not lock it (both ends say
+	   that their line carries a waveform): the waveform at 5333 baud */
+	add("open", "open_varcp_wave", "open8", "open8", "ATX3;AT+MS=VARCP",
+	    { "NET=8000:8000:ulaw", "DSP_VARC_LINE=wave", "STREAM=10",
+	      "EXPECT_A=(?s)varc: V.ARC/PCM at 5333 baud.*"
+	      "varc: V.ARC/PCM loaded",
+	      "EXPECT_B=varc: V.ARC/PCM loaded" });
 	/* V.cvm on a line without a codec (G.711 alone): zstd from the
 	   dictionary (Annex F), offered in XID by both */
 	add("open", "open_vcvm", "open8", "open8", "ATX3;AT+MS=VCVM",
