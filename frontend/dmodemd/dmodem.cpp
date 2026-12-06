@@ -376,6 +376,34 @@ void dmodem_set_clear(struct dmodem *d, int clear)
 	d->m->set_line_law(d->law);
 }
 
+/* see dmodem.h: through dmodem_process(), 256 frames at a time */
+void dmodem_process_frames(struct dmodem *d, const s16 *in, s16 *out,
+			   s32 n, int channels)
+{
+	if (channels <= 1) {
+		dmodem_process(d, in, out, n);
+		return;
+	}
+	s16 one[256], said[256];
+	const size_t ch = static_cast<size_t>(channels);
+	for (s32 at = 0; at < n; at += 256) {
+		s32 k = std::min<s32>(256, n - at);
+		const s16 *p = in + static_cast<size_t>(at) * ch;
+		for (s32 i = 0; i < k; i++) {
+			s32 sum = 0;
+			for (size_t c = 0; c < ch; c++)
+				sum += p[static_cast<size_t>(i) * ch + c];
+			one[i] = static_cast<s16>(std::lround(
+				static_cast<double>(sum) / channels));
+		}
+		dmodem_process(d, one, said, k);
+		s16 *q = out + static_cast<size_t>(at) * ch;
+		for (s32 i = 0; i < k; i++)
+			for (size_t c = 0; c < ch; c++)
+				q[static_cast<size_t>(i) * ch + c] = said[i];
+	}
+}
+
 /* G.711 octets through dmodem_process(), 160 at a time */
 void dmodem_process_g711(struct dmodem *d, const unsigned char *in,
 			 unsigned char *out, s32 n)

@@ -303,3 +303,57 @@ TEST(V8bis, K56flexBlock)
 			   0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0x61 };
 	EXPECT_EQ(k56flex_block(two, sizeof(two), CL), 9);
 }
+
+/* V.ARC's block (3.4 of docs/varc-spec-details.md): BinModem's CL with
+   the block, octet for octet; it reads back; a block of another provider
+   and a cut block are not V.ARC's */
+TEST(V8bis, VarcBlock)
+{
+	/* BinModem's own test vector: V.8, ACK(1), data with transparent,
+	   V.42 and V.34, V.ARC/QAM on two wires */
+	const u8 bm_cl[] = { 0x22, 0xc9, 0x80, 0x80, 0x81, 0x23, 0xd0,
+			     9, 0xff, 0xff, 4, 'B', 'i', 'n', 'M', 1, 0x05 };
+	Caps c;
+	c.id = ID_V8 | ID_ACK1;
+	c.modes = MODE_DATA;
+	c.data = DATA_TRANSPARENT | DATA_V42 | DATA_V34;
+	Msg m = msg_of(CL, c);
+	add_varc(&m, 0x05);
+	std::vector<u8> enc = msg_encode(m);
+	EXPECT_EQ(enc, std::vector<u8>(std::begin(bm_cl), std::end(bm_cl)));
+	Msg back;
+	ASSERT_TRUE(msg_decode(bm_cl, sizeof(bm_cl), &back));
+	EXPECT_EQ(varc_of(back), 0x05);
+	EXPECT_TRUE(caps_of(back).data & DATA_NS);
+	/* the block cut short: no block */
+	ASSERT_TRUE(msg_decode(bm_cl, sizeof(bm_cl) - 1, &back));
+	EXPECT_EQ(varc_of(back), -1);
+	/* no NS field in the I field: the octets after the trees are not
+	   read */
+	u8 no_ns[sizeof(bm_cl)];
+	std::copy(std::begin(bm_cl), std::end(bm_cl), no_ns);
+	no_ns[1] = 0x89;
+	ASSERT_TRUE(msg_decode(no_ns, sizeof(no_ns), &back));
+	EXPECT_EQ(varc_of(back), -1);
+	/* K56flex's block first, then V.ARC's */
+	Msg two = msg_of(CL, c);
+	const u8 k56[] = { 0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0xe1 };
+	two.ns.assign(std::begin(k56), std::end(k56));
+	add_varc(&two, 0x02);
+	std::vector<u8> t = msg_encode(two);
+	ASSERT_TRUE(msg_decode(t.data(), t.size(), &back));
+	EXPECT_EQ(varc_of(back), 0x02);
+	EXPECT_GE(k56flex_block(t.data(), t.size(), CL), 0);
+	/* the MS that selects V.ARC (BinModem's select_varc()): ACK(1),
+	   data with transparent and the NS bit, no modulation */
+	Caps s;
+	s.id = ID_ACK1;
+	s.modes = MODE_DATA;
+	s.data = DATA_TRANSPARENT;
+	Msg ms = msg_of(MS, s);
+	add_varc(&ms, 0);
+	const u8 bm_ms[] = { 0x21, 0xc8, 0x80, 0x80, 0x81, 0xe1,
+			     9, 0xff, 0xff, 4, 'B', 'i', 'n', 'M', 1, 0x00 };
+	EXPECT_EQ(msg_encode(ms),
+		  std::vector<u8>(std::begin(bm_ms), std::end(bm_ms)));
+}

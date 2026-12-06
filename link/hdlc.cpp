@@ -12,6 +12,7 @@
  *
  */
 
+#include <algorithm>
 #include <cinttypes>
 
 #include "aft.h"
@@ -103,7 +104,7 @@ s32 BitFramer<F>::get_bits(s16 nbits, u8 *buf, s32 n)
 }
 
 /* n items of nbits bits from the data pump, each queued and then
-   scanned by F's rx_scan(); returns n */
+   scanned by F's rx_scan(), then F's rx_done(); returns n */
 template <class F>
 s32 BitFramer<F>::put_bits(s16 nbits, const u8 *buf, s32 n)
 {
@@ -114,6 +115,7 @@ s32 BitFramer<F>::put_bits(s16 nbits, const u8 *buf, s32 n)
 		queue_bits(rx_, buf[i] & mask, nbits);
 		f.rx_scan();
 	}
+	f.rx_done();
 	return n;
 }
 
@@ -127,6 +129,7 @@ s32 BitFramer<F>::put_bits(s16 nbits, const u8 *buf, s32 n)
 void Async::start(Link *link)
 {
 	framer_start(link);
+	held_n_ = 0;
 	link->set_timer(0, Link::Timer::None);
 }
 
@@ -170,15 +173,30 @@ s32 Async::tx_idle(s16 nbits, u8 mask, u8 *&buf, s32 &n)
 	return done;
 }
 
-/* received characters to the DTE, each as its stop bit comes (lost,
-   and counted, if the DTE does not take it) */
+/* received characters, each as its stop bit comes: they wait for
+   rx_done(), or go to the DTE when RX_HELD wait */
 void Async::rx_scan()
 {
 	u8 ch;
 
-	while (take_char(rx_, ch))
-		if (link_->write_chars(&ch, 1) < 1)
-			link_->stats().rx_lost++;
+	while (take_char(rx_, ch)) {
+		held_[held_n_++] = ch;
+		if (held_n_ == RX_HELD)
+			rx_done();
+	}
+}
+
+/* the received characters that wait, to the DTE in one write (lost,
+   and counted, if the DTE does not take them): a write for each
+   character fills a socket's buffer long before its octets do */
+void Async::rx_done()
+{
+	if (!held_n_)
+		return;
+	s16 w = link_->write_chars(held_, held_n_);
+	if (w < held_n_)
+		link_->stats().rx_lost += static_cast<u32>(held_n_ - std::max<s16>(w, 0));
+	held_n_ = 0;
 }
 
 

@@ -57,6 +57,11 @@ struct Config {
 				   call's, taken when an offer has it
 				   first, and offered first for the
 				   modem's AT+MS=CLEAR */
+	s16 l16 = 1;            /* $SIP_L16: 16-bit linear samples
+				   (L16/8000, RFC 3551), where V.ARC sends
+				   the samples as the data: 0 ("no") never,
+				   1 (unset) taken when an offer has it
+				   first, 2 ("yes") also offered first */
 	s16 srtp = 1;           /* $SIP_SRTP: SRTP (RFC 3711, its keys in
 				   SDP's a=crypto, RFC 4568): 0 ("no")
 				   never, an RTP/SAVP line declined; 1

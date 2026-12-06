@@ -6,7 +6,10 @@
  *    G.711 at 8000 Hz, with sample rate conversion for a modem that
  *    runs at 9600 Hz (as if its codec were on an analogue line).
  *
- *    netsim <rate a> <rate b> <ulaw|alaw> <a in> <a out> <b in> <b out>
+ *    netsim <rate a> <rate b> <ulaw|alaw|l16> <a in> <a out> <b in> <b out>
+ *
+ *    l16 is a line of 16-bit linear samples (an L16 call): the samples
+ *    cross it as they are.
  *
  *    reads A's samples (16 bit) from fd <a in>, writes them to B on
  *    fd <b out>, and the other way round.  Each impairment is a class
@@ -97,6 +100,7 @@ using namespace dsp;
 /* (the DSP code's log: test_util.cpp's, never at level 0) */
 
 static int alaw;
+static int l16;         /* the law is l16: no G.711 on the line */
 
 /* NET_DROP=<at s>:<ms>: the line goes silent both ways for a while (a
    hit) */
@@ -362,6 +366,8 @@ static int g711_line(int x)
 		x = 32767;
 	if (x < -32768)
 		x = -32768;
+	if (l16)
+		return x;
 	return g711::decode(alaw, g711::encode(alaw, x));
 }
 
@@ -1323,13 +1329,14 @@ int main(int argc, char **argv)
 		return bad != 0;
 	}
 	if (argc < 8) {
-		fprintf(stderr, "usage: netsim <rate a> <rate b> <ulaw|alaw> "
+		fprintf(stderr, "usage: netsim <rate a> <rate b> <ulaw|alaw|l16> "
 			"<a in> <a out> <b in> <b out>\n");
 		return 1;
 	}
 	ra = atoi(argv[1]);
 	rb = atoi(argv[2]);
 	alaw = !strcmp(argv[3], "alaw");
+	l16 = !strcmp(argv[3], "l16");
 	if (getenv("NET_WAV")) {
 		wav = fopen(getenv("NET_WAV"), "wb");
 		if (!wav)

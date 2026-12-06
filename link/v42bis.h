@@ -21,6 +21,8 @@ namespace dlink {
 enum {
 	V42BIS_MAX_CODEWORDS = 2048,    /* N2 we offer */
 	V42BIS_MAX_STRING = 34,         /* N7 we offer */
+	V42BIS_STRING_ROOM = 250,       /* the largest N7 (6.4) that the
+					   coder holds */
 	V42BIS_MIN_CODEWORDS = 512,     /* P1's minimum and default (5.1) */
 	V42BIS_MIN_STRING = 6,          /* P2's minimum and default (5.1) */
 };
@@ -96,7 +98,7 @@ private:
 	u32 bit_data_ = 0;
 	s16 flushed_len_ = 0;
 	s16 str_len_ = 0;
-	u8 str_data_[V42BIS_MAX_STRING];
+	u8 str_data_[V42BIS_STRING_ROOM];
 	/* the encoder's test of the compression ratio */
 	u16 cmp_last_ = 0;
 	u32 cmp_bits_ = 0, raw_bits_ = 0;

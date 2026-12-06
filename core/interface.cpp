@@ -32,6 +32,7 @@
 #include <modem_param.h>
 
 #include "dcore.h"
+#include "varcz.h"
 
 namespace dcore {
 
@@ -110,6 +111,9 @@ static DpDriver pump_table[] = {
 	{ DP_V92, "V92", "92", nullptr,
 	  "V.92", 0x0B, 0xC, 0xE, DPF_V59_OBJECT },
 	{ DP_VCVM, "VCVM", "150", nullptr },
+	{ DP_VARC, "VARC", "152", nullptr },
+	{ DP_VARCQ, "VARCQ", "153", nullptr },
+	{ DP_VARCP, "VARCP", "154", nullptr },
 	{ DP_VWB, "VWB", "200", nullptr, nullptr, 0, -1, -1, DPF_LEASED },
 	{ DP_PEP, "PEP", "255", nullptr, "PEP", 0, -1, -1, 0 },
 	{ DP_CLEAR, "CLEAR", "64", nullptr },
@@ -209,6 +213,31 @@ intptr_t Modem::get_param(u32 name)
 		return link_req_;
 	case MDMPRM_TEXT:
 		return text_pump() ? param_address(&text_) : 0;
+	case MDMPRM_VARCZ: {
+		/* +VARCZ: 0 none, 1 V.42bis and V.44 as %C, +DS and +DS44
+		   allow them, 2 V.ARC's LZ as well */
+		u32 level = kept("+VARCZ")[0];
+		varcz_.methods = 0;
+		if (level >= 1 && cfg_.comp && kept("+DS")[0])
+			varcz_.methods |= 1;
+		if (level >= 1 && cfg_.comp && kept("+DS44")[0])
+			varcz_.methods |= 2;
+		if (level >= 2)
+			varcz_.methods |= 4;
+		varcz_coders(&varcz_);
+		return param_address(&varcz_);
+	}
+	case MDMPRM_VARC_OFFER:
+		return varc_offer();
+	case MDMPRM_VARC_WIRES:
+		return varc_wires() ? 1 : 0;
+	case MDMPRM_VARC_ASK: {
+		const u32 *v = kept("+VARC");
+		return v ? static_cast<intptr_t>(v[0] | v[1] << 17 |
+						 v[2] << 24) : 0;
+	}
+	case MDMPRM_DTE_WAITING:
+		return dte_waiting();
 	case MDMPRM_V8BIS:
 		return v8bis_call() ? 1 | (dsvd_offered() ? 2 : 0) |
 			(asvd_offered() ? 4 : 0) : 0;

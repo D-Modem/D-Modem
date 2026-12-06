@@ -107,7 +107,13 @@ public:
 	{
 		dmodem_process(p_, in, out, n);
 	}
-	/* n G.711 octets in, n out */
+	/* n frames of channels samples in, n out
+	   (dmodem_process_frames) */
+	void process_frames(const short *in, short *out, int n, int channels)
+	{
+		dmodem_process_frames(p_, in, out, n, channels);
+	}
+	/* n octets in, n out (dmodem_process_g711) */
 	void process_g711(const unsigned char *in, unsigned char *out, int n)
 	{
 		dmodem_process_g711(p_, in, out, n);

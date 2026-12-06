@@ -74,7 +74,8 @@ struct dp_runtime {
 				   back to it */
 	s16 v8_tried;
 	s16 law;                /* the G.711 network: 1 mu-law, 2 A-law, 0
-				   unknown (then $DSP_G711) */
+				   unknown (then $DSP_G711); 4 a line of
+				   16-bit linear samples (L16) */
 	s16 pcm;                /* V.91: the received codes as they are
 				   (no DC removal) */
 	s16 analog;             /* an analogue line (dp_runtime_set_analog) */
@@ -630,6 +631,8 @@ s16  dp_v34_init(void);
 void dp_v34_exit(void);
 s16  dp_vcvm_init(void);
 void dp_vcvm_exit(void);
+s16  dp_varc_init(void);
+void dp_varc_exit(void);
 s16  dp_vwb_init(void);
 void dp_vwb_exit(void);
 s16  dp_pep_init(void);
