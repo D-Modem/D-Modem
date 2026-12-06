@@ -1,10 +1,9 @@
 # V.25: technical details
 
 This page gives the technical details for [V.25](v25.md). The clause
-numbers are the clause numbers of V.25 (10/1996). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.25 (10/1996).
 
-## The signals (2)
+## The signals – §2
 
 | Signal | Frequency | Timing |
 |---|---|---|
@@ -21,7 +20,7 @@ description, not a copy of the Recommendation.
   tone.
 - The levels of all signals agree with V.2.
 
-## The answer modem (4)
+## The answer modem – §4
 
 1. The ring signal comes. The modem sets circuit 125 (ring indicator) ON.
 2. If circuit 108 (data terminal ready) is ON, the modem connects to the
@@ -40,7 +39,7 @@ A modem that only receives calls from acoustic couplers can send the
 answer tone for up to 10 s. This gives the person time to put the
 telephone handset on the coupler.
 
-## The call modem (3)
+## The call modem – §3
 
 1. The DTE tells the modem to dial. The modem connects to the line and
    dials.
@@ -56,7 +55,7 @@ telephone handset on the coupler.
 The answer tone must not set circuits 104 (received data) or 109
 (carrier detected).
 
-## Echo control (5, 8)
+## Echo control – §5, §8
 
 - The answer tone disables the echo suppressors. It must arrive during a
   silent period of the calling tone.
@@ -65,7 +64,7 @@ The answer tone must not set circuits 104 (received data) or 109
   a gap is more than 100 ms, the echo control equipment can start again.
   This is important on satellite circuits.
 
-## Calls by hand (6, 7, 8, 10)
+## Calls by hand – §6, §7, §8, §10
 
 - **A person calls an automatic modem.** The person dials and hears the
   answer tone. The person then pushes the data button of the modem. The
@@ -78,7 +77,7 @@ The answer tone must not set circuits 104 (received data) or 109
 - A modem must let the operator select automatic answer or manual answer.
   A call that a person answers by hand starts in voice mode.
 
-## The detector of the answer tone (11)
+## The detector of the answer tone – §11
 
 - The detector can stop during the bursts of the calling tone. Thus, the
   calling tone does not cause a false detection.

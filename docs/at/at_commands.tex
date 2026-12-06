@@ -68,14 +68,25 @@
 \definecolor{dmgrey}{HTML}{6B7591}
 \definecolor{dmrc}{HTML}{E4E9F3}
 
-% the D-Modem mark (brand/tools/gen.py): a D, the carrier inside it
-% a sine turning to square pulses; the SVG's units, y down
+% the D-Modem mark (brand/tools/gen.py): a D in the six bands of the
+% Rainbow Books (red at the top to purple at the bottom, between y 81
+% and 419), the carrier inside it a sine turning to square pulses; the
+% SVG's units, y down
+\definecolor{dmbookred}{HTML}{FF4D5E}
+\definecolor{dmbookorange}{HTML}{FF8A3D}
+\definecolor{dmbookyellow}{HTML}{FFD23D}
+\definecolor{dmbookgreen}{HTML}{3DDC84}
+\definecolor{dmbookblue}{HTML}{3D8BFF}
+\definecolor{dmbookpurple}{HTML}{A66BFF}
+\newcommand{\dmD}{(140,100) -- (240,100) arc[start angle=-90,end angle=90,radius=150] -- (140,400) -- cycle}
 \newcommand{\dmlogo}[1]{\begin{tikzpicture}[x=#1/500,y=-#1/500]
-  \foreach \w/\o in {70/0.10,54/0.18}
-    \draw[dmred,line width=\w*#1/500,opacity=\o,line join=round]
-      (140,100) -- (240,100) arc[start angle=-90,end angle=90,radius=150] -- (140,400) -- cycle;
-  \draw[dmred,line width=38*#1/500,line join=round]
-    (140,100) -- (240,100) arc[start angle=-90,end angle=90,radius=150] -- (140,400) -- cycle;
+  \foreach \c [count=\i from 0] in {dmbookred,dmbookorange,dmbookyellow,dmbookgreen,dmbookblue,dmbookpurple} {
+    \begin{scope}
+      \clip (0,{81+\i*338/6}) rectangle (500,{81+(\i+1)*338/6+0.5});
+      \foreach \w/\o in {70/0.10,54/0.18}
+        \draw[\c,line width=\w*#1/500,opacity=\o,line join=round] \dmD;
+      \draw[\c,line width=38*#1/500,line join=round] \dmD;
+    \end{scope}}
   \draw[dmink,line width=16*#1/500,line cap=round,line join=round]
     (178.0,250.0) -- (181.1,235.5) -- (184.1,222.0) -- (187.2,210.4) --
     (190.3,201.5) -- (193.3,195.9) -- (196.4,194.0) -- (199.5,195.9) --

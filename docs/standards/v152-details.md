@@ -1,10 +1,9 @@
 # V.152: technical details
 
 This page gives the technical details for [V.152](v152.md). The clause
-numbers are the clause numbers of V.152 (09/2010). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.152 (09/2010).
 
-## The VBD mode (6, 6.1)
+## The VBD mode – §6, §6.1
 
 In VBD mode, an implementation must:
 
@@ -21,19 +20,19 @@ Each implementation must support G.711 A-law and µ-law as VBD codecs.
 An offer must have PCMA or PCMU as a VBD codec. An answer must have at
 least one VBD codec.
 
-## Echo cancellers (6.2)
+## Echo cancellers – §6.2
 
 An echo canceller is not a part of VBD. If one is used, it must comply
 with G.168, and it disables itself on the tones of G.168.
 
-## The transport services (6.3)
+## The transport services – §6.3
 
 | Service | Content |
 |---|---|
-| Non-assured VBD | RTP only. RFC 4733 events for the tones are optional (6.3.1.2). |
+| Non-assured VBD | RTP only. RFC 4733 events for the tones are optional (§6.3.1.2). |
 | Assured VBD | RFC 4733 events for the tones, and RFC 2198 redundancy or RFC 5109 FEC for the data |
 
-## SDP (7.1)
+## SDP – §7.1
 
 | Attribute | Function |
 |---|---|
@@ -46,15 +45,15 @@ with G.168, and it disables itself on the tones of G.168.
   `a=maxmptime`, `a=ptime` applies to all the formats. With neither,
   the default of RFC 3550 applies (20 ms for G.711).
 - An end must not send VBD packets longer than the packet time of the
-  other end (7.1.0.2).
+  other end (§7.1.0.2).
 
-## RFC 4733 events (8)
+## RFC 4733 events – §8
 
 The tones of modems, fax and text telephones (ANS, ANSam, CNG, V.21
 preamble and others) can go as RFC 4733 events. Then the far gateway
 makes the tone again.
 
-## Changes between audio and VBD (10, 11)
+## Changes between audio and VBD – §10, §11
 
 1. A gateway in audio mode detects a VBD signal (clause 9), such as
    2100 Hz with or without phase reversals, CNG or V.21 flags, at least
@@ -89,4 +88,4 @@ makes the tone again.
 
 | Item | Before | Now |
 |---|---|---|
-| The packet time of the far end (7.1.0.2) | Our packets were always 20 ms. A far end with `a=maxmptime:10` or `a=ptime:10` got packets that were too long. | Our packets are no longer than the `a=maxmptime` entry of the format, or than `a=ptime`: 20, 10 or 5 ms |
+| The packet time of the far end (§7.1.0.2) | Our packets were always 20 ms. A far end with `a=maxmptime:10` or `a=ptime:10` got packets that were too long. | Our packets are no longer than the `a=maxmptime` entry of the format, or than `a=ptime`: 20, 10 or 5 ms |

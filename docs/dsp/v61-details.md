@@ -8,7 +8,7 @@ ITU-T V.61 (08/96) and V.8 bis (11/2000).
 | Part | Where | What it does |
 |---|---|---|
 | `V61Pump` (`DP_V61`, 61) | `dsp/dp_v61.cpp` | The data pump: start-up, data alone, speech with data, retrain. 61 is the number that D-Modem gives it (`+MS=V61`) |
-| `V61AudioTx`, `V61AudioRx` | `dsp/v61_audio.h`, `dsp/v61_audio.cpp` | The speech (8000 Hz) to complex samples at the symbol rate and back (5.5.1, 5.5.2.1 to 5.5.2.2) |
+| `V61AudioTx`, `V61AudioRx` | `dsp/v61_audio.h`, `dsp/v61_audio.cpp` | The speech (8000 Hz) to complex samples at the symbol rate and back (§5.5.1, §5.5.2.1 to §5.5.2.2) |
 | `ToneTrk` | `dsp/qam.h`, `dsp/qam.cpp` | The tone trackers of the tones of the start-up and their phase reversals, shared with V.32 |
 | `+ASVD`, `Modem::asvd_offered()` | `core/at.cpp`, `core/modem.cpp` | The command `+ASVD=<on>` (0, 1) of D-Modem. With V.8 bis enabled (`<v8b>` of `+A8E` is 1), the modem offers and selects ASVD |
 | `MDMPRM_V8BIS` (76) | `dsp/modem_param.h`, `core/interface.cpp` | Bit 2: ASVD offered. `DP_V8BIS` sets it to 3 when it selected ASVD |
@@ -68,12 +68,12 @@ below the level of the 4 points of data alone, with 2 bits each symbol
    a low pass filter and samples it at each symbol (`V61AudioTx`: a Kaiser windowed sinc, 88 taps
    on each side at 8000 Hz, calculated directly at the symbol instants,
    as the note to 5.5.1.2 allows).
-2. The gain of the frame (5.5.2.3): steps of 2^(1/4), 0 to 31 for the
+2. The gain of the frame (§5.5.2.3): steps of 2^(1/4), 0 to 31 for the
    smaller of the inphase and quadrature (the base), and up to 3 more for
    the other. The modem selects it from the peaks of the frame before it
    sends the frame.
-3. The modem inverts each second symbol (5.5.2.4).
-4. The modem scales each part asymmetrically (5.5.2.5). The negative half goes
+3. The modem inverts each second symbol (§5.5.2.4).
+4. The modem scales each part asymmetrically (§5.5.2.5). The negative half goes
    0.7 of the distance to the edge of the quadrant (0.7 * sqrt 5 times
    the scale of the points). The positive half goes two times that
    distance.
@@ -92,7 +92,7 @@ carrier from the first symbol after E.
 | Choice | Value | Why |
 |---|---|---|
 | Speech peak | 0.6 of the swing that step 4 allows (`V61_PEAK`) | At 0.95, a steady tone used all of the margin of the 4 points. There were errors below 30 dB, and lost control segments at 25 dB with a 1000 Hz tone. At 0.6, 4800 bit/s is clean to 20 dB |
-| Silence | below -50 dB of full scale for 3 frames | Then data alone (5.3.2), if the rate word 3 of the far end allows it |
+| Silence | below -50 dB of full scale for 3 frames | Then data alone (§5.3.2), if the rate word 3 of the far end allows it |
 | Lock bit | set when the peak of the speech after the gain is more than 0.25 | The equalizer of the far receiver adapts only while it is clear |
 | Pre-emphasis | index 20, flat (Tables 2 and 3) | No adaptive filter |
 | Auxiliary channel | not used (AC 0, C7 to C0 `01110111`) | |
@@ -101,7 +101,7 @@ carrier from the first symbol after E.
 
 The bits of Table 6, one dibit for each control symbol. Symbol k sends
 bit 2k+2 first, then 2k+1. In data alone, the third bit of each control
-symbol is a copy of D, and the other bits are 0 (5.6.2). The receiver
+symbol is a copy of D, and the other bits are 0 (§5.6.2). The receiver
 does a check of the inverted copies (D and D-bar, L and L-bar, G4 to G2
 and their inverses, the fixed bits). It selects D by the majority of D,
 not D-bar and the copies. If the result is equal, it selects data alone
@@ -191,8 +191,8 @@ again from step 4.
 ## Not done
 
 - Rate renegotiation (clause 11). The modem does a retrain in its place.
-- Adaptive pre-emphasis (5.5.1.2). Only the flat filter is available.
-- The auxiliary control channel (5.6.3).
+- Adaptive pre-emphasis (§5.5.1.2). Only the flat filter is available.
+- The auxiliary control channel (§5.6.3).
 - A change to ASVD during a telephone call (V.8 bis during a
   conversation).
 - We tried it only between two D-Modems.

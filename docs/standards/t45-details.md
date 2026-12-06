@@ -3,7 +3,7 @@
 This page gives the technical details of T.45. For the summary, refer
 to [T.45](t45.md).
 
-## The header (2.1.1)
+## The header – §2.1.1
 
 All numbers are big-endian.
 
@@ -16,7 +16,7 @@ All numbers are big-endian.
 For palette indices, NCOMP is 1. COMPLEN is 1, or 2 for more than 256
 entries, or 4 for more than 65536 entries.
 
-## The runs (2.1.2)
+## The runs – §2.1.2
 
 The runs follow the header. Each run has these fields:
 

@@ -1,0 +1,480 @@
+% manual.tex - the D-Modem Technical Reference Manual: all the standards
+% that D-Modem uses, and their implementation, from the ASD-STE100 pages
+% of docs/.  docs/manual/build.sh makes body.tex from the pages
+% (build.py) and builds this file into docs/technical_reference.pdf, on
+% A4 pages.  The theme comes from the AT Command Reference
+% (docs/at/at_commands.tex), with green as the base colour.
+\documentclass[a4paper,10pt,oneside,openany]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}                    % Latin Modern Mono for code
+\usepackage[scaled=0.92]{helvet}        % Helvetica for the text
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{textcomp}
+\usepackage{amssymb}
+\usepackage{microtype}
+\setlength{\emergencystretch}{3em}
+% no words broken with a hyphen at the end of a line
+\hyphenpenalty=10000
+\uchyph=0
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+% A4: 210 x 297 mm
+\usepackage[a4paper,left=2.2cm,right=2.2cm,top=2.7cm,bottom=2.2cm,
+  headheight=14pt,headsep=0.6cm,footskip=1cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{calc}
+\usepackage{enumitem}
+\usepackage{needspace}
+\usepackage[bottom]{footmisc}       % the footnotes at the bottom of the page
+\usepackage{etoolbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{tocloft}
+\usepackage{tikz}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=dmlink,urlcolor=dmlink,
+  bookmarksnumbered=true,bookmarksopen=true,bookmarksopenlevel=0,
+  pdftitle={D-Modem Technical Reference Manual},
+  pdfauthor={D-Modem},
+  pdfsubject={The standards of D-Modem and their implementation},
+  pdfkeywords={modem, V.92, V.34, V.42, T.30, ITU-T, ASD-STE100}]{hyperref}
+\usepackage{bookmark}
+
+\newcommand{\docname}{D-Modem Technical Reference Manual}
+\InputIfFileExists{dmversion.tex}{}{%
+  \newcommand{\dmversion}{1.0.0}\newcommand{\dmdate}{\today}}
+\newcommand{\docedition}{\dmdate}
+
+% colours: the theme file sets the accent colours (theme-green.tex for
+% this manual; theme-orange.tex is kept for a user's manual)
+\input{theme-green.tex}
+
+% the D-Modem mark (brand/tools/gen.py): a D in the six bands of the
+% Rainbow Books (red at the top to purple at the bottom, between y 81
+% and 419), the carrier inside it a sine turning to square pulses; the
+% SVG's units, y down
+\definecolor{dmbookred}{HTML}{FF4D5E}
+\definecolor{dmbookorange}{HTML}{FF8A3D}
+\definecolor{dmbookyellow}{HTML}{FFD23D}
+\definecolor{dmbookgreen}{HTML}{3DDC84}
+\definecolor{dmbookblue}{HTML}{3D8BFF}
+\definecolor{dmbookpurple}{HTML}{A66BFF}
+\newcommand{\dmD}{(140,100) -- (240,100) arc[start angle=-90,end angle=90,radius=150] -- (140,400) -- cycle}
+\newcommand{\dmlogo}[1]{\begin{tikzpicture}[x=#1/500,y=-#1/500]
+  \foreach \c [count=\i from 0] in {dmbookred,dmbookorange,dmbookyellow,dmbookgreen,dmbookblue,dmbookpurple} {
+    \begin{scope}
+      \clip (0,{81+\i*338/6}) rectangle (500,{81+(\i+1)*338/6+0.5});
+      \foreach \w/\o in {70/0.10,54/0.18}
+        \draw[\c,line width=\w*#1/500,opacity=\o,line join=round] \dmD;
+      \draw[\c,line width=38*#1/500,line join=round] \dmD;
+    \end{scope}}
+  \draw[dmink,line width=16*#1/500,line cap=round,line join=round]
+    (178.0,250.0) -- (181.1,235.5) -- (184.1,222.0) -- (187.2,210.4) --
+    (190.3,201.5) -- (193.3,195.9) -- (196.4,194.0) -- (199.5,195.9) --
+    (202.5,201.5) -- (205.6,210.4) -- (208.7,222.0) -- (211.7,235.5) --
+    (214.8,250.0) -- (217.9,264.5) -- (220.9,278.0) -- (224.0,289.6) --
+    (227.1,298.5) -- (230.1,304.1) -- (233.2,306.0) -- (236.3,304.1) --
+    (239.3,298.5) -- (242.4,289.6) -- (245.5,278.0) -- (248.5,264.5) --
+    (251.6,250.0) -- (254.7,235.5) -- (257.7,222.0) -- (260.8,210.4) --
+    (263.9,201.5) -- (266.9,195.9) -- (270.0,194.0) -- (288.4,194.0) --
+    (288.4,306.0) -- (325.2,306.0) -- (325.2,194.0) -- (362.0,194.0);
+\end{tikzpicture}}
+
+% a square QAM constellation (as in the AT Command Reference)
+\newcommand{\qamstep}{1}
+\newcommand{\qam}[5]{%
+  \begin{scope}[shift={#3}]
+    \pgfmathsetmacro{\qamh}{(#1-1)/2}
+    \if\relax\detokenize{#5}\relax\else
+      \draw[#4,line width=0.4pt] ({-(\qamh+0.9)*#2},0) -- ({(\qamh+0.9)*#2},0);
+      \draw[#4,line width=0.4pt] (0,{-(\qamh+0.9)*#2}) -- (0,{(\qamh+0.9)*#2});
+    \fi
+    \foreach \i in {1,...,#1}
+      \foreach \q in {1,...,#1}
+        {\pgfmathsetmacro{\qamk}{max(abs(\i-1-\qamh),abs(\q-1-\qamh))-0.5}
+         \fill[#4] ({(\i-1-\qamh)*#2},{(\q-1-\qamh)*#2})
+           circle[radius={0.34*#2/pow(2,\qamk/\qamstep)}];}
+  \end{scope}}
+
+\setlist{nosep,leftmargin=*}
+\renewcommand{\labelitemi}{\color{dmaccent}\rule[0.3ex]{0.55ex}{0.55ex}}
+\renewcommand{\labelitemii}{\color{dmaccent}\textendash}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.7ex}
+
+% pandoc's lists and inline code
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcommand{\passthrough}[1]{#1}
+% code: listings on a tint, lines broken to fit the page
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,
+  breakatwhitespace=false,columns=fullflexible,keepspaces=true,
+  showstringspaces=false,upquote=true,
+  postbreak=\mbox{\textcolor{dmaccent}{$\hookrightarrow$}\space}}
+% the characters of the pages that pdflatex cannot set from UTF-8 alone,
+% in the text and in code
+\usepackage{newunicodechar}
+\newunicodechar{¨}{\"{}}
+\newunicodechar{¬}{\ensuremath{\neg}}
+\newunicodechar{Θ}{\ensuremath{\Theta}}
+\newunicodechar{ε}{\ensuremath{\varepsilon}}
+\newunicodechar{σ}{\ensuremath{\sigma}}
+\newunicodechar{⁴}{\textsuperscript{4}}
+\newunicodechar{⁶}{\textsuperscript{6}}
+\newunicodechar{⁸}{\textsuperscript{8}}
+\newunicodechar{⁻}{\textsuperscript{-}}
+\newunicodechar{→}{\ensuremath{\rightarrow}}
+\newunicodechar{−}{\ensuremath{-}}
+\newunicodechar{√}{\ensuremath{\surd}}
+\newunicodechar{≤}{\ensuremath{\leq}}
+\newunicodechar{≥}{\ensuremath{\geq}}
+\newunicodechar{̄}{\={}}
+\lstset{extendedchars=true,literate=
+  {°}{{\textdegree}}1 {±}{{\textpm}}1 {²}{{\texttwosuperior}}1
+  {³}{{\textthreesuperior}}1 {µ}{{\textmu}}1 {·}{{\textperiodcentered}}1
+  {×}{{\texttimes}}1 {Ý}{{\'Y}}1 {é}{{\'e}}1 {–}{{\textendash}}1
+  {—}{{\textemdash}}1 {…}{{\textellipsis}}1 {¨}{{\"{}}}1
+  {¬}{{\ensuremath{\neg}}}1 {Θ}{{\ensuremath{\Theta}}}1
+  {ε}{{\ensuremath{\varepsilon}}}1 {σ}{{\ensuremath{\sigma}}}1
+  {⁴}{{\textsuperscript{4}}}1 {⁶}{{\textsuperscript{6}}}1
+  {⁸}{{\textsuperscript{8}}}1 {⁻}{{\textsuperscript{-}}}1
+  {→}{{\ensuremath{\rightarrow}}}1 {−}{{-}}1 {√}{{\ensuremath{\surd}}}1
+  {≤}{{\ensuremath{\leq}}}1 {≥}{{\ensuremath{\geq}}}1}
+\lstdefinestyle{inline}{basicstyle=\ttfamily\small}
+\makeatletter
+\lst@AddToHook{TextStyle}{\lstset{style=inline}}
+\makeatother
+\tcbset{dmcode/.style={enhanced,breakable,colback=dmcode,colframe=dmcode,
+  boxrule=0pt,arc=2pt,left=4pt,right=4pt,top=2pt,bottom=2pt,
+  before skip=6pt,after skip=6pt}}
+\BeforeBeginEnvironment{lstlisting}{\begin{tcolorbox}[dmcode]}
+\AfterEndEnvironment{lstlisting}{\end{tcolorbox}}
+
+% tables: tinted header rows, smaller type, grid rules in navy
+\setlength{\aboverulesep}{0pt}
+\setlength{\belowrulesep}{0pt}
+\renewcommand{\arraystretch}{1.25}
+\arrayrulecolor{dmnavy}
+\setlength{\LTleft}{0pt}
+\setlength{\LTpre}{6pt}
+\setlength{\LTpost}{8pt}
+\AtBeginEnvironment{longtable}{\small}
+% pandoc's header cells: bold navy
+\let\dmminipage\minipage
+\newcommand{\thd}[1]{\normalfont\textbf{\color{dmnavy}#1}}
+
+% headings: the chapter's number in an accent box, a rule under it
+\titleformat{\chapter}[display]{\bfseries\color{dmnavy}}
+  {{\Large\bfseries\setlength{\fboxsep}{6pt}%
+    \sbox0{\thechapter}\sbox2{888}%
+    \colorbox{dmaccent}{\makebox[\ifdim\wd0>\wd2\wd0\else\wd2\fi][r]{\strut\color{white}\thechapter}}}}
+  {1ex}{\LARGE}[{\vspace{0.6ex}\color{dmaccent}\titlerule[1.6pt]}]
+\titlespacing*{\chapter}{0pt}{0pt}{3ex}
+\titleformat{\section}{\large\bfseries\color{dmnavy}}
+  {\textcolor{dmaccent}{\thesection}}{0.7em}{}
+  [{\color{dmhead}\titlerule[0.8pt]}]
+\titlespacing*{\section}{0pt}{3.2ex plus 1ex minus .2ex}{1.4ex}
+\titleformat{\subsection}{\normalsize\bfseries\color{dmaccenttext}}
+  {\textcolor{dmaccent}{\thesubsection}}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\color{dmnavy}}
+  {}{0pt}{}
+\titleformat{\paragraph}[runin]{\bfseries\color{dmnavy}}{}{0pt}{}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{0}
+
+% a part: a page of its own, with a navy band at the left side that
+% holds the part's number, and the title and introduction at the right
+\newcommand{\dmpart}[2]{%
+  \clearpage\refstepcounter{part}%
+  \phantomsection\addcontentsline{toc}{part}{\protect\numberline{\thepart}#1}%
+  \markboth{Part \thepart\quad #1}{}%
+  \thispagestyle{empty}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[dmnavy] (current page.south west) rectangle
+      ([xshift=6.5cm]current page.north west);
+    \fill[dmaccent] ([xshift=6.5cm]current page.south west) rectangle
+      ([xshift=6.8cm]current page.north west);
+    {\renewcommand{\qamstep}{2}%
+     \qam{8}{0.55cm}{([xshift=3.25cm,yshift=4.5cm]current page.south west)}{white,opacity=0.14}{axes}}
+    \node[anchor=north,inner sep=0pt,text=white]
+      at ([xshift=3.25cm,yshift=-2.6cm]current page.north west)
+      {\large\bfseries P\,A\,R\,T};
+    \node[anchor=north,inner sep=0pt,text=dmaccent]
+      at ([xshift=3.25cm,yshift=-4cm]current page.north west)
+      {\fontsize{90}{90}\selectfont\bfseries\thepart};
+    \node[anchor=north west,text=dmnavy,align=left,inner sep=0pt,
+      text width=11.5cm]
+      at ([xshift=8cm,yshift=-4cm]current page.north west)
+      {{\raggedright\fontsize{30}{36}\selectfont\bfseries\hyphenpenalty=10000\exhyphenpenalty=10000 #1\par}\vspace{14pt}
+       {\color{dmaccent}\rule{3cm}{2pt}}\par\vspace{14pt}
+       {\large\color{dmgrey} #2}};
+  \end{tikzpicture}%
+  \clearpage}
+\renewcommand{\thepart}{\Roman{part}}
+
+% the contents
+\renewcommand{\cftpartfont}{\large\bfseries\color{dmaccenttext}}
+\renewcommand{\cftpartpagefont}{\large\bfseries\color{dmaccenttext}}
+\renewcommand{\cftchapfont}{\bfseries\color{dmnavy}}
+\renewcommand{\cftchappagefont}{\bfseries\color{dmnavy}}
+\renewcommand{\cfttoctitlefont}{\LARGE\bfseries\color{dmnavy}}
+\renewcommand{\cftchapleader}{{\color{dmmuted}\cftdotfill{\cftdotsep}}}
+\renewcommand{\cftsecleader}{{\color{dmmuted}\cftdotfill{\cftdotsep}}}
+\renewcommand{\cftdotsep}{1.5}
+\setlength{\cftbeforechapskip}{0.3ex}
+\setlength{\cftbeforepartskip}{2.2ex}
+\setlength{\cftchapnumwidth}{2.6em}
+\setlength{\cftpartnumwidth}{2.6em}
+\setlength{\cftsecnumwidth}{3.4em}
+% the contents title at the top of its page, as a chapter title is
+\setlength{\cftbeforetoctitleskip}{0pt}
+\setlength{\cftaftertoctitleskip}{3ex}
+\renewcommand{\cftmarktoc}{\markboth{\contentsname}{}}
+
+% every page: the navy band with the name and the chapter, an accent-colour
+% stripe under it; the footer: the name, the edition, the page
+\renewcommand{\chaptermark}[1]{\markboth{\thechapter\quad #1}{}}
+\newcommand{\pageband}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[dmnavy] (current page.north west) rectangle
+      ([yshift=-1.45cm]current page.north east);
+    \fill[dmaccent] ([yshift=-1.45cm]current page.north west) rectangle
+      ([yshift=-1.58cm]current page.north east);
+    \begin{scope}[shift={(current page.north)}]
+      \foreach \x in {0,...,40}
+        \foreach \y in {1,...,5}
+          \fill[dmmuted,opacity=0.3] ({0.125cm+\x*0.25cm},{-\y*0.25cm}) circle[radius=0.025cm];
+    \end{scope}
+    \node[anchor=base west,text=white,inner sep=0pt]
+      at ([xshift=2.2cm,yshift=-0.85cm]current page.north west)
+      {\small\bfseries D-Modem\quad\mdseries Technical Reference Manual};
+    \node[anchor=base east,text=white,inner sep=0pt,text width=9cm,align=right]
+      at ([xshift=-2.2cm,yshift=-0.85cm]current page.north east)
+      {\footnotesize\leftmark};
+  \end{tikzpicture}}
+\newif\ifdmmain
+\fancypagestyle{dm}{%
+  \fancyhf{}%
+  \fancyhead[L]{\pageband}%
+  \fancyfoot[L]{\footnotesize\color{dmgrey}\docname\ \textbullet\ \docedition}%
+  \fancyfoot[R]{\footnotesize\color{dmgrey}Page \thepage\ifdmmain\ of \pageref*{LastPage}\fi}%
+  \renewcommand{\headrulewidth}{0pt}%
+  \renewcommand{\footrulewidth}{0.5pt}%
+  \renewcommand{\footrule}{{\color{dmhead}%
+    \hrule width\headwidth height\footrulewidth \vskip\footruleskip}}}
+\fancypagestyle{plain}{\pagestyle{dm}}
+\tocloftpagestyle{dm}
+\pagestyle{dm}
+
+% the Creative Commons BY badge, drawn
+\tikzset{dmccby/.style={#1,text=#1,anchor=center,text width={},
+  align=none,inner sep=0pt}}
+\newcommand{\dmccby}[1]{\tikz[baseline=-0.6ex]{%
+  \draw[#1,line width=0.5pt,rounded corners=1.5pt] (0,-0.17) rectangle
+    (0.9,0.17);
+  \draw[#1,line width=0.5pt] (0.17,0) circle (0.12);
+  \node[dmccby=#1,font=\fontsize{4.5}{5}\selectfont\bfseries]
+    at (0.17,0) {cc};
+  \node[dmccby=#1,font=\fontsize{5.5}{6}\selectfont\bfseries]
+    at (0.6,0) {BY};}}
+
+% the licence page, after the title page
+\newcommand{\licencepage}{%
+  \clearpage\thispagestyle{empty}%
+  \pdfbookmark[0]{Licence}{licence}%
+  {\small\setlength{\parskip}{5pt}\setlength{\parindent}{0pt}%
+  {\Large\bfseries\color{dmnavy}Licence}\par\medskip
+  Copyright \textcopyright\ 2026 the D-Modem Authors.\par
+  \textbf{This document} is licensed under the Creative Commons Attribution
+  4.0 International License (CC BY 4.0)\,\dmccby{dmnavy}.  You can
+  copy, redistribute, adapt and build on it, for all purposes and
+  commercially too, if you give appropriate credit (``D-Modem Technical
+  Reference Manual, \textcopyright\ the D-Modem Authors''), link to the
+  licence, and tell if you made changes.  The full text of the licence
+  is at \url{https://creativecommons.org/licenses/by/4.0/}.\par
+  \textbf{The D-Modem software} that this document describes has a
+  different licence.  You can use it under one of two licences:
+  \begin{itemize}[nosep,leftmargin=1.2em]
+  \item \textbf{The GNU Affero General Public License, version 3 only}
+    (AGPL-3.0-only).  Its full text is in the file \texttt{COPYING} in
+    the source of D-Modem, and at
+    \url{https://www.gnu.org/licenses/agpl-3.0.html}.
+  \item \textbf{A commercial licence from the D-Modem Authors}, for uses
+    that cannot obey the terms of the AGPL.  For its terms, contact
+    Neo-Desktop (\url{https://github.com/Neo-Desktop}).
+  \end{itemize}
+  The file \texttt{LICENSING.md} in the source tells which licence
+  applies to each part, and gives the third-party parts that have their
+  own licences.  The CC BY 4.0 licence of this document does not apply
+  to the software.\par
+  \textbf{No warranty.} D-Modem and this document are provided ``as is'',
+  without warranty of any kind, express or implied, including warranties
+  of merchantability and fitness for a particular purpose, to the extent
+  that the law allows.  Refer to sections 15 and 16 of the AGPL, and to
+  section 5 of CC BY 4.0.  The commercial licence gives its own
+  terms.\par
+  \textbf{The standards.} The ITU-T Recommendations and the other
+  specifications are given by number, for reference.  The descriptions
+  in this manual are our own.  They are not copies or translations of
+  the specifications.  For the normative text, refer to the
+  specifications.\par
+  \textbf{Names.} Hayes, Microcom, Microsoft, Rockwell, Telebit,
+  U.S.~Robotics, ZyXEL and all other product and company names, logos
+  and trademarks in this document are trademarks or registered
+  trademarks of their owners.  They are used only to describe
+  compatibility.  No endorsement by, or affiliation with, their owners
+  is implied.\par}}
+
+% the appendix: chapters numbered A, B and on, after the parts, with a
+% line of their own in the contents
+\newcommand{\dmappendix}{%
+  \clearpage\appendix
+  \phantomsection\addcontentsline{toc}{part}{Appendix}%
+  \markboth{Appendix}{}}
+
+% the notes pages: ruled pages after the last chapter, as in the AT
+% Command Reference.  \dmnotes adds them until the pages between the
+% covers fill whole A2 sheets: 8 A4 pages on each sheet (4 on each
+% side).  The front cover (the title page) and the back cover are not
+% counted.
+\newcount\dmnotelines
+\newcommand{\notespage}{%
+  \markboth{Notes}{}%
+  {\large\bfseries\color{dmnavy}Notes}\par\vspace{1ex}%
+  {\color{dmaccent}\hrule height 1.6pt}\vspace{3ex}%
+  \dmnotelines=\numexpr\dimexpr\textheight-16mm\relax/\dimexpr7mm\relax-1\relax
+  \noindent\begin{tikzpicture}
+    \begin{scope}[overlay]\renewcommand{\qamstep}{2}%
+     \qam{16}{0.7cm}{(\linewidth-58mm,-\dmnotelines*7mm+58mm)}{dmaccent,opacity=0.12}{axes}%
+    \end{scope}
+    \foreach \l in {0,...,\dmnotelines}
+      \draw[dmhead,line width=0.5pt] (0.25pt,-\l*7mm) -- (\linewidth-0.25pt,-\l*7mm);
+  \end{tikzpicture}\clearpage}
+\makeatletter
+\newcommand{\dm@notes}{%
+  \ifnum\numexpr\ReadonlyShipoutCounter-1-8*((\ReadonlyShipoutCounter-1-4)/8)\relax=0
+  \else\notespage\expandafter\dm@notes\fi}
+\newcommand{\dmnotes}{\clearpage\phantomsection
+  \pdfbookmark[0]{Notes}{notes}\dm@notes}
+\makeatother
+
+% the back cover: the last page, as in the AT Command Reference, at the
+% scale of an A4 page
+\newcommand{\backcover}{%
+  \clearpage\thispagestyle{empty}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[dmnavy] ([yshift=17cm]current page.south west) rectangle
+      (current page.south east);
+    \fill[dmaccent] ([yshift=17.4cm]current page.south west) rectangle
+      ([yshift=17cm]current page.south east);
+    \begin{scope}[shift={([yshift=10.5cm]current page.south west)}]
+      \foreach \a/\f/\o in {1.1/1.3/0.10, 0.7/2.1/0.08, 1.5/0.7/0.06}
+        \draw[white,opacity=\o,line width=1.4pt,domain=0:21,samples=400,
+          smooth] plot (\x,{\a*sin(\f*\x r+2)});
+    \end{scope}
+    {\renewcommand{\qamstep}{2}%
+     \qam{16}{0.74cm}{([xshift=6cm,yshift=9.8cm]current page.south west)}{white,opacity=0.13}{axes}}
+    \node[anchor=north east,inner sep=0pt]
+      at ([xshift=-2.1cm,yshift=15.5cm]current page.south east)
+      {\dmlogo{2.6cm}};
+    \node[anchor=south west,text=white,align=left,inner sep=0pt,
+      text width=16.8cm]
+      at ([xshift=2.1cm,yshift=2.3cm]current page.south west)
+      {{\Large\bfseries D-Modem}\quad{\Large\color{dmmuted}Technical Reference Manual}\\[6pt]
+       {\color{dmmuted}Version \dmversion\ \textbullet\ \dmdate}\\[14pt]
+       {\color{dmmuted}\texttt{https://github.com/D-Modem/D-Modem}}\\[6pt]
+       {\small\color{dmmuted}\dmccby{dmmuted}\quad Copyright
+        \textcopyright\ the D-Modem Authors.  This document is licensed
+        under CC BY 4.0.  The D-Modem software is available under the
+        GNU AGPL, version~3 only, or a commercial licence.}};
+  \end{tikzpicture}}
+
+\begin{document}
+\pagenumbering{Alph}
+\pdfbookmark[0]{Title}{title}
+\thispagestyle{empty}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[dmnavy] (current page.north west) rectangle
+    ([yshift=-16cm]current page.north east);
+  \begin{scope}[shift={([yshift=-6.4cm]current page.north west)}]
+    \foreach \a/\f/\o in {1.0/1.4/0.10, 0.6/2.3/0.08, 1.4/0.8/0.06}
+      \draw[white,opacity=\o,line width=1.4pt,domain=0:21,samples=400,
+        smooth] plot (\x,{\a*sin(\f*\x r)});
+  \end{scope}
+  {\renewcommand{\qamstep}{2}%
+   \qam{16}{0.7cm}{([xshift=14.6cm,yshift=-5.0cm]current page.north west)}{white,opacity=0.13}{axes}}
+  \node[anchor=north west,inner sep=0pt]
+    at ([xshift=1.6cm,yshift=-1.4cm]current page.north west)
+    {\dmlogo{4.6cm}};
+  \fill[dmaccent] ([yshift=-16cm]current page.north west) rectangle
+    ([yshift=-16.4cm]current page.north east);
+  \node[anchor=south west,text=white,align=left,inner sep=0pt,
+    text width=16.6cm]
+    at ([xshift=2.2cm,yshift=-15cm]current page.north west)
+    {{\fontsize{44}{50}\selectfont\bfseries D-Modem}\\[10pt]
+     {\fontsize{26}{31}\selectfont Technical Reference Manual}\\[16pt]
+     {\large\color{dmmuted}The standards of D-Modem and their
+      implementation}};
+  \node[anchor=north west,text=dmnavy,inner sep=0pt,align=left]
+    at ([xshift=2.2cm,yshift=-17.6cm]current page.north west)
+    {{\Large\bfseries Version \dmversion}\\[5pt]
+     {\large\color{dmgrey}\docedition}};
+  \node[anchor=south west,text=dmgrey,align=left,inner sep=0pt,
+    text width=16.6cm]
+    at ([xshift=2.2cm,yshift=1.8cm]current page.south west)
+    {\footnotesize\dmccby{dmgrey}\quad Copyright \textcopyright\ the
+     D-Modem Authors.  This document is licensed under CC BY 4.0.
+     The D-Modem software is available under the GNU AGPL,
+     version~3 only, or a commercial licence.};
+\end{tikzpicture}
+\licencepage
+
+\clearpage
+\pagenumbering{roman}
+\pdfbookmark[0]{\contentsname}{contents}
+\tableofcontents
+
+\clearpage
+\chapter*{About this manual}
+\markboth{About this manual}{}
+\addcontentsline{toc}{chapter}{About this manual}
+This manual gives all the standards that D-Modem uses, and how D-Modem
+implements them.  It is for developers and for engineers who must know
+how a call operates on the line.
+
+\begin{itemize}
+\item Each part is one subject: call progress and start-up, the
+  modulations, the data pumps, error correction and data compression,
+  the proprietary protocols, fax, voice and multimedia, ISDN, the
+  internet protocol, the interface to the computer, and the tests.
+\item Each chapter is one standard or one part of D-Modem.  The first
+  sections give a summary.  The section ``Technical details'' gives the
+  signals, the timing, the codes, the procedures and the code of
+  D-Modem that implements them.
+\item The text is in ASD-STE100 Simplified Technical English.
+\item The chapters come from the pages in \texttt{docs/} of the source.
+  A link to a file that is not in this manual goes to that file on
+  GitHub.
+\item A link to a web page has its full URL in a footnote.  The
+  links to ITU-T Recommendations have no footnote.  For their URLs,
+  refer to Appendix~A.
+\item For the AT commands, the result codes and the S-registers, refer
+  to the D-Modem AT Command Reference.
+\end{itemize}
+
+\clearpage
+\pagenumbering{arabic}
+\dmmaintrue
+\input{body.tex}
+
+\dmnotes
+\backcover
+\end{document}

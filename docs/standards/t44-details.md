@@ -3,17 +3,17 @@
 This page gives the technical details of T.44. For the summary, refer
 to [T.44](t44.md).
 
-## The page (9.6)
+## The page – §9.6
 
 | Part | Octets |
 |---|---|
 | SOP | 0xFF 0xD8 (SOI), APP13 (0xFF 0xED), the length, "MRC" 0, the version (2), the mode (1), the mask coders, the image coders, the mask resolution (2 octets), the page width (4 octets) |
 | TN | 0xFF 0xD9 |
-| Optional segments | APP13, the length, "MRC" n (n is 9 to 11, or 14 to 254): the gamut of the base colours (OMSgl, OMSgy) and their illuminant (OMSi). A decoder can skip them. Refer to "Other gamuts (9.2.2)". |
+| Optional segments | APP13, the length, "MRC" n (n is 9 to 11, or 14 to 254): the gamut of the base colours (OMSgl, OMSgy) and their illuminant (OMSi). A decoder can skip them. Refer to "Other gamuts (§9.2.2)". |
 | Each stripe | The SOSt, then the coded mask, the background and the foreground |
 | EOP | 0xFF 0xD9 0xFF 0xD9 |
 
-## The segment length (9.2)
+## The segment length – §9.2
 
 The 2-octet length counts the octets after APP13. If two octets are
 not sufficient, the 2-octet length is 0, and a 4-octet optional length
@@ -59,7 +59,7 @@ of the next octet continue the numbers: bit 0 of the second octet is
 coder 8. The type of stripe (Table 3) uses the same method for layers
 8 and up.
 
-## Other gamuts (9.2.2)
+## Other gamuts – §9.2.2
 
 The default CIELAB of T.42 has the illuminant D50 and the gamut L* 0 to
 100, a* -85 to 85, b* -75 to 125. A page can use a different gamut and a
@@ -73,9 +73,9 @@ different illuminant:
 
 | Segment | Octets |
 |---|---|
-| OMSgl (9.2.2.1) | APP13, the length (18), "MRC" 10, then for L*, a* and b* the offset of the zero point (2) and the span of the range (2). The values are signed. |
-| OMSi (9.2.2.2) | APP13, the length (10), "MRC" 11, the illuminant code of T.4 E.6.7 (4) |
-| OMSgy (9.2.2.3) | APP13, the length (18), "MRC" 9, then for Y, Cb and Cr the offset (2) and the span in thousandths (2) |
+| OMSgl (§9.2.2.1) | APP13, the length (18), "MRC" 10, then for L*, a* and b* the offset of the zero point (2) and the span of the range (2). The values are signed. |
+| OMSi (§9.2.2.2) | APP13, the length (10), "MRC" 11, the illuminant code of T.4 E.6.7 (4) |
+| OMSgy (§9.2.2.3) | APP13, the length (18), "MRC" 9, then for Y, Cb and Cr the offset (2) and the span in thousandths (2) |
 
 - The OMSgl value of a sample is L = (255 / Q) × L* + P. P is the offset
   and Q is the span. The default is 0, 100, 128, 170, 96, 200.
@@ -84,7 +84,7 @@ different illuminant:
 - T.44 gives the OMSi for further study, except for D50. For YCC, the
   illuminant is always D65.
 
-## The SOSt (9.3)
+## The SOSt – §9.3
 
 | Field | Octets |
 |---|---|
@@ -280,7 +280,7 @@ The tests `T44.*` (`dsp/test/t44_test.cpp`) check these items:
 | Error | Correction |
 |---|---|
 | The decoder read the 4-octet optional length before the identifier. 9.2 puts it after the identifier. | The decoder reads it after the identifier, and refuses the reserved lengths 1 to 5 |
-| The SOP gave the mask coder and the image coder when no stripe used them (9.2.1: 0 when there is no coded layer) | The SOP gives 0 for a layer that no stripe codes |
+| The SOP gave the mask coder and the image coder when no stripe used them (§9.2.1: 0 when there is no coded layer) | The SOP gives 0 for a layer that no stripe codes |
 
 | The decoder did not accept modes 2 and 3 (Annex A): a page in these modes gave no image | The decoder accepts the SLC and EOH of each layer, and N-layer stripes. The encoder can write modes 2 and 3. |
 | The decoder did not accept mode 4 (Annex B): a page with JBIG2 masks or T.45 layers gave no image | The decoder accepts shared data, JBIG2 masks, T.45 layers and colour tags. The encoder can write mode 4. |

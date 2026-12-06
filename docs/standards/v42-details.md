@@ -1,24 +1,23 @@
 # V.42: technical details
 
 This page gives the technical details for [V.42](v42.md). The clause
-numbers are the clause numbers of V.42 (03/2002). This page is our own
-description, not a copy of the Recommendation. The details of the
+numbers are the clause numbers of V.42 (03/2002). The details of the
 D-Modem implementation are on [the data link layer: technical
 details](../link-details.md).
 
-## The detection phase (7.2, 8.1)
+## The detection phase – §7.2, §8.1
 
 | Item | Rule |
 |---|---|
 | ODP (originator) | DC1 with even parity, then DC1 with odd parity, with 8 to 16 ones after each. Again and again. |
 | ADP (answerer) | "E", then "C" (LAPM), with 8 to 16 ones after each. 10 times or more. |
-| T400 (9.1.1) | 750 ms. The time that a modem waits for the ODP or the ADP. |
+| T400 (§9.1.1) | 750 ms. The time that a modem waits for the ODP or the ADP. |
 | No reply | The modems use asynchronous characters (V.14), or MNP |
 
 - A modem can start LAPM without the detection phase. Then the HDLC
   flags of the other modem show that it has V.42.
 
-## The frames (8.1, 8.2)
+## The frames – §8.1, §8.2
 
 | Field | Content |
 |---|---|
@@ -44,7 +43,7 @@ details](../link-details.md).
 | UI | Unnumbered information: the break (BRK, BRKACK) |
 | TEST | The loop-back test (optional) |
 
-## The parameters (9)
+## The parameters – §9
 
 | Parameter | Meaning | Default |
 |---|---|---|
@@ -56,26 +55,26 @@ details](../link-details.md).
 | T402, T403 | Reply delay timer and inactivity timer | Optional |
 
 - For N401 and k, the responder selects a value between the value of
-  the initiator and the default, inclusive (9.2.3, 9.2.4). A value that
+  the initiator and the default, inclusive (§9.2.3, §9.2.4). A value that
   is not in the XID is the default.
 
-## The procedures (8)
+## The procedures – §8
 
-1. **Establishment (8.3).** After XID, the originator sends SABME. The
+1. **Establishment – §8.3.** After XID, the originator sends SABME. The
    answerer replies with UA. All sequence variables are 0.
-2. **Data (8.4).** Each I frame has N(S). The receiver acknowledges up to
+2. **Data – §8.4.** Each I frame has N(S). The receiver acknowledges up to
    N(R). After a frame is missing, it sends REJ. If T401 expires, the
    sender polls (P = 1) and continues after the reply.
-3. **Busy (8.4.7).** A receiver that cannot accept data sends RNR.
-4. **Release (8.7).** DISC, then UA.
-5. **Negotiation (8.10).** The initiator sends an XID command. The
+3. **Busy – §8.4.7.** A receiver that cannot accept data sends RNR.
+4. **Release – §8.7.** DISC, then UA.
+5. **Negotiation – §8.10.** The initiator sends an XID command. The
    responder replies with an XID response. T401 and N400 apply.
-6. **Break (8.13).** A BRK in a UI command has a sequence bit N(SB),
+6. **Break – §8.13.** A BRK in a UI command has a sequence bit N(SB),
    the break-handling option and the length of the break. The receiver
    replies with BRKACK in a UI response, with N(RB) = V(RB) and F = P.
    A repeated BRK gets the BRKACK again, with no new break.
 
-### The break-handling options (7.4, 7.5, 12.3.1)
+### The break-handling options – §7.4, §7.5, §12.3.1
 
 | Option (D, S) | Action at the receiver |
 |---|---|
@@ -105,5 +104,5 @@ details](../link-details.md).
 
 | Item | Before | Now |
 |---|---|---|
-| Break (8.13) | A BRK went to the USRobotics feature code. It got no BRKACK. The other modem sent the BRK again until N400. | BRKACK, with the sequence bit. A destructive break resets the link and the compression. |
+| Break (§8.13) | A BRK went to the USRobotics feature code. It got no BRKACK. The other modem sent the BRK again until N400. | BRKACK, with the sequence bit. A destructive break resets the link and the compression. |
 | C-INIT on re-establishment (5.2/V.42 bis, 7.5/V.44) | After a second SABME in the data phase, the compression continued with its old dictionary. The other modem started a new one, so the data was wrong. | The compression starts again |

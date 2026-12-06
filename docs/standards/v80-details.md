@@ -1,26 +1,25 @@
 # V.80: technical details
 
 This page gives the technical details for [V.80](v80.md). The clause
-numbers are the clause numbers of V.80 (08/96). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [the data link layer: technical
+numbers are the clause numbers of V.80 (08/96). The details of the D-Modem
+implementation are on [the data link layer: technical
 details](../link-details.md#v80).
 
-## How the mode starts (8.1 to 8.3)
+## How the mode starts – §8.1 to §8.3
 
 | Command | Function |
 |---|---|
 | `AT+ES=6` | The modem that calls asks for synchronous access mode |
 | `AT+ES=,,8` | The modem that answers accepts synchronous access mode |
 | `AT+ESA=...` | The parameters of the mode (the table below) |
-| `AT+ITF=<off>,<on>,<report_period>` | The flow control thresholds and the buffer reports (8.4) |
+| `AT+ITF=<off>,<on>,<report_period>` | The flow control thresholds and the buffer reports (§8.4) |
 
 - After CONNECT, the mode starts in the transparent sub-mode, in the two
   directions.
 - The character format is 8 data bits, no parity. `+ICF` has no effect.
-- With `+ER=1`, the modem reports `+ER: NONE` before CONNECT (8.3).
+- With `+ER=1`, the modem reports `+ER: NONE` before CONNECT (§8.3).
 
-## The +ESA parameters (8.2)
+## The +ESA parameters – §8.2
 
 | Parameter | Values | Default |
 |---|---|---|
@@ -60,34 +59,34 @@ details](../link-details.md#v80).
 The rate code is 20h for 1200 bit/s, 21h for 2400 bit/s, and 22h for
 4800 bit/s. Each code after 22h adds 2400 bit/s, to 2Eh for 33600 bit/s.
 
-## The two-octet counts (8.4)
+## The two-octet counts – §8.4
 
 `<octnum0>` and `<octnum1>` give a count from 0 to 16383. Bit 0 of each
 octet is 0, so the octets are never EM, DC1 or DC3. Bits 1 to 7 of
 `<octnum0>` are the low 7 bits of the count. Bits 1 to 7 of `<octnum1>`
 are the high 7 bits.
 
-## The procedures (8.8)
+## The procedures – §8.8
 
 1. **A sub-mode change.** The modem flushes its receive buffer each time
    that the sub-mode changes.
-2. **Transparent, transmit (8.8.1.1).** When the computer has no data,
+2. **Transparent, transmit – §8.8.1.1.** When the computer has no data,
    the modem sends `<EM><under>` and sends SYN octets on the line.
-3. **Transparent, receive (8.8.1.2).** With `<trans_idle>` 1 or 2, the
+3. **Transparent, receive – §8.8.1.2.** With `<trans_idle>` 1 or 2, the
    receiver discards the data until it finds the SYN sequence. Then it
    sends the octets, with the SYN, aligned on the SYN.
-4. **Framed, transmit (8.8.2.1).** `<EM><flag>` ends a frame. The modem
+4. **Framed, transmit – §8.8.2.1.** `<EM><flag>` ends a frame. The modem
    sends the FCS and a flag. An underrun in a frame gives an abort or a
    flag (`<framed_un_ov>`), and `<EM><under>`. An underrun between frames
    gives flags or marks, and no `<EM><under>`.
-5. **Framed, receive (8.8.2.2).** The receiver hunts for a flag and sends
+5. **Framed, receive – §8.8.2.2.** The receiver hunts for a flag and sends
    `<EM><err>`. Then it sends each frame, followed by `<EM><flag>` or
    `<EM><err>`.
-6. **Escape (8.8.3).** `<EM><ecs>` gives `<EM><ecs>` and OK. The modem
+6. **Escape – §8.8.3.** `<EM><ecs>` gives `<EM><ecs>` and OK. The modem
    goes to online command state. `+++` is data in this mode.
-7. **Retrain and renegotiation (8.8.4.1, 8.8.4.2).** At the end, the
+7. **Retrain and renegotiation – §8.8.4.1, §8.8.4.2.** At the end, the
    modem sends `<EM><rate>` with the new rates.
-8. **The end of the carrier (8.8.4.3).** The carrier ends after
+8. **The end of the carrier – §8.8.4.3.** The carrier ends after
    `<EM><eot>` from the computer, or when the remote modem ends it. Then
    the modem sends `<EM><eot>` and NO CARRIER. It goes to command state,
    but it stays connected to the network (off hook).
@@ -96,7 +95,7 @@ are the high 7 bits.
 
 | Item | D-Modem (`link/v80.cpp`, `core/modem.cpp`) |
 |---|---|
-| Modes | Synchronous access mode only. No synchronous mode (8.6) and no frame tunnelling mode (8.7) |
+| Modes | Synchronous access mode only. No synchronous mode (§8.6) and no frame tunnelling mode (§8.7) |
 | The 7-bit in-band commands (clause 7, `+IBC`, `+IBM`) | Not implemented |
 | `<hd_auto>`, `<nrzi_en>` | 0 only |
 | `<EM><tover>` | Never sent. Flow control stops the computer before the buffer is full |
@@ -110,4 +109,4 @@ are the high 7 bits.
 
 | Item | Before | Now |
 |---|---|---|
-| The end of the carrier (8.8.4.3) | The modem went on hook | The modem stays off hook until `ATH` |
+| The end of the carrier (§8.8.4.3) | The modem went on hook | The modem stays off hook until `ATH` |

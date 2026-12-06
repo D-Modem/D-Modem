@@ -1,11 +1,10 @@
 # V.8 bis: technical details
 
-This page gives the technical details for [V.8 bis](v8bis.md). The
-clause numbers are the clause numbers of V.8 bis (11/2000). This page is
-our own description, not a copy of the Recommendation. The revision
-number of this edition is 2.
+This page gives the technical details for [V.8 bis](v8bis.md). The clause
+numbers are the clause numbers of V.8 bis (11/2000). The revision number
+of this edition is 2.
 
-## Terms (3)
+## Terms – §3
 
 | Term | Meaning |
 |---|---|
@@ -16,7 +15,7 @@ number of this edition is 2.
 | Telephony mode | Voice or other audio on the line. |
 | "e" and "d" | The subscripts of the signals. "e" signals come from an automatic answer station at the start of a call. "d" signals come during a call. |
 
-## The signals (6, 7.1)
+## The signals – §6, §7.1
 
 Each signal has two segments:
 
@@ -44,7 +43,7 @@ Each signal has two segments:
   follows. The two frequencies of ES segment 2 are the mark frequencies
   of V.21.
 
-## The messages (7.2)
+## The messages – §7.2
 
 The initiating station sends on V.21(L). The responding station sends on
 V.21(H). The frequency tolerance is ± 0.01%.
@@ -53,7 +52,7 @@ Each message has this structure:
 
 1. 100 ms of mark (ONE bits).
 2. Two to five HDLC flags (`01111110`).
-3. The information field, 64 octets or fewer (9.10).
+3. The information field, 64 octets or fewer (§9.10).
 4. A 16-bit FCS: the CRC of ISO/IEC 3309 (x<sup>16</sup> + x<sup>12</sup> + x<sup>5</sup> + 1).
 5. One to three flags.
 
@@ -66,7 +65,7 @@ true:
 - The number of bits is not a whole number of octets.
 - The FCS is not correct.
 
-## The information field (8)
+## The information field – §8
 
 The information field has three parts:
 
@@ -93,7 +92,7 @@ The information field has three parts:
 ACK and NAK have only the first octet. A receiver ignores a type that it
 does not know.
 
-### The parameter tree (8.2)
+### The parameter tree – §8.2
 
 The parameters are bits in a tree with three levels. An NPar is a
 parameter without sub-parameters. An SPar is a parameter with
@@ -113,21 +112,21 @@ ZERO means "more octets", and ONE means "the last octet". If a level 2
 group has only NPars, bits 7 and 8 are both ONE in its last octet. A
 receiver must parse all blocks and ignore the bits that it does not know.
 
-### The identification field parameters (8.3.3)
+### The identification field parameters – §8.3.3
 
 | Level 1 NPar bit | Meaning |
 |---|---|
-| 1 | V.8 start-up (9.9.1) |
-| 2 | Short V.8 start-up (9.9.2) |
-| 3 | More information is available (9.10) |
-| 4 | Send ACK(1) after MS (9.7) |
+| 1 | V.8 start-up (§9.9.1) |
+| 2 | Short V.8 start-up (§9.9.2) |
+| 3 | More information is available (§9.10) |
+| 4 | Send ACK(1) after MS (§9.7) |
 | 7 | A non-standard field follows |
 
 The level 1 SPar "network type" has the level 2 NPars cellular access,
 ISDN access and digital PSTN access. If this SPar is ZERO, the station is
 on an analogue line.
 
-### The standard information field (8.4)
+### The standard information field – §8.4
 
 The level 1 SPars of the S field are the types of call: data,
 simultaneous voice and data, H.324, V.18, T.30, telephony and T.101.
@@ -140,7 +139,7 @@ sets one mode, or more than one only if it can use them at the same
 time. An MS has only the octets that are necessary for the selected
 mode.
 
-## The transactions (9.1)
+## The transactions – §9.1
 
 | Number | Sequence | When |
 |---|---|---|
@@ -153,9 +152,9 @@ mode.
 | 7 to 13 | MRe or CRe, then MRd or CRd from the call station, then as 1 to 3 | Only at the start of an automatic answer. The call station takes control. |
 
 "CL-MS" is a CL and then an MS, with no silence between them. After
-MRe or CRe, the call station puts ESr before its message (9.4).
+MRe or CRe, the call station puts ESr before its message (§9.4).
 
-### ACK and NAK (6.7, 6.8, 9.5, 9.7)
+### ACK and NAK – §6.7, §6.8, §9.5, §9.7
 
 | Message | Meaning |
 |---|---|
@@ -169,7 +168,7 @@ MRe or CRe, the call station puts ESr before its message (9.4).
 If the "send ACK(1)" bit of MS is ZERO, the station that accepts the MS
 does not send ACK(1). It sends ANS or ANSam immediately.
 
-### Errors and time-outs (9.8)
+### Errors and time-outs – §9.8
 
 - If a station receives an invalid frame, it sends NAK(1). Then it goes
   back to the initial state.
@@ -177,7 +176,7 @@ does not send ACK(1). It sends ANS or ANSam immediately.
   to the initial state. This rule does not apply to telephony mode and
   to the selected mode.
 
-## The start of the modem (9.9)
+## The start of the modem – §9.9
 
 The station that receives MS becomes the answer modem. The ID field of MS
 selects one of three start-ups:
@@ -191,9 +190,9 @@ selects one of three start-ups:
 The parameters of the CM and JM of V.8 have priority over the parameters
 of MS.
 
-## Procedures (10)
+## Procedures – §10
 
-### At an automatic answer (10.2)
+### At an automatic answer – §10.2
 
 1. The answer station waits at least 400 ms. Then it sends MRe or CRe.
 2. The answer station can play a recorded message (OGM) after the
@@ -231,4 +230,4 @@ A check against 6.8 and 9.8 found one error. If a frame had a good FCS
 but its parameter tree could not be parsed, D-Modem ignored the frame.
 Now D-Modem sends NAK(1) and continues with V.8, as for an invalid
 frame. A frame with a message type that D-Modem does not know is still
-ignored (8.3.1).
+ignored (§8.3.1).

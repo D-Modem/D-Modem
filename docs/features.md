@@ -1,6 +1,6 @@
 # What the modem does
 
-The signal processing of the modem is open source, in `dsp/`. It is C++ code behind the C interface of the original binary-only library of Smart Link (`dsp/dsplibs.h`). Smart Link wrote its slmodemd for that library. The code builds on all architectures.
+The D-Modem DSP code is in `dsp/`. At first, its interface was compatible with the binary-only DSP library of Smart Link (`dsp/dsplibs.h`). Thus, it keeps most of the structure of that interface. The code is in C++. It is portable to most architectures with few changes.
 
 ## Modulations and protocols
 

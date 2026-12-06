@@ -3,7 +3,7 @@
 This page gives the technical details of T.88 (JBIG2) and of the T.89
 fax profiles. For the summary, refer to [T.88](t88.md).
 
-## The segment header (7.2)
+## The segment header – §7.2
 
 All numbers are big-endian.
 
@@ -15,7 +15,7 @@ All numbers are big-endian.
 | Page association | 1 or 4 | The page of the segment. 0 tells that the segment is not of a page (for example, a shared dictionary). |
 | Data length | 4 | The octets of the segment data. 0xFFFFFFFF tells that the length is unknown. Only an immediate generic region can have an unknown length. Its end is then found from its data. |
 
-## The segment types (7.3)
+## The segment types – §7.3
 
 | Type | Segment |
 |---|---|
@@ -47,7 +47,7 @@ can then refine it.
   sample software of Annex K does. A segment does not need the marker,
   because its data length is known. (The test sequence of H.2 has the
   marker. `jbig2_mq_encode()` writes it for that test.)
-- **Generic templates (6.2):** templates 0 to 3, with 16, 13, 10 or 10
+- **Generic templates (§6.2):** templates 0 to 3, with 16, 13, 10 or 10
   pels. Adaptive (AT) pels can move. Typical prediction (TPGD) codes a
   row that is the same as the row above it with one decision.
 - **Extended template (Amendment 2, 2003; 2018 edition):** with
@@ -59,13 +59,13 @@ can then refine it.
   Profile 0x00000008 requires it.
 - **Colour extension (Amendment 3, 2011; 2018 edition):** refer to
   "The colour extension" below.
-- **Refinement templates (6.3):** pels of the reference bitmap and of
+- **Refinement templates (§6.3):** pels of the reference bitmap and of
   the new bitmap. Typical prediction (TPGR) is an option.
 - **MMR (T.6):** for generic regions and for the collective bitmap of a
   height class in a Huffman symbol dictionary.
 - **Huffman tables (Annex B):** the standard tables B.1 to B.15, or a
   custom table from a tables segment. A Huffman text region codes its
-  symbol IDs with a table that the region data gives (7.4.3.1.7).
+  symbol IDs with a table that the region data gives (§7.4.3.1.7).
 
 ## The colour extension (Amendment 3)
 
@@ -74,13 +74,13 @@ generic regions. The other region types do not have colour.
 
 | Item | Location | Function |
 |---|---|---|
-| COLEXTFLAG | Bit 3 of the region segment flags (7.4.1.5) | 1: the region is coloured. Its pels of value 0 are transparent. The external combination operator must be REPLACE. |
-| Page flag, bit 7 | Page segment flags (7.4.8.5) | 1: the page can have coloured regions. The page background is then transparent. |
+| COLEXTFLAG | Bit 3 of the region segment flags (§7.4.1.5) | 1: the region is coloured. Its pels of value 0 are transparent. The external combination operator must be REPLACE. |
+| Page flag, bit 7 | Page segment flags (§7.4.8.5) | 1: the page can have coloured regions. The page background is then transparent. |
 | File header, bit 3 | File header flags (D.4.2) | 1: the file has one or more coloured regions. |
-| Colour palette segment | Type 54 (7.4.16) | Flags (bit 0: one more flags octet follows; bits 1 to 4: RGB, sRGB or Adobe RGB), CPNCOMP (components), CPCOMPLEN (1, 2 or 4 octets), CPNVALS (4 octets), then the colour values. It refers to no segments. |
+| Colour palette segment | Type 54 (§7.4.16) | Flags (bit 0: one more flags octet follows; bits 1 to 4: RGB, sRGB or Adobe RGB), CPNCOMP (components), CPCOMPLEN (1, 2 or 4 octets), CPNVALS (4 octets), then the colour values. It refers to no segments. |
 | GBCOLS, SBCOLS | 6.2.7, 6.4.12 | The colours of a region: the 32 default colours (CPDEFCOLS, Table 30), then the colours of the colour palette segments that the region refers to. The index of a colour is its colour palette ID. |
 | GBFGCOLID | The last 4 octets of a coloured generic region | The colour palette ID of all the pels of value 1. |
-| Colour section | The end of a coloured text region (6.4.12) | T.45 data with the colour palette ID of each symbol instance (NCOMP 1, COMPLEN 1, NVALS = SBNUMINSTANCES), then SBCOLSECTSIZE (4 octets: the size of the section, with this field). |
+| Colour section | The end of a coloured text region (§6.4.12) | T.45 data with the colour palette ID of each symbol instance (NCOMP 1, COMPLEN 1, NVALS = SBNUMINSTANCES), then SBCOLSECTSIZE (4 octets: the size of the section, with this field). |
 
 The decoder of D-Modem:
 
@@ -303,7 +303,7 @@ its source code):
 
 - A generic refinement region that refers to no region refines the
   page from its top left corner, and not from the position of the
-  region (7.4.7.5). The page of T04 is then not correct below row 48.
+  region (§7.4.7.5). The page of T04 is then not correct below row 48.
 - An aggregation in a symbol dictionary (SDREFAGG 1) does not get the
   RAT pels of the dictionary (Table 17). jbig2dec stops at T03, because
   the RAT pels that it uses are not in the field.
@@ -403,9 +403,9 @@ The streams come from the sample software of Annex K. That software
 does not follow the Recommendation in these items:
 
 - The arithmetic symbol dictionaries export two runs of 0 only. The
-  runs must add up to all the symbols (6.5.10). jbig2dec 0.20 reads
+  runs must add up to all the symbols (§6.5.10). jbig2dec 0.20 reads
   4294967285 symbols from a dictionary of 3 symbols.
-- The text regions do not refer to their symbol dictionaries (7.2.5).
+- The text regions do not refer to their symbol dictionaries (§7.2.5).
   The refinement dictionary of TT5 does not refer to the dictionary
   that has its reference symbols. The sample decoder uses one list of
   symbols: the new symbols of all the dictionaries, in their order. A

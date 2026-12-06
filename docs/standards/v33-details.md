@@ -1,10 +1,9 @@
 # V.33: technical details
 
 This page gives the technical details for [V.33](v33.md). The clause
-numbers are the clause numbers of V.33 (11/88). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.33 (11/88).
 
-## The signal (2, 3, 4)
+## The signal – §2, §3, §4
 
 | Item | Value |
 |---|---|
@@ -20,12 +19,12 @@ makes Y0 from Y1 and Y2. Y0, Y1, Y2 and Q3 to Q6 select one of 128
 points (Figure 2). At 12000 bit/s, Q6 is removed and the modem uses 64
 points (Figure 3).
 
-## Interchange circuits (5)
+## Interchange circuits – §5
 
 | Circuit | Rule |
 |---|---|
-| 109, threshold (5.2) | ON above -26 dBm. OFF below -33 dBm. The ON level is at least 2 dB above the OFF level. |
-| 109, time (5.2) | OFF to ON: 15 ms ± 5 ms when no new equalization is necessary. ON to OFF: 40 ms ± 10 ms. During a new equalization in data, circuit 109 stays ON. |
+| 109, threshold (§5.2) | ON above -26 dBm. OFF below -33 dBm. The ON level is at least 2 dB above the OFF level. |
+| 109, time (§5.2) | OFF to ON: 15 ms ± 5 ms when no new equalization is necessary. ON to OFF: 40 ms ± 10 ms. During a new equalization in data, circuit 109 stays ON. |
 | 106 | OFF to ON: 15 ms ± 5 ms |
 
 ## Scrambler (7, Annex)
@@ -70,7 +69,7 @@ A receiver detects the rate signal when it receives two identical words
 in a row. In each word, the bits B0 to B3, B7, B11 and B15 must be
 correct.
 
-## Training and retraining (9)
+## Training and retraining – §9
 
 - The receiver has an automatic adaptive equalizer.
 - When the receiver loses equalization, or when the rate changes, the
@@ -86,7 +85,7 @@ correct.
 - A modem that receives a synchronizing signal that it did not ask for,
   and synchronizes correctly, sends back only one.
 
-## Multiplexer (10)
+## Multiplexer – §10
 
 As an option, the modem combines data channels of 12000, 9600, 7200,
 4800 and 2400 bit/s into one stream. The rate word (Table 4B) selects

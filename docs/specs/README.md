@@ -9,7 +9,7 @@ standard into this folder, run `docs/specs/fetch.sh` (`fetch.sh V.34 T.30` downl
 Then the "Local copy" links in the table operate.
 
 For a description of each standard in our own words, refer to
-[the standards in Simplified Technical English](../standards/README.md).
+[the ITU-T standards](../standards/README.md).
 
 | Recommendation | Subject | In D-Modem | Local copy |
 |---|---|---|---|

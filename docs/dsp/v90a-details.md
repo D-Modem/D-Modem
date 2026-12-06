@@ -36,7 +36,7 @@ The work was done in stages, each with its tests:
 | C | Phase 3: the DIL and what it shows (levels, robbed bits, pads) | done |
 | D | Phase 4: Ri, the CPt and CP constellations, TRN2d, MP, E, B1 | done |
 | E | Data mode: the PCM decoder, V.34 upstream; CONNECT; on by default on analogue lines | done (V.90 at 9600 Hz on by default; `DSP_V90A=0` removes it) |
-| F | Retrains and rate renegotiation as the analogue modem (9.5.2, 9.6.2/V.90) | done (no CPs or cleardown) |
+| F | Retrains and rate renegotiation as the analogue modem (§9.5.2, 9.6.2/V.90) | done (no CPs or cleardown) |
 | G | V.92 as the analogue modem: V.92 with V.34 upstream and modem-on-hold | done |
 | G2 | PCM upstream of V.92, phase 3: INFO1a (Table 18), the PAM transmitter, Ru to E1u | done |
 | G3 | PCM upstream of V.92, phase 4 and data mode | done (on by default; `DSP_V92A_UP=0` removes it) |
@@ -342,7 +342,7 @@ of stage D:
 ### Failures
 
 A failure in phase 3 causes a retrain (stage F, below): no Sd-bar, no
-Jd or no Jd' (9.3.2.4, 9.3.2.7/V.90), or no DIL. After the last S-bar,
+Jd or no Jd' (§9.3.2.4, 9.3.2.7/V.90), or no DIL. After the last S-bar,
 phase 4 starts.
 
 ### Results on netsim
@@ -419,7 +419,7 @@ previous section.
 
 - **Out:** 70 ms of silence, S (128 T), S-bar (16 T), MD if INFO1a
   asked for one (we do not), PP, TRN (a minimum of 512 T, 4 points),
-  then Ja (8.3.1, Table 12/V.90: the DIL descriptor) until the Sd of
+  then Ja (§8.3.1, Table 12/V.90: the DIL descriptor) until the Sd of
   the digital modem changes to S-bar d, then silence. If that does not
   occur in 3 s from the start of Ja (`P3V_JA`), the modem retrains. This is the answerer phase 3 of V.34 at
   the upstream symbol rate, with Ja instead of J (`ptx` as `P3A_*` has
@@ -730,7 +730,7 @@ makes modem A (or B) such a modem, and `MODEM_ANALOG=<name>` tells
 ## Retrains and rate renegotiations (stage F)
 
 This is 9.5.2 and 9.6.2/V.90, tested with the side of our digital modem
-(9.5.1, 9.6.1).
+(§9.5.1, §9.6.1).
 
 ### The renegotiation of the digital modem
 
@@ -772,7 +772,7 @@ for one with `ATO3`. If no Ed arrives in 5000 ms plus 2 round trips of
 our S-bar, we retrain.
 
 Not used: CPs (a silent period, to train the echo canceller again) and
-cleardown (9.7, a CP with drn = 0). The canceller does not track, and a
+cleardown (§9.7, a CP with drn = 0). The canceller does not track, and a
 hang-up ends the call without a cleardown.
 
 ### Retrains
@@ -999,7 +999,7 @@ The data mode is 6.4/V.92, in `V92ATx::data_symbol()`:
 
 1. The K = 2 (drn + 17) bits of each data frame are scrambled (GPA,
    from zero at B1u).
-2. **Modulus encoder** (6.4.1): the sign of R above (M − 1)/2 is coded
+2. **Modulus encoder** (§6.4.1): the sign of R above (M − 1)/2 is coded
    differentially, and R is inverted when the last one was 1. Then K0
    to K11 come from R by the 12 moduli. R is held in 4 words (the
    product of the moduli is up to 2^96).
@@ -1118,7 +1118,7 @@ Two fixes on the side of the digital modem:
 
 ### Not done
 
-The answer to a QC1d of a digital modem (9.2.3; ours never sends it),
+The answer to a QC1d of a digital modem (§9.2.3; ours never sends it),
 and the QC2a / CRe of V.8 bis.
 
 ### Tests
@@ -1208,7 +1208,7 @@ from the renegotiation of V.90 for the same reason), or with
    exchange: B1d and the data come on it, and the frames before Ed on
    the old constellations.
 4. If its Rd arrives before then, its renegotiation starts instead
-   (9.9.2.1.2).
+   (§9.9.2.1.2).
 
 The errors of the downstream still cause a renegotiation, which has
 TRN2d to train again on.

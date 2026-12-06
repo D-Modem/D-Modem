@@ -1,12 +1,11 @@
 # G.729: technical details
 
 This page gives the technical details for [G.729](g729.md). The clause
-numbers are the clause numbers of G.729, Annex A and Annex B. This page
-is our own description, not a copy of the Recommendation. The details of
-the D-Modem implementation are on [DSVD: technical
+numbers are the clause numbers of G.729, Annex A and Annex B. The details
+of the D-Modem implementation are on [DSVD: technical
 details](../specs/v70-details.md#g729-annex-a).
 
-## The frame (2, 3)
+## The frame – §2, §3
 
 | Item | Value |
 |---|---|
@@ -33,7 +32,7 @@ details](../specs/v70-details.md#g729-annex-a).
 The bits go in the order of the table, the most significant bit of each
 parameter first.
 
-## The encoder (3)
+## The encoder – §3
 
 1. A high-pass filter at 140 Hz, and a scale of 1/2.
 2. Linear prediction of order 10, from the autocorrelation of a 30 ms
@@ -46,14 +45,14 @@ parameter first.
 5. The two gains: vector quantization with conjugate codebooks, and a
    prediction of the fixed codebook gain.
 
-## The decoder (4)
+## The decoder – §4
 
 1. The LSPs, the pitch, the pulses and the gains from the bits.
 2. The excitation through the synthesis filter.
 3. A postfilter: long term (pitch), short term (formants), tilt
    compensation and adaptive gain control.
 4. A high-pass filter and a scale of 2.
-5. **Frame erasure (4.4).** A lost frame gets the LSPs of the last
+5. **Frame erasure – §4.4.** A lost frame gets the LSPs of the last
    frame, a pitch delay that increases a little, and gains that
    decrease. The parity bit P0 marks a bad pitch delay.
 

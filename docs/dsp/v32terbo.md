@@ -8,13 +8,13 @@ completed V.34. The modems of AT&T had it. Other modems that used the
 modem chips of AT&T Microelectronics also had it (this business went to
 Lucent and then to Agere). Soon after, V.34 made it obsolete.
 
-It was never an ITU standard, and AT&T did not publish its
-specification. We made the V.32terbo of D-Modem from a modem that has
-it. This modem
-is the soft modem of Agere, which the tests of D-Modem already use (refer
-to [Interop](../interop.md)). The two modems connect to each other at
-19200 bit/s. For how we found it and how it operates, refer to
-[the technical details](v32terbo-details.md).
+It was never an ITU standard. There is no official specification for
+V.32terbo. This document is the only known publication. We made the
+V.32terbo of D-Modem from a modem that has it. This modem is the soft
+modem of Agere, which the tests of D-Modem already use (refer to
+[Interop](../interop.md)). The two modems connect to each other at 19200
+bit/s. For how we found it and how it operates, refer to [the technical
+details](v32terbo-details.md).
 
 (There is no "V.34terbo". Sometimes, people use this name as a mix of
 V.32terbo and V.34.)

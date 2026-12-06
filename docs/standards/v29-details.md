@@ -1,10 +1,9 @@
 # V.29: technical details
 
 This page gives the technical details for [V.29](v29.md). The clause
-numbers are the clause numbers of V.29 (11/1988). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.29 (11/1988).
 
-## The signal (2, 3, 4)
+## The signal – §2, §3, §4
 
 | Item | Value |
 |---|---|
@@ -15,7 +14,7 @@ description, not a copy of the Recommendation.
 | Frequency offset | The receiver must operate with an error of at least ± 7 Hz. |
 | Spectrum (11) | Linear phase from 700 Hz to 2700 Hz. At 500 Hz and 2900 Hz, 4.5 dB ± 2.5 dB less than the maximum. |
 
-### Line code at 9600 bit/s (2.2.1)
+### Line code at 9600 bit/s – §2.2.1
 
 The scrambled data goes in groups of four bits (quadbits) Q1 Q2 Q3 Q4.
 Q2, Q3 and Q4 give the phase change from the previous symbol, as in
@@ -39,16 +38,16 @@ Q1 and the new absolute phase give the amplitude:
 | 0°, 90°, 180°, 270° | 3 | 5 |
 | 45°, 135°, 225°, 315° | √2 | 3√2 |
 
-### Fallback rates (2.2.2, 2.2.3)
+### Fallback rates – §2.2.2, §2.2.3
 
 - **7200 bit/s.** Three data bits give Q2, Q3 and Q4. Q1 is always ZERO.
 - **4800 bit/s.** Two data bits give Q2 and Q3. Q1 is ZERO, and Q4 is
   the inverse of Q2 + Q3 (modulo 2). The phase changes are 0°, 90°, 180°
   and 270° (V.26 alternative A), at the amplitude 3.
 
-## Interchange circuits (5)
+## Interchange circuits – §5
 
-### Circuit 109 (5.2)
+### Circuit 109 – §5.2
 
 | Item | Value |
 |---|---|
@@ -65,7 +64,7 @@ These levels are for leased circuits of special quality (M.1020,
 M.1025). Choose the OFF time so that all valid data bits go to circuit
 104.
 
-### Circuit 106 (5.3)
+### Circuit 106 – §5.3
 
 | Circuit 105 | Circuit 105 ON to circuit 106 ON |
 |---|---|
@@ -82,7 +81,7 @@ circuits 114 and 115. It can also take the transmit clock from circuit
 113. Or it can send on the receive clock (loopback timing). The
 electrical characteristics are the characteristics of V.28.
 
-## The synchronizing signal (8)
+## The synchronizing signal – §8
 
 | Segment | Content | Symbols | Time |
 |---|---|---|---|
@@ -106,13 +105,13 @@ x<sup>-6</sup> + x<sup>-7</sup>. The generator starts at 0101010 and
 runs at the symbol rate. Thus, segment 3 starts with CDCDCDC. After
 segment 4, circuit 106 goes ON and the data starts.
 
-## Scrambler (9)
+## Scrambler – §9
 
 The scrambler is self-synchronizing, with the polynomial 1 +
 x<sup>-18</sup> + x<sup>-23</sup>. Its register gets ZERO bits during
 segments 1, 2 and 3. Thus, it starts segment 4 from a known state.
 
-## Equalizer and resynchronization (10)
+## Equalizer and resynchronization – §10
 
 - The receiver has an automatic adaptive equalizer.
 - When the receiver loses equalization, the modem sends a synchronizing
@@ -127,7 +126,7 @@ segments 1, 2 and 3. Thus, it starts segment 4 from a known state.
 - A modem that receives a synchronizing signal that it did not ask for,
   and synchronizes correctly, sends back only one.
 
-## Multiplexer (12)
+## Multiplexer – §12
 
 As an option, the modem combines data channels of 7200, 4800 and 2400
 bit/s into one stream. The position in the quadbit identifies each

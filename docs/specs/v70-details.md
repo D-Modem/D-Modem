@@ -149,7 +149,7 @@ accepts the 2 octets of a SID, or none for an untransmitted frame. When DTX is d
 | Decoder: all ten `.BIT` (ERASURE, OVERFLOW and PARITY among them) against `.PST` | Every sample the same |
 | Annex B encoder, DTX on: `tstseq1` to `tstseq4` `.bin` against `tstseqNa.bit` | Every frame the same type and bits |
 | Annex B decoder: `tstseq1a` to `tstseq4a.bit`, `tstseq5.bit`, `tstseq6.bit` (erasures in silence) against `.out` | Every sample the same |
-| bcg729 (1.1), both ways, on SPEECH.IN | bcg729 itself is not bit exact with the vectors (0 of 3750 SPEECH frames agree with the bits of the ITU). Thus, the bits are different. The output of each decoder from the frames of the other coder is as close to the speech as from its own frames (about 7 dB SDR, the usual value of the coder on this file). The two decoders agree to about 34 dB on the same frames |
+| bcg729 (§1.1), both ways, on SPEECH.IN | bcg729 itself is not bit exact with the vectors (0 of 3750 SPEECH frames agree with the bits of the ITU). Thus, the bits are different. The output of each decoder from the frames of the other coder is as close to the speech as from its own frames (about 7 dB SDR, the usual value of the coder on this file). The two decoders agree to about 34 dB on the same frames |
 
 The vectors come from the G.729 software package of ITU-T
 (`docs/specs/fetch_g729.sh`), and the `tstseq*` of Annex A and Annex B. We use only
