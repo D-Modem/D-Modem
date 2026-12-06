@@ -226,7 +226,8 @@ s16 QamRx::sample(float x)
 			p = 0;
 		k = static_cast<s32>(p);
 		f = p - k;
-		s = mf_dot(&mf[k * mf_stride], f, mf_pos + 1);
+		s = mf_dot(&mf[static_cast<size_t>(k) * mf_stride], f,
+			   mf_pos + 1);
 		if (!agc_hold) {
 			agc_pwr += agc_alpha * (cplx_pow(s) - agc_pwr);
 			agc_gain = agc_pwr > 1e-3f ?
