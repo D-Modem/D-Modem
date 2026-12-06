@@ -763,7 +763,7 @@ TEST(Varc, LzStream)
 	std::mt19937 g(5);
 	LzEncoder e;
 	LzDecoder d;
-	std::vector<u8> sent, line, got;
+	std::vector<u8> line, got;
 	std::vector<u8> all = text(400000);
 	std::vector<u8> noise = stream(9, 70000);
 	all.insert(all.begin() + 100000, noise.begin(), noise.end());
