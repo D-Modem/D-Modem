@@ -40,6 +40,10 @@ think is correct, but did not prove in the code, has the mark
 The addresses on this page are CPU addresses in this ROM. No firmware
 code is copied here. This page gives only the behavior.
 
+A full disassembly and a map of the MNP 6 routines are in
+`firmware/microcom/ax-9624c/disassembly/` in the project files
+(`mnp6-map.md`).
+
 ### Clock and timers
 
 - The system tick is CTC channel 3, time constant 240, prescaler 256
@@ -148,7 +152,7 @@ the call stays at 2400 bit/s, with MNP 2 to 5.
 
 ### The change to V.29
 
-The change starts after the LR exchange (offsets 0x66C2 and 0x675E):
+The change starts after the LR exchange (offsets 0x66C2 and 0x6775):
 
 1. The originator sends its LA at 2400 bit/s. The responder waits for an
    LA or an LT.
@@ -156,7 +160,9 @@ The change starts after the LR exchange (offsets 0x66C2 and 0x675E):
    at 2400 bit/s.
 3. Each modem changes the data pump to V.29, and waits for a ready event
    from the data pump. If the event does not come, the modem stays at
-   2400 bit/s.
+   2400 bit/s, and it does not start the MNP link (offset 0x54B9). If
+   MNP is necessary, it stops the call. If not, the call continues with
+   no error control.
 4. Each modem waits 25 ms (2 ticks). Then it selects the rate: 9600
    bit/s if the map has 0x01, 7200 bit/s if the map has 0x02, if not 4800
    bit/s.
@@ -379,14 +385,39 @@ D-Modem must not offer bit 0x20. An AX/9624c with the default settings
 does not offer it. If an AX/9624c offers it, D-Modem can clear it in its
 answer.
 
+### States 24 to 30
+
+The rate shift, the 2100 Hz tone and the receive threshold change have
+their own states. The timer of each state is in 12.5 ms ticks (B) and
+52.08 µs counts (C).
+
+| State | What the modem does | Next state |
+|---|---|---|
+| 24 | Starts at the end of a receive burst when the rate shift count is 1 (offset 0x63D0). If a carrier is present, a failed turn, and state 24 again. If not, it writes the new V.29 configuration to transmitter register 6 and receiver register 6, sets the two setup bits, and sets the new rate. | 25 |
+| 25 | Waits for the two setup bits to clear (offset 0x64A5). Then it blocks a new rate shift for 10 turns, and sets the failed turn counter to 30. | 11 |
+| 26 | Starts on a silent turn when "96 ECHO SUP" is TONE (offset 0x6396). The transmitter is in tone mode with 2100 Hz. Sets RTS on. | 27 |
+| 27 | After 400 ms, sets RTS off. | 28 |
+| 28 | Sets the saved V.29 configuration again. | 8 |
+| 29 | Starts at the end of a receive burst when the RTH value changes (offset 0x642C). If a carrier is present, a failed turn, and state 29 again. If not, it sets the receiver setup bit. | 30 |
+| 30 | Waits for the receiver setup bit to clear. | 11 |
+
+State 13 is "stopped" (offset 0x6528). The modem goes to state 13 when
+it stops the link. States 0, 1, 2 and 12 have no handlers.
+
 ### States 14 to 23
 
-The state machine has ten more states, 14 to 23 (offsets 0x6535 to
-0x6606). No code in this ROM enters them. They use the RTS input from
-the computer (port 0x18 bit 0), and they set the DCD and CTS outputs to
-the computer. Thus, they are probably a V.29 half duplex mode with no
-MNP, where the computer controls the turnaround. This mode is not part
-of MNP 6.
+States 14 to 23 (offsets 0x6535 to 0x6606) are a V.29 half duplex mode
+with no MNP. They are not part of MNP 6.
+
+The connect code for a call with no MNP enters state 14 (offset
+0x304F) when the R96 data pump is on line (bit 2 of RAM 0xE648, set at
+offset 0x50E0). Thus, a V.29 call in the normal or direct mode uses
+these states. (An earlier version of this page said that no code
+enters them. That was not correct.)
+
+The states use the RTS input from the computer (port 0x18 bit 0), and
+they set the DCD and CTS outputs to the computer. Thus, the computer
+controls the turnaround (probable: from the code, not from a line).
 
 ## Interoperation
 
