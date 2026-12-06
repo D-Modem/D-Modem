@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 D-Modem Authors
 # The data link layer (C++, namespace dlink): the V.42 detection phase,
-# V.42 LAPM over HDLC, MNP 2 to 4 and 5, V.42bis, V.44, zstd, asynchronous
+# V.42 LAPM over HDLC, MNP 2 to 4, 5 and 7, V.42bis, V.44, zstd, asynchronous
 # characters, V.80 synchronous access, and V.70's multiplexer (V.76, V.75
 # with H.245) and voice coder (G.729 Annex A).  It does not depend on the modem core; the core is its
 # Owner (link.h).
@@ -11,7 +11,7 @@
 #   DMODEM_LINK_DIR
 
 set(DMODEM_LINK_DIR ${CMAKE_CURRENT_SOURCE_DIR})
-set(_link g729a_common.cpp g729a_dec.cpp g729a_enc.cpp g729a_tab.cpp g729b.cpp h245.cpp aft.cpp e96_burst.cpp hayes_adc.cpp hayes_xid.cpp hdlc.cpp hst_link.cpp lapb.cpp zcrypt.cpp lapm.cpp usr_feature.cpp ppp_sync.cpp mnp.cpp mnp10.cpp mnp5.cpp v42bis.cpp v44.cpp v44_preset.cpp v76.cpp v80.cpp zstd_codec.cpp zstd_dict.cpp link.cpp)
+set(_link g729a_common.cpp g729a_dec.cpp g729a_enc.cpp g729a_tab.cpp g729b.cpp h245.cpp aft.cpp e96_burst.cpp hayes_adc.cpp hayes_xid.cpp hdlc.cpp hst_link.cpp lapb.cpp zcrypt.cpp lapm.cpp usr_feature.cpp ppp_sync.cpp mnp.cpp mnp10.cpp mnp5.cpp mnp7.cpp v42bis.cpp v44.cpp v44_preset.cpp v76.cpp v80.cpp zstd_codec.cpp zstd_dict.cpp link.cpp)
 list(TRANSFORM _link PREPEND ${DMODEM_LINK_DIR}/)
 # (clang-retro's Windows builds: dmodem_retro_random(), for lapb.cpp)
 if(CLANG_RETRO_CONFIG)

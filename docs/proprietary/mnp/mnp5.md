@@ -72,6 +72,44 @@ D-Modem supports MNP 5. The code is `Mnp5` in `link/mnp5.h` and
 - The interop tests examine MNP 5 in the two directions with the Agere,
   PCTel, SM56, HSF, Broadcom, Intel and ESS soft modems.
 
+## The Microcom firmware
+
+The MNP 5 coder of the Microcom QX/12K (firmware rev 1.3, U18 0x8CC8
+to 0x8FD6) is almost the same code as the coder of these modems:
+
+| Modem | Firmware | Coder |
+|---|---|---|
+| AX/9624c | Rev 1.6 | From 0x7105 |
+| DeskPorte 28.8P | M042116P (rev 2.1) | From offset 0xB119 (run count) |
+| DeskPorte FAST+ | Rev 4.2 (U32) | From offset 0xB181 |
+
+We compared the instructions with the addresses removed. The
+differences do not change the output: a different value of a state
+variable and a short jump in place of a long jump. Thus these modems
+send the same octets as the QX/12K.
+
+The DeskPorte 33.6S (Rockwell firmware, 27-1563-1-A) does not have
+this coder.
+
+We ran the QX/12K coder in a Z80 emulator and compared it with D-Modem.
+
+- The ranks, the codes, the halving of the counts and the bit order
+  are the same. For text, random data and short runs, the two encoders
+  send the same octets.
+- The QX/12K sends a count of 247 at most. Thus a run has 250
+  characters at most, with the first three. D-Modem sends a count of
+  250 at most.
+- At a flush after only three equal characters, the QX/12K sends no
+  count. D-Modem sends a count of 0.
+- When a count ends on an octet boundary at a flush, the QX/12K sends
+  no flush mark. D-Modem sends the flush mark.
+- Each decoder accepts the two forms. D-Modem decodes the QX/12K
+  output, and the QX/12K decodes the D-Modem output (`Link.Mnp5` has
+  two QX/12K vectors).
+
+The tools are in the project files
+(`firmware/microcom/qx12k-1.3/tools/rom5.py` and `check5.py`).
+
 ## V.42bis in MNP
 
 Some modems use V.42bis compression on an MNP link in place of MNP 5.

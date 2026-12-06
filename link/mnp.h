@@ -119,7 +119,8 @@ private:
    responder, the data phase, LD */
 class Mnp : public Framer, public LinkProto {
 public:
-	/* a call: what we offer (mnp_mode, mnp_k, mnp_info, mnp5 of cfg) */
+	/* a call: what we offer (mnp_mode, mnp_k, mnp_info, mnp5 and
+	   mnp7 of cfg) */
 	void init(Link *link, const Config &cfg);
 	/* the end of the call */
 	void exit();
@@ -151,6 +152,8 @@ public:
 	s16 optimization() const { return opt_; }
 	/* (see mode()) */
 	bool mnp5() const { return mnp5_; }
+	/* (see mode()) */
+	bool mnp7() const { return mnp7_; }
 	/* V.42bis agreed in the LRs (parameter 9's short form or parameter
 	   0x0E): its directions as Config::comp's bits (0: none), N2 and
 	   N7 */
@@ -367,6 +370,7 @@ private:
 	s16 our_mode_ = 3, our_k_ = MNP_MAX_K, our_n401_ = MNP_MAX_INFO;
 	s16 our_opt_ = 3;
 	bool our_mnp5_ = false;
+	bool our_mnp7_ = false;
 	/* V.42bis in the LRs: our directions (Config::comp's bits, 0: not
 	   offered), N2 and N7 */
 	s16 our_v42_ = 0;
@@ -374,6 +378,7 @@ private:
 	s32 our_n2_ = 0, our_n7_ = 0;
 	s16 mode_ = 2, k_ = 1, n401_ = MNP_DFLT_INFO, opt_ = 0;
 	bool mnp5_ = false;
+	bool mnp7_ = false;
 	/* V.42bis agreed: the directions (Config::comp's bits), N2, N7;
 	   and in which form the responder gives it (parameter 0x0E, else
 	   parameter 9's short form) */

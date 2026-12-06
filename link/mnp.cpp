@@ -463,6 +463,7 @@ Frame *Mnp::ctrl(s16 len)
 enum {
 	PI_V42BIS = 0x0E,
 	P9_MNP5 = 0x01,
+	P9_MNP7 = 0x02,
 	P9_V42BIS = 0x1C,
 	V42_SHORT_N7 = 32,
 };
@@ -519,7 +520,8 @@ s16 Mnp::v42_lr(u8 *b, s16 n)
 {
 	if (initiator_) {
 		const s16 v42 = offer_v42_ ? our_v42_ : 0;
-		u8 p9 = our_mnp5_ ? P9_MNP5 : 0;
+		u8 p9 = static_cast<u8>((our_mnp5_ ? P9_MNP5 : 0) |
+					(our_mnp7_ ? P9_MNP7 : 0));
 		if (v42 == 3 && our_n7_ >= V42_SHORT_N7)
 			p9 = static_cast<u8>(p9 | short_mask(our_n2_));
 		if (p9) {
@@ -544,11 +546,11 @@ s16 Mnp::v42_lr(u8 *b, s16 n)
 		b[n++] = static_cast<u8>(v42_n2_ >> 8);
 		b[n++] = static_cast<u8>(v42_n2_);
 		b[n++] = static_cast<u8>(v42_n7_);
-	} else if (v42_comp_ || mnp5_) {
+	} else if (v42_comp_ || mnp5_ || mnp7_) {
 		b[n++] = 9;
 		b[n++] = 1;
 		b[n++] = v42_comp_ ? short_bit(v42_n2_)
-				   : static_cast<u8>(P9_MNP5);
+			 : static_cast<u8>(mnp7_ ? P9_MNP7 : P9_MNP5);
 	}
 	return n;
 }
@@ -860,8 +862,9 @@ void Mnp::tx_complete(Frame *f)
 
 /* an LR's parameters against ours (A.7.1.5): constant parameter 1 must
    be 2; the lower framing mode, k and N401, the optimizations both
-   have (256-octet information fields with bit 1), MNP 5 (parameter 9)
-   if both want it; unknown parameters are ignored; false (ld_reason_
+   have (256-octet information fields with bit 1), MNP 7 or MNP 5
+   (parameter 9's 0x02 and 0x01; MNP 7 if both have both) if both want
+   it; unknown parameters are ignored; false (ld_reason_
    set) if they cannot be agreed */
 bool Mnp::rx_lr(const u8 *h, s16 len)
 {
@@ -899,7 +902,10 @@ bool Mnp::rx_lr(const u8 *h, s16 len)
 	mode_ = mode;
 	k_ = k;
 	n401_ = n401;
-	mnp5_ = mnp5 > 0 && (mnp5 & 1) && our_mnp5_;
+	/* MNP 7 (0x02) in place of MNP 5 when both are had, as the
+	   QX/12K chooses (docs/proprietary/mnp/mnp7.md) */
+	mnp7_ = mnp5 > 0 && (mnp5 & P9_MNP7) && our_mnp7_;
+	mnp5_ = !mnp7_ && mnp5 > 0 && (mnp5 & P9_MNP5) && our_mnp5_;
 	if (!rx_lr_v42bis(h, len, mnp5)) {
 		ld_reason_ = 3;
 		return false;
@@ -907,10 +913,10 @@ bool Mnp::rx_lr(const u8 *h, s16 len)
 	/* V.42bis in place of MNP 5 when both are had (as the SM56 and
 	   the DeskPorte choose) */
 	if (v42_comp_)
-		mnp5_ = false;
+		mnp5_ = mnp7_ = false;
 	link_->logf("mnp: LR: framing mode %d, k %d, N401 %d, "
 		    "optimization %d%s.", mode_, k_, n401_, opt_,
-		    mnp5_ ? ", MNP 5" : "");
+		    mnp7_ ? ", MNP 7" : mnp5_ ? ", MNP 5" : "");
 	if (v42_comp_)
 		link_->logf("mnp: LR: V.42bis (%s), directions %d, N2 %"
 			    PRId32 ", N7 %" PRId32 ".",
@@ -1225,6 +1231,7 @@ void Mnp::data_phase()
 	link_->logf("mnp: data phase, %s frames.", bit_tx_ ? "HDLC" :
 		    "octet");
 	link_->cfg().mnp5 = mnp5_;
+	link_->cfg().mnp7 = mnp7_;
 	link_->mnp_v42bis(v42_comp_, v42_n2_, v42_n7_);
 	m10_start();
 	link_->negotiated();
@@ -1296,7 +1303,7 @@ void Mnp::start(bool initiator)
 	k_ = 1;
 	n401_ = MNP_DFLT_INFO;
 	opt_ = 0;
-	mnp5_ = lr_opt_ = false;
+	mnp5_ = mnp7_ = lr_opt_ = false;
 	v42_comp_ = 0;
 	v42_n2_ = v42_n7_ = 0;
 	v42_long_ = false;
@@ -1332,6 +1339,7 @@ void Mnp::init(Link *link, const Config &cfg)
 	our_n401_ = std::clamp<s16>(cfg.mnp_info, 1, MNP_MAX_INFO);
 	our_opt_ = cfg.mnp_opt & (our_n401_ == MNP_MAX_INFO ? 3 : 2);
 	our_mnp5_ = cfg.mnp5;
+	our_mnp7_ = cfg.mnp7;
 	/* V.42bis only with the link's coders (made at their largest by
 	   Link::init()) and parameters that the LR can carry (P1 512 or
 	   more, P2 6 or more: the DeskPorte refuses less); N7 no more

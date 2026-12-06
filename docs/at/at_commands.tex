@@ -1051,7 +1051,7 @@ give the fourth line.
   \cmd{V32bis}, \ldots). & 1000 plus its number (1092, 1034, 1132, \ldots). \\ \hline
 2 & \rc{Protocol: LAPM}, \cmd{MNP} or \cmd{NONE}, the error correction
   (the \std{LAPM} of \std{V.42}, \std{MNP} 2 to 4). & 77, 78, 76. \\ \hline
-1 and 2 & \rc{Compression: V44}, \cmd{V42bis}, \cmd{MNP5}, \cmd{ZSTD}
+1 and 2 & \rc{Compression: V44}, \cmd{V42bis}, \cmd{MNP5}, \cmd{MNP7} (as 66), \cmd{ZSTD}
   (Annex F of \std{V.cvm}) or \cmd{NONE}: the compression that \std{V.42} or \std{MNP} agreed. & 68, 67,
   66, 70, 69. \\ \hline
 4 & \rc{TxRate: \p{rate}}, the rate at which the modem sends. & None. \\ \hline
@@ -1174,7 +1174,7 @@ LAST TX rate, LAST RX rate & The rates now, or at the end, as
   \p{n}\cmd{ BPS}.  Rockwell rounds a \std{PCM} rate (\cmd{53333}). \\ \hline
 HIGHEST TX rate, HIGHEST RX rate & The highest rates of the call. \\ \hline
 PROTOCOL & \cmd{LAPM}, \cmd{MNP} or \cmd{NONE}. \\ \hline
-COMPRESSION & \cmd{V44}, \cmd{V42Bis}, \cmd{MNP5}, \cmd{ZSTD} or \cmd{NONE}. \\ \hline
+COMPRESSION & \cmd{V44}, \cmd{V42Bis}, \cmd{MNP5}, \cmd{MNP7}, \cmd{ZSTD} or \cmd{NONE}. \\ \hline
 Line QUALITY & The mean squared error of the receiver, as the Rockwell
   three-digit value (the \std{NMSE} times 128: a lower value is better). \\ \hline
 Rx LEVEL & The received power in dBm0 without its sign, three digits (\cmd{015} for $-15$\,dBm0). \\ \hline
@@ -1438,7 +1438,7 @@ Symbol Rate (Tx/Rx) & The symbols each second in each direction (\std{V.22} to \
 Carrier Frequency (Hz, Tx/Rx) & The carrier of each direction.  \cmd{PCM} for
   a \std{V.90}, \std{V.91} or \std{V.92} \std{PCM} direction. \\ \hline
 Protocol Negotiation Result & \cmd{LAPM}, \cmd{MNP} or \cmd{NONE}. \\ \hline
-Data Compression Result & \cmd{V44}, \cmd{V42bis}, \cmd{MNP5},
+Data Compression Result & \cmd{V44}, \cmd{V42bis}, \cmd{MNP5}, \cmd{MNP7},
   \cmd{ZSTD} or \cmd{NONE}. \\ \hline
 Trellis Code, Nonlinear Encoding, Precoding, Shaping (Tx/Rx) & The coding
   of \std{V.34} in each direction (\cmd{16S-4D}, \cmd{ON}, \cmd{OFF}.  \cmd{-} for a \std{PCM}
