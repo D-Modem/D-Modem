@@ -841,6 +841,7 @@ the terms that are less frequent.
 \cmdl[plusES]{+ES} & Error control. & \cmdl[plusESA]{+ESA} & \std{V.80} synchronous access. \\ \hline
 \cmdl[plusITF]{+ITF} & \std{V.80} transmit buffer. & \cmdl[plusDS]{+DS} & \std{V.42bis}. \\ \hline
 \cmdl[plusDS44]{+DS44} & \std{V.44}. & \cmdl[plusDSZ]{+DSZ} & zstd compression. \\ \hline
+\cmdl[plusVARCZ]{+VARCZ} & \std{V.ARC} compression. & & \\ \hline
 \cmdl[plusB2]{+B2, +CBST, +CRC} & B-channel protocol, \std{V.110}, ring type. & \cmdl[plusIFC]{+IFC, +ICF, +IPR} & \std{DTE} interface. \\ \hline
 \cmdl[plusILRR]{+ILRR, +IDSR, +ILSD} & \std{DTE} interface (kept). & \cmdl[plusMR]{+MR, +ER, +DR} & Reports (kept). \\ \hline
 \cmdl[plusPCW]{+PCW, +PIG} & \std{V.92} options (kept). & \cmdl[plusPMH]{+PMH, +PMHT} & Modem-on-hold. \\ \hline
@@ -3138,6 +3139,30 @@ strings tx, rx & 32--255 & The longest strings.  A maximum of 255. \\ \hline
 history tx, rx & 512--65535 & The history, in each direction.  A maximum of 12288. \\ \hline
 \end{vtable}
 For each pair, the modem uses the smaller value in the two directions.
+\end{command}
+
+\begin{command}{plusVARCZ}{+VARCZ}{V.ARC Compression}
+This command is from BinModem.  It selects the compression of the stream
+on a \std{V.ARC} call (\cmdl[plusMS]{+MS=VARC}).  A \std{V.ARC} call has
+no \std{V.42}, so \cmdl[plusDS]{+DS} and \cmdl[plusDS44]{+DS44} do not
+apply directly.  Each direction uses the best method that the two modems
+have: the LZ of \std{V.ARC}, then \std{V.44}, then \std{V.42bis}.
+\begin{syntax}
+\item +VARCZ=[\p{level}]
+\item +VARCZ? (gives \rc{+VARCZ: 2})
+\item +VARCZ=? (gives \rc{+VARCZ: (0-2)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For a value outside its range.}
+\end{results}
+\begin{vtable}{2}{|C{0.15\textwidth}|L{0.65\textwidth}|}{+VARCZ Levels}
+  {\thd{Level} & \thd{Methods}}
+0 & None. \\ \hline
+1 & \std{V.42bis} and \std{V.44}, if \cmdl[pctC]{\%C},
+  \cmdl[plusDS]{+DS} and \cmdl[plusDS44]{+DS44} allow them. \\ \hline
+2 & The same, and the LZ of \std{V.ARC} (\emph{default}). \\ \hline
+\end{vtable}
 \end{command}
 
 \begin{command}{plusDSZ}{+DSZ}{zstd Data Compression}

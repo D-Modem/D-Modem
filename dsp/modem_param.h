@@ -164,6 +164,9 @@ enum MODEM_PARAMETER_NAMES {
 	MDMPRM_DIAL_DONE    = 80,  /* set: call progress has dialled the
 				      whole number (the dial string's end;
 				      not a ';'): ATM3's speaker on */
+	MDMPRM_VARCZ        = 81,  /* the struct dp_varcz * of a V.ARC
+				      call's compression; -1 or 0 from a
+				      core that has none */
 };
 
 /*

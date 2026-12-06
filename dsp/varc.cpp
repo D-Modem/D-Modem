@@ -576,14 +576,24 @@ u8 checks_for(double rate, s32 capacity)
 /* See varc.h. */
 void Arq::write(const u8 *p, size_t n)
 {
-	outbox_.insert(outbox_.end(), p, p + n);
+	std::vector<u8> line;
+	squeeze.write(p, n, &line);
+	outbox_.insert(outbox_.end(), line.begin(), line.end());
 }
 
 /* See varc.h. */
 void Arq::read(std::vector<u8> *out)
 {
-	out->insert(out->end(), inbox_.begin(), inbox_.end());
+	squeeze.read(inbox_.data(), inbox_.size(), out);
 	inbox_.clear();
+}
+
+/* See varc.h. */
+void Arq::on_squeeze(const std::vector<u8> &body)
+{
+	std::vector<u8> ready;
+	squeeze.hear(body.data(), body.size(), &ready);
+	outbox_.insert(outbox_.end(), ready.begin(), ready.end());
 }
 
 /* the little-endian u32 at p */
@@ -619,6 +629,10 @@ bool Arq::next_frame(u64 now, size_t chunk, u8 *kind, std::vector<u8> *body)
 			body->insert(body->end(), map.begin(), map.end());
 		}
 		*kind = K_ACK;
+		return true;
+	}
+	if (squeeze.say(now, fs_, body)) {
+		*kind = K_SQUEEZE;
 		return true;
 	}
 	u64 patience = static_cast<u64>(2 * srtt_ + 0.05 * fs_);
@@ -1231,9 +1245,10 @@ void Station::hear(double in)
 		case K_ACK:
 			arq.on_ack(now_, body);
 			break;
+		case K_SQUEEZE:
+			arq.on_squeeze(body);
+			break;
 		default:
-			/* SQUEEZE: no compression, the far end sends the
-			   stream as it is (6.7) */
 			break;
 		}
 	}
@@ -1273,7 +1288,7 @@ double Station::speak()
 		std::vector<u8> body;
 		while (live && packer_.backlog() < room &&
 		       arq.next_frame(now_, chunk, &kind, &body)) {
-			if (kind == K_ACK)
+			if (kind == K_ACK || kind == K_SQUEEZE)
 				packer_.push_urgent(kind, body.data(), body.size());
 			else
 				packer_.push(kind, body.data(), body.size());

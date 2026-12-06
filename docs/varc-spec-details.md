@@ -20,10 +20,10 @@ This edition specifies these parts:
 - V.ARC/DMT, the multicarrier mode (section 9).
 - V.ARC/PCM locked to G.711 (section 10).
 - V.ARC/QAM and V.ARC/PCM as waveforms (section 11).
+- The compression of the stream (section 12).
 
 A later edition will specify the low-density parity-check code of
-V.ARC/QAM on wide lines, the LZ compression of V.ARC and the V.ARC block
-in V.8 bis.
+V.ARC/QAM on wide lines and the V.ARC block in V.8 bis.
 
 ## 1. Conventions
 
@@ -529,10 +529,23 @@ level. They ignore the contents of a REPORT.
 
 ### 6.7 SQUEEZE
 
-SQUEEZE frames agree on the compression of the stream. A modem that has no
-compression does not send SQUEEZE frames and ignores them. The far modem
-then sends the stream without compression. A later edition will specify
-the body and the LZ method.
+SQUEEZE frames agree on the compression of the stream (section 12). A
+modem that has no compression does not send SQUEEZE frames and ignores
+them. The far modem then sends the stream without compression.
+
+The body has 19 octets. Each number is little-endian.
+
+| Octets | Field | Value |
+|---|---|---|
+| 0 | Version | 1 |
+| 1 | Can | The methods that this modem has: bit 0 V.42bis, bit 1 V.44, bit 2 LZ |
+| 2 | Method | The method of this modem's stream, or 0 if it has none yet |
+| 3 to 10 | At | The octet of this modem's stream where the method starts. All ones if there is none |
+| 11 to 18 | Heard | The At of the far modem, as this modem knows it. All ones if there is none |
+
+A SQUEEZE frame goes before the DATA frames, in the urgent queue, as an
+ACK frame does. It is not numbered and it is not sent again as a DATA
+frame is. Section 12.1 gives when a modem sends it.
 
 ### 6.8 More than one channel
 
@@ -1204,3 +1217,153 @@ receiver can resample as it chooses.
 |---|---|---|
 | V.ARC/QAM | 2583 bit/s | about 23 000 bit/s (D-Modem's receiver); 37 000 bit/s with fit 1 and the trellis code (BinModem's receiver) |
 | V.ARC/PCM | 2250 bit/s | about 20 000 to 22 500 bit/s |
+
+## 12. The compression of the stream
+
+The link layer can compress the stream above the numbers of the DATA
+frames. Thus the link layer numbers, sends again and puts in order the
+compressed octets. Each direction has its own method.
+
+| Bit | Method | Parameters |
+|---|---|---|
+| 0 | V.42bis | 2048 codewords, strings of up to 250 characters |
+| 1 | V.44 | 2048 codewords, strings of up to 255 characters, a history of 6144 octets |
+| 2 | LZ | Section 12.2 |
+
+The better method is the one with the higher bit. Each direction uses the
+best method that both modems have.
+
+### 12.1 The agreement
+
+Each modem keeps:
+
+- `put`: the number of octets that it gave to the link layer.
+- `got`: the number of octets that the link layer delivered to it.
+
+The sequence:
+
+1. Until a modem hears a SQUEEZE frame, it sends one each 0.25 s, for
+   30 s from the start of the link layer at most. Then it stops. A far
+   modem that does not answer gets the stream without compression.
+2. When a modem first hears a SQUEEZE frame, it finds the best method in
+   its own Can and the far Can. If there is one, the method of its stream
+   starts at octet `put`. It sends a SQUEEZE frame with that Method and
+   At.
+3. From then on, the modem holds all that the DTE writes. It sends a
+   SQUEEZE frame each 0.25 s until a SQUEEZE frame arrives with Heard
+   equal to its At. Then it compresses what it held, gives it to the link
+   layer, and compresses all that follows.
+4. When a SQUEEZE frame first arrives with an At, a Method with one bit,
+   and a method that this modem has, the modem starts to decode at that
+   octet of the far stream. If `got` is already more than At, the far
+   stream is not readable. Then the modem sends a SQUEEZE frame with that
+   At in Heard.
+5. If a SQUEEZE frame has the At that this modem knows and Heard is all
+   ones, the modem sends a SQUEEZE frame again.
+
+A modem sends a SQUEEZE frame at once when it has new information, but
+not two in 0.1 s.
+
+Each write of the DTE is one block of the method: all of it can be read
+as soon as it arrives. V.42bis and V.44 flush at the end of each write
+(V.42bis 7.9, V.44 7.13).
+
+If the far stream does not decode, the modem cannot read the octets
+after the first bad octet, and it ends the call. The link layer has
+already corrected the errors of the line, so this does not occur on a
+good link.
+
+### 12.2 LZ
+
+LZ codes the stream as literals and matches against a history of the
+last 262 144 octets. A match has 3 to 258 octets. A range coder codes each
+bit with a probability that the two ends learn from the stream. This is
+the method of LZMA, but not its format.
+
+**Blocks.** Each write of the DTE is one or more blocks of 65 536 octets
+at most. A block starts with a varint: 7 bits in each octet, the low bits
+first, and bit 7 set on each octet but the last.
+
+| Block | Octets |
+|---|---|
+| Stored | varint `n × 2`, then the `n` octets as they are |
+| Coded | varint `n × 2 + 1`, varint `c`, then the `c` octets of the range coder |
+
+`n` is the number of octets of the stream in the block. An encoder
+stores a write of fewer than 24 octets. The model and the history
+continue from each block to the next. After a stored block, the octet
+before is the last octet of the block, and the state is "after a
+literal".
+
+**The range coder.** This is the range coder of LZMA. A probability is
+the probability of a 0 in 2048ths, and starts at 1024. To code bit `b`
+with probability `p`: `bound = (range >> 11) × p`. A 0 sets
+`range = bound` and `p += (2048 - p) >> 5`. A 1 adds `bound` to `low`,
+sets `range -= bound` and `p -= p >> 5`. When `range` is less than
+2^24, the coder shifts out one octet and multiplies `range` by 256. A
+direct bit halves `range`, and a 1 adds `range` to `low`. At the end of
+a coded block, the encoder shifts out five octets. The first octet of
+the coder's output is always 0, and the decoder ignores it.
+
+A tree of `k` bits codes a number with its highest bit first. Node 1 is
+the root, and the node after bit `b` at node `i` is `2i + b`.
+
+**The model.**
+
+| Probabilities | Number | Use |
+|---|---|---|
+| is_match | 2 | By state: 0 after a literal, 1 after a match |
+| is_rep | 2 | By state |
+| literal | 8 trees of 256 | By the top 3 bits of the octet before |
+| len_choice | 2 | |
+| len_low, len_mid | trees of 8 | Lengths 3 to 10, 11 to 18 |
+| len_high | tree of 256 | Lengths 19 to 258 |
+| dist_bits | 4 trees of 32 | By `min(k, 3)`, `k` the length minus 3 |
+| dist_next | 32 | By the number of bits of the distance |
+| dist_low | tree of 16 | The low 4 bits of a long distance |
+
+At the start, the last distance `rep` is 1, the state is 0 and the
+octet before is 0.
+
+**A literal.** is_match[state] 0, then the octet in the tree
+literal[octet before >> 5], 8 bits. The state becomes 0.
+
+**A match.** is_match[state] 1, then is_rep[state]: 1 if the distance is
+`rep`. Then the length: `k` = length minus 3.
+
+| `k` | Bits |
+|---|---|
+| 0 to 7 | len_choice[0] 0, len_low 3 bits of `k` |
+| 8 to 15 | len_choice[0] 1, len_choice[1] 0, len_mid 3 bits of `k - 8` |
+| 16 to 255 | len_choice[0] 1, len_choice[1] 1, len_high 8 bits of `k - 16` |
+
+If the distance `d` is not `rep`:
+
+1. `bits` = the number of bits of `d`, in the tree dist_bits[min(k, 3)],
+   5 bits.
+2. If `bits` is 2 or more, the bit below the top bit, with
+   dist_next[bits].
+3. `left = bits - 2` bits remain. If `left` is more than 4, the high
+   `left - 4` bits are direct bits, and the low 4 bits go in the tree
+   dist_low. Else the `left` bits are direct bits.
+4. `rep` becomes `d`.
+
+The match copies `length` octets from `d` octets back, one at a time
+(thus a match can overlap itself). The state becomes 1. A distance of 0,
+a distance more than the octets of the stream, a distance of 262 144 or
+more, a match past the end of the block or a block that reads more than
+4 octets past its end is an error.
+
+**An example.** Two writes, of the first 10 octets and of the rest of
+"the line carries what the terminal wrote, and most of that is text. the
+line carries what the terminal wrote. abcabcabcabcabcabc":
+
+```text
+14 74 68 65 20 6c 69 6e 65 20 63 ed 01 42 00 30 9e 3f ab ce d5 b3 59 d4
+6d 9d 6e 13 cb c9 a7 32 1d 4b 73 79 86 41 61 cb 5d b3 01 5f 93 af ac 66
+42 89 50 5e 1a 2f b6 8c 4a 82 39 73 c3 8f c0 61 3b 0a 54 c8 0a 54 54 1a
+c0 cf 42 58 02 54 54 00
+```
+
+An encoder can choose its matches as it likes. The decoder gets the same
+stream from each choice.

@@ -158,10 +158,14 @@ dmodem_gtest(x2_rx_test LABELS quick)
 dmodem_test_exe(rs_test rs_test.cpp ${S}/rs.cpp)
 dmodem_gtest(rs_test LABELS quick)
 # V.ARC: the examples of its specification, the framing and link layers,
-# V.ARC/G.711, V.ARC/DMT and the handshake back to back
+# V.ARC/G.711, V.ARC/DMT and the handshake back to back; the
+# compression, with link/'s V.42bis and V.44
 dmodem_test_exe(varc_test varc_test.cpp ${S}/varc.cpp ${S}/varc_dmt.cpp
 	${S}/varc_locked.cpp ${S}/varc_sc.cpp ${S}/varc_pace.cpp
-	${S}/varc_trellis.cpp ${S}/varc_hello.cpp ${S}/vwb.cpp ${S}/rs.cpp)
+	${S}/varc_trellis.cpp ${S}/varc_hello.cpp ${S}/varc_lz.cpp
+	${S}/varc_squeeze.cpp ${S}/vwb.cpp ${S}/rs.cpp
+	${DMODEM_LINK_DIR}/v42bis.cpp ${DMODEM_LINK_DIR}/v44.cpp
+	${DMODEM_CORE_NEW_DIR}/varcz.cpp)
 dmodem_gtest(varc_test LABELS quick)
 # jbig.h: T.82's coder test and artificial image (sequential and
 # progressive), its tables, T.85's markers
@@ -518,6 +522,33 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
 		set_tests_properties(${_t} PROPERTIES LABELS binmodem
 			SKIP_RETURN_CODE 77 TIMEOUT 400)
+	endforeach()
+	# the compression of the stream (12): LZ as both ends have it by
+	# default, V.44 and V.42bis when D-Modem allows only those
+	foreach(_case "lz;mu;answer;;LZ" "lz;a;call;;LZ"
+			"v44;mu;call;+VARCZ=1;V.44" "v42bis;a;answer;+VARCZ=1+DS44=0;V.42bis")
+		list(GET _case 0 _z)
+		list(GET _case 1 _law)
+		list(GET _case 2 _dir)
+		list(GET _case 3 _at)
+		list(GET _case 4 _name)
+		set(_t varc_binmodem_${_z}_${_law}law_${_dir})
+		set(_x "")
+		if(_dir STREQUAL "call")
+			set(_x --dmodem-calls)
+		endif()
+		if(_at)
+			list(APPEND _x --dm-at ${_at})
+		endif()
+		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+			--half $<TARGET_FILE:half_open8>
+			--binmodem "${DMODEM_BINMODEM_PIPE}"
+			--law ${_law} ${_x}
+			--expect-mode "compression ${_name} out, ${_name} in"
+			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+		set_tests_properties(${_t} PROPERTIES LABELS binmodem
+			SKIP_RETURN_CODE 77 TIMEOUT 120)
 	endforeach()
 	# V.ARC/PCM locked to G.711 (+MS=VARCP at both ends)
 	foreach(_law mu a)

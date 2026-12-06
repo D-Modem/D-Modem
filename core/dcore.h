@@ -1277,6 +1277,8 @@ private:
 	struct dp_text text_ = {};
 	/* DP_RELAY's way to the Host (MDMPRM_RELAY) */
 	struct dp_relay relay_ = {};
+	/* a V.ARC call's compression (MDMPRM_VARCZ): +VARCZ, +DS, +DS44 */
+	struct dp_varcz varcz_ = {};
 	/* DP_V61's way to the voice path (MDMPRM_VOICE) */
 	struct dp_voice asvd_voice_ = {};
 	u32 mv18s_[5] = {};

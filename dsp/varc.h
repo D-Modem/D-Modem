@@ -25,6 +25,7 @@
 
 #include "dm_types.h"
 #include "rs.h"
+#include "varc_squeeze.h"
 
 namespace dsp {
 namespace varc {
@@ -225,14 +226,17 @@ public:
 	void write(const u8 *p, size_t n);
 	/* The octets that arrived in order, moved to *out. */
 	void read(std::vector<u8> *out);
-	/* The octets that wait to be sent the first time. */
-	size_t pending() const { return outbox_.size(); }
+	/* The octets that wait to be sent the first time, or for the
+	   far end to agree on compression. */
+	size_t pending() const { return outbox_.size() + squeeze.held(); }
 	/* The DATA frames sent and not acknowledged. */
 	size_t unacked() const { return unacked_.size(); }
 	/* The next frame to send at now (samples), DATA frames of chunk
 	   octets at most: true, and its kind and body. */
 	bool next_frame(u64 now, size_t chunk, u8 *kind,
 			std::vector<u8> *body);
+	/* A SQUEEZE frame's body arrived. */
+	void on_squeeze(const std::vector<u8> &body);
 	/* A DATA frame's body arrived. */
 	void on_data(const std::vector<u8> &body);
 	/* An ACK frame's body arrived at now (samples). */
@@ -243,6 +247,8 @@ public:
 	void set_rate(double fs) { fs_ = fs; srtt_ = fs; }
 
 	u64 resent = 0;         /* DATA frames sent again */
+	/* the compression of the stream (none until offered) */
+	Squeeze squeeze;
 
 private:
 	struct Sent {

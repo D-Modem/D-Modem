@@ -68,6 +68,7 @@ private:
 	void to_dmt();
 	void to_locked();
 	void to_wave(bool pcm);
+	void offer_squeeze();
 	s32 dte_char();
 	void to_link(const std::vector<u8> &b);
 
@@ -86,6 +87,8 @@ private:
 					   CONNECT) */
 	s32 tx_bps_ = 0, rx_bps_ = 0;
 	u64 logged_resets_ = 0, logged_proposals_ = 0;
+	u8 logged_z_ = 0;               /* the compression methods logged,
+					   out << 4 | in */
 };
 
 /* the pump at 8000 Hz on a G.711 line, after V.8 agreed on V.ARC: 0,
@@ -116,6 +119,20 @@ s16 VarcPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 		own_.mod == varc::MOD_QAM ? "QAM" :
 		own_.mod == varc::MOD_PCM ? "PCM" : "multicarrier");
 	return 0;
+}
+
+/* the compression that the core allows (MDMPRM_VARCZ; LZ alone
+   without it) offered to the far end */
+void VarcPump::offer_squeeze()
+{
+	intptr_t v = modem_get_param(modem, MDMPRM_VARCZ);
+	const struct dp_varcz *z = v == -1 || v == 0 ? nullptr :
+		reinterpret_cast<const struct dp_varcz *>(v);
+	u8 can = z ? static_cast<u8>(z->methods) : varc::Z_LZ;
+	st_.arq.squeeze.offer(can, z);
+	DSP_DBG("varc: compression offered:%s%s%s%s\n",
+		can & varc::Z_LZ ? " LZ" : "", can & varc::Z_V44 ? " V.44" : "",
+		can & varc::Z_V42BIS ? " V.42bis" : "", can ? "" : " none");
 }
 
 /* the DTE's next character off the link's 8N1 bit stream (its idle
@@ -156,13 +173,17 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 		/* the DTE's characters while the link has room: two
 		   seconds of the stream at most wait */
 		size_t cap = static_cast<size_t>(std::max(tx_bps_, 8000) / 4);
-		while (st_.arq.pending() < cap) {
+		/* all that the DTE has now in one write: a block of the
+		   compression (12.1) */
+		std::vector<u8> w;
+		while (st_.arq.pending() + w.size() < cap) {
 			s32 c = dte_char();
 			if (c < 0)
 				break;
-			u8 o = static_cast<u8>(c);
-			st_.arq.write(&o, 1);
+			w.push_back(static_cast<u8>(c));
 		}
+		if (!w.empty())
+			st_.arq.write(w.data(), w.size());
 	}
 	for (s32 i = 0; i < cnt; i++) {
 		if (direct_) {
@@ -177,6 +198,20 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 		std::vector<u8> got;
 		st_.arq.read(&got);
 		to_link(got);
+	}
+	const varc::Squeeze &z = st_.arq.squeeze;
+	u8 zs = static_cast<u8>(z.method_out() << 4 | z.method_in());
+	if (zs != logged_z_) {
+		logged_z_ = zs;
+		DSP_DBG("varc: compression %s out, %s in\n",
+			varc::squeeze_name(z.method_out()),
+			varc::squeeze_name(z.method_in()));
+	}
+	if (z.broken()) {
+		/* nothing after the first wrong octet can be read (12.1) */
+		DSP_DBG("varc: the far end's compressed stream is not "
+			"readable\n");
+		return DPSTAT_ERROR;
 	}
 	if (st_.resets != logged_resets_) {
 		logged_resets_ = st_.resets;
@@ -376,6 +411,7 @@ s16 VarcPump::process(void *in, void *out, s32 cnt)
 			   (4.5, rule 7) */
 			fit_ = (sel & 3) == varc::MOD_QAM ? hello_.far().fit : 0;
 			st_.init(alaw_);
+			offer_squeeze();
 			/* the codewords as they come (no DC removal) */
 			if (rt)
 				rt->pcm = 1;

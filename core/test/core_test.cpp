@@ -353,7 +353,7 @@ TEST(Core, EbcdicCommands)
 		  ebc("ATZ\r\r\nOK\r\n", 1047));
 	EXPECT_EQ(cmd(m, l, "AT\r"), "AT\r\r\nOK\r\n");
 	/* &V shows it */
-	EXPECT_NE(cmd(m, l, "AT&V\r").find(" +DEBC=1,0,37\r\n"),
+	EXPECT_NE(cmd(m, l, "AT&V\r").find(" +DEBC=1,0,37 "),
 		  std::string::npos);
 	delete m;
 }

@@ -14,13 +14,16 @@
 #   varc_binmodem.py --half PATH --binmodem PATH [--law mu|a]
 #                    [--dmodem-calls] [--seconds S] [--log FILE]
 #                    [--after S] [--line codeword|wave] [--pad DB]
-#                    [--expect-mode TEXT]
+#                    [--expect-mode TEXT]... [--dm-at CMDS]
+#                    [--bm-at CMD]...
 #
 # --line wave tells BinModem that its line is not a G.711 call, so the
 # handshake selects V.ARC/DMT. --pad DB puts a digital pad of DB dB on
 # the path in each direction: it changes the codewords, so V.ARC/G.711
 # finds no sync word and the two modems go on as V.ARC/DMT.
-# --expect-mode TEXT: D-Modem's log must have TEXT.
+# --expect-mode TEXT: D-Modem's log must have TEXT (each one given).
+# --dm-at CMDS goes into D-Modem's AT command line before +MS (for
+# example +VARCZ=1). --bm-at CMD is an AT command for BinModem.
 #
 # The call passes when the two modems connect and each receives the text
 # of the other. The exit status is 0 for a pass, 1 for a failure and 77
@@ -97,7 +100,11 @@ def main():
                     help="seconds after CONNECT before each modem sends")
     ap.add_argument("--line", default="codeword")
     ap.add_argument("--pad", type=float, default=0)
-    ap.add_argument("--expect-mode", default=None)
+    ap.add_argument("--expect-mode", action="append", default=[])
+    ap.add_argument("--dm-at", default="",
+                    help="more AT commands for D-Modem, as +VARCZ=1")
+    ap.add_argument("--bm-at", action="append", default=[],
+                    help="an AT command for BinModem, as +VARCZ=1")
     ap.add_argument("--ms", default="VARC",
                     help="the +MS name of both modems: VARC or VARCP")
     o = ap.parse_args()
@@ -168,7 +175,8 @@ def main():
          "--answer" if o.dmodem_calls else "--call", "--ms", o.ms,
          "--line", o.line, "--linger", "5",
          "--send", b_text, "--send-after", str(o.after),
-         "--expect", d_text, "--seconds", str(o.seconds)],
+         "--expect", d_text, "--seconds", str(o.seconds)] +
+        [a for at in o.bm_at for a in ("--at", at)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     dte = b""
@@ -187,7 +195,8 @@ def main():
                 return
             dte += got
 
-    os.write(pty, b"ATE0X3+MS=" + o.ms.encode() + b"\r")
+    os.write(pty, b"ATE0X3" + o.dm_at.encode() + b"+MS=" + o.ms.encode() +
+             b"\r")
     time.sleep(0.3)
     os.write(pty, b"ATD1\r" if o.dmodem_calls else b"ATA\r")
     to_bm = bytes([quiet]) * 160
@@ -267,10 +276,10 @@ def main():
     print(f"varc_binmodem: BinModem exit {bm.returncode} "
           f"(0: it received D-Modem's text)")
     mode_ok = True
-    if o.expect_mode:
-        mode_ok = o.expect_mode.encode() in b"".join(d_log)
-        print(f"varc_binmodem: D-Modem's log has {o.expect_mode!r}: "
-              f"{mode_ok}")
+    for want in o.expect_mode:
+        has = want.encode() in b"".join(d_log)
+        print(f"varc_binmodem: D-Modem's log has {want!r}: {has}")
+        mode_ok = mode_ok and has
     return 0 if ok and got_b and bm.returncode == 0 and mode_ok else 1
 
 

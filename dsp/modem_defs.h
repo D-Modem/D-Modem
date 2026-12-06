@@ -422,6 +422,28 @@ struct dp_relay {
 };
 
 /*
+ *    The compression of a V.ARC call's stream (+VARCZ, +DS, +DS44): what
+ *    MDMPRM_VARCZ gives.  The pump has V.ARC's own LZ; the core gives
+ *    V.42bis and V.44 (link/), with the largest dictionaries.
+ */
+struct dp_varcz {
+	/* the methods that the DTE allows: bit 0 V.42bis, bit 1 V.44, bit 2
+	   LZ */
+	int methods;
+	/* a new coder of V.42bis (method 1) or V.44 (method 2), an encoder
+	   (encode 1) or a decoder (0); NULL if none */
+	void *(*open)(int method, int encode);
+	/* n octets through coder: put(ctx, ...) gets what comes out.  An
+	   encoder flushes at the end, so that the far end can read all of
+	   it.  0, or -1 if a decoder found an error */
+	int (*run)(void *coder, const unsigned char *in, int n,
+		   void (*put)(void *ctx, const unsigned char *p, int n),
+		   void *ctx);
+	/* frees coder */
+	void (*close)(void *coder);
+};
+
+/*
  *    A voice path for the speech a data pump carries itself (V.61's): what
  *    MDMPRM_VOICE gives, the same one DSVD's voice channel uses
  */

@@ -31,6 +31,10 @@
 #include "varc_locked.h"
 #include "varc_pace.h"
 #include "varc_sc.h"
+#include "varc_lz.h"
+#include "varc_squeeze.h"
+#include "modem_defs.h"
+#include "varcz.h"
 
 using namespace dsp;
 using namespace dsp::varc;
@@ -702,4 +706,246 @@ TEST(Varc, DmtStations)
 	EXPECT_GT(s[1].tx_bps(), 20000);
 	EXPECT_EQ(r0, d0);
 	EXPECT_EQ(r1, d1);
+}
+
+/* text of n octets: lines that repeat, with numbers that do not */
+static std::vector<u8> text(size_t n, unsigned seed = 1)
+{
+	static const char *words[] = { "the ", "line ", "carries ", "what ",
+				       "the terminal ", "wrote, ", "and ",
+				       "most ", "of that ", "is text. " };
+	std::mt19937 g(seed);
+	std::vector<u8> t;
+	while (t.size() < n) {
+		std::string w = words[g() % 10];
+		if (g() % 7 == 0)
+			w = std::to_string(g() % 100000) + " ";
+		t.insert(t.end(), w.begin(), w.end());
+	}
+	t.resize(n);
+	return t;
+}
+
+/* the specification's LZ example (12.2): two writes, of 10 octets
+   (stored) and of the rest (coded) */
+TEST(Varc, LzExample)
+{
+	const char *plain = "the line carries what the terminal wrote, and "
+		"most of that is text. the line carries what the terminal "
+		"wrote. abcabcabcabcabcabc";
+	static const u8 coded[] = {
+		0x14, 0x74, 0x68, 0x65, 0x20, 0x6c, 0x69, 0x6e, 0x65, 0x20,
+		0x63, 0xed, 0x01, 0x42, 0x00, 0x30, 0x9e, 0x3f, 0xab, 0xce,
+		0xd5, 0xb3, 0x59, 0xd4, 0x6d, 0x9d, 0x6e, 0x13, 0xcb, 0xc9,
+		0xa7, 0x32, 0x1d, 0x4b, 0x73, 0x79, 0x86, 0x41, 0x61, 0xcb,
+		0x5d, 0xb3, 0x01, 0x5f, 0x93, 0xaf, 0xac, 0x66, 0x42, 0x89,
+		0x50, 0x5e, 0x1a, 0x2f, 0xb6, 0x8c, 0x4a, 0x82, 0x39, 0x73,
+		0xc3, 0x8f, 0xc0, 0x61, 0x3b, 0x0a, 0x54, 0xc8, 0x0a, 0x54,
+		0x54, 0x1a, 0xc0, 0xcf, 0x42, 0x58, 0x02, 0x54, 0x54, 0x00 };
+	std::vector<u8> p(plain, plain + strlen(plain));
+	/* the decoder, one octet at a time */
+	LzDecoder d;
+	std::vector<u8> out;
+	for (u8 o : coded)
+		ASSERT_TRUE(d.decode(&o, 1, &out));
+	EXPECT_EQ(out, p);
+	/* this encoder makes the same choices here */
+	LzEncoder e;
+	std::vector<u8> c;
+	e.encode(p.data(), 10, &c);
+	e.encode(p.data() + 10, p.size() - 10, &c);
+	EXPECT_EQ(c, std::vector<u8>(coded, coded + sizeof(coded)));
+}
+
+/* LZ: writes of all sizes, cut anywhere on the way, come out whole */
+TEST(Varc, LzStream)
+{
+	std::mt19937 g(5);
+	LzEncoder e;
+	LzDecoder d;
+	std::vector<u8> sent, line, got;
+	std::vector<u8> all = text(400000);
+	std::vector<u8> noise = stream(9, 70000);
+	all.insert(all.begin() + 100000, noise.begin(), noise.end());
+	size_t at = 0;
+	while (at < all.size()) {
+		size_t n = std::min<size_t>(all.size() - at,
+					    g() % 3 == 0 ? g() % 30 :
+					    g() % 3 == 1 ? g() % 3000 :
+					    g() % 100000);
+		e.encode(all.data() + at, n, &line);
+		at += n;
+	}
+	for (size_t i = 0; i < line.size();) {
+		size_t n = std::min<size_t>(line.size() - i, g() % 500 + 1);
+		ASSERT_TRUE(d.decode(line.data() + i, n, &got));
+		i += n;
+	}
+	EXPECT_TRUE(got == all);
+	/* text is a third of its size or less; the noise does not grow
+	   much */
+	EXPECT_LT(line.size(), all.size() / 2);
+	LzEncoder e2;
+	std::vector<u8> c;
+	e2.encode(noise.data(), noise.size(), &c);
+	EXPECT_LT(c.size(), noise.size() + noise.size() / 50);
+	/* a stream that is not one */
+	LzDecoder bad;
+	u8 zero = 0;
+	EXPECT_FALSE(bad.decode(&zero, 1, &got));
+	EXPECT_FALSE(bad.decode(&zero, 1, &got));
+}
+
+/* two ends' compression with the frames between them, which can be
+   lost, and a line each way that delivers in order */
+struct ZPair {
+	Squeeze s[2];
+	u64 now = 0;
+	std::vector<u8> line[2], got[2];
+	bool deaf = false;
+	size_t frames = 0;
+
+	/* a tenth of a second: the frames each way, then the lines */
+	void tick()
+	{
+		now += 801;
+		std::vector<u8> b[2];
+		bool said[2];
+		for (int k = 0; k < 2; k++) {
+			said[k] = s[k].say(now, 8000, &b[k]);
+			frames += said[k];
+		}
+		for (int k = 0; k < 2; k++)
+			if (said[k] && !deaf)
+				s[1 - k].hear(b[k].data(), b[k].size(),
+					      &line[1 - k]);
+		for (int k = 0; k < 2; k++) {
+			s[1 - k].read(line[k].data(), line[k].size(),
+				      &got[1 - k]);
+			line[k].clear();
+		}
+	}
+	/* n octets written at end k */
+	void write(int k, const std::vector<u8> &d)
+	{
+		s[k].write(d.data(), d.size(), &line[k]);
+	}
+};
+
+/* V.42bis and V.44 of the core */
+static struct dp_varcz core_z()
+{
+	struct dp_varcz z = {};
+	z.methods = Z_V42BIS | Z_V44;
+	dcore::varcz_coders(&z);
+	return z;
+}
+
+/* each pair of ends agrees on the best method that both have, while the
+   stream runs, and then says nothing more */
+TEST(Varc, SqueezeAgrees)
+{
+	struct dp_varcz z = core_z();
+	struct {
+		u8 a, b, each;
+	} cases[] = { { Z_ALL, Z_ALL, Z_LZ }, { Z_ALL, Z_V44 | Z_V42BIS, Z_V44 },
+		      { Z_V42BIS, Z_ALL, Z_V42BIS }, { Z_LZ, Z_LZ, Z_LZ } };
+	for (const auto &c : cases) {
+		ZPair p;
+		p.s[0].offer(c.a, &z);
+		p.s[1].offer(c.b, &z);
+		std::vector<u8> sent[2];
+		for (int i = 0; i < 80; i++) {
+			/* written before, while and after they agree */
+			std::vector<u8> t = text(300 + 7 * i, i);
+			p.write(0, t);
+			sent[0].insert(sent[0].end(), t.begin(), t.end());
+			t.resize(t.size() / 2);
+			p.write(1, t);
+			sent[1].insert(sent[1].end(), t.begin(), t.end());
+			p.tick();
+		}
+		for (int i = 0; i < 5; i++)
+			p.tick();
+		EXPECT_TRUE(p.got[1] == sent[0]) << int(c.a) << "/" << int(c.b);
+		EXPECT_TRUE(p.got[0] == sent[1]) << int(c.a) << "/" << int(c.b);
+		for (int k = 0; k < 2; k++) {
+			EXPECT_EQ(p.s[k].method_out(), c.each);
+			EXPECT_EQ(p.s[k].method_in(), c.each);
+			EXPECT_FALSE(p.s[k].broken());
+		}
+		EXPECT_LT(p.s[0].coded_out * 2, p.s[0].plain_out);
+		/* once agreed, nothing more to say */
+		size_t before = p.frames;
+		for (int i = 0; i < 50; i++) {
+			p.write(0, text(50, i));
+			p.tick();
+		}
+		EXPECT_EQ(p.frames, before);
+	}
+}
+
+/* lost SQUEEZE frames cost time and nothing else */
+TEST(Varc, SqueezeLostFrames)
+{
+	ZPair p;
+	p.s[0].offer(Z_ALL, nullptr);
+	p.s[1].offer(Z_ALL, nullptr);
+	std::vector<u8> sent;
+	for (int i = 0; i < 120; i++) {
+		/* most frames lost, at each stage */
+		p.deaf = i % 7 != 0;
+		std::vector<u8> t = text(200, i);
+		p.write(0, t);
+		sent.insert(sent.end(), t.begin(), t.end());
+		p.tick();
+	}
+	p.deaf = false;
+	for (int i = 0; i < 10; i++)
+		p.tick();
+	EXPECT_TRUE(p.got[1] == sent);
+	EXPECT_EQ(p.s[0].method_out(), Z_LZ);
+	EXPECT_EQ(p.s[0].held(), 0u);
+}
+
+/* no common method, or a far end without compression: the stream as it
+   is */
+TEST(Varc, SqueezeNone)
+{
+	/* nothing in common: both speak, neither compresses */
+	struct dp_varcz z = core_z();
+	ZPair p;
+	p.s[0].offer(Z_V44, &z);
+	p.s[1].offer(Z_LZ, &z);
+	std::vector<u8> w = { 'p', 'l', 'a', 'i', 'n' };
+	for (int i = 0; i < 21; i++) {
+		p.write(0, w);
+		p.tick();
+	}
+	EXPECT_EQ(p.got[1].size(), 5u * 21);
+	EXPECT_EQ(p.s[0].method_out(), 0);
+	EXPECT_EQ(p.s[1].method_in(), 0);
+	/* a far end that has none: the stream as it is, and it is not
+	   asked for ever */
+	ZPair q;
+	q.s[0].offer(Z_ALL, nullptr);
+	for (int i = 0; i < 400; i++) {
+		q.write(0, w);
+		q.tick();
+	}
+	EXPECT_EQ(q.got[1].size(), 5u * 400);
+	size_t before = q.frames;
+	for (int i = 0; i < 100; i++)
+		q.tick();
+	EXPECT_EQ(q.frames, before);
+	/* V.42bis and V.44 are offered only with a core that has them */
+	ZPair r;
+	r.s[0].offer(Z_ALL, nullptr);
+	r.s[1].offer(Z_V44, &z);
+	for (int i = 0; i < 20; i++) {
+		r.write(0, w);
+		r.tick();
+	}
+	EXPECT_EQ(r.s[0].method_out(), 0);
+	EXPECT_EQ(r.got[1].size(), 5u * 20);
 }

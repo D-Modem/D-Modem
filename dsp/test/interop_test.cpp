@@ -1096,8 +1096,30 @@ std::vector<Call> calls()
 	   carry the stream (docs/varc-spec-details.md) */
 	add("open", "open_varc", "open8", "open8", "ATX3;AT+MS=VARC",
 	    { "NET=8000:8000:ulaw", "STREAM=10",
-	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*varc: V.ARC/G.711 loaded",
-	      "EXPECT_B=(?s)V.8 agreed on V.ARC.*varc: V.ARC/G.711 loaded" });
+	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*(compression LZ out, LZ in"
+	      ".*V.ARC/G.711 loaded|V.ARC/G.711 loaded.*compression LZ out, "
+	      "LZ in)",
+	      "EXPECT_B=(?s)V.8 agreed on V.ARC.*(compression LZ out, LZ in"
+	      ".*V.ARC/G.711 loaded|V.ARC/G.711 loaded.*compression LZ out, "
+	      "LZ in)" });
+	/* the compression of the stream (12): V.44 when both ends allow
+	   only V.42bis and V.44 (+VARCZ=1); V.42bis when one end also has
+	   no V.44; none when one end has none (+VARCZ=0) */
+	add("open", "open_varc_v44", "open8", "open8",
+	    "ATX3+VARCZ=1;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "STREAM=10",
+	      "EXPECT_A=varc: compression V.44 out, V.44 in",
+	      "EXPECT_B=varc: compression V.44 out, V.44 in" });
+	add("open", "open_varc_v42bis", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:alaw", "PROTO_B=ATX3+VARCZ=1+DS44=0;AT+MS=VARC",
+	      "STREAM=10",
+	      "EXPECT_A=varc: compression V.42bis out, V.42bis in",
+	      "EXPECT_B=varc: compression V.42bis out, V.42bis in" });
+	add("open", "open_varc_plain", "open8", "open8", "ATX3;AT+MS=VARC",
+	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3+VARCZ=0;AT+MS=VARC",
+	      "STREAM=10", "EXPECT_A=varc: V.ARC/G.711 loaded",
+	      "EXPECT_B=varc: compression offered: none",
+	      "REJECT_A=varc: compression LZ", "REJECT_B=varc: compression LZ" });
 	/* a far modem without V.ARC: V.8 goes on to V.34 (each way) */
 	add("open", "open_varc_v34", "open8", "open8", "ATX3;AT+MS=VARC",
 	    { "NET=8000:8000:ulaw", "PROTO_B=ATX3;AT+MS=34", "STREAM=5",

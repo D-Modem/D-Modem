@@ -284,6 +284,11 @@ const struct Kept {
 	   modem.cpp's ebcdic() reads it */
 	{ "+DEBC", 3, { 1, 0, ebcdic::DEFAULT_PAGE },
 	  "(0-2),(0,1),(37,273,275,277,278,280,284,285,297,500,871,1047)" },
+	/* D-Modem's own, as BinModem's: what a V.ARC call compresses its
+	   stream with, 0 nothing, 1 V.42bis and V.44 as %C, +DS and +DS44
+	   allow them, 2 V.ARC's LZ as well; interface.cpp reads it
+	   (MDMPRM_VARCZ) */
+	{ "+VARCZ", 1, { 2 }, "(0-2)" },
 };
 const s16 KEPT_COUNT = static_cast<s16>(std::size(kept_params));
 static_assert(KEPT_COUNT <= Modem::KEPT_PARAMS,

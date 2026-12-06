@@ -62,12 +62,12 @@ static u16 estimate(u16 est, s16 len, s16 size)
 /* allocates the dictionary for N2 codewords and strings of up to N7
    characters, and starts the coder in the initial state with no
    statistics and no output; -1 if out of range (codewords are 16 bits,
-   the string buffer holds V42BIS_MAX_STRING) or out of memory */
+   the string buffer holds V42BIS_STRING_ROOM) or out of memory */
 s16 V42bis::init(s32 dict_size, s32 max_string)
 {
 	exit();
 	if (dict_size < MIN_CODEWORDS || dict_size > 65535 ||
-	    max_string < MIN_STRING || max_string > V42BIS_MAX_STRING)
+	    max_string < MIN_STRING || max_string > V42BIS_STRING_ROOM)
 		return -1;
 	dict_ = new (std::nothrow) Node[dict_size];
 	if (!dict_)
@@ -81,13 +81,13 @@ s16 V42bis::init(s32 dict_size, s32 max_string)
 }
 
 /* the parameters XID agreed (5.1), before any data: no more codewords
-   than now, strings of MIN_STRING to V42BIS_MAX_STRING characters.  The
+   than now, strings of MIN_STRING to V42BIS_STRING_ROOM characters.  The
    dictionary stays as it is; -1, and nothing changed, if out of range
    (always when not ready()) */
 s16 V42bis::config(s32 dict_size, s32 max_string)
 {
 	if (dict_size < MIN_CODEWORDS || dict_size > dict_size_ ||
-	    max_string < MIN_STRING || max_string > V42BIS_MAX_STRING)
+	    max_string < MIN_STRING || max_string > V42BIS_STRING_ROOM)
 		return -1;
 	dict_size_ = dict_size;
 	max_string_ = max_string;
@@ -425,7 +425,7 @@ s16 V42bis::decode(u8 ch)
 			return -1;
 		/* spelled from the leaf up into the end of str_data_ (no string
 		   is longer than N7) */
-		s16 pos = V42BIS_MAX_STRING;
+		s16 pos = V42BIS_STRING_ROOM;
 		for (u16 at = cw;; at = dict_[at].parent) {
 			str_data_[--pos] = dict_[at].ch;
 			if (at < N5)
@@ -440,11 +440,11 @@ s16 V42bis::decode(u8 ch)
 			if (cw >= N5 && !dict_[cw].parent)
 				return -1;
 		}
-		s16 len = V42BIS_MAX_STRING - pos;
+		s16 len = V42BIS_STRING_ROOM - pos;
 		if (len < max_string_)
 			update_at_ = cw;
 		/* out, the escape character cycling on its own (9.2 b) */
-		for (; pos < V42BIS_MAX_STRING; pos++) {
+		for (; pos < V42BIS_STRING_ROOM; pos++) {
 			u8 c = str_data_[pos];
 			send_data(c);
 			if (c == escape_char_)

@@ -73,6 +73,9 @@ use LAPM or MNP on a V.ARC call.
 | `dsp/varc_sc.h`, `dsp/varc_sc.cpp` | V.ARC/QAM and V.ARC/PCM as waveforms: the shape, the sync word, the transmitter and D-Modem's receiver |
 | `dsp/varc_trellis.h`, `dsp/varc_trellis.cpp` | The trellis code and the shell mapper of V.ARC/QAM (the transmitter's half) |
 | `dsp/varc_pace.h`, `dsp/varc_pace.cpp` | A mode at another rate: twice as fast (V.ARC/PCM), slower, or resampled (a fit) |
+| `dsp/varc_lz.h`, `dsp/varc_lz.cpp` | The LZ of V.ARC: matches against 256 KiB of history and a range coder |
+| `dsp/varc_squeeze.h`, `dsp/varc_squeeze.cpp` | The compression of the stream and the SQUEEZE frames that agree on it |
+| `core/varcz.h`, `core/varcz.cpp` | The core's V.42bis and V.44 for the stream (`MDMPRM_VARCZ`) |
 | `dsp/varc_hello.h`, `dsp/varc_hello.cpp` | The handshake: the DBPSK transmitter and receiver, and the CL, MS and ACK transaction |
 | `dsp/dp_varc.cpp` | The pump (`DP_VARC` 152, `DP_VARCQ` 153, `DP_VARCP` 154; the id gives the modulation that the modem asks for): the quiet time after V.8, the handshake, then V.ARC/G.711, V.ARC/DMT, V.ARC/PCM locked, V.ARC/QAM or V.ARC/PCM as a waveform. It moves start-stop characters between the core and the link layer |
 | `dsp/dp_v34.cpp` | V.8: the block in CM and JM, and the selection of V.ARC before V.34 |
@@ -100,6 +103,23 @@ bits at eight phases of the symbol at the same time, and each phase has its
 own HDLC receiver. The handshake repeats its messages, so one phase that
 reads a frame is sufficient.
 
+## Compression
+
+The link layer compresses the stream (`dsp/varc_squeeze.cpp`, section
+12 of the technical details). The two modems agree on the method with
+SQUEEZE frames. Each direction uses the best method that the two modems
+have: LZ (`dsp/varc_lz.cpp`), then V.44, then V.42bis. The core gives
+V.42bis and V.44 through `MDMPRM_VARCZ` (`core/varcz.cpp`, with the
+coders of `link/`). `AT+VARCZ` selects the methods: 0 none, 1 V.42bis
+and V.44 as `%C`, `+DS` and `+DS44` allow them, 2 also LZ (the
+default). Without the core, the pump has LZ only.
+
+The pump gives all the characters that the DTE has at one time to the
+link layer as one write. Each write is one block of the method, which
+the far modem can read when it arrives. The log tells the methods in
+use: `varc: compression LZ out, LZ in`. If the far stream does not
+decode, the pump ends the call.
+
 ## Limits
 
 - D-Modem does not measure the probe tones. It asks for fit 0, so the
@@ -111,9 +131,6 @@ reads a frame is sufficient.
 - D-Modem does not send or obey SLOWED and AGAIN yet.
 - V.ARC/DMT runs at 8000 Hz only. D-Modem does not have the wideband
   rates of a sound card.
-- D-Modem does not have the LZ compression of V.ARC. It does not send
-  SQUEEZE frames. Thus, the far modem sends the stream without
-  compression.
 - D-Modem does not put the V.ARC block in V.8 bis.
 
 ## Tests
@@ -124,14 +141,19 @@ reads a frame is sufficient.
   mu-law with a delay, two V.ARC/PCM locked ends back to back (one law,
   two laws, and a robbed bit with lost packets), two V.ARC/QAM ends (as
   built, and with fit 1) and two V.ARC/PCM waveform ends back to back
-  through mu-law, and two handshakes back to back.
+  through mu-law, and two handshakes back to back. It also checks LZ
+  against the example of the technical details and on a long stream,
+  and the agreement of the compression (with lost SQUEEZE frames, with
+  no common method, and with a far modem that has none).
 - The interop tests `open_varc` and `open_varc_alaw` make D-Modem to
   D-Modem calls through netsim. `open_varc_dmt` puts a 6 dB pad on the
   path, so the call continues as V.ARC/DMT. `open_varcp`,
   `open_varcp_alaw` and `open_varcp_pad` make V.ARC/PCM locked calls.
   `open_varcq` makes a V.ARC/QAM call, and `open_varcp_wave` a V.ARC/PCM
   waveform call (`DSP_VARC_LINE=wave` tells the far end that the line
-  carries a waveform).
+  carries a waveform). `open_varc` checks that the two ends use LZ.
+  `open_varc_v44`, `open_varc_v42bis` and `open_varc_plain` check V.44,
+  V.42bis and no compression.
 - `dsp/test/varc_binmodem.py` makes a call between D-Modem (`half_open8`)
   and BinModem. The `varc_binmodem_*` tests run it in each law and in each
   direction. They need `binmodem-pipe`, a small program that runs
@@ -140,6 +162,9 @@ reads a frame is sufficient.
   line is not a G.711 call. The `varc_binmodem_pcm_*` tests make V.ARC/PCM
   locked calls (`--ms VARCP`). The `varc_binmodem_qam_*` tests make
   V.ARC/QAM calls, where BinModem asks for fit 1 and the trellis code.
-  The `varc_binmodem_pcmwave_*` tests make V.ARC/PCM waveform calls. `binmodem-pipe` links BinModem, which is GPL-3.0, so
+  The `varc_binmodem_pcmwave_*` tests make V.ARC/PCM waveform calls.
+  The `varc_binmodem_lz_*`, `varc_binmodem_v44_*` and
+  `varc_binmodem_v42bis_*` tests check that each method of compression
+  works in the two directions. `binmodem-pipe` links BinModem, which is GPL-3.0, so
   it is not part of D-Modem. Give its path in the CMake variable
   `DMODEM_BINMODEM_PIPE`. Without it, the tests are skipped.
