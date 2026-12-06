@@ -523,6 +523,46 @@ TEST(Varc, TrellisGrid)
 	}
 }
 
+/* the Viterbi decoder of the trellis code: number_of() undoes
+   rings_for(); a block through noise 3 dB above the limit of f / 8 bits
+   a symbol (wide grids too) comes back whole, and a clean one at
+   once */
+TEST(Varc, TrellisDecode)
+{
+	for (u16 f : { 24, 27, 29 }) {
+		TrellisGrid g(f);
+		for (u64 n = 0; n < (1ull << g.shell_bits()); n++)
+			EXPECT_EQ(g.number_of(g.rings_for(n)), n) << f;
+	}
+	std::mt19937 rng(9);
+	std::normal_distribution<double> gauss(0, 1);
+	for (u16 f : { 24, 48, 64, 100, 105, 130, 160 }) {
+		TrellisGrid g(f);
+		const s32 symbols = 992;
+		size_t octets = static_cast<size_t>(
+			TrellisGrid::block_bits(f, symbols) / 8);
+		for (s32 k = 0; k < 2; k++) {
+			std::vector<u8> d(octets);
+			for (u8 &o : d)
+				o = static_cast<u8>(rng());
+			BitReader r;
+			r.init(d.data(), d.size());
+			std::vector<std::complex<double>> z = g.encode(&r, symbols);
+			if (k == 1) {
+				double snr = 10 * std::log10(std::pow(
+					2.0, f / 8.0) - 1) + 4.5;
+				double sigma = std::sqrt(std::pow(10.0, -snr / 10) / 2);
+				for (auto &v : z)
+					v += std::complex<double>(sigma * gauss(rng),
+								  sigma * gauss(rng));
+			}
+			BitWriter w;
+			g.decode(z, symbols, &w);
+			EXPECT_TRUE(w.finish(octets) == d) << f << " " << k;
+		}
+	}
+}
+
 /* two single-carrier ends back to back through mu-law with a delay:
    make() gives each end's transmitter and receiver; true if each
    stream arrives and the rates are at least bps */

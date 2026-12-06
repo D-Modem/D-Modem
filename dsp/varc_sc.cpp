@@ -30,6 +30,10 @@ static const s32 BLOCK_OCTETS = 200;
 /* the gap of the low-density code, dB: D-Modem's decoder reads every
    block 2 dB from the limit, and this keeps 1 dB more in hand */
 static const double LDPC_GAP_DB = 3.0;
+/* the gap of the trellis code with no check octets and with those of
+   rate 0.99, dB: D-Modem's decoder reads every block at 2.8 to 3.9 dB
+   from the limit (no other code over it); the rest is in hand */
+static const double TRELLIS_GAP_DB[2] = { 6.0, 5.0 };
 /* the fewest data bits a frame that the receiver asks for with the
    low-density code: 13 a symbol, so that a block is soon over */
 static const u16 LDPC_ASK_LEAST = 104;
@@ -663,13 +667,14 @@ void ScRx::data(cd z)
 	const Table &t = tables_[id_ & 3];
 	u8 bits = shape_.bits_of(t);
 	const CellGrid *cells = cells_for(t);
+	const TrellisGrid *trellis = cells ? nullptr : trellis_for(t);
 	cd p;
 	double d;
-	if (cells) {
-		/* the low-density code: the symbol is kept for the
-		   decoder, and the nearest point of odd whole numbers
-		   teaches the equaliser */
-		double sc = cells->scale();
+	if (cells || trellis) {
+		/* the low-density code or the trellis code: the symbol is
+		   kept for the decoder, and the nearest point of odd whole
+		   numbers teaches the equaliser */
+		double sc = cells ? cells->scale() : trellis->scale();
 		auto odd = [sc](double x) {
 			return sc * (2 * std::floor(x / (2 * sc)) + 1);
 		};
@@ -702,7 +707,7 @@ void ScRx::data(cd z)
 			noise_ = noise_ * (1 - 1.0 / 4096) + e / 4096;
 		}
 	}
-	s32 held = static_cast<s32>(cells ? heard_block_.size() :
+	s32 held = static_cast<s32>(cells || trellis ? heard_block_.size() :
 					    block_.size());
 	if (held == shape_.block(t) * SC_GROUP)
 		finish_block();
@@ -749,6 +754,16 @@ void ScRx::finish_block()
 			ldpc_unread++;
 		}
 		ldpc_blocks++;
+		arrived_.push_back(std::move(a));
+		return;
+	}
+	if (const TrellisGrid *grid = trellis_for(t)) {
+		/* the Viterbi decoder; the check octets find its errors */
+		grid->decode(heard_block_, shape_.block(t) * SC_GROUP, &w);
+		heard_block_.clear();
+		if (!shape_.layout(t, &a.layout))
+			return;
+		a.line = w.finish(static_cast<size_t>(a.layout.room));
 		arrived_.push_back(std::move(a));
 		return;
 	}
@@ -816,6 +831,26 @@ Table ScRx::load() const
 			best = t;
 		}
 	}
+	/* the trellis code (11.6), with no check octets or with few: its
+	   errors come in bursts that a weak Reed-Solomon code does not
+	   mend */
+	for (s32 k = 0; k < 2 && !shape_.real; k++) {
+		double rate = k == 0 ? 1.0 : 0.99;
+		double gap = std::pow(10.0, (TRELLIS_GAP_DB[k] + SC_MARGIN_DB +
+					     extra_db_) / 10);
+		double f = std::floor(8 * std::log2(1 + measured_ / gap));
+		if (f < TRELLIS_LEAST)
+			continue;
+		u16 tf = static_cast<u16>(std::min<double>(f, TRELLIS_MOST));
+		Table t;
+		t.entries = { static_cast<u8>(tf / 8), static_cast<u8>(tf % 8) };
+		t.check = checks_for(rate, shape_.block_bits(t) / 8);
+		s32 net = shape_.net(t);
+		if (net > most) {
+			most = net;
+			best = t;
+		}
+	}
 	if (!shape_.real) {
 		/* the low-density code (11.10), on a line good for enough
 		   bits a symbol */
@@ -833,6 +868,19 @@ Table ScRx::load() const
 		}
 	}
 	return best;
+}
+
+/* the grid of the trellis code for table t, 0 if t is not one */
+const TrellisGrid *ScRx::trellis_for(const Table &t)
+{
+	u16 f = shape_.coded(t);
+	if (!f)
+		return nullptr;
+	if (!trellis_ || trellis_frame_ != f) {
+		trellis_.reset(new TrellisGrid(f));
+		trellis_frame_ = f;
+	}
+	return trellis_.get();
 }
 
 /* the grid of the low-density code for table t, 0 if t is not one */

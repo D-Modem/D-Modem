@@ -15,8 +15,8 @@ D-Modem has five V.ARC modes:
   selects the codewords that it can tell apart: up to 53312 bit/s in each
   direction.
 - V.ARC/QAM, one carrier, at a third of the sample rate in baud: at
-  8000 Hz 2667 baud (or 3700 baud with a fit), at about 23000 to 37000
-  bit/s in each direction; at 48000 Hz 16000 baud, at about 283 000
+  8000 Hz 2667 baud (or 3700 baud with a fit), at about 27000 to 37000
+  bit/s in each direction with the trellis code; at 48000 Hz 16000 baud, at about 283 000
   bit/s with the low-density code (about 290 000 bit/s from D-Modem to
   BinModem).
 - V.ARC/PCM as a waveform, levels on one axis at two thirds of the sample
@@ -108,7 +108,7 @@ the receiving rate, so that the buffer of the DTE does not overflow.
 | `dsp/varc_dmt.h`, `dsp/varc_dmt.cpp` | V.ARC/DMT: the plan, the transmitter and D-Modem's receiver |
 | `dsp/varc_locked.h`, `dsp/varc_locked.cpp` | V.ARC/PCM locked to G.711: the sync word, the starting table, the transmitter, and the receiver that learns the codewords and selects the set |
 | `dsp/varc_sc.h`, `dsp/varc_sc.cpp` | V.ARC/QAM and V.ARC/PCM as waveforms: the shape, the sync word, the transmitter and D-Modem's receiver |
-| `dsp/varc_trellis.h`, `dsp/varc_trellis.cpp` | The trellis code and the shell mapper of V.ARC/QAM (the transmitter's half) |
+| `dsp/varc_trellis.h`, `dsp/varc_trellis.cpp` | The trellis code and the shell mapper of V.ARC/QAM : the encoder, and the Viterbi decoder of the receiver |
 | `dsp/varc_ldpc.h`, `dsp/varc_ldpc.cpp` | The low-density parity-check code of V.ARC/QAM on a wide line and its grid of cells: the encoder, and the layered min-sum decoder of the receiver |
 | `dsp/varc_pace.h`, `dsp/varc_pace.cpp` | A mode at another rate: twice as fast (V.ARC/PCM), slower, or resampled (a fit) |
 | `dsp/varc_lz.h`, `dsp/varc_lz.cpp` | The LZ of V.ARC: matches against 256 KiB of history and a range coder |
@@ -136,8 +136,9 @@ the sync word by correlation, and starts its equaliser (8 symbols each
 side, three taps a symbol) from the gain of the word. It sets the gain
 and the phase of the equaliser again from each sync word, because the far
 modem can change its level. It measures the noise over 4000 symbols, and
-asks for a plain grid with the `P` of the best code of section 6.9. It
-does not ask for the trellis code.
+asks for the table that carries the most: a plain grid with the `P` of
+a code of section 6.9, the trellis code (64 states, decoded with
+Viterbi), or the low-density code.
 
 The handshake receiver does not recover the symbol clock. It reads the
 bits at eight phases of the symbol at the same time, and each phase has its
@@ -216,8 +217,6 @@ character at a time.
 
 - D-Modem does not measure the probe tones. It asks for fit 0, so the
   far modem sends V.ARC/QAM at 2667 baud.
-- D-Modem's receiver asks for plain grids, not for the trellis code. Its
-  transmitter sends the trellis code when the far modem asks for it.
 - D-Modem's receiver asks for the low-density parity-check code of
   V.ARC/QAM when the line is good for 13 bits a symbol or more. This
   occurs on a wide line with a high SNR, not on a G.711 line.
@@ -253,6 +252,9 @@ character at a time.
   `open_varc_bis_one` has `+VARCBIS` at one end only, so the call is
   V.34. `dsp/test/v8bis_test.cpp` checks the V.ARC block of a CL and of
   an MS against BinModem's octets.
+- `Varc.TrellisDecode` checks the frame numbers of the shell mapper in
+  reverse, and blocks through the Viterbi decoder, clean and through
+  noise 4.5 dB above the limit.
 - `Varc.LdpcCode` checks the check matrix (three squares in each data
   column, no loop of four), the codewords, and the decoder through noise.
   `Varc.LdpcCells` checks the shell mapper of the grid, the power and a

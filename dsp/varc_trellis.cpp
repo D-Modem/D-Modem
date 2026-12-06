@@ -158,6 +158,15 @@ TrellisGrid::TrellisGrid(u16 frame_bits)
 			  });
 		points_[w].resize(static_cast<size_t>(each));
 	}
+	half_ = half;
+	rank_.assign(static_cast<size_t>(4 * half * half), -1);
+	for (s32 w = 0; w < 8; w++)
+		for (size_t i = 0; i < points_[w].size(); i++) {
+			s32 a = (points_[w][i].first - 1) / 2 + half;
+			s32 b = (points_[w][i].second - 1) / 2 + half;
+			rank_[static_cast<size_t>(a * 2 * half + b)] =
+				static_cast<s32>(i);
+		}
 
 	std::vector<u64> g1(static_cast<size_t>(rings_), 1);
 	g2_ = convolve(g1, g1);
@@ -295,6 +304,196 @@ void TrellisGrid::halve(const std::vector<u64> &ways, s32 total, u64 n,
 	} else {
 		halve(g2_, first, low, half / 2, out);
 		halve(g2_, total - first, high, half / 2, out + half);
+	}
+}
+
+/* See varc_trellis.h (as CellGrid::number_of()). */
+u64 TrellisGrid::number_of(const std::array<s32, TRELLIS_FRAME> &r) const
+{
+	auto pair_of = [&](s32 a, s32 b) {
+		return std::make_pair(a + b, static_cast<u64>(
+			a - std::max(0, a + b - (rings_ - 1))));
+	};
+	auto join = [](const std::vector<u64> &ways, std::pair<s32, u64> x,
+		       std::pair<s32, u64> y) {
+		auto count = [&](s32 p) {
+			return p >= 0 && static_cast<size_t>(p) < ways.size() ?
+				ways[static_cast<size_t>(p)] : 0;
+		};
+		s32 total = x.first + y.first;
+		u64 before = 0;
+		for (s32 p = 0; p < x.first; p++)
+			before += count(p) * count(total - p);
+		return std::make_pair(total, before + x.second +
+				      y.second * count(x.first));
+	};
+	auto first = join(g2_, pair_of(r[0], r[1]), pair_of(r[2], r[3]));
+	auto second = join(g2_, pair_of(r[4], r[5]), pair_of(r[6], r[7]));
+	auto all = join(g4_, first, second);
+	return below_[static_cast<size_t>(all.first)] + all.second;
+}
+
+/* the point of subset w (whole odd numbers, any distance out) nearest
+   to (u, v) (in steps of the scale) in *x, *y: its distance squared */
+double TrellisGrid::nearest(s32 w, double u, double v, s32 *x, s32 *y) const
+{
+	s32 al, be, ga;
+	subset_bits(w, &al, &be, &ga);
+	/* x = 4A + 2 alpha + 1, y = 4B + 2 beta + 1, A + B even for gamma
+	   0 and odd for 1 */
+	s32 a0 = static_cast<s32>(std::lround((u - 2 * al - 1) / 4));
+	s32 b0 = static_cast<s32>(std::lround((v - 2 * be - 1) / 4));
+	double best = 1e300;
+	for (s32 a = a0 - 1; a <= a0 + 1; a++)
+		for (s32 b = b0 - 1; b <= b0 + 1; b++) {
+			if (((a + b) & 1) != ga)
+				continue;
+			s32 px = 4 * a + 2 * al + 1, py = 4 * b + 2 * be + 1;
+			double d = (u - px) * (u - px) + (v - py) * (v - py);
+			if (d < best) {
+				best = d;
+				*x = px;
+				*y = py;
+			}
+		}
+	return best;
+}
+
+/* the rank and the place of point (x, y) of subset w, which is nearest
+   to (u, v); outside the grid, those of the listed tile nearest to
+   (u, v) */
+void TrellisGrid::place_of(s32 w, double u, double v, s32 x, s32 y,
+			   s32 *rank, u32 *place) const
+{
+	s32 mask = (1 << fine_) - 1, half = fine_ ? 1 << (fine_ - 1) : 0;
+	s32 lx = x, ly = y, px = 0, py = 0;
+	if (fine_) {
+		s32 su, sv;
+		square_of(w, x, y, &su, &sv);
+		s32 tu = (su + half) >> fine_, tv = (sv + half) >> fine_;
+		px = (su + half) & mask;
+		py = (sv + half) & mask;
+		point_of(w, tu, tv, &lx, &ly);
+	}
+	s32 a = (lx - 1) / 2 + half_, b = (ly - 1) / 2 + half_;
+	if (a >= 0 && b >= 0 && a < 2 * half_ && b < 2 * half_) {
+		s32 r = rank_[static_cast<size_t>(a * 2 * half_ + b)];
+		if (r >= 0) {
+			*rank = r;
+			*place = static_cast<u32>(px << fine_ | py);
+			return;
+		}
+	}
+	/* outside: the listed tile with its middle nearest */
+	double best = 1e300;
+	s32 at = 0;
+	for (size_t i = 0; i < points_[w].size(); i++) {
+		s32 mx, my;
+		middle(w, fine_, points_[w][i].first, points_[w][i].second,
+		       &mx, &my);
+		double du = u - mx / 2.0, dv = v - my / 2.0;
+		if (du * du + dv * dv < best) {
+			best = du * du + dv * dv;
+			at = static_cast<s32>(i);
+		}
+	}
+	*rank = at;
+	if (!fine_) {
+		*place = 0;
+		return;
+	}
+	/* the place in that tile nearest to the point */
+	const auto &p = points_[w][static_cast<size_t>(at)];
+	s32 tu, tv, su, sv;
+	square_of(w, p.first, p.second, &tu, &tv);
+	square_of(w, x, y, &su, &sv);
+	px = std::min(std::max(su + half - (tu << fine_), 0), mask);
+	py = std::min(std::max(sv + half - (tv << fine_), 0), mask);
+	*place = static_cast<u32>(px << fine_ | py);
+}
+
+/* See varc_trellis.h. */
+void TrellisGrid::decode(const std::vector<std::complex<double>> &heard,
+			 s32 symbols, BitWriter *w) const
+{
+	const s32 states = 1 << NU;
+	s32 frames = symbols / TRELLIS_FRAME;
+	s32 n = frames * TRELLIS_FRAME;
+	/* the way into each state at each symbol: the state before and
+	   the two bits read */
+	std::vector<u8> from(static_cast<size_t>(n * states)),
+		read(static_cast<size_t>(n * states));
+	std::vector<double> m(static_cast<size_t>(states), 1e300),
+		next(static_cast<size_t>(states));
+	m[0] = 0;
+	for (s32 t = 0; t < n; t++) {
+		double u = heard[static_cast<size_t>(t)].real() / scale_;
+		double v = heard[static_cast<size_t>(t)].imag() / scale_;
+		double bm[8];
+		for (s32 s = 0; s < 8; s++) {
+			s32 x, y;
+			bm[s] = nearest(s, u, v, &x, &y);
+		}
+		std::fill(next.begin(), next.end(), 1e300);
+		for (s32 s = 0; s < states; s++) {
+			if (m[static_cast<size_t>(s)] >= 1e299)
+				continue;
+			for (u8 r = 0; r < 4; r++) {
+				u8 to;
+				u8 added = trellis_step(static_cast<u8>(s), r,
+							&to);
+				double c = m[static_cast<size_t>(s)] +
+					bm[added | r << 1];
+				if (c < next[to]) {
+					next[to] = c;
+					size_t k = static_cast<size_t>(t * states + to);
+					from[k] = static_cast<u8>(s);
+					read[k] = r;
+				}
+			}
+		}
+		m.swap(next);
+	}
+	/* back from state 0, where the block ends */
+	std::vector<u8> reads(static_cast<size_t>(n)),
+		subsets(static_cast<size_t>(n));
+	u8 s = 0;
+	if (m[0] >= 1e299)
+		s = static_cast<u8>(std::min_element(m.begin(), m.end()) -
+				    m.begin());
+	for (s32 t = n - 1; t >= 0; t--) {
+		size_t k = static_cast<size_t>(t * states + s);
+		reads[static_cast<size_t>(t)] = read[k];
+		s = from[k];
+		subsets[static_cast<size_t>(t)] =
+			static_cast<u8>((s & 1) | read[k] << 1);
+	}
+	u32 mask = (1u << inner_bits_) - 1;
+	for (s32 f = 0; f < frames; f++) {
+		std::array<s32, TRELLIS_FRAME> rings{}, ranks{};
+		std::array<u32, TRELLIS_FRAME> places{};
+		for (s32 i = 0; i < TRELLIS_FRAME; i++) {
+			s32 at = f * TRELLIS_FRAME + i;
+			s32 sub = subsets[static_cast<size_t>(at)];
+			double u = heard[static_cast<size_t>(at)].real() / scale_;
+			double v = heard[static_cast<size_t>(at)].imag() / scale_;
+			s32 x, y;
+			nearest(sub, u, v, &x, &y);
+			place_of(sub, u, v, x, y, &ranks[static_cast<size_t>(i)],
+				 &places[static_cast<size_t>(i)]);
+			rings[static_cast<size_t>(i)] = std::min(
+				ranks[static_cast<size_t>(i)] >>
+				static_cast<s32>(inner_bits_), rings_ - 1);
+		}
+		w->put(static_cast<u32>(number_of(rings)), shell_bits_);
+		for (s32 i = 0; i < TRELLIS_FRAME; i++) {
+			s32 at = f * TRELLIS_FRAME + i;
+			if (at + TRELLIS_TAIL < n)
+				w->put(reads[static_cast<size_t>(at)], 2);
+			w->put(static_cast<u32>(ranks[static_cast<size_t>(i)]) &
+			       mask, inner_bits_);
+			w->put(places[static_cast<size_t>(i)], 2 * fine_);
+		}
 	}
 }
 

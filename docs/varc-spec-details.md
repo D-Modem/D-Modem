@@ -1302,7 +1302,11 @@ these tasks:
 2. Measure the signal-to-noise ratio with the starting table.
 3. Select a table: a plain grid, or a trellis code, with the `P` of a
    code of section 6.9. A receiver does not have to ask for the trellis
-   code. D-Modem asks for plain grids only.
+   code. D-Modem asks for the plain grid, the trellis code or the
+   low-density code that carries the most. With the trellis code it
+   uses no check octets or those of rate 0.99, and a gap of 6 dB or
+   5 dB. D-Modem's Viterbi decoder reads every block 2.8 to 3.9 dB from
+   the limit of `F / 8` bits a symbol.
 4. Follow the level of the far transmitter: it can change (section 6.6).
 
 ### 11.8 The rate of the line
@@ -1338,7 +1342,7 @@ receiver can resample as it chooses.
 
 | Mode | Starting table | Loaded, G.711 with no other impairment |
 |---|---|---|
-| V.ARC/QAM | 2583 bit/s | about 23 000 bit/s (D-Modem's receiver); 37 000 bit/s with fit 1 and the trellis code (BinModem's receiver) |
+| V.ARC/QAM | 2583 bit/s | about 27 000 bit/s with the trellis code (D-Modem's receiver); 37 000 bit/s with fit 1 and the trellis code (BinModem's receiver) |
 | V.ARC/PCM | 2250 bit/s | about 20 000 to 22 500 bit/s |
 
 ### 11.10 The low-density code

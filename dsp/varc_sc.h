@@ -170,8 +170,8 @@ private:
 };
 
 /* The receiver: D-Modem's own (11.7 tells what it must do).  It asks
-   for plain grids, or for the low-density code when the line is good
-   for 13 bits a symbol or more. */
+   for the plain grid, the trellis code or the low-density code that
+   carries the most. */
 class ScRx : public Receiver {
 public:
 	/* A receiver of shape s. */
@@ -217,6 +217,7 @@ private:
 	void propose();
 	void lose();
 	const CellGrid *cells_for(const Table &t);
+	const TrellisGrid *trellis_for(const Table &t);
 
 	ScShape shape_;
 	std::vector<cd> sync0_;
@@ -253,11 +254,13 @@ private:
 	bool have_[4] = { true, false, false, false };
 	/* the values of the block being read */
 	std::vector<u32> block_;
-	/* the symbols of the block being read, for the low-density code,
-	   and its grid */
+	/* the symbols of the block being read, for the low-density code or
+	   the trellis code, and their grids */
 	std::vector<cd> heard_block_;
 	std::unique_ptr<CellGrid> cells_;
 	u16 cells_frame_ = 0;
+	std::unique_ptr<TrellisGrid> trellis_;
+	u16 trellis_frame_ = 0;
 	std::deque<Arrived> arrived_;
 	bool have_proposal_ = false;
 	Table proposal_;
