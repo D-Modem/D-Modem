@@ -833,6 +833,7 @@ the terms that are less frequent.
 \cmdl[hashCID]{\#CID} & Caller ID. & \cmdl[hashUD]{\#UD} & Unimodem diagnostics. \\ \hline
 \cmdl[starG]{*G, *H\p{n}=, *HS=, *V} & ZyXEL security. & \cmdl[starG]{\&Z\p{n}=} & Stored numbers. \\ \hline
 \cmdl[CK]{CK<\p{key}>} & ZyXEL encryption key. & \cmdl[CK]{S102} & ZyXEL encryption. \\ \hline
+\cmdl[starS]{*S\p{n}} & ZyXEL secondary channel (\std{V.34} auxiliary channel). & & \\ \hline
 \cmdl[hashCLS]{\#CLS} & Data, fax or voice (Rockwell, US Robotics). & \cmdl[hashV]{\#V\ldots} & Voice, Rockwell's and US Robotics' commands. \\ \hline
 \cmdl[mnp10]{-C, -K, -Q} & \std{MNP~10}. & \cmdl[mnp10]{)M, @M, *H, :T19} & \std{MNP~10}. \\ \hline
 \cmdl[plusMS]{+MS} & Modulation. & \cmdl[plusGMI]{+GMI, +GMM, +GMR} & Identification. \\ \hline
@@ -1950,6 +1951,26 @@ store the passwords and \cmdr{*G}.  Put them in the init string.
 \begin{results}
 \res{\rc{OK}}{When the value is valid (and the supervisory password is correct).}
 \res{\rc{ERROR}}{Otherwise.}
+\end{results}
+\end{command}
+
+\begin{command}{starS}{*S\p{n}}{ZyXEL Secondary Channel}
+This command sets the secondary channel of ZyXEL on or off.  The Elite
+2864 probably uses the auxiliary channel of \std{V.34} for it: 200 bit/s in each
+direction, in addition to the data rate .  With \cmdr{*S1}, the modem asks
+for the auxiliary channel in the \std{MP} sequence of a \std{V.34} call.  The
+channel is on only when the two modems ask for it.  Then the connect rate
+is 200 bit/s more than the data rate.  D-Modem sends ones on the channel.
+The ZyXEL format of the data on the channel is not known.
+\cmdl[ampF]{AT\&F} sets \cmdr{*S0}.
+\begin{vtable}{2}{|C{0.18\textwidth}|L{0.68\textwidth}|}{ZyXEL Secondary Channel}
+  {\thd{Command} & \thd{Function}}
+*S0 & No secondary channel (the \emph{default}). \\ \hline
+*S1 & Ask for the \std{V.34} auxiliary channel. \\ \hline
+\end{vtable}
+\begin{results}
+\res{\rc{OK}}{With 0 or 1.}
+\res{\rc{ERROR}}{With a different value.}
 \end{results}
 \end{command}
 

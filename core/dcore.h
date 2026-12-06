@@ -934,6 +934,9 @@ private:
 	   numbers (AT&Z0= to AT&Z9=), and a call back due: its number,
 	   when (now_ms(), 0: none) */
 	ZyxelSecurity zsec_;
+	/* ZyXEL's secondary channel (AT*S1): V.34's auxiliary channel
+	   asked for in MP (MDMPRM_V34_AUX) */
+	s16 sec_channel_ = 0;
 	std::string stored_[ZyxelSecurity::SLOTS];
 	/* the NVRAM (NULL: none), the setting lines of its stored profile,
 	   and a line of the profile that runs now */

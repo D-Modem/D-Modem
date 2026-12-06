@@ -164,6 +164,9 @@ enum MODEM_PARAMETER_NAMES {
 	MDMPRM_DIAL_DONE    = 80,  /* set: call progress has dialled the
 				      whole number (the dial string's end;
 				      not a ';'): ATM3's speaker on */
+	MDMPRM_V34_AUX      = 81,  /* 1: ask for V.34's auxiliary
+				      channel in MP (ZyXEL's AT*S1, the
+				      secondary channel); 0: do not */
 };
 
 /*
