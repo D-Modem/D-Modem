@@ -126,8 +126,8 @@ const struct v34_rate v34_aux_rates[V34_NBAUDS][14] = {
 cplx v34_pp(s32 i)
 {
 	s16 k = (i % 48) / 4, I = i % 4;
-	float th =
-		static_cast<float>(M_PI) * (k * I + (k % 3 == 1 ? 4 : 0)) / 6;
+	f32 th =
+		static_cast<f32>(M_PI) * (k * I + (k % 3 == 1 ? 4 : 0)) / 6;
 	return cplx_make(cosf(th), sinf(th));
 }
 

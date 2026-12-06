@@ -23,10 +23,10 @@ namespace dsp {
 /* the rate bits of rates that a training with decision error mse (of
    the constellation's power) takes */
 template <class Rate, std::size_t N>
-inline u16 rate_caps(const Rate (&rates)[N], const float (&min_snr)[N],
-		     float mse)
+inline u16 rate_caps(const Rate (&rates)[N], const f32 (&min_snr)[N],
+		     f32 mse)
 {
-	float snr = -10 * log10f(mse + 1e-6f);
+	f32 snr = -10 * log10f(mse + 1e-6f);
 	u16 caps = 0;
 	for (std::size_t i = 0; i < N; i++)
 		if (snr >= min_snr[i])
@@ -39,11 +39,11 @@ inline u16 rate_caps(const Rate (&rates)[N], const float (&min_snr)[N],
    7 dB), so that a line that only just took the rate does not retrain
    again and again */
 template <class Rate, std::size_t N>
-inline float rate_lost_limit(const Rate (&rates)[N],
-			     const float (&min_snr)[N], const Rate *r)
+inline f32 rate_lost_limit(const Rate (&rates)[N],
+			     const f32 (&min_snr)[N], const Rate *r)
 {
 	std::size_t i = static_cast<std::size_t>(r - rates);
-	float snr = min_snr[i] > 0 ? min_snr[i] - 4 : 7;
+	f32 snr = min_snr[i] > 0 ? min_snr[i] - 4 : 7;
 	return powf(10, -snr / 10);
 }
 

@@ -21,6 +21,8 @@
 
 #include <stdint.h>
 
+#include "dm_types.h"
+
 namespace dsp {
 
 /* 8000 Hz samples in, one at a time, the codec's out, one frame (20 ms)
@@ -41,7 +43,7 @@ public:
 	   19.85 23.05 23.85); loss: the frames erased, percent, at random
 	   (seed); rate: the samples', 8000, or 16000 for AMR-WB as it
 	   is; 0, or -1 with the reason in *err */
-	int init(const char *spec, double loss, unsigned seed,
+	int init(const char *spec, f64 loss, unsigned seed,
 		 const char **err, int rate = 8000);
 	void close();
 	/* whether init() opened a codec */
@@ -64,11 +66,11 @@ private:
 	   out) or down (one out per two in) */
 	struct Fir {
 		enum { TAPS = 63 };
-		float hist[TAPS] = {};
+		f32 hist[TAPS] = {};
 		int pos = 0;
-		float run(float x);     /* x in, the filter's output */
+		f32 run(f32 x);     /* x in, the filter's output */
 	};
-	static const float taps_[Fir::TAPS];
+	static const f32 taps_[Fir::TAPS];
 
 	void frame();           /* in_[] encoded and decoded into out_[] */
 	bool erase();           /* this frame is lost */
@@ -79,7 +81,7 @@ private:
 	bool wide_io_ = false;          /* 16000 Hz samples in and out */
 	int mode_ = 0;
 	int dtx_ = 0;
-	double loss_ = 0;
+	f64 loss_ = 0;
 	uint32_t rnd_ = 1;
 	char name_[32] = "";
 	short in_[2 * FRAME], out_[2 * FRAME];

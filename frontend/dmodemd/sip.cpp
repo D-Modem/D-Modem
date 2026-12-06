@@ -286,7 +286,7 @@ bool clock_on_time()
 	thread_time_constraint_policy_data_t p;
 
 	mach_timebase_info(&tb);
-	const double per_ms = 1e6 * tb.denom / tb.numer;
+	const f64 per_ms = 1e6 * tb.denom / tb.numer;
 	p.period = static_cast<uint32_t>(20 * per_ms);
 	p.computation = static_cast<uint32_t>(5 * per_ms);
 	p.constraint = static_cast<uint32_t>(20 * per_ms);

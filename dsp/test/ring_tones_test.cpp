@@ -67,7 +67,7 @@ unsigned rings(const std::string &out)
 /* the rings the core finds in s seconds of the cadence: its bursts
    (ons with less than 1.5 s between taken as one) that start by s, or
    with no such gap one every 6 s */
-unsigned bursts(const tones::Country &c, double s)
+unsigned bursts(const tones::Country &c, f64 s)
 {
 	bool gap = false;
 	for (int k = 1; k < c.ringing.n; k += 2)
@@ -75,7 +75,7 @@ unsigned bursts(const tones::Country &c, double s)
 	if (!gap)
 		return (unsigned)(s / 6) + 1;
 	unsigned n = 0;
-	double t = 0, off = 1e9;
+	f64 t = 0, off = 1e9;
 	for (int k = 0; t < s; k = (k + 1) % c.ringing.n) {
 		if (k % 2 == 0 && off >= 1.5)
 			n++;
@@ -87,7 +87,7 @@ unsigned bursts(const tones::Country &c, double s)
 
 /* s seconds of country c's ring signal at a modem on hook (S0=s0):
    its DTE's output, *answered whether it answered */
-std::string ring_for(const tones::Country &c, double s, int s0,
+std::string ring_for(const tones::Country &c, f64 s, int s0,
 		     bool *answered = nullptr)
 {
 	Line l;
@@ -102,10 +102,10 @@ std::string ring_for(const tones::Country &c, double s, int s0,
 	l.out.clear();
 	long n = (long)(s * 8000);
 	for (long i = 0; i < n && !l.answered; i++) {
-		double t = i / 8000.0;
-		float x = 0;
+		f64 t = i / 8000.0;
+		f32 x = 0;
 		if (tones::on_at(c.ringing, t))
-			x = (float)(24000 * sin(2 * M_PI * c.ring_hz * t));
+			x = (f32)(24000 * sin(2 * M_PI * c.ring_hz * t));
 		if (d.sample(x))
 			m.ring();
 		if (i % 80 == 79) {
@@ -119,22 +119,22 @@ std::string ring_for(const tones::Country &c, double s, int s0,
 }
 
 /* a sample of tone t at t s of it (netsim's: 5000 at its peak) */
-float tone_at(const tones::Tone &t, double s)
+f32 tone_at(const tones::Tone &t, f64 s)
 {
 	if (!tones::on_at(t, s))
 		return 0;
-	double x = sin(2 * M_PI * t.f1 * s);
+	f64 x = sin(2 * M_PI * t.f1 * s);
 	if (t.f2)
 		x = (x + sin(2 * M_PI * t.f2 * s)) / 2;
 	if (t.mod > 0)
 		x *= 0.6 + 0.4 * sin(2 * M_PI * t.mod * s);
-	return (float)(5000 * x);
+	return (f32)(5000 * x);
 }
 
 /* up to s seconds of tone t on the line of a modem in country c that
    dials blind (ATX3D, nothing to dial): its DTE's output up to its
    result */
-std::string dial_into(const tones::Country &c, const tones::Tone &t, double s)
+std::string dial_into(const tones::Country &c, const tones::Tone &t, f64 s)
 {
 	Line l;
 	dcore::Options o;
@@ -253,7 +253,7 @@ TEST(RingTones, AutoAnswerEachCountry)
 {
 	for (const tones::Country *c = tones::COUNTRIES; c->name; c++) {
 		SCOPED_TRACE(c->name);
-		double period = 0;
+		f64 period = 0;
 		for (int k = 0; k < c->ringing.n; k++)
 			period += c->ringing.cadence[k];
 		unsigned s0 = period <= 10.5 ? 2 : 1;

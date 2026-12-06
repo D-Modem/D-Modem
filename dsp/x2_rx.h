@@ -49,12 +49,12 @@ namespace dsp {
    first, in the equaliser's units (TRN's octet at its own value) */
 struct X2Levels {
 	const X2Rate *r;
-	float mag[X2_FRAME][X2_MAXLEVELS];
+	f32 mag[X2_FRAME][X2_MAXLEVELS];
 
 	void init(const X2Rate *rate, s16 m = 0);
 	/* the nearest digit of position i to y's magnitude; its squared
 	   error in e */
-	s16 decide(s16 i, float y, float *e) const;
+	s16 decide(s16 i, f32 y, f32 *e) const;
 };
 
 struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
@@ -69,27 +69,27 @@ struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
 	enum Stage stage;
 
 	V90Interp ip;
-	float x[2 * X2RX_HIST];
+	f32 x[2 * X2RX_HIST];
 	s32 n;
-	float x8[X2RX_HIST8];
+	f32 x8[X2RX_HIST8];
 	s32 n8;
 
 	/* the preamble (22 codes over and over): the lag 22 correlation
 	   over 44 samples, and over the last 11 (where the turn is: -1) */
-	double e44, a44, e11, a11;
+	f64 e44, a44, e11, a11;
 	s16 p_run, p_on, p_lost, p_dip;
-	double dip;
+	f64 dip;
 	s32 dip_at;
 
 	/* code k (0: the preamble's first) at sample b + 2 k */
 	s32 b, k;
 	s16 refined;
 	X2Train ref;            /* the server's training as it sends it */
-	float trn0[96];
-	float level;            /* TRN's: its octet's value */
-	double err_sum;
+	f32 trn0[96];
+	f32 level;            /* TRN's: its octet's value */
+	f64 err_sum;
 	s32 err_n;
-	float mse;              /* of late, to level's power */
+	f32 mse;              /* of late, to level's power */
 	s16 ls2_n;
 
 	/* the J words: TRN's signs descrambled from its start */
@@ -103,7 +103,7 @@ struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
 	   bits' descrambler and the last sign of a data bit */
 	X2Levels lv_a, lv_b, lv_d;
 	const X2Levels *cur;
-	float fy[X2_FRAME];
+	f32 fy[X2_FRAME];
 	s16 fpos;
 	s32 frames;             /* since the sync segment's first */
 	u32 sh;
@@ -112,7 +112,7 @@ struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
 	s32 ones_run;
 	/* the noise: the decisions' error in levels A and the start's
 	   ones (its power), and the signal's */
-	double nz_sum, sg_sum;
+	f64 nz_sum, sg_sum;
 	s32 nz_n;
 	/* the server's record: its bits (the last 85), its words */
 	unsigned char rbits[96];
@@ -127,9 +127,9 @@ struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
 	s16 mode;               /* the digital pad (x2_rates' index) */
 	/* the sync frames' magnitudes by level (A's 9): their sums and
 	   counts, for the pad */
-	double pad_sum[9];
+	f64 pad_sum[9];
 	s32 pad_n[9];
-	double pad_res[X2_MODES];       /* each pad's fit */
+	f64 pad_res[X2_MODES];       /* each pad's fit */
 
 	/* a rate change in the data: the server's marker (8 frames of
 	   +++--- at the largest level, then ---+++), its records in the
@@ -154,7 +154,7 @@ struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
 	   the decisions' error of late */
 	unsigned char q[X2RX_Q];
 	s16 qh, qn;
-	float dpow, de_mse;
+	f32 dpow, de_mse;
 	/* the data mode's gaps of silence (a lost SIP packet) */
 	PcmGap<X2_FRAME, X2RX_TAPS / 2 + X2_FRAME> gap;
 
@@ -175,11 +175,11 @@ struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
 	   (the start-up's) */
 	void init(s16 alaw_, s16 rate = 9600, const X2Rate *data = nullptr);
 	/* one sample of the line */
-	void line(float v);
+	void line(f32 v);
 	/* data mode: up to n of its bits into b, oldest first (how many) */
 	s16 take(unsigned char *b, s16 n);
 	/* the signal to noise ratio the decisions show (dB) */
-	double snr_db() const;
+	f64 snr_db() const;
 	/* the highest rate (1 to 15) whose levels are far enough apart for
 	   the noise the decisions show (the data's, or before it the sync
 	   frames'): half the least distance
@@ -194,31 +194,31 @@ struct X2Rx : PcmEqualizer<X2Rx, X2RX_TAPS> {
 private:
 	friend struct PcmEqualizer<X2Rx, X2RX_TAPS>;
 	/* sample i of the history (16 000 Hz) */
-	float at(s32 i) const { return x[i & (X2RX_HIST - 1)]; }
+	f32 at(s32 i) const { return x[i & (X2RX_HIST - 1)]; }
 	/* sample i of the preamble's history (8000 Hz) */
-	float at8(s32 i) const { return x8[i & (X2RX_HIST8 - 1)]; }
+	f32 at8(s32 i) const { return x8[i & (X2RX_HIST8 - 1)]; }
 	/* the equaliser's input i for code kk, d samples later */
-	float xin(s32 kk, s16 i, s16 d = 0) const
+	f32 xin(s32 kk, s16 i, s16 d = 0) const
 	{
 		return at(b + 2 * kk + X2RX_EQ_D + d - i);
 	}
 	/* the newest equaliser input for symbol kk, d samples later:
 	   xin(kk, i, d) is xrow(kk, d)[-i] (x holds each sample twice) */
-	const float *xrow(s32 kk, s16 d = 0) const
+	const f32 *xrow(s32 kk, s16 d = 0) const
 	{
 		return &x[((b + 2 * kk + X2RX_EQ_D + d) & (X2RX_HIST - 1)) +
 			  X2RX_HIST];
 	}
-	void sample(float v);
-	void pre_detect(float v);
+	void sample(f32 v);
+	void pre_detect(f32 v);
 	void refine();
-	void timing_locked(double loop_ppm) const;
-	float value(unsigned char code) const;
-	void known(float y, float a);
-	void js_sign(float y);
-	void code(float y);
-	s16 unmap(const X2Levels &L, const float *y, u32 *s, s16 *lst,
-		  unsigned char *bits, float *err) const;
+	void timing_locked(f64 loop_ppm) const;
+	f32 value(unsigned char code) const;
+	void known(f32 y, f32 a);
+	void js_sign(f32 y);
+	void code(f32 y);
+	s16 unmap(const X2Levels &L, const f32 *y, u32 *s, s16 *lst,
+		  unsigned char *bits, f32 *err) const;
 	void frame();
 	void rec_bit(unsigned char bit);
 	void data_frame();

@@ -48,7 +48,7 @@ struct V92Cpd {
 	s16 drn;                /* (drn + 17) * 8000 / 6 bit/s */
 	s16 ack;
 	s16 trellis;            /* 0: 16 states, 1: 32, 2: 64 */
-	double g;               /* the gain after the prefilter */
+	f64 g;               /* the gain after the prefilter */
 	/* LZ1, LP1, LZ2, LP2 and their coefficients: z1 and z2 in Q0.15,
 	   p1 and p2 in Q1.14 */
 	s16 len[4];
@@ -155,21 +155,21 @@ struct V92Up : PcmFrames<V92Up> {
 	/* the analogue modem's negative data points a step out (the ESS
 	   modem's), and the first symbols' grid mse that tells it */
 	s16 neg_step, ns_n;
-	float ns_odd, ns_even;
+	f32 ns_odd, ns_even;
 	/* the analogue modem's precoder on the grid unit below (the ESS
 	   modem's), the first symbols' grid mse with and without, and its
 	   outputs rebuilt by data symbol */
 	s16 drn_cap;            /* the rate's most (a renegotiation down
 				   for the margin), 0 none */
 	s16 pq_on;
-	float pq_eq, pq_ed;
-	double pq_x[V92_PMAX];
+	f32 pq_eq, pq_ed;
+	f64 pq_x[V92_PMAX];
 	/* without the prefilter, with precoding: the analogue modem's
 	   precoder outputs rebuilt from the decoded points, by data
 	   symbol (in the equalizer's units), and the first of its run
 	   (0, or a fast parameter exchange's B1u), and whether they are
 	   still to be had (not run away) */
-	double pq_xr[V92_PMAX];
+	f64 pq_xr[V92_PMAX];
 	s32 pq_xs0;
 	s16 pq_xok;
 	CoreBits link;          /* the data */
@@ -188,33 +188,33 @@ struct V92Up : PcmFrames<V92Up> {
 
 	/* receiver */
 	enum v92_rx rx;
-	float buf[V92_BUF];
+	f32 buf[V92_BUF];
 	/* the period 6 tones (Ru, Su) and their reversals */
-	float th[32];
+	f32 th[32];
 	cplx tbh[32];
 	unsigned char tcoh[32];
 	s32 tone_n, tone_miss;
 	s16 rev_n, rev_hold;
-	float rev_min;
+	f32 rev_min;
 	s32 rev_cand, rev_at;
 	Goertzel ta_g;          /* tone A */
-	float ta_e;
+	f32 ta_e;
 	s16 ta_blocks;
 	s16 revs;               /* reversals of Su so far */
 	cplx su_ref;            /* Su's phase */
 	s16 su_back;            /* samples of Su-bar back in Su's phase */
 	/* the equalizer */
-	double f[V92_EQ_F], b[V92_EQ_B];
-	float dh[V92_EQ_B];     /* past decisions, newest first */
-	float dring[V92_DR];    /* the decisions, by symbol */
+	f64 f[V92_EQ_F], b[V92_EQ_B];
+	f32 dh[V92_EQ_B];     /* past decisions, newest first */
+	f32 dring[V92_DR];    /* the decisions, by symbol */
 	s32 t0;                 /* the sample of TRN1u's first symbol (est.) */
 	s32 eqL;                /* the sample of symbol 0's main tap */
 	s32 sym;                /* the next symbol to equalize */
 	s16 trained;
-	float pr;               /* received power, for the step size */
-	double mse;
+	f32 pr;               /* received power, for the step size */
+	f64 mse;
 	s16 md_done;            /* MD is over */
-	float mse_trn;          /* after TRN1u's training (and, with the
+	f32 mse_trn;          /* after TRN1u's training (and, with the
 				   precoder, its fit) */
 	/* bits */
 	s16 last_d;             /* differential decoding */
@@ -274,11 +274,11 @@ struct V92Up : PcmFrames<V92Up> {
 	s32 rn_low, rn_high; /* data symbols with too little, more than
 				   enough margin */
 	s32 rn_last;            /* the last one ended here (samples) */
-	double margin_used;     /* the margin of our CPd's rate */
+	f64 margin_used;     /* the margin of our CPd's rate */
 	/* data mode */
 	s16 b_frozen;           /* b is the precoder's (in CPd) */
 	s16 trellis_on;         /* Viterbi decoding of the trellis code */
-	float tu[4];            /* the symbols of a trellis frame, in grid
+	f32 tu[4];            /* the symbols of a trellis frame, in grid
 				   units (2 eta + 1) */
 	Viterbi4d<V92_VT> vit;
 	s16 vi;                 /* data frame interval of the next decided
@@ -288,7 +288,7 @@ struct V92Up : PcmFrames<V92Up> {
 	s32 dframes, derrs, dfar;
 	s16 b1_bad;
 	unsigned char b1z[48];
-	double dmse;
+	f64 dmse;
 	/* the prefilter design (DSP_V92_PREFILTER=0: the receiver's feed
 	   forward taps instead) */
 	s16 pf_ok;
@@ -297,40 +297,40 @@ struct V92Up : PcmFrames<V92Up> {
 				   failed) */
 	s16 pf;                 /* our CPd has the prefilter */
 	s16 pf_on;              /* data mode: the receiver reads the levels */
-	double ch[V92_CH];      /* the channel from TRN2u */
-	double pf_w[V92_PF_W];  /* G times the prefilter, as sent */
-	double pf_b[V92_PF_B];  /* the precoder's taps, as sent */
+	f64 ch[V92_CH];      /* the channel from TRN2u */
+	f64 pf_w[V92_PF_W];  /* G times the prefilter, as sent */
+	f64 pf_b[V92_PF_B];  /* the precoder's taps, as sent */
 	s16 pf_z2[V92_PF_W]; /* CPd's z2, Q0.15 */
 	s16 pf_p1[V92_PF_B]; /* CPd's p1, Q1.14 */
-	double pf_g;            /* CPd's G */
+	f64 pf_g;            /* CPd's G */
 	s16 pf_d;               /* decision delay, symbols */
-	double pf_cd;           /* main tap of channel and prefilter */
-	double pf_noise;        /* rms beyond G.711's quantization */
-	double pf_echo;         /* rms of our echo before the network codec
+	f64 pf_cd;           /* main tap of channel and prefilter */
+	f64 pf_noise;        /* rms beyond G.711's quantization */
+	f64 pf_echo;         /* rms of our echo before the network codec
 				   (the echo canceller's, taken away after
 				   it) */
-	double pf_echo_res;     /* rms of what the canceller leaves of it */
+	f64 pf_echo_res;     /* rms of what the canceller leaves of it */
 	s32 pf_s0;              /* the first symbol through the prefilter */
 	s32 pf_eqL;             /* eqL of the plain channel */
 	s16 pf_lev[128];        /* the G.711 levels, ascending */
 	s16 pf_gap[20];         /* by drn: the points' least gap, 0 none */
-	double pf_mseg[20];     /* by drn: the simulated mse, grid units */
-	double dmse_g;          /* data mode mse, grid units */
+	f64 pf_mseg[20];     /* by drn: the simulated mse, grid units */
+	f64 dmse_g;          /* data mode mse, grid units */
 	/* with the prefilter, a few receiver taps around the delay: they
 	   follow the analogue modem's timing as it wanders */
 #define V92_PF_F        9
-	double pf_f[V92_PF_F];
+	f64 pf_f[V92_PF_F];
 	/* the precoder's outputs rebuilt from the decisions, by symbol,
 	   and where the analogue modem's transmitter starts anew (in a
 	   fast parameter exchange) */
 #define V92_PF_XR       256
-	double pf_xr[V92_PF_XR];
+	f64 pf_xr[V92_PF_XR];
 	s32 pf_rst;
 	/* with the prefilter the analogue modem takes up the new
 	   constellation of a fast parameter exchange once it has our CPd
 	   (SUVu', E2u and FB1u on it): the grid mse on the old one and on
 	   the new, and whether we did too */
-	double fpe_eo, fpe_en;
+	f64 fpe_eo, fpe_en;
 	s16 fpe_early;
 	/* the analogue modem's timing slip: the receiver's copies of the
 	   prefilter, the precoder and the main tap (a fast parameter
@@ -338,14 +338,14 @@ struct V92Up : PcmFrames<V92Up> {
 	   signal rebuilt from the decisions, the channel's derivative, and
 	   the residual's least squares fit to the channel's output (gain)
 	   and to its derivative's (the slip), forgetting over a second */
-	double pf_rw[V92_PF_W], pf_rb[V92_PF_B], pf_rcd;
-	double pf_ln[V92_PF_XR];
-	double pf_dch[V92_CH];
-	double sl_uu, sl_ud, sl_dd, sl_ue, sl_de, sl_ee;
+	f64 pf_rw[V92_PF_W], pf_rb[V92_PF_B], pf_rcd;
+	f64 pf_ln[V92_PF_XR];
+	f64 pf_dch[V92_CH];
+	f64 sl_uu, sl_ud, sl_dd, sl_ue, sl_de, sl_ee;
 	s32 sl_n;
-	double sl_gm;           /* the grid mse, over a second */
-	double sl_base;         /* it, 3 s into the design */
-	double sl_g1, sl_tau1, sl_x1;   /* the fit 2 s into it, */
+	f64 sl_gm;           /* the grid mse, over a second */
+	f64 sl_base;         /* it, 3 s into the design */
+	f64 sl_g1, sl_tau1, sl_x1;   /* the fit 2 s into it, */
 	s32 sl_t1;              /* at that symbol */
 	s16 fpe_slip;           /* this fast parameter exchange: the design
 				   for the slip, at the same rate */
@@ -380,37 +380,37 @@ struct V92Up : PcmFrames<V92Up> {
 	void fs_data(unsigned char *b, s16 n);
 	void design();
 	void fit_sections(V92Cpd *c) const;
-	s16 precoder_fit(double gamma, double *bg, double *fg, double *e2);
-	s16 ch_fit(double *e2, double *q2);
-	s16 pf_filter(double n0, double *resid, s16 dfix = -1);
+	s16 precoder_fit(f64 gamma, f64 *bg, f64 *fg, f64 *e2);
+	s16 ch_fit(f64 *e2, f64 *q2);
+	s16 pf_filter(f64 n0, f64 *resid, s16 dfix = -1);
 	s16 pf_quant();
 	void pf_rx_take();
 	void pf_slip_sample();
-	s16 pf_slip_fit(double *gain, double *tau, double *expl);
+	s16 pf_slip_fit(f64 *gain, f64 *tau, f64 *expl);
 	s16 pf_slip_design();
-	double pf_qslope(double v) const;
+	f64 pf_qslope(f64 v) const;
 	s16 pf_points(s16 gap, s16 lc, s16 *pts);
-	s16 pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
-		   double *mseg);
+	s16 pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
+		   f64 *mseg);
 	s16 pf_rate(s16 drn);
 	s16 pf_design(const char *fix);
 	s16 pf_cpd(V92Cpd *c, s16 drn);
 	void pf_margin();
 	void pf_reset(s32 r);
-	double pf_sample(s32 k);
-	float pf_grid(const V92Cpd *c, float r) const;
-	float pf_point(const V92Cpd *c, s16 eta) const;
+	f64 pf_sample(s32 k);
+	f32 pf_grid(const V92Cpd *c, f32 r) const;
+	f32 pf_point(const V92Cpd *c, s16 eta) const;
 	/* receiver */
-	void rx_sample(float x);
-	void tone_sample(float x);
+	void rx_sample(f32 x);
+	void tone_sample(f32 x);
 	s16 train(s32 start, s16 search_lo, s16 search_hi);
-	float equalize(s32 s);
-	void adapt(s32 s, float err, float mu);
-	void symbol(float y);
+	f32 equalize(s32 s);
+	void adapt(s32 s, f32 err, f32 mu);
+	void symbol(f32 y);
 	void bit2(s16 d);
 	void bits4(s16 s, s16 m);
 	void frame_bits(s16 bit);
-	void data_symbol(float y);
+	void data_symbol(f32 y);
 	void trellis_frame();
 	void decided(s16 eta);
 	void rn_rx_start();

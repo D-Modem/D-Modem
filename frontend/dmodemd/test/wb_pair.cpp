@@ -279,7 +279,7 @@ void sleep_until(const struct timespec &at)
 }
 
 /* the environment's number name, or dflt */
-double env_or(const char *name, double dflt)
+f64 env_or(const char *name, f64 dflt)
 {
 	const char *e = getenv(name);
 	return e && *e ? atof(e) : dflt;

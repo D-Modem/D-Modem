@@ -79,7 +79,7 @@ struct FaxTx {
 	/* mod_ at srate_ samples/s, the data bits from get_bit_(ctx_) */
 	void init(enum fax_mod mod_, s16 short_train_, s32 srate_, fax_get_bit_t get_bit_, void *ctx_);
 	/* the next output sample; done is set at the end of the signal */
-	float sample();
+	f32 sample();
 };
 
 
@@ -127,20 +127,20 @@ struct FaxRx {
 	s16 state;
 	Viterbi vit;
 	s32 data_sym;                   /* trellis symbols fed to the decoder */
-	float mse, mse_fast;
-	float data_power;
+	f32 mse, mse_fast;
+	f32 data_power;
 	s16 carrier;
-	float det_pwr, det_alpha;        /* fast power for carrier detection */
-	float det_floor, det_level;     /* noise floor, signal level */
+	f32 det_pwr, det_alpha;        /* fast power for carrier detection */
+	f32 det_floor, det_level;     /* noise floor, signal level */
 	s32 det_hold;                   /* samples before a carrier may start */
 	/* the detector's ON and OFF levels (tone amplitudes: 150 and 100,
 	   about -43.4 and -47 dBm0, unless set), and the samples that the
 	   OFF condition must last (0 unless set) */
-	float det_on_amp, det_off_amp;
+	f32 det_on_amp, det_off_amp;
 	s32 det_off_min, det_off_n;
-	float agc_alpha;                /* the normal AGC speed */
+	f32 agc_alpha;                /* the normal AGC speed */
 	s32 onset;                      /* symbols since the carrier came on */
-	float sym_pow, mid_pow;         /* timing check on the alternations */
+	f32 sym_pow, mid_pow;         /* timing check on the alternations */
 	cplx zh[2];                     /* the last symbols, newest first */
 	s32 alt_run;                    /* length of the current alternation */
 	s32 alt_end;                    /* symbol where the alternations ended */
@@ -149,12 +149,12 @@ struct FaxRx {
 	cplx mem_eq[QAM_MAX_EQ];        /* equalizer from a long train */
 	cplx good_eq[QAM_MAX_EQ];       /* recent equalizer with good data */
 	cplx new_eq[QAM_MAX_EQ];
-	float good_gain, new_gain;
-	float good_t_adj, new_t_adj;    /* ... and the timing loop's
+	f32 good_gain, new_gain;
+	f32 good_t_adj, new_t_adj;    /* ... and the timing loop's
 					   integrator (the clock offset) */
 	s16 have_good, have_new;
-	float mem_gain;                 /* its AGC gain in the data */
-	float mem_t_adj;                /* ... its clock offset */
+	f32 mem_gain;                 /* its AGC gain in the data */
+	f32 mem_t_adj;                /* ... its clock offset */
 	s16 use_mem;
 	s16 bridge_hits;        /* V.17 short train: the bridge is there? */
 	u16 bridge;             /* the V.17 bridge word expected (V.33: the
@@ -164,12 +164,12 @@ struct FaxRx {
 	/* how far the training symbols were from the reference: the sum
 	   of |z - d|^2 / |d|^2 past its first 64, and their number; the
 	   same over the bridge alone (4-wire leased: which rate it is) */
-	float trn_err, bridge_err;
+	f32 trn_err, bridge_err;
 	s32 trn_n, bridge_n;
 	s32 const_run;          /* data: the symbols in a row that were the
 				   one before (an unmodulated carrier) */
 	s32 symbols;            /* from the demodulator, in all */
-	float zpow, zpow_slow;  /* received data power */
+	f32 zpow, zpow_slow;  /* received data power */
 	fax_put_bit_t put_bit;
 	void *ctx;
 
@@ -188,7 +188,7 @@ struct FaxRx {
 	s16 set_bridge(u16 w, s16 strict);
 	/* the carrier detector's levels (tone amplitudes) and the time
 	   (ms) the OFF condition must last: a leased line's (V.29) */
-	void set_detector(float on_amp, float off_amp, s32 off_ms);
+	void set_detector(f32 on_amp, f32 off_amp, s32 off_ms);
 	/* free what init took */
 	void release();
 	void bits_out(s16 q, s16 n, s16 msb_first);
@@ -198,22 +198,22 @@ struct FaxRx {
 	void track_alternations(cplx z);
 	void symbol();
 	/* an input sample; carrier and trained tell how it goes */
-	void sample(float x);
+	void sample(f32 x);
 };
 
 /* what a V.17 short train needs from the previous long train */
 struct FaxRxMemory {
 	enum fax_mod mod;
 	cplx eq[QAM_MAX_EQ];
-	float agc_gain;
-	float t_adj;                    /* the timing loop's integrator: the
+	f32 agc_gain;
+	f32 t_adj;                    /* the timing loop's integrator: the
 					   clock offset, samples a symbol */
 	s16 valid;
 };
 
 /* transmit levels (rms) of the fax signals, as the original library's */
 #define FAX_CED_RMS 4525.0f
-float fax_tx_rms(enum fax_mod mod);
+f32 fax_tx_rms(enum fax_mod mod);
 
 /* the answering fax's CED (6.2.2.1/T.30): the answerer's silence, 3 s
    of 2100 Hz, its gap (dsp.h), then the frames */
@@ -221,13 +221,13 @@ float fax_tx_rms(enum fax_mod mod);
 #define FAX_CED_END_MS  (ANS_SILENCE_MS + FAX_CED_MS + ANS_GAP_MS)
 
 /* the sample of CED t samples after its start (0 in the silences) */
-static inline float fax_ced_sample(s32 t, s32 srate)
+static inline f32 fax_ced_sample(s32 t, s32 srate)
 {
 	if (t < ms2samples(ANS_SILENCE_MS, srate) ||
 	    t >= ms2samples(ANS_SILENCE_MS + FAX_CED_MS, srate))
 		return 0;
 	return FAX_CED_RMS * 1.41421f *
-		sinf(2 * static_cast<float>(M_PI) * 2100 * t / srate);
+		sinf(2 * static_cast<f32>(M_PI) * 2100 * t / srate);
 }
 
 } // namespace dsp

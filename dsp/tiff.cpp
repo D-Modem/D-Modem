@@ -312,14 +312,14 @@ u32 TiffIn::tag_value(u64 e, u64 index) const
 }
 
 /* a RATIONAL tag's value (a SHORT or LONG one's too) */
-double TiffIn::tag_rational(u64 e) const
+f64 TiffIn::tag_rational(u64 e) const
 {
 	u64 at = get32(e + 8);
 	u32 d;
 	if (get16(e + 2) != T_RATIONAL)
 		return tag_value(e, 0);
 	d = get32(at + 4);
-	return d ? static_cast<double>(get32(at)) / d : 0;
+	return d ? static_cast<f64>(get32(at)) / d : 0;
 }
 
 /* a page of another width (or resolution) to the fax's */
@@ -355,7 +355,7 @@ void T4Page::fit(const T4Page *src, s16 row_step)
    pels an inch (its rows scaled as its width, for the resolutions'
    ratio) */
 s16 TiffIn::read_pix(T4Page *p, u64 so_e, u64 sc_e, u64 nstrips, u64 width, u64 rows, u64 rps, u64 comp,
-		     u64 spp, u64 photo, u64 planar, double xres, double yres)
+		     u64 spp, u64 photo, u64 planar, f64 xres, f64 yres)
 {
 	if (!width || width > 10000 || !rows || rows > 20000 || !so_e || !sc_e || comp != 1 ||
 	    planar != 1 || !((spp == 1 && photo <= 1) || (spp == 3 && photo == 2)))
@@ -379,8 +379,8 @@ s16 TiffIn::read_pix(T4Page *p, u64 so_e, u64 sc_e, u64 nstrips, u64 width, u64 
 	if (photo == 0)                         /* white is zero */
 		for (unsigned char &c : src)
 			c = static_cast<unsigned char>(255 - c);
-	double ratio = xres > 0 && yres > 0 ? xres / yres : 1;
-	u64 h = static_cast<u64>(rows * static_cast<double>(T4_WIDTH) / width * ratio + 0.5);
+	f64 ratio = xres > 0 && yres > 0 ? xres / yres : 1;
+	u64 h = static_cast<u64>(rows * static_cast<f64>(T4_WIDTH) / width * ratio + 0.5);
 	h = std::max<u64>(1, std::min<u64>(h, 8000));
 	std::vector<unsigned char> dst(static_cast<size_t>(T4_WIDTH) * h * spp);
 	for (u64 dy = 0; dy < h; dy++) {
@@ -404,7 +404,7 @@ s16 TiffIn::read_page(T4Page *p)
 	u64 width = 0, rows = 0, rps = 0, bps = 1, comp = 1;
 	u64 photo = 0, fill = 1, t4opts = 0, unit = 2, s, k;
 	u64 spp = 1, planar = 1;
-	double yres = 98, xres = 0;
+	f64 yres = 98, xres = 0;
 	u32 n, i;
 	T4Page src;
 	s16 stride, fine, step = 1;

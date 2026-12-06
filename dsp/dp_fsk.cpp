@@ -24,7 +24,7 @@ namespace dsp {
  */
 
 /* mark m and space s (Hz), peak amplitude a, at rate samples/s */
-void FskMod::init(float m, float s, float a, s32 rate)
+void FskMod::init(f32 m, f32 s, f32 a, s32 rate)
 {
 	*this = FskMod();
 	mark = m;
@@ -35,7 +35,7 @@ void FskMod::init(float m, float s, float a, s32 rate)
 
 /* the next sample of the mark (bit 1) or space (bit 0) tone, phase
    continuous */
-float FskMod::next(s16 bit)
+f32 FskMod::next(s16 bit)
 {
 	osc.set_freq(bit ? mark : space, srate);
 	return amp * osc.next();
@@ -52,11 +52,11 @@ float FskMod::next(s16 bit)
    levels for 145 and 100 amplitude tones: about -43 and -47 dBm0 (the
    peak of 0 dBm0 is 22300).  8.3/V.21 and 4.3/V.23: on above -43 dBm,
    off below -48 dBm, at least 2 dB of hysteresis */
-void FskDemod::init(float mark, float space, float baud, s32 rate)
+void FskDemod::init(f32 mark, f32 space, f32 baud, s32 rate)
 {
-	float fc = (mark + space) / 2;
-	float shift = fabsf(mark - space);
-	float bw = shift / 2 + baud * 0.6f;
+	f32 fc = (mark + space) / 2;
+	f32 shift = fabsf(mark - space);
+	f32 bw = shift / 2 + baud * 0.6f;
 	s16 i;
 
 	*this = FskDemod();
@@ -72,14 +72,14 @@ void FskDemod::init(float mark, float space, float baud, s32 rate)
 	/* the level meter: 8 bits, 20 ms at least and 50 ms at most.  At
 	   75 baud (V.23's backward channel) circuit 122 must turn ON in
 	   less than 80 ms (8.3.2/V.23) */
-	float tc = 8.0f / baud;
+	f32 tc = 8.0f / baud;
 	tc = tc < 0.02f ? 0.02f : tc > 0.05f ? 0.05f : tc;
 	pwr.init(tc, srate);
 	/* circuit 109 ON to OFF: 20 to 80 ms at 300 baud (8.2.2/V.21), 5 to
 	   15 ms at 1200 baud and 15 to 80 ms at 75 baud (8.3.2/V.23).  The
 	   end of the carrier on a meter of one bit (4 ms at most), held for
 	   5.4 bits (20 ms at most) */
-	float hold = 5.4f / baud;
+	f32 hold = 5.4f / baud;
 	hold = hold > 0.02f ? 0.02f : hold;
 	fast.init(1.0f / baud < 0.004f ? 1.0f / baud : 0.004f, srate);
 	low_n = 0;
@@ -101,10 +101,10 @@ void FskDemod::init(float mark, float space, float baud, s32 rate)
 /* one sample x: updates carrier (on with level and a deviation near
    +-shift / 2) and last_dec (1: mark); returns the bit decided at the
    centre of a bit, or -1 */
-s16 FskDemod::run(float x)
+s16 FskDemod::run(f32 x)
 {
 	cplx z, d;
-	float dev, p, f;
+	f32 dev, p, f;
 	s16 dec, bit = -1, i;
 
 	x = pre.run(x);
@@ -117,7 +117,7 @@ s16 FskDemod::run(float x)
 	/* instantaneous frequency relative to the channel centre */
 	d = cplx_mulc(z, prev);
 	prev = z;
-	dev = dsp_atan2f(d.im, d.re) * srate / (2 * static_cast<float>(M_PI));
+	dev = dsp_atan2f(d.im, d.re) * srate / (2 * static_cast<f32>(M_PI));
 
 	/* carrier detector: level plus a sane frequency deviation, so that
 	   e.g. a 2100 Hz answer tone is not taken for a V.21 carrier */
@@ -167,8 +167,8 @@ enum fsk_state {
 
 struct fsk_params {
 	const char *name;
-	float tx_mark, tx_space, tx_baud;
-	float rx_mark, rx_space, rx_baud;
+	f32 tx_mark, tx_space, tx_baud;
+	f32 rx_mark, rx_space, rx_baud;
 };
 
 /* index 0: caller, 1: answerer */
@@ -237,11 +237,11 @@ struct FskPump : PumpBase<FskPump, fsk_state> {
 			return 400;
 		return !caller && dp.id == DP_V21 ? 300 : 150;
 	}
-	float tx_sample(s16 data);
+	f32 tx_sample(s16 data);
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
 	s16 block_start();
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -319,7 +319,7 @@ s16 FskPump::start(struct modem *m, enum DP_ID id, s16 caller_,
 
 /* the next transmit sample; at each bit boundary a new bit from the
    link layer when data, else a mark */
-float FskPump::tx_sample(s16 data)
+f32 FskPump::tx_sample(s16 data)
 {
 	return tx.sample([&] {
 		u8 b = 1;
@@ -346,7 +346,7 @@ s16 FskPump::block_start()
    the mark until the remote's carrier or mark is steady) and data.
    DPSTAT_CONNECT once, DPSTAT_CHANGEDP for an automode fallback (the
    time limit, S7, and the loss of carrier, S10, are pump_loop()'s) */
-s16 FskPump::sample(float x, float *y)
+s16 FskPump::sample(f32 x, f32 *y)
 {
 	s16 ret = DPSTAT_OK, bit;
 

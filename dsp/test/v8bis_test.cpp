@@ -108,7 +108,7 @@ TEST(V8bis, Signals)
 	};
 	const s32 srate = 8000;
 	for (const Case &c : cases) {
-		for (float amp : { AMP_MSG, AMP_E, AMP_E / 4 }) {
+		for (f32 amp : { AMP_MSG, AMP_E, AMP_E / 4 }) {
 			SigTx tx;
 			SigRx rx, other;
 			tx.init(c.sig, c.initiating, amp, srate);
@@ -120,9 +120,9 @@ TEST(V8bis, Signals)
 			unsigned seed = 1;
 			for (s32 i = 0; i < srate; i++) {
 				seed = seed * 1103515245 + 12345;
-				float noise = static_cast<float>(
+				f32 noise = static_cast<f32>(
 					(seed >> 16) % 61) - 30;
-				float x = tx.next() + noise;
+				f32 x = tx.next() + noise;
 				u8 s = rx.run(x);
 				if (s != SIG_NONE)
 					got = s;
@@ -144,24 +144,24 @@ TEST(V8bis, Signals)
 TEST(V8bis, MreLevel)
 {
 	const s32 srate = 8000;
-	const double dbm0 = 2.49e8; /* DP_DBM0_POWER */
+	const f64 dbm0 = 2.49e8; /* DP_DBM0_POWER */
 	SigTx tx;
 	tx.init(SIG_MRE, true, AMP_E, srate);
-	double e1 = 0, e2 = 0;
+	f64 e1 = 0, e2 = 0;
 	s32 n1 = 0, n2 = 0;
 	while (!tx.done()) {
 		bool seg1 = tx.n < tx.seg1;
-		double x = tx.next();
+		f64 x = tx.next();
 		(seg1 ? e1 : e2) += x * x;
 		(seg1 ? n1 : n2)++;
 	}
-	double l1 = 10 * std::log10(e1 / n1 / dbm0);
-	double l2 = 10 * std::log10(e2 / n2 / dbm0);
+	f64 l1 = 10 * std::log10(e1 / n1 / dbm0);
+	f64 l2 = 10 * std::log10(e2 / n2 / dbm0);
 	EXPECT_GE(l1, -25.0);
 	EXPECT_LE(l1, -21.0);
 	EXPECT_GE(l2, -25.0);
 	EXPECT_LE(l2, -21.0);
-	double lm = 10 * std::log10(AMP_MSG * AMP_MSG / 2 / dbm0);
+	f64 lm = 10 * std::log10(AMP_MSG * AMP_MSG / 2 / dbm0);
 	EXPECT_GT(lm, l1 + 6);
 }
 
@@ -181,7 +181,7 @@ TEST(V8bis, EscapeAndMessage)
 	tx.send(cl);
 	u8 got = SIG_NONE;
 	for (s32 i = 0; i < 2 * srate; i++) {
-		float x = !sig.done() ? sig.next() : tx.next();
+		f32 x = !sig.done() ? sig.next() : tx.next();
 		u8 s = srx.run(x);
 		if (s != SIG_NONE)
 			got = s;
@@ -216,7 +216,7 @@ TEST(V8bis, Messages)
 		tx.send(ms);
 		s32 n = 0;
 		for (; n < 3 * srate && !tx.idle(); n++) {
-			float x = tx.next();
+			f32 x = tx.next();
 			rx.run(x);
 			other.run(x);
 		}
@@ -246,7 +246,7 @@ TEST(V8bis, Messages)
 	tx.send(cl);
 	s32 from = (30 + 24 + 1) * srate / 300 + 4;
 	for (s32 n = 0; n < srate && !tx.idle(); n++) {
-		float x = tx.next();
+		f32 x = tx.next();
 		/* a tone at the other frequency for a moment */
 		if (n >= from && n < from + 20)
 			x = 4225 * std::sin(2 * 3.14159265f * 1180 * n /

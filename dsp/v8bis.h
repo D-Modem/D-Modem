@@ -153,8 +153,8 @@ const char *sig_name(u8 s);
    CRe 12 to 15 dB below the nominal permitted power (V.2: -9 to -10
    dBm0), that is -21 to -25 dBm0.  It does not set them 12 dB below the
    modem's own level, which is lower than the permitted level */
-constexpr float AMP_MSG = 4225.0f;
-constexpr float AMP_E = 1773.0f;
+constexpr f32 AMP_MSG = 4225.0f;
+constexpr f32 AMP_E = 1773.0f;
 
 /* a signal out: segment 1 (400 ms) on the initiating pair or the
    responding one, segment 2 (100 ms) its tone; ESi and ESr without their
@@ -162,13 +162,13 @@ constexpr float AMP_E = 1773.0f;
 struct SigTx {
 	Osc a, b, c;
 	s32 n, seg1, seg2;
-	float amp;
+	f32 amp;
 
 	/* s from the initiating station or not, at a peak of amp (the two
 	   tones of segment 1 half its power each) at srate */
-	void init(u8 s, bool initiating, float amp, s32 srate);
+	void init(u8 s, bool initiating, f32 amp, s32 srate);
 	/* the next sample, 0 once done */
-	float next();
+	f32 next();
 	/* all of it went out */
 	bool done() const { return n >= seg1 + seg2; }
 };
@@ -183,16 +183,16 @@ struct SigRx {
 	s16 pair;               /* the pair whose segment 1 is on (0 none) */
 	s16 seg1, after;        /* blocks of it, blocks since it ended */
 	s16 tone, seg2;         /* segment 2's tone (index in g), blocks */
-	float energy;           /* the block's samples squared so far */
+	f32 energy;           /* the block's samples squared so far */
 
 	/* 10 ms blocks at srate, for the pairs (PAIR_INIT | PAIR_RESP) */
 	void init(s32 srate, s16 pairs);
 	/* a sample in: a signal when it has been told, else SIG_NONE */
-	u8 run(float x);
+	u8 run(f32 x);
 	/* segment 1 of a pair is on (180 ms of it) */
 	bool seg1_on() const { return seg1 >= 18; }
 private:
-	u8 block(float bp);
+	u8 block(f32 bp);
 };
 
 /* tags for the HDLC mixins */
@@ -206,17 +206,17 @@ struct MsgTx : HdlcTx<MsgTx, MAX_INFO, HdlcV8bis> {
 	size_t at;                        /* the one going out */
 	s16 preamble;                     /* bits of mark left */
 	bool framed;                      /* its frame handed over */
-	float amp;
+	f32 amp;
 	s32 srate;
 	bool high;
 
 	/* on V.21's high channel (the responding station) or its low one,
 	   at a peak of amp, at srate */
-	void init(bool high, float amp, s32 srate);
+	void init(bool high, f32 amp, s32 srate);
 	/* m goes out after those before it */
 	void send(const std::vector<u8> &m);
 	/* the next sample (0 when there is nothing to send) */
-	float next();
+	f32 next();
 	/* nothing (more) to send */
 	bool idle() const { return at >= q.size(); }
 	/* the HDLC transmitter's frame: the message's once */
@@ -238,7 +238,7 @@ struct MsgRx : HdlcRx<MsgRx, MAX_INFO + 2, HdlcV8bis> {
 	   srate */
 	void init(bool high, s32 srate);
 	/* a sample in */
-	void run(float x);
+	void run(f32 x);
 	/* the HDLC receiver's frame */
 	void hdlc_rx_frame(HdlcV8bis, const unsigned char *d, s16 len,
 			   bool whole);

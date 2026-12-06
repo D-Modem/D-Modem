@@ -75,24 +75,24 @@ enum {
 
 struct V92ATx {
 	s32 rate;               /* the line's, 9600 or 8000 */
-	float lu;               /* LU (8.5.7/V.92) on the line */
-	double T;               /* line samples a symbol */
-	float pulse[2 * V92A_SPAN * V92A_P + 2];
+	f32 lu;               /* LU (8.5.7/V.92) on the line */
+	f64 T;               /* line samples a symbol */
+	f32 pulse[2 * V92A_SPAN * V92A_P + 2];
 	/* Su's and Su-bar's pulse: cut at V92A_SU_CUT, thus without the
 	   4000 Hz part of Su.  Half a symbol from the codec's instants
 	   (after the first Su-bar), that part goes over a reversal as a
 	   long wave of large samples (the sinc's tails, all in one
 	   direction), and a digital modem that looks for the reversal
 	   in 6 samples does not find it */
-	float pulse_su[2 * V92A_SPAN * V92A_P + 2];
+	f32 pulse_su[2 * V92A_SPAN * V92A_P + 2];
 	/* the symbols out, by symbol, at their times (line samples), and
 	   if they have Su's pulse */
-	float a[V92A_RING];
+	f32 a[V92A_RING];
 	unsigned char su_p[V92A_RING];
-	double at[V92A_RING];
+	f64 at[V92A_RING];
 	s32 nsym;               /* symbols made */
-	double tnext;           /* the next one's time */
-	double delay;           /* symbols to move it later by */
+	f64 tnext;           /* the next one's time */
+	f64 delay;           /* symbols to move it later by */
 	s32 m;                  /* line samples out */
 
 	enum v92a_seg seg;
@@ -105,9 +105,9 @@ struct V92ATx {
 	s16 nbits;
 	s32 bn;                 /* bits sent of Ja or CPt */
 	s16 ja_stop, jp_req, trn_stop, ri_seen;
-	double jp_frac;         /* of a symbol */
+	f64 jp_frac;         /* of a symbol */
 	s16 next;               /* E1u is made */
-	double next_at;         /* the time of its last symbol */
+	f64 next_at;         /* the time of its last symbol */
 	/* phase 4 */
 	s16 trn2_stop;
 	unsigned char nxt[V92A_BITS];
@@ -145,18 +145,18 @@ struct V92ATx {
 	s16 dprev;
 	s16 tstate;
 	s16 eta[4];
-	double uh[V92A_HIST], xh[V92A_HIST], vh[V92A_HIST];
+	f64 uh[V92A_HIST], xh[V92A_HIST], vh[V92A_HIST];
 	s32 dn;                 /* data symbols */
 
 	/* silent, on a line of rate (9600 or 8000), at level lu */
-	void init(s32 rate_, float lu_);
+	void init(s32 rate_, f32 lu_);
 	/* the network's clock against ours, parts per million (the PCM
 	   receiver's) */
-	void set_ppm(double ppm);
+	void set_ppm(f64 ppm);
 	/* the next segment from its next symbol */
 	void segment(enum v92a_seg s);
 	/* the next line sample */
-	float sample();
+	f32 sample();
 	/* E1u is on the line, its last pulse out (symbols are made
 	   V92A_SPAN ahead of it) */
 	bool e1u_sent() const
@@ -165,14 +165,14 @@ struct V92ATx {
 	}
 
 private:
-	float symbol();
-	float dbit(s16 bit);
-	float trn();
-	float sym4(s16 first, s16 second);
-	float data_symbol();
+	f32 symbol();
+	f32 dbit(s16 bit);
+	f32 trn();
+	f32 sym4(s16 first, s16 second);
+	f32 data_symbol();
 	void data_frame();
 	void data_reset();
-	float point(s16 c, s16 e) const;
+	f32 point(s16 c, s16 e) const;
 };
 
 } // namespace dsp

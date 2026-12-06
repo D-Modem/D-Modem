@@ -446,13 +446,13 @@ static void trn_ref_init()
 }
 
 /* received sample i, from the ring of V92_BUF */
-static inline float at(const float *buf, s32 i)
+static inline f32 at(const f32 *buf, s32 i)
 {
 	return buf[i & (V92_BUF - 1)];
 }
 
 /* the least squares fit: A w = v, A of dim x dim, in place */
-static s16 solve(double *A, double *v, double *w, s16 dim)
+static s16 solve(f64 *A, f64 *v, f64 *w, s16 dim)
 {
 	s16 i, j, k;
 	for (i = 0; i < dim; i++) {
@@ -464,16 +464,16 @@ static s16 solve(double *A, double *v, double *w, s16 dim)
 			return -1;
 		if (p != i) {
 			for (j = 0; j < dim; j++) {
-				double t = A[i * dim + j];
+				f64 t = A[i * dim + j];
 				A[i * dim + j] = A[p * dim + j];
 				A[p * dim + j] = t;
 			}
-			double t = v[i];
+			f64 t = v[i];
 			v[i] = v[p];
 			v[p] = t;
 		}
 		for (k = i + 1; k < dim; k++) {
-			double m = A[k * dim + i] / A[i * dim + i];
+			f64 m = A[k * dim + i] / A[i * dim + i];
 			if (m == 0)
 				continue;
 			for (j = i; j < dim; j++)
@@ -482,7 +482,7 @@ static s16 solve(double *A, double *v, double *w, s16 dim)
 		}
 	}
 	for (i = dim - 1; i >= 0; i--) {
-		double s = v[i];
+		f64 s = v[i];
 		for (j = i + 1; j < dim; j++)
 			s -= A[i * dim + j] * w[j];
 		w[i] = s / A[i * dim + i];
@@ -496,14 +496,14 @@ s16 V92Up::train(s32 start, s16 lo, s16 hi)
 {
 	/* (on the heap: per call, as calls run in their own threads,
 	   and too big for small thread stacks) */
-	std::vector<double> Av(V92_EQ_N * V92_EQ_N);
-	double *A = Av.data();
-	double v[V92_EQ_N], w[V92_EQ_N], phi[V92_EQ_N], e2 = 0;
-	double best = 0, c0 = 0;
+	std::vector<f64> Av(V92_EQ_N * V92_EQ_N);
+	f64 *A = Av.data();
+	f64 v[V92_EQ_N], w[V92_EQ_N], phi[V92_EQ_N], e2 = 0;
+	f64 best = 0, c0 = 0;
 	s16 l, bl = lo, m, s, i, j;
 
 	for (l = lo; l <= hi; l++) {
-		double c = 0;
+		f64 c = 0;
 		for (m = 0; m < TRN_NC; m++)
 			c += at(buf, start + l + m) * trn_ref[m];
 		if (fabs(c) > fabs(best)) {
@@ -544,7 +544,7 @@ s16 V92Up::train(s32 start, s16 lo, s16 hi)
 	for (j = 0; j < V92_EQ_B; j++)
 		b[j] = w[V92_EQ_F + j];
 	for (s = 40; s < TRN_NT; s++) {
-		double y = 0;
+		f64 y = 0;
 		s32 base = eqL + s - V92_EQ_PRE;
 		for (i = 0; i < V92_EQ_F; i++)
 			y += f[i] * at(buf, base + i);
@@ -552,7 +552,7 @@ s16 V92Up::train(s32 start, s16 lo, s16 hi)
 			y -= b[j] * trn_ref[s - 1 - j];
 		e2 += (trn_ref[s] - y) * (trn_ref[s] - y);
 	}
-	mse_trn = static_cast<float>(e2 / (TRN_NT - 40));
+	mse_trn = static_cast<f32>(e2 / (TRN_NT - 40));
 	DSP_DBG("v92: equalizer fitted, mse %.5f (%.1f dB)\n", mse_trn,
 		-10 * log10f(mse_trn + 1e-9f));
 	/* on from the end of the fit, with its decisions */
@@ -576,10 +576,10 @@ s16 V92Up::train(s32 start, s16 lo, s16 hi)
    left of the symbols before B1u, where the analogue modem's
    transmitter starts anew (pf_rst) and the design for the slip comes
    in (pf_new_at) */
-float V92Up::equalize(s32 s)
+f32 V92Up::equalize(s32 s)
 {
 	s32 base = eqL + s - V92_EQ_PRE;
-	double y = 0;
+	f64 y = 0;
 	s16 i;
 
 	if (pf_on) {
@@ -596,23 +596,23 @@ float V92Up::equalize(s32 s)
 		   that follow the timing */
 		for (i = 0; i < V92_PF_F; i++)
 			y += pf_f[i] * pf_sample(s + pf_d + i - V92_PF_F / 2);
-		return static_cast<float>(y);
+		return static_cast<f32>(y);
 	}
 	for (i = 0; i < V92_EQ_F; i++)
 		y += f[i] * at(buf, base + i);
 	for (i = 0; i < V92_EQ_B; i++)
 		y -= b[i] * dh[i];
-	return static_cast<float>(y);
+	return static_cast<f32>(y);
 }
 
 /* LMS on symbol s's taps, err the decision less the output, mu the step
    (over the received power for the feed forward taps); the feedback
    taps too unless the precoder has them (b_frozen).  The caller then
    pushes the decision into the feedback */
-void V92Up::adapt(s32 s, float err, float mu)
+void V92Up::adapt(s32 s, f32 err, f32 mu)
 {
 	s32 base = eqL + s - V92_EQ_PRE;
-	float g = mu / (V92_EQ_F * pr + 1);
+	f32 g = mu / (V92_EQ_F * pr + 1);
 	s16 i;
 
 	if (pf_on) {
@@ -630,7 +630,7 @@ void V92Up::adapt(s32 s, float err, float mu)
 }
 
 /* t into the past decisions, newest first */
-static void push(float *dh, float t)
+static void push(f32 *dh, f32 t)
 {
 	std::copy_backward(dh, dh + (V92_EQ_B - 1), dh + V92_EQ_B);
 	dh[0] = t;
@@ -645,18 +645,18 @@ static void push(float *dh, float t)
    samples with the tone; Ru's reversal moves rx to MD or TRN1u (in a
    renegotiation to the wait for TRN2u), and Su's, Su-bar's and the
    second Su's (revs) to the second TRN1u */
-void V92Up::tone_sample(float x)
+void V92Up::tone_sample(f32 x)
 {
-	static const float c6[6] = { 1, 0.5f, -0.5f, -1, -0.5f, 0.5f };
-	static const float s6[6] = { 0, -0.8660254f, -0.8660254f, 0,
+	static const f32 c6[6] = { 1, 0.5f, -0.5f, -1, -0.5f, 0.5f };
+	static const f32 s6[6] = { 0, -0.8660254f, -0.8660254f, 0,
 				     0.8660254f, 0.8660254f };
 	s16 k = static_cast<s16>(n % 6), j, coh, h = static_cast<s16>(n & 31);
 	cplx bb = cplx_make(0, 0);
-	float e = 0, r = 0, d;
+	f32 e = 0, r = 0, d;
 
 	th[n & 31] = x;
 	for (j = 0; j < TONE_W; j++) {
-		float v = th[(n - j) & 31], u = v - th[(n - j - 6) & 31];
+		f32 v = th[(n - j) & 31], u = v - th[(n - j - 6) & 31];
 		s16 kk = (k - j + 12) % 6;
 		bb.re += v * c6[kk];
 		bb.im += v * s6[kk];
@@ -685,9 +685,9 @@ void V92Up::tone_sample(float x)
 	   be one); each period against Su's phase instead */
 	if (rx == V92R_SU || rx == V92R_SUBAR || rx == V92R_SU2) {
 		cplx b6 = cplx_make(0, 0);
-		float e6 = 0;
+		f32 e6 = 0;
 		for (j = 0; j < 6; j++) {
-			float v = th[(n - j) & 31];
+			f32 v = th[(n - j) & 31];
 			s16 kk = (k - j + 12) % 6;
 			b6.re += v * c6[kk];
 			b6.im += v * s6[kk];
@@ -787,7 +787,7 @@ void V92Up::tone_sample(float x)
    tone A), the receiver's steps by sample (MD, the fits to the two
    TRN1u, Su after the quiet), Ru in data mode for a renegotiation,
    then every symbol whose samples are all in through the equalizer */
-void V92Up::rx_sample(float x)
+void V92Up::rx_sample(f32 x)
 {
 	buf[n & (V92_BUF - 1)] = x;
 	pr += 0.002f * (x * x - pr);
@@ -795,7 +795,7 @@ void V92Up::rx_sample(float x)
 	/* tone A: the analogue modem retrains (9.7.1.2) */
 	ta_e += x * x;
 	if (ta_g.run(x)) {
-		float e = ta_e / 64;
+		f32 e = ta_e / 64;
 		ta_e = 0;
 		ta_blocks = e > TONE_MIN_E / 6 && ta_g.power > 0.6f * e ?
 			ta_blocks + 1 : 0;
@@ -999,9 +999,9 @@ void V92Up::bits4(s16 s, s16 m)
    CPu and E2u (Table 28/V.92), the data mode, or Ru and Ru-bar of a
    renegotiation until TRN2u (rn_trn).  E1u and E2u move it on, E2u
    with the prefilter's receiver set up */
-void V92Up::symbol(float y)
+void V92Up::symbol(f32 y)
 {
-	float t, err;
+	f32 t, err;
 	s16 d, i = static_cast<s16>(sym % 12);
 
 	switch (rx) {
@@ -1037,7 +1037,7 @@ void V92Up::symbol(float y)
 				  mse);
 		break;
 	case V92R_TRN2: {
-		const float l1 = 0.4472136f, l3 = 1.3416408f;
+		const f32 l1 = 0.4472136f, l3 = 1.3416408f;
 		s16 s = y < 0, m = fabsf(y) > 2 * l1;
 		t = (s ? -1 : 1) * (m ? l3 : l1);
 		err = t - y;
@@ -1227,7 +1227,7 @@ void V92Up::fpe_tx_start()
 void V92Up::fpe_design(s16 drn, bool up)
 {
 	/* (the signal has unit power, as in the training's fit) */
-	double e2 = dmse, sb = 0, msa = 0;
+	f64 e2 = dmse, sb = 0, msa = 0;
 	s16 d, M = 8, lc = 0, j, k;
 
 	if (pf && fpe_slip) {
@@ -1292,16 +1292,16 @@ void V92Up::fpe_design(s16 drn, bool up)
 
 	if (b_frozen)
 		for (j = 0; j < cpd.len[1]; j++)
-			sb += fabs(static_cast<double>(cpd.coef[1][j])) /
+			sb += fabs(static_cast<f64>(cpd.coef[1][j])) /
 			      16384.0;
 	for (d = 19; d >= 1; d--) {
 		s16 K = 2 * (d + 17);
-		double ms0 = 0, ms3;
+		f64 ms0 = 0, ms3;
 		if (up_mask && !((up_mask >> (d - 1)) & 1))
 			continue;
 		M = static_cast<s16>(ceil(pow(2.0, K / 12.0) - 1e-9));
 		if (b_frozen) {
-			ms0 = static_cast<double>(M) * M / 3;
+			ms0 = static_cast<f64>(M) * M / 3;
 			ms3 = 4.0 * M * M / 3;
 		} else {
 			for (k = 0; k < M; k++) {
@@ -1343,7 +1343,7 @@ void V92Up::fpe_design(s16 drn, bool up)
 	   36000: its B1u came through or not by the data before it).  Not
 	   up: the CPd as it is */
 	if (!drn && d > cpd.drn) {
-		double q = 256 * cpd.g * cpd.g / (dmse + 1e-9);
+		f64 q = 256 * cpd.g * cpd.g / (dmse + 1e-9);
 		s16 next = cpd.drn + 1;
 		if (q >= margin_used * 2.5 && next <= 19 &&
 		    (!up_mask || ((up_mask >> (next - 1)) & 1))) {
@@ -1495,7 +1495,7 @@ struct Big {
 
 /* the nearest point of each 2D subset to (u, v), in grid units (the
    odd coordinates 2 eta + 1, up to lim) */
-static void subset_pts(float u, float v, s16 lim, float dist[8],
+static void subset_pts(f32 u, f32 v, s16 lim, f32 dist[8],
 		       s32 pt[8])
 {
 	s32 x0 = 2 * static_cast<s32>(floorf(u / 2)) + 1,
@@ -1515,7 +1515,7 @@ static void subset_pts(float u, float v, s16 lim, float dist[8],
 	for (dx = -6; dx <= 6; dx += 2)
 		for (dy = -6; dy <= 6; dy += 2) {
 			s16 x = x0 + dx, y = y0 + dy, l;
-			float dd;
+			f32 dd;
 			if (x < -lim || x > lim || y < -lim || y > lim)
 				continue;
 			l = v34_subset_label(x, y);
@@ -1533,7 +1533,7 @@ static void subset_pts(float u, float v, s16 lim, float dist[8],
    symbols); the decided symbols after the decoding delay */
 void V92Up::trellis_frame()
 {
-	float da[8], db[8];
+	f32 da[8], db[8];
 	s32 ca[8], cb[8], out[2];
 	s16 lim = 2 * cpd.lc[0] - 1;
 
@@ -1555,7 +1555,7 @@ void V92Up::trellis_frame()
    for a fast parameter exchange or a renegotiation, the precoder's
    output rebuilt (prefilter), then the decision: at once, or by
    trellis frames of 4 symbols through the Viterbi decoder */
-void V92Up::data_symbol(float y)
+void V92Up::data_symbol(f32 y)
 {
 	/* a fast parameter exchange: B1u on the new CPd (with the
 	   prefilter on it already, and the analogue modem's transmitter
@@ -1589,8 +1589,8 @@ void V92Up::data_symbol(float y)
 		   out of this symbol's output (the feedback was 0) */
 		if (!pf_on && b_frozen && !pq_on && pq_xok) {
 			for (s16 q = 0; q < V92_EQ_B; q++) {
-				float x = fpe_b1 - 1 - q >= pq_xs0 ?
-					static_cast<float>(pq_xr[(fpe_b1 - 1 - q) &
+				f32 x = fpe_b1 - 1 - q >= pq_xs0 ?
+					static_cast<f32>(pq_xr[(fpe_b1 - 1 - q) &
 						(V92_PMAX - 1)]) : 0;
 				y -= b[q] * (x - dh[q]);
 				dh[q] = x;
@@ -1604,8 +1604,8 @@ void V92Up::data_symbol(float y)
 	s16 i = static_cast<s16>(sym % 12), lc = cpd.lc[0];
 	/* in grid units: a point is (2 eta + 1) * 16 * G, or with the
 	   prefilter the G.711 levels, at 2 eta + 1 and linear between */
-	float u = pf_on ? pf_grid(&cpd, y) :
-			  static_cast<float>(y / (16 * cpd.g)),
+	f32 u = pf_on ? pf_grid(&cpd, y) :
+			  static_cast<f32>(y / (16 * cpd.g)),
 	      t, err, eg, pq_c = 0;
 	/* the ESS modem's negative points are a step (16 G) further out
 	   than its positive ones' mirror, on the even grid units: the first
@@ -1617,16 +1617,16 @@ void V92Up::data_symbol(float y)
 	   point.  Its rebuilt outputs (from our decisions) give fb, the
 	   first 48 symbols' grid mse with and without tell */
 	if (!pf_on && b_frozen) {
-		double fb = 0;
+		f64 fb = 0;
 		for (s16 k = 0; k < cpd.len[1] && k < V92_PMAX; k++)
 			fb += cpd.coef[1][k] *
 				pq_x[(dsn - 1 - k) & (V92_PMAX - 1)];
 		fb /= 16384;
 		/* its sum is not quite ours (its arithmetic): near a unit,
 		   either side, the one nearer a point */
-		double c = ceil(fb - 0.15), c2 = ceil(fb + 0.15);
-		float ur = u + static_cast<float>(c - fb),
-		      ur2 = u + static_cast<float>(c2 - fb);
+		f64 c = ceil(fb - 0.15), c2 = ceil(fb + 0.15);
+		f32 ur = u + static_cast<f32>(c - fb),
+		      ur2 = u + static_cast<f32>(c2 - fb);
 		s32 eq = static_cast<s32>(floorf(ur / 2)),
 		    eq2 = static_cast<s32>(floorf(ur2 / 2)),
 		    ed = static_cast<s32>(floorf(u / 2));
@@ -1651,13 +1651,13 @@ void V92Up::data_symbol(float y)
 		}
 		if (pq_on) {
 			u = ur;
-			pq_c = static_cast<float>(c - fb);
+			pq_c = static_cast<f32>(c - fb);
 		}
 	}
 	if (!pf_on && !pq_on) {
 		if (dsn <= 24 && u < -0.5f) {
-			float fo = (u - 1) / 2 - floorf((u - 1) / 2 + 0.5f);
-			float fe = u / 2 - floorf(u / 2 + 0.5f);
+			f32 fo = (u - 1) / 2 - floorf((u - 1) / 2 + 0.5f);
+			f32 fe = u / 2 - floorf(u / 2 + 0.5f);
 			ns_odd += fo * fo;
 			ns_even += fe * fe;
 			ns_n++;
@@ -1680,7 +1680,7 @@ void V92Up::data_symbol(float y)
 	if (eta > lc - 1)
 		eta = lc - 1;
 	t = pf_on ? pf_point(&cpd, eta) :
-		    static_cast<float>(
+		    static_cast<f32>(
 			    (2 * eta + 1 - (neg_step && eta < 0) - pq_c) * 16 *
 			    cpd.g);
 	err = t - y;
@@ -1690,7 +1690,7 @@ void V92Up::data_symbol(float y)
 	/* with the prefilter: has the analogue modem taken up our new
 	   CPd? (the grid mse on it, against the old one's) */
 	if (pf_on && fpe_rx == 3 && cpd_sent && !fpe_early) {
-		float un = pf_grid(&cpd_fpe, y);
+		f32 un = pf_grid(&cpd_fpe, y);
 		s32 en = static_cast<s32>(floorf(un / 2));
 		if (en < -cpd_fpe.lc[0])
 			en = -cpd_fpe.lc[0];
@@ -1727,7 +1727,7 @@ void V92Up::data_symbol(float y)
 		if (slip_ok && !fpe_none && connected && !rn && !fpe_req &&
 		    !pf_new && sl_base > 0 && sl_gm > sl_base + 0.02 &&
 		    sl_n % 400 == 0) {
-			double g, t, x;
+			f64 g, t, x;
 			if (!pf_slip_fit(&g, &t, &x) &&
 			    fabs(t) >= V92_SLIP_MIN && x >= 0.1) {
 				DSP_DBG("v92: slip %+.5f (gain %+.4f, %.0f %% "
@@ -1742,7 +1742,7 @@ void V92Up::data_symbol(float y)
 	   for 0.5 s, renegotiate down; 2.5 times for 10 s (and a minute
 	   since the last), up (9.8/V.92) */
 	if (connected && !rn && dframes > 48) {
-		double q = pf_on ? 1 / (dmse_g + 1e-9) :
+		f64 q = pf_on ? 1 / (dmse_g + 1e-9) :
 			256 * cpd.g * cpd.g / (dmse + 1e-9);
 		/* with the prefilter the grid mse creeps up (the analogue
 		   modem's transmitter slips against the network's clock,
@@ -1750,7 +1750,7 @@ void V92Up::data_symbol(float y)
 		   while without errors: down (a new design for the timing
 		   as it is now) only when that reaches decisions (rms 0.3
 		   of the half distance) */
-		double lo = margin_used / 2;
+		f64 lo = margin_used / 2;
 		if (pf_on && lo > 1 / 0.09)
 			lo = 1 / 0.09;
 		rn_low = q < lo ? rn_low + 1 : 0;
@@ -1781,7 +1781,7 @@ void V92Up::data_symbol(float y)
 	if (pf_on) {
 		/* the precoder's output, from the decision (for a new
 		   start of the analogue modem's transmitter) */
-		double xh = t, lim = 4.0 * cpd.pts[0][cpd.lc[0] - 1];
+		f64 xh = t, lim = 4.0 * cpd.pts[0][cpd.lc[0] - 1];
 		for (s16 k = 0; k < V92_PF_B && sym - 1 - k >= pf_s0; k++)
 			xh -= pf_rb[k] * pf_xr[(sym - 1 - k) & (V92_PF_XR - 1)];
 		pf_xr[sym & (V92_PF_XR - 1)] =
@@ -1824,7 +1824,7 @@ void V92Up::decided(s16 eta)
 	   small by the points it takes), a rounding not quite its own soon
 	   runs away: past twice the outermost point, none */
 	if (!pf_on && b_frozen && !pq_on && pq_xok) {
-		double x = (2 * eta + 1 - (neg_step && eta < 0)) * 16.0 * c->g;
+		f64 x = (2 * eta + 1 - (neg_step && eta < 0)) * 16.0 * c->g;
 		for (s16 k = 0; k < c->len[1] && k < V92_PMAX &&
 			     idx - 1 - k >= pq_xs0; k++)
 			x += c->coef[1][k] / 16384.0 *
@@ -1952,7 +1952,7 @@ void V92Up::decided(s16 eta)
 		if ((dframes & 1023) == 0) {
 			/* the feed forward taps' centre of gravity: the
 			   analogue modem's symbol timing against ours */
-			double c = 0, w = 0;
+			f64 c = 0, w = 0;
 			for (j = 0; j < V92_EQ_F; j++) {
 				c += j * f[j] * f[j];
 				w += f[j] * f[j];
@@ -1986,11 +1986,11 @@ void V92Up::decided(s16 eta)
    squares.  Returns -1 if there is no fit. */
 #define V92_FIT         1536
 /* (see V92_FIT): 0, or -1 if there is no fit */
-s16 V92Up::precoder_fit(double gamma, double *bg, double *fg, double *e2)
+s16 V92Up::precoder_fit(f64 gamma, f64 *bg, f64 *fg, f64 *e2)
 {
-	std::vector<double> Av(V92_EQ_F * V92_EQ_F);   /* (as in train) */
-	double *A = Av.data();
-	double v[V92_EQ_F], phi[V92_EQ_F], g = 1;
+	std::vector<f64> Av(V92_EQ_F * V92_EQ_F);   /* (as in train) */
+	f64 *A = Av.data();
+	f64 v[V92_EQ_F], phi[V92_EQ_F], g = 1;
 	s16 i, j;
 	s32 s0 = sym - V92_FIT, sn;
 
@@ -2002,7 +2002,7 @@ s16 V92Up::precoder_fit(double gamma, double *bg, double *fg, double *e2)
 	zero(v);
 	for (sn = s0; sn < sym; sn++) {
 		s32 base = eqL + sn - V92_EQ_PRE;
-		double t = dring[sn & (V92_DR - 1)];
+		f64 t = dring[sn & (V92_DR - 1)];
 		for (j = 0; j < V92_EQ_B; j++)
 			t += bg[j] * dring[(sn - 1 - j) & (V92_DR - 1)];
 		for (i = 0; i < V92_EQ_F; i++)
@@ -2020,7 +2020,7 @@ s16 V92Up::precoder_fit(double gamma, double *bg, double *fg, double *e2)
 	*e2 = 0;
 	for (sn = s0; sn < sym; sn++) {
 		s32 base = eqL + sn - V92_EQ_PRE;
-		double t = dring[sn & (V92_DR - 1)], y = 0;
+		f64 t = dring[sn & (V92_DR - 1)], y = 0;
 		for (j = 0; j < V92_EQ_B; j++)
 			t += bg[j] * dring[(sn - 1 - j) & (V92_DR - 1)];
 		for (i = 0; i < V92_EQ_F; i++)
@@ -2054,12 +2054,12 @@ void V92Up::fit_sections(V92Cpd *c) const
    trellis code.  DSP_V92_UP_DRN or rn_drn (a test) fix the rate */
 void V92Up::design()
 {
-	static const double gammas[] = { 1, 0.97, 0.94, 0.9, 0.85, 0.8,
+	static const f64 gammas[] = { 1, 0.97, 0.94, 0.9, 0.85, 0.8,
 					 0.7, 0.6, 0.5 };
 #define NG      (s16)std::size(gammas)
-	double bgs[NG][V92_EQ_B], fgs[NG][V92_EQ_F], e2s[NG], sbs[NG];
+	f64 bgs[NG][V92_EQ_B], fgs[NG][V92_EQ_F], e2s[NG], sbs[NG];
 	s16 ng = 0, drn, M = 8, i, j, lc = 0, best = -1;
-	double msa = 0;
+	f64 msa = 0;
 	const char *fix = env("DSP_V92_UP_DRN");
 	char fixb[16];
 
@@ -2069,7 +2069,7 @@ void V92Up::design()
 		rn_drn = 0;
 	}
 	s16 pre = env_on("DSP_V92_PRECODE");
-	double margin;
+	f64 margin;
 
 	trellis_on = !plain && env_on("DSP_V92_TRELLIS");
 	/* the prefilter, if it works out (DSP_V92_PREFILTER=0: not) */
@@ -2100,7 +2100,7 @@ void V92Up::design()
 	margin_used = margin;
 	for (drn = fix ? 19 : V92_DRN_MAX; drn >= 1 && best < 0; drn--) {
 		s16 K = 2 * (drn + 17), k, g;
-		double ms3 = 0, ms0 = 0;
+		f64 ms3 = 0, ms0 = 0;
 		if (up_mask && !((up_mask >> (drn - 1)) & 1))
 			continue;
 		if (drn_cap > 0 && drn > drn_cap && !fix)
@@ -2109,7 +2109,7 @@ void V92Up::design()
 		if (pre) {
 			/* the precoder's output: uniform over M points (2M
 			   on the trellis frame's 4th symbol) */
-			ms0 = static_cast<double>(M) * M / 3;
+			ms0 = static_cast<f64>(M) * M / 3;
 			ms3 = 4.0 * M * M / 3;
 		} else {
 			/* least power of a class (points 2j + 1), and all
@@ -2123,7 +2123,7 @@ void V92Up::design()
 		}
 		msa = (9 * ms0 + 3 * ms3) / 12;
 		for (g = 0; g < (pre ? ng : 1); g++) {
-			double e2 = pre ? e2s[g] : mse_trn;
+			f64 e2 = pre ? e2s[g] : mse_trn;
 			/* the points: with precoding the 4th symbol's reach
 			   M (1 + sum |b|); 2M at least, and an even number
 			   of positive ones (the original library takes one
@@ -2169,7 +2169,7 @@ void V92Up::design()
 	cpd.coef[2][0] = 32767;
 	if (pre) {
 		copy_array(f, fgs[best]);
-		mse_trn = static_cast<float>(e2s[best]);
+		mse_trn = static_cast<f32>(e2s[best]);
 		for (j = 0; j < V92_EQ_B; j++) {
 			long q = lrint(-bgs[best][j] * 16384);
 			q = q > 32767 ? 32767 : q < -32768 ? -32768 : q;
@@ -2227,11 +2227,11 @@ void V92Up::design()
 /* the channel: received sample at eqL + n = sum ch[j + PRE] x(n - j),
    j = -V92_CH_PRE .. V92_CH_POST, from TRN2u's decisions; the fit's
    error (*e2) and the part of it G.711's quantization explains (*q2) */
-s16 V92Up::ch_fit(double *e2, double *q2)
+s16 V92Up::ch_fit(f64 *e2, f64 *q2)
 {
-	std::vector<double> Av(V92_CH * V92_CH);       /* (as in train) */
-	double *A = Av.data();
-	double v[V92_CH], phi[V92_CH];
+	std::vector<f64> Av(V92_CH * V92_CH);       /* (as in train) */
+	f64 *A = Av.data();
+	f64 v[V92_CH], phi[V92_CH];
 	s32 s0 = sym - V92_PF_FIT + V92_CH_POST, s1 = sym - 1 - V92_CH_PRE,
 		sn;
 	s32 cnt = 0;
@@ -2240,7 +2240,7 @@ s16 V92Up::ch_fit(double *e2, double *q2)
 	std::fill_n(A, Av.size(), 0);
 	zero(v);
 	for (sn = s0; sn <= s1; sn++) {
-		double r = at(buf, eqL + sn);
+		f64 r = at(buf, eqL + sn);
 		for (j = 0; j < V92_CH; j++)
 			phi[j] = dring[(sn + V92_CH_PRE - j) & (V92_DR - 1)];
 		for (i = 0; i < V92_CH; i++) {
@@ -2255,7 +2255,7 @@ s16 V92Up::ch_fit(double *e2, double *q2)
 		return -1;
 	*e2 = *q2 = 0;
 	for (sn = s0; sn <= s1; sn++, cnt++) {
-		double r = at(buf, eqL + sn), y = 0, a = fabs(r);
+		f64 r = at(buf, eqL + sn), y = 0, a = fabs(r);
 		s16 lo = 0, hi = 127, k;
 		for (j = 0; j < V92_CH; j++)
 			y += ch[j] * dring[(sn + V92_CH_PRE - j) & (V92_DR - 1)];
@@ -2269,7 +2269,7 @@ s16 V92Up::ch_fit(double *e2, double *q2)
 				hi = m;
 		}
 		k = lo;
-		double st = k < 127 ? pf_lev[k + 1] - pf_lev[k] :
+		f64 st = k < 127 ? pf_lev[k + 1] - pf_lev[k] :
 			pf_lev[k] - pf_lev[k - 1];
 		if (k > 0 && pf_lev[k] - pf_lev[k - 1] < st)
 			st = pf_lev[k] - pf_lev[k - 1];
@@ -2282,13 +2282,13 @@ s16 V92Up::ch_fit(double *e2, double *q2)
 
 /* the prefilter for ch: w, the delay d, the precoder's taps; *resid the
    interference left (against the main tap's power) */
-s16 V92Up::pf_filter(double n0, double *resid, s16 dfix)
+s16 V92Up::pf_filter(f64 n0, f64 *resid, s16 dfix)
 {
 	enum { K = V92_CH + V92_PF_W - 1 };
 	/* (as in train) */
-	std::vector<double> Gv(V92_PF_W * V92_PF_W), Av(V92_PF_W * V92_PF_W);
-	double *G = Gv.data(), *A = Av.data();
-	double w[V92_PF_W], rhs[V92_PF_W], c[K], best = -1, hh = 0;
+	std::vector<f64> Gv(V92_PF_W * V92_PF_W), Av(V92_PF_W * V92_PF_W);
+	f64 *G = Gv.data(), *A = Av.data();
+	f64 w[V92_PF_W], rhs[V92_PF_W], c[K], best = -1, hh = 0;
 	s16 i, j, k, d;
 
 	for (j = 0; j < V92_CH; j++)
@@ -2296,7 +2296,7 @@ s16 V92Up::pf_filter(double n0, double *resid, s16 dfix)
 	/* H(k, i) = ch[k - i]: G = H'H, Toeplitz */
 	for (i = 0; i < V92_PF_W; i++)
 		for (j = 0; j < V92_PF_W; j++) {
-			double t = 0;
+			f64 t = 0;
 			s16 l = abs(i - j);
 			for (k = 0; k + l < V92_CH; k++)
 				t += ch[k] * ch[k + l];
@@ -2304,14 +2304,14 @@ s16 V92Up::pf_filter(double n0, double *resid, s16 dfix)
 		}
 	for (d = dfix < 0 ? 0 : dfix; d <= (dfix < 0 ? 40 : dfix); d++) {
 		s16 kd = d + V92_CH_PRE;
-		double J = 0, ww = 0, r = 0;
+		f64 J = 0, ww = 0, r = 0;
 		if (kd + V92_PF_B >= K)
 			break;
 		std::copy_n(G, Av.size(), A);
 		/* the main tap and the precoder's are free */
 		for (k = kd; k <= kd + V92_PF_B; k++)
 			for (i = 0; i < V92_PF_W; i++) {
-				double hi_ = k - i >= 0 && k - i < V92_CH ?
+				f64 hi_ = k - i >= 0 && k - i < V92_CH ?
 					ch[k - i] : 0;
 				if (hi_ == 0)
 					continue;
@@ -2358,9 +2358,9 @@ s16 V92Up::pf_filter(double n0, double *resid, s16 dfix)
 	/* what is left with the chosen one */
 	{
 		s16 kd = pf_d + V92_CH_PRE;
-		double J = 0;
+		f64 J = 0;
 		for (k = 0; k < K; k++) {
-			double t = 0;
+			f64 t = 0;
 			for (i = 0; i < V92_PF_W; i++)
 				if (k - i >= 0 && k - i < V92_CH)
 					t += ch[k - i] * pf_w[i];
@@ -2388,18 +2388,18 @@ s16 V92Up::pf_points(s16 gap, s16 lc, s16 *pts)
 
 /* a value (in the points' units) in grid units: the point eta at
    2 eta + 1, linear in between */
-float V92Up::pf_grid(const V92Cpd *c, float r) const
+f32 V92Up::pf_grid(const V92Cpd *c, f32 r) const
 {
 	const s32 *p = c->pts[0];
 	s16 lc = c->lc[0], lo = 0, hi = lc - 1;
-	float a = fabsf(r), u;
+	f32 a = fabsf(r), u;
 
 	if (a < p[0])
 		u = a / p[0];
 	else if (a >= p[lc - 1])
 		u = 2 * lc - 1 +
 		    2 * (a - p[lc - 1]) /
-			    static_cast<float>(lc > 1 ? p[lc - 1] - p[lc - 2] :
+			    static_cast<f32>(lc > 1 ? p[lc - 1] - p[lc - 2] :
 							p[0]);
 	else {
 		while (hi - lo > 1) {
@@ -2410,35 +2410,35 @@ float V92Up::pf_grid(const V92Cpd *c, float r) const
 				hi = m;
 		}
 		u = 2 * lo + 1 +
-		    2 * (a - p[lo]) / static_cast<float>(p[hi] - p[lo]);
+		    2 * (a - p[lo]) / static_cast<f32>(p[hi] - p[lo]);
 	}
 	return r < 0 ? -u : u;
 }
 
 /* point eta (-lc to lc - 1) in the points' units: pts[eta], or less
    pts[-eta - 1] for a negative one */
-float V92Up::pf_point(const V92Cpd *c, s16 eta) const
+f32 V92Up::pf_point(const V92Cpd *c, s16 eta) const
 {
-	return eta >= 0 ? static_cast<float>(c->pts[0][eta]) :
-			  -static_cast<float>(c->pts[0][-eta - 1]);
+	return eta >= 0 ? static_cast<f32>(c->pts[0][eta]) :
+			  -static_cast<f32>(c->pts[0][-eta - 1]);
 }
 
 /* nsym symbols of the design (modulus M, the points) through ch and
    G.711: the transmitter's power (E (w * x)^2, 1 the most), the grid
    mse; the symbol errors */
-s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
-		  double *mseg)
+s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
+		  f64 *mseg)
 {
 	enum { NS = 4096 };
 	/* (as in train) */
-	std::vector<double> xsv(NS), tsv(NS);
+	std::vector<f64> xsv(NS), tsv(NS);
 	std::vector<s16> wantv(NS);
-	double *xs = xsv.data(), *ts = tsv.data();
+	f64 *xs = xsv.data(), *ts = tsv.data();
 	s16 *want = wantv.data();
 	V92Cpd c;
 	u32 rnd = 12345;
 	s16 n, k, errs = 0, cnt = 0;
-	double p = 0;
+	f64 p = 0;
 
 	if (nsym > NS)
 		nsym = NS;
@@ -2446,7 +2446,7 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
 	for (k = 0; k < lc; k++)
 		c.pts[0][k] = pts[k];
 	for (n = 0; n < nsym; n++) {
-		double fb = 0, bestv = 0;
+		f64 fb = 0, bestv = 0;
 		s16 K, par = 0, best = 0, found = 0, eta;
 		for (k = 0; k < V92_PF_B && n - 1 - k >= 0; k++)
 			fb += pf_b[k] * xs[n - 1 - k];
@@ -2459,7 +2459,7 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
 			s16 in = n % 4 == 3 ?
 				((eta - 2 * K - par) % (2 * M) == 0) :
 				((eta - K) % M == 0);
-			double v = pf_point(&c, eta) - fb;
+			f64 v = pf_point(&c, eta) - fb;
 			if (in && (!found || fabs(v) < fabs(bestv))) {
 				best = eta;
 				bestv = v;
@@ -2470,7 +2470,7 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
 		want[n] = best;
 	}
 	for (n = 0; n < nsym; n++) {
-		double t = 0;
+		f64 t = 0;
 		for (k = 0; k < V92_PF_W && n - k >= 0; k++)
 			t += pf_w[k] * xs[n - k];
 		ts[n] = t;
@@ -2480,15 +2480,15 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
 	*mseg = 0;
 	for (n = 64; n < nsym - 64; n++) {
 		s32 m = n + pf_d;
-		double r = 0, a, lev;
+		f64 r = 0, a, lev;
 		s16 j, lo = 0, hi = 127;
 		s32 eta;
-		float u;
+		f32 u;
 		for (j = -V92_CH_PRE; j <= V92_CH_POST; j++)
 			if (m - j >= 0 && m - j < nsym)
 				r += ch[j + V92_CH_PRE] * ts[m - j];
 		if (pf_noise > 0) {
-			double u1, u2;
+			f64 u1, u2;
 			rnd = rnd * 1103515245 + 12345;
 			u1 = ((rnd >> 8) + 1.0) / 16777217.0;
 			rnd = rnd * 1103515245 + 12345;
@@ -2498,9 +2498,9 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
 		/* our echo (Gaussian here) comes in before the codec and is
 		   taken away after it: what is left of it is the codec's
 		   quantization of the sum */
-		double ec = 0;
+		f64 ec = 0;
 		if (pf_echo > 0) {
-			double u1, u2;
+			f64 u1, u2;
 			rnd = rnd * 1103515245 + 12345;
 			u1 = ((rnd >> 8) + 1.0) / 16777217.0;
 			rnd = rnd * 1103515245 + 12345;
@@ -2522,7 +2522,7 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
 			lev = pf_lev[lo - 1];
 		/* (with what the canceller leaves of it) */
 		if (pf_echo_res > 0) {
-			double u1, u2;
+			f64 u1, u2;
 			rnd = rnd * 1103515245 + 12345;
 			u1 = ((rnd >> 8) + 1.0) / 16777217.0;
 			rnd = rnd * 1103515245 + 12345;
@@ -2530,7 +2530,7 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
 			ec -= pf_echo_res * sqrt(-2 * log(u1)) *
 				cos(2 * M_PI * u2);
 		}
-		u = pf_grid(&c, static_cast<float>(((r < 0 ? -lev : lev) - ec) /
+		u = pf_grid(&c, static_cast<f32>(((r < 0 ? -lev : lev) - ec) /
 						   pf_cd));
 		eta = static_cast<s32>(floorf(u / 2));
 		if (eta < -lc)
@@ -2552,7 +2552,7 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, double *pw,
 s16 V92Up::pf_rate(s16 drn)
 {
 	s16 K = 2 * (drn + 17), M, lc, lo = 8, hi = 2048, errs;
-	double sb = 0, pw, mg;
+	f64 sb = 0, pw, mg;
 	s16 pts[V92_LC_MAX];
 
 	pf_gap[drn] = 0;
@@ -2598,9 +2598,9 @@ s16 V92Up::pf_rate(s16 drn)
 /* the received sample of symbol k (relative to the channel's main tap),
    less what the plain channel still has of the symbols before B1u (in
    TRN2u's modulation) */
-double V92Up::pf_sample(s32 k)
+f64 V92Up::pf_sample(s32 k)
 {
-	double r = at(buf, pf_eqL + k);
+	f64 r = at(buf, pf_eqL + k);
 	s32 j = static_cast<s32>(k - pf_s0 + 1);
 	if (j < -V92_CH_PRE)
 		j = -V92_CH_PRE;
@@ -2615,7 +2615,7 @@ double V92Up::pf_sample(s32 k)
 void V92Up::pf_reset(s32 r)
 {
 	for (s32 m = r - V92_CH_POST - V92_PF_F; m < r; m++) {
-		double v = 0;
+		f64 v = 0;
 		for (s16 i = 0; i < V92_PF_W && m - i >= pf_s0; i++)
 			v += pf_rw[i] * pf_xr[(m - i) & (V92_PF_XR - 1)];
 		dring[m & (V92_DR - 1)] = v;
@@ -2640,7 +2640,7 @@ void V92Up::pf_rx_take()
 	/* the channel's derivative: band limited, d/dt of the sinc
 	   interpolation of its taps */
 	for (s16 j = 0; j < V92_CH; j++) {
-		double d = 0;
+		f64 d = 0;
 		for (s16 m = 0; m < V92_CH; m++)
 			if (m != j)
 				d += ch[m] * ((j - m) & 1 ? -1.0 : 1.0) / (j - m);
@@ -2659,8 +2659,8 @@ void V92Up::pf_rx_take()
    derivative's (a slip of the analogue modem's timing) */
 void V92Up::pf_slip_sample()
 {
-	double v = 0, u = 0, d = 0, e, k;
-	const double lam = 1 - 1.0 / 8000;
+	f64 v = 0, u = 0, d = 0, e, k;
+	const f64 lam = 1 - 1.0 / 8000;
 
 	/* (the ring in two straight parts, the sum in the same order) */
 	{
@@ -2669,7 +2669,7 @@ void V92Up::pf_slip_sample()
 			n = V92_PF_W;
 		const s32 p = sym & (V92_PF_XR - 1);
 		const s32 n1 = n < p + 1 ? n : p + 1;
-		const double *xr = pf_xr + p;
+		const f64 *xr = pf_xr + p;
 		for (s32 k = 0; k < n1; k++)
 			v += pf_rw[k] * xr[-k];
 		xr = pf_xr + V92_PF_XR + p;
@@ -2684,7 +2684,7 @@ void V92Up::pf_slip_sample()
 	{
 		const s32 p = sym & (V92_PF_XR - 1);
 		const s32 n1 = V92_CH < p + 1 ? V92_CH : p + 1;
-		const double *ln = pf_ln + p;
+		const f64 *ln = pf_ln + p;
 		for (s32 k = 0; k < n1; k++) {
 			u += ch[k] * ln[-k];
 			d += pf_dch[k] * ln[-k];
@@ -2714,7 +2714,7 @@ void V92Up::pf_slip_sample()
 	if (sl_n == 24000)
 		sl_base = sl_gm;
 	if (sl_n % 8000 == 0) {
-		double g, t, x;
+		f64 g, t, x;
 		if (!pf_slip_fit(&g, &t, &x))
 			DSP_TRACE("v92: slip: gain %+.4f, timing %+.5f, residual "
 				"%.1f rms, %.0f %% of it explained, grid mse "
@@ -2727,9 +2727,9 @@ void V92Up::pf_slip_sample()
    noise (pf_noise rms, Gaussian, and our echo) before it: its steps at
    the thresholds between the levels, each in as far as the noise
    reaches it */
-double V92Up::pf_qslope(double v) const
+f64 V92Up::pf_qslope(f64 v) const
 {
-	double a = fabs(v), k = 0,
+	f64 a = fabs(v), k = 0,
 		sg = sqrt(pf_noise * pf_noise + pf_echo * pf_echo);
 	if (sg < 0.5)
 		sg = 0.5;
@@ -2743,7 +2743,7 @@ double V92Up::pf_qslope(double v) const
 	auto thr = [this](s16 i) {
 		return (static_cast<s32>(pf_lev[i]) + pf_lev[i + 1]) / 2.0;
 	};
-	auto first = [&thr](double t) {         /* first i: thr(i) >= t */
+	auto first = [&thr](f64 t) {         /* first i: thr(i) >= t */
 		s16 lo = 0, hi = 127;
 		while (lo < hi) {
 			s16 mid = static_cast<s16>((lo + hi) / 2);
@@ -2763,7 +2763,7 @@ double V92Up::pf_qslope(double v) const
 		}
 		if (j >= j_zero && j >= j_hi)
 			break;
-		double b = (static_cast<s32>(pf_lev[j]) + pf_lev[j + 1]) /
+		f64 b = (static_cast<s32>(pf_lev[j]) + pf_lev[j + 1]) /
 			2.0,
 			z = (b - a) / sg;
 		if (fabs(z) < 5)
@@ -2780,9 +2780,9 @@ double V92Up::pf_qslope(double v) const
 
 /* the fit: the channel's gain and the slip (in samples), and how much of
    the residual's power they take away */
-s16 V92Up::pf_slip_fit(double *gain, double *tau, double *expl)
+s16 V92Up::pf_slip_fit(f64 *gain, f64 *tau, f64 *expl)
 {
-	double det = sl_uu * sl_dd - sl_ud * sl_ud;
+	f64 det = sl_uu * sl_dd - sl_ud * sl_ud;
 	if (sl_n < 8000 || det <= 0 || sl_ee <= 0)
 		return -1;
 	*gain = (sl_ue * sl_dd - sl_de * sl_ud) / det;
@@ -2796,8 +2796,8 @@ s16 V92Up::pf_slip_fit(double *gain, double *tau, double *expl)
    precoder; the receiver keeps the old ones until B1u */
 s16 V92Up::pf_slip_design()
 {
-	double g, t, x, hh = 0, resid, sb = 0;
-	double ch0[V92_CH];
+	f64 g, t, x, hh = 0, resid, sb = 0;
+	f64 ch0[V92_CH];
 	s16 j;
 
 	if (pf_slip_fit(&g, &t, &x))
@@ -2837,7 +2837,7 @@ void V92Up::pf_margin()
 {
 	if (!pf_on)
 		return;
-	double m = dmse_g > pf_mseg[cpd.drn] ? dmse_g : pf_mseg[cpd.drn];
+	f64 m = dmse_g > pf_mseg[cpd.drn] ? dmse_g : pf_mseg[cpd.drn];
 	margin_used = m > 0 ? 1 / m : 1e3;
 	DSP_DBG("v92: grid mse %.4f (simulated %.4f): margin %.1f\n", dmse_g,
 		pf_mseg[cpd.drn], margin_used);
@@ -2850,7 +2850,7 @@ void V92Up::pf_margin()
 s16 V92Up::pf_cpd(V92Cpd *c, s16 drn)
 {
 	s16 K = 2 * (drn + 17), M, lc, j;
-	double sb = 0;
+	f64 sb = 0;
 	s16 pts[V92_LC_MAX];
 
 	M = static_cast<s16>(ceil(pow(2.0, K / 12.0) - 1e-9));
@@ -2896,7 +2896,7 @@ s16 V92Up::pf_cpd(V92Cpd *c, s16 drn)
    (Q0.15), p1 (Q1.14), and pf_w, pf_b, pf_cd as they come out of them */
 s16 V92Up::pf_quant()
 {
-	double mx = 0;
+	f64 mx = 0;
 	s16 i, j;
 	s32 g4;
 
@@ -2915,7 +2915,7 @@ s16 V92Up::pf_quant()
 	}
 	/* the response with them, and the precoder for it */
 	s16 kd = pf_d + V92_CH_PRE;
-	double c[V92_CH + V92_PF_W];
+	f64 c[V92_CH + V92_PF_W];
 	for (s16 k = 0; k < V92_CH + V92_PF_W - 1; k++) {
 		c[k] = 0;
 		for (i = 0; i < V92_PF_W; i++)
@@ -2936,7 +2936,7 @@ s16 V92Up::pf_quant()
    forward taps then) */
 s16 V92Up::pf_design(const char *fix)
 {
-	double e2, q2, hh = 0, resid, sb = 0;
+	f64 e2, q2, hh = 0, resid, sb = 0;
 	s16 i, j, drn;
 
 	pf = 0;
@@ -3344,7 +3344,7 @@ void V92Up::init(s16 alaw_, const V92Info1a *ia_, const s32 *fclock,
 s16 V92Up::sample(s16 x, s16 *y)
 {
 	s16 ev;
-	rx_sample(static_cast<float>(x));
+	rx_sample(static_cast<f32>(x));
 	ev = tx_step();
 	*y = tx.sample();
 	n++;

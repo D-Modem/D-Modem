@@ -24,11 +24,11 @@ namespace tones {
 /* a tone and its cadence */
 struct Tone {
 	s16 f1, f2;             /* Hz; f2 0: one tone */
-	float mod;              /* f1 modulated at this (Hz), or 0 */
+	f32 mod;              /* f1 modulated at this (Hz), or 0 */
 	s16 n;                  /* the cadence: n seconds, on and off in
 				   turn from on, round and round; 0:
 				   continuous */
-	float cadence[8];
+	f32 cadence[8];
 };
 
 struct Country {
@@ -54,14 +54,14 @@ extern const Alias ALIASES[];
 const Country *find(const char *name);
 
 /* whether the tone's cadence is on at t seconds from its start */
-inline bool on_at(const Tone &c, double t)
+inline bool on_at(const Tone &c, f64 t)
 {
 	if (c.n <= 0)
 		return true;
-	double period = 0;
+	f64 period = 0;
 	for (s16 i = 0; i < c.n; i++)
 		period += c.cadence[i];
-	double x = t - period * static_cast<double>(
+	f64 x = t - period * static_cast<f64>(
 				       static_cast<s64>(t / period));
 	for (s16 i = 0; i < c.n; i++) {
 		if (x < c.cadence[i])
@@ -72,9 +72,9 @@ inline bool on_at(const Tone &c, double t)
 }
 
 /* the cadence's period (s), 0 if continuous */
-inline double period(const Tone &c)
+inline f64 period(const Tone &c)
 {
-	double p = 0;
+	f64 p = 0;
 	for (s16 i = 0; i < c.n; i++)
 		p += c.cadence[i];
 	return p;

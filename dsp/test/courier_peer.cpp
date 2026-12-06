@@ -40,25 +40,25 @@
 /* a band-limited resampler (windowed sinc, 16 taps either side), from
    rate in to rate out, as a stream: the line's codec */
 struct Resample {
-	double in, out, t = 0, fc;
-	std::vector<double> x;          /* the inputs not yet behind us */
+	f64 in, out, t = 0, fc;
+	std::vector<f64> x;          /* the inputs not yet behind us */
 	long base = 0;                  /* x[0]'s index */
 
 	/* from rate i to rate o (the band to the lower one's half) */
-	Resample(double i, double o) : in(i), out(o), fc(o < i ? o / i : 1) {}
+	Resample(f64 i, f64 o) : in(i), out(o), fc(o < i ? o / i : 1) {}
 	/* n inputs v in; the outputs they complete onto y */
-	void run(const double *v, int n, std::vector<double> &y)
+	void run(const f64 *v, int n, std::vector<f64> &y)
 	{
 		x.insert(x.end(), v, v + n);
-		double step = in / out;
-		while (t + 17 < base + (double)x.size()) {
+		f64 step = in / out;
+		while (t + 17 < base + (f64)x.size()) {
 			long c = (long)floor(t);
-			double s = 0;
+			f64 s = 0;
 			for (long j = c - 15; j <= c + 16; j++) {
 				if (j < base)
 					continue;
-				double d = t - j, a = M_PI * fc * d;
-				double w = 0.5 + 0.5 * cos(M_PI * d / 17);
+				f64 d = t - j, a = M_PI * fc * d;
+				f64 w = 0.5 + 0.5 * cos(M_PI * d / 17);
 				s += x[j - base] * w * fc *
 					(fabs(a) < 1e-9 ? 1 : sin(a) / a);
 			}
@@ -141,7 +141,7 @@ int main()
 		return 1;
 	bool alaw = cfg.law == DMODEM_LAW_ALAW;
 	Resample up(8000, 9600), down(9600, 8000);
-	std::vector<double> lin8, lin96, back;
+	std::vector<f64> lin8, lin96, back;
 	std::vector<int16_t> pin, pout;
 	bool answered = false, sent = false;
 	const char *every_s = getenv("COURIER_PEER_EVERY");
@@ -183,10 +183,10 @@ int main()
 			if (!pin.empty())
 				dmodem_process(d, pin.data(), pout.data(),
 					       (int32_t)pin.size());
-			std::vector<double> o(pout.begin(), pout.end());
+			std::vector<f64> o(pout.begin(), pout.end());
 			down.run(o.data(), (int)o.size(), back);
 			for (int i = 0; i < n && !back.empty(); i++) {
-				double v = back.front();
+				f64 v = back.front();
 				back.erase(back.begin());
 				out[i] = dsp::g711::encode(alaw, (int32_t)lrint(
 					fmax(-32768, fmin(32767, v))));

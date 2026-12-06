@@ -23,17 +23,17 @@ using namespace pep;
 
 namespace {
 
-const float TWO_PI_F = 6.283185307f;
-const double TWO_PI = 6.283185307179586;
+const f32 TWO_PI_F = 6.283185307f;
+const f64 TWO_PI = 6.283185307179586;
 
 /* 0 dBR, the patent's -9 dBm (-9 dBm0: a sine of 0 dBm0 has an RMS of
    16055 of 32767): the comb's 511 carriers at -27 dBR each come to
    about that */
-const float REF_RMS = 5700;
+const f32 REF_RMS = 5700;
 /* the timing tones' level against a comb carrier's: -3 dBR against -27 */
-const float TONE_GAIN = 15.85f;
+const f32 TONE_GAIN = 15.85f;
 /* the phase epochs': -28 dBR */
-const float PHASE_GAIN = 0.891f;
+const f32 PHASE_GAIN = 0.891f;
 /* the comb's epochs in the start-up, the noise's windows, the phase
    epochs */
 const s16 COMBS = 4;
@@ -51,15 +51,15 @@ const s32 ECHO_GAP = 80;
 const s32 NOISE_GAP = 240;
 /* the quiet level's rise a block, and how far above it the line is in
    use */
-const double FLOOR_RISE = 1.002;
-const double BUSY = 10;
+const f64 FLOOR_RISE = 1.002;
+const f64 BUSY = 10;
 /* no turn of the far side's by this long after ours: ours again (the
    caller's shorter, so that the two do not collide again) */
 const s32 WAIT_CALLER = 4800, WAIT_ANSWERER = 7200;
 /* the tones' detector: blocks of 128 samples (the tones on its bins 23
    and 27), hops of 32; the share of the block's power in the tones */
 const s32 BLK = 128, HOP = 32;
-const float TONES_ON = 0.6f, TONES_OFF = 0.35f;
+const f32 TONES_ON = 0.6f, TONES_OFF = 0.35f;
 const s16 TONES_HITS = 3;
 /* micro turns (D-Modem's for Telebit's micro packets): the gap, 24 ms
    of the tones, then short epochs of 64 samples and 56 of guard (120,
@@ -78,12 +78,12 @@ inline s16 ms_bin(s16 j)
 {
 	return static_cast<s16>(j * MS_STEP + MS_STEP / 2);
 }
-const float MS_BOOST = 4;
+const f32 MS_BOOST = 4;
 const s32 MS_LEN = (1 + MS_DATA) * MS_EP;
 /* the receiver's search for the short comb from the tones' end
    (samples), and its coherence at least */
 const s32 MS_SCAN_LO = -32, MS_SCAN_HI = 128, MS_SCAN_STEP = 4;
-const double MS_COHERENT = 0.8;
+const f64 MS_COHERENT = 0.8;
 /* a packet's header and CRC (octets); its sequence numbers' window */
 const s32 HDR = 7, OVERHEAD = HDR + 2;
 const u8 WINDOW = 64;
@@ -91,7 +91,7 @@ enum { PK_FILL = 0, PK_DATA = 1, PK_CTRL = 2 };
 /* the control stream's loading record: 'L' and 10 bits a carrier */
 const s32 LOAD_LEN = 1 + (CARRIERS * 10 + 7) / 8;
 /* a carrier's power at most against the comb's (+6 dB) */
-const float MAX_POWER = 4;
+const f32 MAX_POWER = 4;
 
 /* the CRC-16 of X.25 (CCITT, initially all ones) */
 u16 crc16(const u8 *p, size_t n)
@@ -168,9 +168,9 @@ const std::vector<cf> &tb_points(s16 b)
 		return p;
 	s32 n = 1 << b;
 	p.resize(static_cast<size_t>(n));
-	double e = 0;
+	f64 e = 0;
 	for (s32 v = 0; v < n; v++) {
-		float x, y;
+		f32 x, y;
 		if (b == 3) {
 			x = TB_STAR[v][0];
 			y = TB_STAR[v][1];
@@ -190,7 +190,7 @@ const std::vector<cf> &tb_points(s16 b)
 		p[static_cast<size_t>(v)] = cf(x, y);
 		e += x * x + y * y;
 	}
-	float sc = static_cast<float>(1 / std::sqrt(e / n));
+	f32 sc = static_cast<f32>(1 / std::sqrt(e / n));
 	for (cf &z : p)
 		z *= sc;
 	return p;
@@ -207,9 +207,9 @@ u32 tb_slice(s16 b, cf z)
 {
 	const std::vector<cf> &p = tb_points(b);
 	u32 best = 0;
-	float d = 1e30f;
+	f32 d = 1e30f;
 	for (size_t v = 0; v < p.size(); v++) {
-		float e = std::norm(z - p[v]);
+		f32 e = std::norm(z - p[v]);
 		if (e < d) {
 			d = e;
 			best = static_cast<u32>(v);
@@ -221,13 +221,13 @@ u32 tb_slice(s16 b, cf z)
 /* the SNR (ratio) b bits need, as VwbQam::snr_needed() counts it: the
    points' mean power (1) against their half distance's squared, times
    q^2 / 2 */
-float tb_snr_needed(s16 b, float q = 4.75f)
+f32 tb_snr_needed(s16 b, f32 q = 4.75f)
 {
 	/* the squares' (and BPSK's) are VwbQam's */
 	if (b < 3 || !(b & 1))
 		return VwbQam::snr_needed(b, q);
-	static float dmin[9];
-	float &d = dmin[b];
+	static f32 dmin[9];
+	f32 &d = dmin[b];
 	if (d == 0) {
 		const std::vector<cf> &p = tb_points(b);
 		d = 1e30f;
@@ -335,7 +335,7 @@ void PepModem::logf(const char *fmt, ...)
 	va_end(ap);
 	char t[32];
 	snprintf(t, sizeof(t), "%s %.3f ", cfg_.calling ? "c" : "a",
-		 static_cast<double>(t_) / FS);
+		 static_cast<f64>(t_) / FS);
 	log_ += t;
 	log_ += buf;
 	log_ += '\n';
@@ -363,7 +363,7 @@ void PepModem::fail(const char *why)
 void PepModem::process(const s16 *in, s16 *out, s32 n)
 {
 	for (s32 i = 0; i < n; i++) {
-		float y = 0;
+		f32 y = 0;
 		if (!out_.empty()) {
 			y = out_.front();
 			out_.pop_front();
@@ -415,12 +415,12 @@ void PepModem::tx_epoch_tones(s32 len)
 
 /* a comb epoch of len samples: every carrier (or those of mask) times
    sign, gain */
-void PepModem::tx_epoch_comb(float sign, float gain,
+void PepModem::tx_epoch_comb(f32 sign, f32 gain,
 			     const std::vector<u8> *mask, s32 len)
 {
 	std::vector<cf> X(comb_);
 	for (s16 k = 1; k <= CARRIERS; k++) {
-		float s = gain;
+		f32 s = gain;
 		if (mask && (*mask)[static_cast<size_t>(k)])
 			s = -s;
 		X[static_cast<size_t>(k)] *= s * sign;
@@ -694,7 +694,7 @@ void PepModem::rx_run()
 			if (ph_ == PH_A_SEND) {
 				nacc_.assign(CARRIERS + 1, 0);
 				nacc_n_ = 0;
-				at_ = static_cast<double>(tx_end_ + NOISE_GAP);
+				at_ = static_cast<f64>(tx_end_ + NOISE_GAP);
 				rx_ = RX_NOISE;
 				break;
 			}
@@ -706,8 +706,8 @@ void PepModem::rx_run()
 		case RX_PRE: {
 			if (t_ < rx_scan_ + BLK)
 				return;
-			float ratio = 0;
-			double e = 0;
+			f32 ratio = 0;
+			f64 e = 0;
 			bool on = tones_found(rx_scan_, &ratio, &e);
 			/* the line's quiet level, followed down at once and
 			   up slowly; well above it, the far side is in a
@@ -723,7 +723,7 @@ void PepModem::rx_run()
 			} else if (ratio < TONES_OFF) {
 				/* the tones ended in this block: what
 				   follows them starts about at its middle */
-				at_ = static_cast<double>(rx_scan_ + BLK / 2 -
+				at_ = static_cast<f64>(rx_scan_ + BLK / 2 -
 							  37);
 				hits_ = 0;
 				if (rx_ == RX_TONES) {
@@ -786,13 +786,13 @@ void PepModem::rx_run()
 
 /* the block of BLK samples at at: whether most of its power is in the
    two tones (the share in *ratio) */
-bool PepModem::tones_found(s64 at, float *ratio, double *energy) const
+bool PepModem::tones_found(s64 at, f32 *ratio, f64 *energy) const
 {
 	cf a(0, 0), b(0, 0);
-	double e = 0;
+	f64 e = 0;
 	for (s32 n = 0; n < BLK; n++) {
-		float x = in_(at + n);
-		e += static_cast<double>(x) * x;
+		f32 x = in_(at + n);
+		e += static_cast<f64>(x) * x;
 		a += x * std::polar(1.0f, -TWO_PI_F * 23 * n / BLK);
 		b += x * std::polar(1.0f, -TWO_PI_F * 27 * n / BLK);
 	}
@@ -801,7 +801,7 @@ bool PepModem::tones_found(s64 at, float *ratio, double *energy) const
 		*ratio = 0;
 		return false;
 	}
-	*ratio = static_cast<float>(2 * (std::norm(a) + std::norm(b)) /
+	*ratio = static_cast<f32>(2 * (std::norm(a) + std::norm(b)) /
 				    (BLK * e));
 	return *ratio > TONES_ON;
 }
@@ -809,14 +809,14 @@ bool PepModem::tones_found(s64 at, float *ratio, double *energy) const
 /* the epoch starting at line time at: its window's FFT, bins 0 to 511,
    as an epoch on time gives it (the window's place in the guard and its
    fraction of a sample taken out) */
-void PepModem::window(double at, cf *Y) const
+void PepModem::window(f64 at, cf *Y) const
 {
 	window(at, Y, r_);
 }
 
 /* (see window()) on the far clock of r of our samples to its one: the
    window's samples interpolated where its clock has them */
-void PepModem::window(double at, cf *Y, double r) const
+void PepModem::window(f64 at, cf *Y, f64 r) const
 {
 	std::vector<cf> y(N);
 	auto x = [this](s64 i) { return in_(i); };
@@ -826,15 +826,15 @@ void PepModem::window(double at, cf *Y, double r) const
 	fft_.forward(y.data());
 	for (s16 k = 0; k <= CARRIERS; k++)
 		Y[k] = y[static_cast<size_t>(k)] * std::polar(1.0f,
-			static_cast<float>(-TWO_PI * k * W_OFF / N));
+			static_cast<f32>(-TWO_PI * k * W_OFF / N));
 }
 
 /* the short epoch at line time at: its bins ms_bin() (the rest 0),
    as window() gives a long one's (the same scale, from its start) */
-void PepModem::window_short(double at, cf *Y) const
+void PepModem::window_short(f64 at, cf *Y) const
 {
 	auto x = [this](s64 i) { return in_(i); };
-	float y[MS_N];
+	f32 y[MS_N];
 	for (s32 n = 0; n < MS_N; n++)
 		y[n] = interp_.at(x, at + (MS_W + n) * r_);
 	for (s16 k = 0; k <= CARRIERS; k++)
@@ -842,9 +842,9 @@ void PepModem::window_short(double at, cf *Y) const
 	for (s16 j = MS_LO; j <= MS_HI; j++) {
 		cf c(0, 0);
 		for (s32 n = 0; n < MS_N; n++)
-			c += y[n] * std::polar(1.0f, static_cast<float>(
+			c += y[n] * std::polar(1.0f, static_cast<f32>(
 				-TWO_PI * (j + 0.5) * (n + MS_W) / MS_N));
-		Y[ms_bin(j)] = c * static_cast<float>(N / MS_N);
+		Y[ms_bin(j)] = c * static_cast<f32>(N / MS_N);
 	}
 }
 
@@ -858,16 +858,16 @@ bool PepModem::rx_micro()
 	/* the short comb's coherence (its adjacent carriers' phase
 	   steps, together against their power) with the window from
 	   at, and the step's mean as samples late */
-	auto fit = [&](double at, double *d) {
+	auto fit = [&](f64 at, f64 *d) {
 		window_short(at, Y.data());
-		std::complex<double> sum(0, 0);
-		double e = 0;
+		std::complex<f64> sum(0, 0);
+		f64 e = 0;
 		cf prev(0, 0);
 		for (s16 j = MS_LO; j <= MS_HI; j++) {
 			size_t k = static_cast<size_t>(ms_bin(j));
 			cf c = Y[k] * std::conj(comb_[k] * H_[k]);
 			if (j > MS_LO)
-				sum += std::complex<double>(c * std::conj(prev));
+				sum += std::complex<f64>(c * std::conj(prev));
 			e += std::norm(c);
 			prev = c;
 		}
@@ -876,9 +876,9 @@ bool PepModem::rx_micro()
 	};
 	/* the tones' end is only about where a micro turn's comb starts:
 	   the best of a scan, then its timing refined */
-	double at = at_, best = 0, d = 0;
+	f64 at = at_, best = 0, d = 0;
 	for (s32 o = MS_SCAN_LO; o <= MS_SCAN_HI; o += MS_SCAN_STEP) {
-		double q = fit(at_ + o, &d);
+		f64 q = fit(at_ + o, &d);
 		if (q > best) {
 			best = q;
 			at = at_ + o;
@@ -894,13 +894,13 @@ bool PepModem::rx_micro()
 	}
 	/* the common phase from the comb */
 	window_short(at, Y.data());
-	std::complex<double> cp(0, 0);
+	std::complex<f64> cp(0, 0);
 	for (s16 j = MS_LO; j <= MS_HI; j++) {
 		size_t k = static_cast<size_t>(ms_bin(j));
-		cp += std::complex<double>(Y[k] * std::conj(comb_[k] * H_[k] *
+		cp += std::complex<f64>(Y[k] * std::conj(comb_[k] * H_[k] *
 							   MS_BOOST));
 	}
-	cf rot = std::polar(1.0f, static_cast<float>(-std::arg(cp)));
+	cf rot = std::polar(1.0f, static_cast<f32>(-std::arg(cp)));
 	std::vector<u8> b;
 	micro_bits(rx_final_, b);
 	s32 n = micro_octets(rx_final_);
@@ -943,7 +943,7 @@ bool PepModem::rx_micro()
 
 /* a comb epoch's lateness (samples): the slope of its phase over the
    carriers (against H's, if given); C, if given, the comb taken out */
-double PepModem::comb_fit(const cf *Y, const std::vector<cf> *H, cf *C) const
+f64 PepModem::comb_fit(const cf *Y, const std::vector<cf> *H, cf *C) const
 {
 	std::vector<cf> c(CARRIERS + 1);
 	for (s16 k = 1; k <= CARRIERS; k++) {
@@ -955,9 +955,9 @@ double PepModem::comb_fit(const cf *Y, const std::vector<cf> *H, cf *C) const
 			c[static_cast<size_t>(k)] *=
 				std::conj((*H)[static_cast<size_t>(k)]);
 	}
-	std::complex<double> s(0, 0);
+	std::complex<f64> s(0, 0);
 	for (s16 k = 2; k <= CARRIERS; k++)
-		s += std::complex<double>(c[static_cast<size_t>(k)] *
+		s += std::complex<f64>(c[static_cast<size_t>(k)] *
 					  std::conj(c[static_cast<size_t>(k - 1)]));
 	return std::arg(s) * N / TWO_PI;
 }
@@ -967,23 +967,23 @@ double PepModem::comb_fit(const cf *Y, const std::vector<cf> *H, cf *C) const
 void PepModem::rx_comb_epochs()
 {
 	std::vector<cf> Y(CARRIERS + 1);
-	double a0 = at_, r = 1;
+	f64 a0 = at_, r = 1;
 	/* twice: the first from the epochs after the first (the tones
 	   before it), the second from all on the first's grid */
 	for (s16 pass = 0; pass < 2; pass++) {
-		double sj = 0, sd = 0, sjj = 0, sjd = 0;
+		f64 sj = 0, sd = 0, sjj = 0, sjd = 0;
 		s16 m = 0;
 		for (s16 j = pass ? 0 : 1; j < COMBS; j++) {
 			window(a0 + j * EPOCH * r, Y.data(), r);
-			double d = comb_fit(Y.data(), nullptr, nullptr);
+			f64 d = comb_fit(Y.data(), nullptr, nullptr);
 			sj += j;
 			sd += d;
 			sjj += j * j;
 			sjd += j * d;
 			m++;
 		}
-		double slope = (m * sjd - sj * sd) / (m * sjj - sj * sj);
-		double d0 = (sd - slope * sj) / m;
+		f64 slope = (m * sjd - sj * sd) / (m * sjj - sj * sj);
+		f64 d0 = (sd - slope * sj) / m;
 		a0 -= d0;
 		r *= 1 - slope / (EPOCH * r);
 	}
@@ -997,11 +997,11 @@ void PepModem::rx_comb_epochs()
 	std::fill(H_.begin(), H_.end(), cf(0, 0));
 	for (s16 j = 0; j < COMBS; j++) {
 		window(at_ + j * EPOCH * r_, Y.data());
-		float sg = j & 1 ? 1.0f : -1.0f;
+		f32 sg = j & 1 ? 1.0f : -1.0f;
 		for (s16 k = 1; k <= CARRIERS; k++) {
 			cf c = sg * Y[k] * std::conj(comb_[static_cast<size_t>(k)]);
 			Cs[static_cast<size_t>(j)][static_cast<size_t>(k)] = c;
-			H_[static_cast<size_t>(k)] += c / static_cast<float>(COMBS);
+			H_[static_cast<size_t>(k)] += c / static_cast<f32>(COMBS);
 		}
 	}
 	/* each epoch's own phase and timing against the mean taken out
@@ -1010,33 +1010,33 @@ void PepModem::rx_comb_epochs()
 	   the line's noise */
 	for (s16 j = 0; j < COMBS; j++) {
 		std::vector<cf> &C = Cs[static_cast<size_t>(j)];
-		std::complex<double> sb(0, 0);
+		std::complex<f64> sb(0, 0);
 		for (s16 k = 2; k <= CARRIERS; k++)
-			sb += std::complex<double>(
+			sb += std::complex<f64>(
 				C[static_cast<size_t>(k)] *
 				std::conj(H_[static_cast<size_t>(k)]) *
 				std::conj(C[static_cast<size_t>(k - 1)] *
 					  std::conj(H_[static_cast<size_t>(
 						  k - 1)])));
-		double slope = std::arg(sb);
-		std::complex<double> sa(0, 0);
+		f64 slope = std::arg(sb);
+		std::complex<f64> sa(0, 0);
 		for (s16 k = 1; k <= CARRIERS; k++)
-			sa += std::complex<double>(
+			sa += std::complex<f64>(
 				C[static_cast<size_t>(k)] *
 				std::conj(H_[static_cast<size_t>(k)])) *
 				std::polar(1.0, -slope * k);
-		double a = std::arg(sa);
+		f64 a = std::arg(sa);
 		for (s16 k = 1; k <= CARRIERS; k++)
 			C[static_cast<size_t>(k)] *= std::polar(
-				1.0f, static_cast<float>(-(a + slope * k)));
+				1.0f, static_cast<f32>(-(a + slope * k)));
 	}
 	std::fill(H_.begin(), H_.end(), cf(0, 0));
 	for (s16 j = 0; j < COMBS; j++)
 		for (s16 k = 1; k <= CARRIERS; k++)
 			H_[static_cast<size_t>(k)] +=
 				Cs[static_cast<size_t>(j)][static_cast<size_t>(k)] /
-				static_cast<float>(COMBS);
-	std::vector<double> d(CARRIERS + 1, 0);
+				static_cast<f32>(COMBS);
+	std::vector<f64> d(CARRIERS + 1, 0);
 	for (s16 k = 1; k <= CARRIERS; k++)
 		for (s16 j = 0; j < COMBS; j++)
 			d[static_cast<size_t>(k)] += std::norm(
@@ -1045,7 +1045,7 @@ void PepModem::rx_comb_epochs()
 	/* smoothed over 9 carriers: few epochs make a rough measure */
 	dist_.assign(CARRIERS + 1, 0);
 	for (s16 k = 1; k <= CARRIERS; k++) {
-		double s = 0;
+		f64 s = 0;
 		s16 m = 0;
 		for (s16 i = -4; i <= 4; i++)
 			if (k + i >= 1 && k + i <= CARRIERS) {
@@ -1085,9 +1085,9 @@ void PepModem::rx_noise()
 	/* smoothed over 9 carriers as the comb's unsteadiness is: NOISES
 	   windows alone leave a carrier's noise uncertain by half, and a
 	   carrier near the 2 bits' SNR then falls either side of it */
-	std::vector<double> raw(nacc_);
+	std::vector<f64> raw(nacc_);
 	for (s16 k = 1; k <= CARRIERS; k++) {
-		double sum = 0;
+		f64 sum = 0;
 		s16 m = 0;
 		for (s16 i = -4; i <= 4; i++)
 			if (k + i >= 1 && k + i <= CARRIERS && k + i != TONE1 &&
@@ -1111,7 +1111,7 @@ void PepModem::rx_noise()
 	/* the caller: its SNRs are the answerer's way's */
 	noise_db_.assign(CARRIERS + 1, 0);
 	for (s16 k = 1; k <= CARRIERS; k++)
-		noise_db_[static_cast<size_t>(k)] = static_cast<float>(
+		noise_db_[static_cast<size_t>(k)] = static_cast<f32>(
 			10 * std::log10(noise(k) /
 					std::max(1e-9f, std::norm(
 						H_[static_cast<size_t>(k)]))));
@@ -1140,7 +1140,7 @@ void PepModem::rx_phase_epochs()
 	}
 	noise_db_.assign(CARRIERS + 1, 0);
 	for (s16 k = 1; k <= CARRIERS; k++)
-		noise_db_[static_cast<size_t>(k)] = static_cast<float>(
+		noise_db_[static_cast<size_t>(k)] = static_cast<f32>(
 			10 * std::log10(noise(k) /
 					std::max(1e-9f, std::norm(
 						H_[static_cast<size_t>(k)]))));
@@ -1170,7 +1170,7 @@ void PepModem::rx_turn_sync()
 {
 	std::vector<cf> Y(CARRIERS + 1), C(CARRIERS + 1);
 	window(at_, Y.data());
-	double d0 = comb_fit(Y.data(), &H_, nullptr), d = d0;
+	f64 d0 = comb_fit(Y.data(), &H_, nullptr), d = d0;
 	at_ -= d;
 	for (s16 i = 0; i < 4; i++) {
 		window(at_, Y.data());
@@ -1179,15 +1179,15 @@ void PepModem::rx_turn_sync()
 		if (std::fabs(d) < 0.02)
 			break;
 	}
-	std::complex<double> s(0, 0);
+	std::complex<f64> s(0, 0);
 	for (s16 k = 1; k <= CARRIERS; k++)
-		s += std::complex<double>(C[k] *
+		s += std::complex<f64>(C[k] *
 					  std::conj(H_[static_cast<size_t>(k)]));
-	float sign = s.real() < 0 ? -1.0f : 1.0f;
+	f32 sign = s.real() < 0 ? -1.0f : 1.0f;
 	/* the round trip: from the end of our last turn to the start of
 	   this one, less its silence */
 	if (tx_end_ > 0) {
-		double rt = at_ - PRE_LEN - TURN_GAP - static_cast<double>(tx_end_);
+		f64 rt = at_ - PRE_LEN - TURN_GAP - static_cast<f64>(tx_end_);
 		if (rt > 0 && rt < 4 * FS)
 			rtd_ = rtd_ > 0 ? 0.8 * rtd_ + 0.2 * rt : rt;
 	}
@@ -1224,7 +1224,7 @@ void PepModem::decode(const cf *Z, const PepLoading &l, std::vector<u8> &oct,
 		}
 		if (!b)
 			continue;
-		float g = l.gain[static_cast<size_t>(k)];
+		f32 g = l.gain[static_cast<size_t>(k)];
 		u32 v = tb_slice(b, Z[k] / g);
 		if (dec)
 			(*dec)[static_cast<size_t>(k)] = tb_map(b, v) * g;
@@ -1242,7 +1242,7 @@ void PepModem::rx_turn_epoch()
 	std::vector<cf> Y(CARRIERS + 1), Z(CARRIERS + 1), dec;
 	window(at_, Y.data());
 	/* nothing there: the turn is over */
-	double e = 0, h = 0;
+	f64 e = 0, h = 0;
 	for (s16 k = 1; k <= CARRIERS; k++) {
 		e += std::norm(Y[k]);
 		h += std::norm(H_[static_cast<size_t>(k)]);
@@ -1282,60 +1282,60 @@ void PepModem::rx_turn_epoch()
 	/* the timing and phase from the decisions (twice: first those of
 	   the carriers of 4 bits or fewer, then all); the epoch comes where
 	   the last one said, so they start at 0 */
-	double dt = 0, ph = 0;
+	f64 dt = 0, ph = 0;
 	std::vector<u8> oct;
 	for (s16 it = 0; it < 3; it++) {
 		for (s16 k = 1; k <= CARRIERS; k++)
 			Z[k] = Y[k] / H_[static_cast<size_t>(k)] *
-				std::polar(1.0f, static_cast<float>(
+				std::polar(1.0f, static_cast<f32>(
 					-ph - TWO_PI * k * dt / N));
 		decode(Z.data(), l, oct, &dec);
 		if (it == 2)
 			break;
 		/* the phase errors' line over the carriers, by least
 		   squares weighted by the points' power */
-		double sw = 0, sk = 0, skk = 0, se = 0, ske = 0;
+		f64 sw = 0, sk = 0, skk = 0, se = 0, ske = 0;
 		for (s16 k = 1; k <= CARRIERS; k++) {
 			cf dk = dec[static_cast<size_t>(k)];
 			u8 b = l.bits[static_cast<size_t>(k)];
 			if (std::norm(dk) == 0 || (!it && b > 4 && b != PILOT))
 				continue;
-			double er = std::arg(Z[k] * std::conj(dk));
+			f64 er = std::arg(Z[k] * std::conj(dk));
 			if (std::fabs(er) > 0.6)
 				continue;
-			double w = std::norm(dk);
+			f64 w = std::norm(dk);
 			sw += w;
 			sk += w * k;
 			skk += w * k * k;
 			se += w * er;
 			ske += w * k * er;
 		}
-		double den = sw * skk - sk * sk;
+		f64 den = sw * skk - sk * sk;
 		if (sw <= 0 || std::fabs(den) < 1e-9)
 			break;
-		double slope = (sw * ske - sk * se) / den;
-		double icpt = (se - slope * sk) / sw;
+		f64 slope = (sw * ske - sk * se) / den;
+		f64 icpt = (se - slope * sk) / sw;
 		dt += slope * N / TWO_PI;
 		ph += icpt;
 	}
 	/* the channel and the clock followed */
-	double err = 0, sig = 0;
+	f64 err = 0, sig = 0;
 	for (s16 k = 1; k <= CARRIERS; k++) {
 		cf dk = dec[static_cast<size_t>(k)];
 		if (std::norm(dk) == 0)
 			continue;
 		cf q = Z[k] / dk;
 		H_[static_cast<size_t>(k)] *= std::polar(1.0f,
-			static_cast<float>(ph)) * (1.0f + 0.1f * (q - 1.0f));
+			static_cast<f32>(ph)) * (1.0f + 0.1f * (q - 1.0f));
 		err += std::norm(Z[k] - dk);
 		sig += std::norm(dk);
 	}
 	if (sig > 0 && err > 0)
-		snr_db_ = static_cast<float>(10 * std::log10(sig / err));
+		snr_db_ = static_cast<f32>(10 * std::log10(sig / err));
 	if (getenv("DSP_PEP_BANDS")) {
 		std::string s;
 		for (s16 b0 = 1; b0 <= CARRIERS; b0 += 64) {
-			double e2 = 0, s2 = 0;
+			f64 e2 = 0, s2 = 0;
 			for (s16 k = b0; k < b0 + 64 && k <= CARRIERS; k++) {
 				cf dk = dec[static_cast<size_t>(k)];
 				if (std::norm(dk) == 0)
@@ -1440,7 +1440,7 @@ bool PepModem::rx_packet(const std::vector<u8> &oct)
    180 degrees, clearly */
 bool PepModem::phase_bit(s16 k) const
 {
-	double want = PHASES * PHASE_GAIN *
+	f64 want = PHASES * PHASE_GAIN *
 		std::norm(H_[static_cast<size_t>(k)]);
 	return phase_acc_[static_cast<size_t>(k)].real() < -0.5 * want;
 }
@@ -1450,7 +1450,7 @@ void PepModem::rx_turn_end()
 {
 	logf("turn: %d epochs, packets %lld good %lld bad in all, SNR %.1f "
 	     "dB, out %zu", rx_got_, static_cast<long long>(pk_good_),
-	     static_cast<long long>(pk_bad_), static_cast<double>(snr_db_),
+	     static_cast<long long>(pk_bad_), static_cast<f64>(snr_db_),
 	     outq_.size());
 	turns_rx_++;
 	rx_ = RX_OFF;
@@ -1464,18 +1464,18 @@ void PepModem::rx_turn_end()
 
 /* see pep.h: a tone of amplitude a is a bin of a N / 2, its power
    a^2 / 2, so a bin's power p is the line's 2 p / N^2 */
-float PepModem::noise_dbm0(s16 k) const
+f32 PepModem::noise_dbm0(s16 k) const
 {
 	if (nacc_.empty() || k < 1 || k > CARRIERS)
 		return 0;
-	return static_cast<float>(10 * std::log10(
-		2 * noise(k) / (static_cast<double>(N) * N) / DP_DBM0_POWER +
+	return static_cast<f32>(10 * std::log10(
+		2 * noise(k) / (static_cast<f64>(N) * N) / DP_DBM0_POWER +
 		1e-12));
 }
 
 /* carrier k's noise: the silence's, or the comb's own unsteadiness if
    more */
-double PepModem::noise(s16 k) const
+f64 PepModem::noise(s16 k) const
 {
 	return std::max(nacc_[static_cast<size_t>(k)],
 			dist_.empty() ? 0.0 : dist_[static_cast<size_t>(k)]);
@@ -1486,12 +1486,12 @@ double PepModem::noise(s16 k) const
 std::vector<u8> PepModem::capable(s16 b) const
 {
 	std::vector<u8> m(CARRIERS + 1, 0);
-	float need = tb_snr_needed(b) *
+	f32 need = tb_snr_needed(b) *
 		std::pow(10.0f, cfg_.margin_db / 10);
 	for (s16 k = 1; k <= CARRIERS; k++) {
 		if (k == TONE1 || k == TONE2)
 			continue;
-		double snr = std::norm(H_[static_cast<size_t>(k)]) / noise(k);
+		f64 snr = std::norm(H_[static_cast<size_t>(k)]) / noise(k);
 		m[static_cast<size_t>(k)] = snr >= need;
 	}
 	return m;
@@ -1505,11 +1505,11 @@ PepLoading PepModem::allocate() const
 {
 	PepLoading l;
 	l.clear();
-	float margin = std::pow(10.0f, cfg_.margin_db / 10);
-	std::vector<float> snr(CARRIERS + 1, 0);
+	f32 margin = std::pow(10.0f, cfg_.margin_db / 10);
+	std::vector<f32> snr(CARRIERS + 1, 0);
 	std::vector<s16> step(CARRIERS + 1, 0);
-	std::vector<float> pw(CARRIERS + 1, 0);
-	using Q = std::pair<float, s16>;     /* power a bit, carrier */
+	std::vector<f32> pw(CARRIERS + 1, 0);
+	using Q = std::pair<f32, s16>;     /* power a bit, carrier */
 	std::priority_queue<Q, std::vector<Q>, std::greater<Q>> q;
 	s16 nsteps = 1;
 	while (nsteps < 5 && STEPS[nsteps] <= cfg_.max_bits)
@@ -1521,18 +1521,18 @@ PepLoading PepModem::allocate() const
 	for (s16 k = 1; k <= CARRIERS; k++) {
 		if (k == TONE1 || k == TONE2)
 			continue;
-		snr[static_cast<size_t>(k)] = static_cast<float>(
+		snr[static_cast<size_t>(k)] = static_cast<f32>(
 			std::norm(H_[static_cast<size_t>(k)]) / noise(k));
 		if (nsteps > 1 && need(k, 1) <= MAX_POWER)
 			q.push(Q(need(k, 1) / STEPS[1], k));
 	}
-	float budget = CARRIERS - 2;
+	f32 budget = CARRIERS - 2;
 	while (!q.empty()) {
 		Q top = q.top();
 		q.pop();
 		s16 k = top.second;
 		s16 s = static_cast<s16>(step[static_cast<size_t>(k)] + 1);
-		float p = need(k, s), dp = p - pw[static_cast<size_t>(k)];
+		f32 p = need(k, s), dp = p - pw[static_cast<size_t>(k)];
 		if (dp > budget)
 			break;
 		budget -= dp;
@@ -1546,7 +1546,7 @@ PepLoading PepModem::allocate() const
 		s16 s = step[static_cast<size_t>(k)];
 		if (!s)
 			continue;
-		float db = 10 * std::log10(pw[static_cast<size_t>(k)]);
+		f32 db = 10 * std::log10(pw[static_cast<size_t>(k)]);
 		s32 code = std::min(63, std::max(0, static_cast<s32>(
 				std::lround((db + 8) / 0.25f))));
 		l.bits[static_cast<size_t>(k)] = static_cast<u8>(STEPS[s]);
@@ -1573,7 +1573,7 @@ void PepModem::load_bytes(const PepLoading &l, std::vector<u8> &b) const
 	};
 	for (s16 k = 1; k <= CARRIERS; k++) {
 		u8 bits = l.bits[static_cast<size_t>(k)];
-		float g = l.gain[static_cast<size_t>(k)];
+		f32 g = l.gain[static_cast<size_t>(k)];
 		u32 code = 0;
 		if (g > 0)
 			code = static_cast<u32>(std::min(63L, std::max(0L,
@@ -1604,7 +1604,7 @@ bool PepModem::load_from(const u8 *b, s32 n, PepLoading &l) const
 			return false;
 		l.bits[static_cast<size_t>(k)] = static_cast<u8>(bits);
 		l.gain[static_cast<size_t>(k)] = bits ? std::pow(10.0f,
-			(-8 + 0.25f * static_cast<float>(code)) / 20) : 0;
+			(-8 + 0.25f * static_cast<f32>(code)) / 20) : 0;
 	}
 	l.count();
 	return true;
@@ -1628,7 +1628,7 @@ void PepModem::start_link()
 	}
 	rx_final_ = allocate();
 	{
-		double sn = 0, sd = 0;
+		f64 sn = 0, sd = 0;
 		s16 m = 0;
 		for (s16 k = 40; k < 400; k++) {
 			sn += 10 * std::log10(std::norm(H_[static_cast<size_t>(k)]) /

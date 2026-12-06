@@ -31,27 +31,27 @@ namespace dsp {
  */
 struct QamTx {
 	s32 srate;
-	float sps;
-	float t;
+	f32 sps;
+	f32 t;
 	s16 span;
 	s16 taps;               /* 2 * span, up to a multiple of 4 */
 	/* the symbols in flight, newest first (zero after 2 * span) */
-	float sym_re[2 * QAM_MAX_SPAN], sym_im[2 * QAM_MAX_SPAN];
+	f32 sym_re[2 * QAM_MAX_SPAN], sym_im[2 * QAM_MAX_SPAN];
 	Osc carrier;
-	float scale;
+	f32 scale;
 	/* the pulse: row r, tap k is the point r + k * QAM_PULSE_RES of
 	   the pulse table (zero after 2 * span taps) */
-	float pulse[(QAM_PULSE_RES + 1) * 2 * QAM_MAX_SPAN];
-	float step;             /* symbol periods a sample: 1 / (sps + dt) */
+	f32 pulse[(QAM_PULSE_RES + 1) * 2 * QAM_MAX_SPAN];
+	f32 step;             /* symbol periods a sample: 1 / (sps + dt) */
 
 	/* carrier (Hz), baud, root raised cosine roll off alpha over span
 	   symbols each side; symbols of rms rms_symbol give a pass band rms
 	   of amplitude / sqrt(2) (that of a sine of amplitude amplitude) */
-	void  init(s32 srate, float carrier, float baud, float alpha,
-		   s16 span, float rms_symbol, float amplitude);
+	void  init(s32 srate, f32 carrier, f32 baud, f32 alpha,
+		   s16 span, f32 rms_symbol, f32 amplitude);
 	/* the next line sample; at a symbol boundary the next symbol from
 	   next() */
-	template <class Next> float sample(Next next)
+	template <class Next> f32 sample(Next next)
 	{
 		t += step;
 		if (t >= 1) {
@@ -69,10 +69,10 @@ struct QamTx {
 	void  flush();          /* forget symbols in flight */
 	/* the symbol period dt samples longer than sps (loop timing: the
 	   remote's clock, as our receiver measures it) */
-	void  set_clock(float dt) { step = 1.0f / (sps + dt); }
+	void  set_clock(f32 dt) { step = 1.0f / (sps + dt); }
 private:
 	/* the symbols in flight shaped and up converted: the sample */
-	float out();
+	f32 out();
 };
 
 /*
@@ -83,24 +83,24 @@ private:
  */
 struct QamRx {
 	s32 srate;
-	float sps;
-	float baud;
+	f32 sps;
+	f32 baud;
 	Osc lo;
 	/* the matched filter table, one row of mf_stride taps for each
 	   of the QAM_MF_RES + 2 phases (zero after the mf_len taps) */
-	std::vector<float> mf;
-	std::vector<float> mf_re, mf_im;   /* the input, real and imaginary */
+	std::vector<f32> mf;
+	std::vector<f32> mf_re, mf_im;   /* the input, real and imaginary */
 	s16 mf_len, mf_pos;
 	s16 mf_stride;          /* mf_len, up to a multiple of 4 */
 	/* level */
-	float power;            /* input power (tc 20 ms) */
-	float power_alpha;
-	float agc_pwr, agc_alpha, agc_target;
-	float agc_gain;
+	f32 power;            /* input power (tc 20 ms) */
+	f32 power_alpha;
+	f32 agc_pwr, agc_alpha, agc_target;
+	f32 agc_gain;
 	s16 agc_hold;           /* keep the gain fixed */
 	/* timing */
-	float t_next, t_adj;
-	float kt_p, kt_i, kt_gi;  /* proportional gain, integrator range and gain */
+	f32 t_next, t_adj;
+	f32 kt_p, kt_i, kt_gi;  /* proportional gain, integrator range and gain */
 	s16 timing_hold;        /* no timing corrections (but the frequency) */
 	s16 timing_freeze;      /* none at all */
 	s16 half;
@@ -109,7 +109,7 @@ struct QamRx {
 	s16 eq_len;
 	cplx eq[QAM_MAX_EQ];
 	cplx eq_buf[QAM_MAX_EQ];
-	float theta, dtheta;
+	f32 theta, dtheta;
 	/* the phase jitter of the line (a carrier system's, at the
 	   supply's frequency and its harmonics: too fast for the loop).
 	   With jit_on, a linear predictor (jit_w, normalized LMS) of the
@@ -123,8 +123,8 @@ struct QamRx {
 	   predictor has the phase through a high pass (jit_hp, jit_raw):
 	   what is slow is the loop's. */
 	s16 jit_on, jit_use, jit_pos;
-	float jit_w[QAM_JIT_LEN], jit_hist[2 * QAM_JIT_LEN];
-	float jit_psi, jit_turned, jit_p_in, jit_p_res, jit_hp, jit_raw;
+	f32 jit_w[QAM_JIT_LEN], jit_hist[2 * QAM_JIT_LEN];
+	f32 jit_psi, jit_turned, jit_p_in, jit_p_res, jit_hp, jit_raw;
 	/* outputs of the last symbol */
 	cplx y;                 /* equalizer input (symbol sample) */
 	cplx eq_out;            /* equalizer output before rotation */
@@ -135,23 +135,23 @@ struct QamRx {
 	/* carrier (Hz), baud, roll off alpha, matched filter span symbols
 	   each side, eq_len T/2 taps, AGC to target_power at the symbol
 	   instants; 0, or -1 when out of memory */
-	s16   init(s32 srate, float carrier, float baud, float alpha,
-		   s16 span, s16 eq_len, float target_power);
+	s16   init(s32 srate, f32 carrier, f32 baud, f32 alpha,
+		   s16 span, s16 eq_len, f32 target_power);
 	void  release();        /* the buffers init took */
 	void  reset();          /* eq to centre tap, PLL to 0 */
 	/* returns 1 when a new symbol is available in z */
-	s16   sample(float x);
+	s16   sample(f32 x);
 	/* the matched filter output for the taps a of one phase (see
 	   qam.cpp) */
-	cplx  mf_dot(const float *a, float f, s32 pos);
+	cplx  mf_dot(const f32 *a, f32 f, s32 pos);
 	/* adapt equalizer (mu, normalized) and carrier loop toward
 	   decision d: k1 the phase gain, k2 the frequency gain (rad per
 	   symbol per radian of error), 0 leaves that part alone */
-	void  adapt(cplx d, float mu, float k1, float k2);
+	void  adapt(cplx d, f32 mu, f32 k1, f32 k2);
 	/* the phase jitter predictor on (from nothing) or off */
 	void  jitter(bool on);
 	/* the phase error perr of the symbol, to the predictor */
-	void  jitter_step(float perr);
+	void  jitter_step(f32 perr);
 	/* recompute the current output after the equalizer was replaced */
 	void  recompute();
 	/* rotate the carrier phase so that the current output points at d */
@@ -175,9 +175,9 @@ struct TrellisEnc {
 inline s16 nearest_point(const cplx *pts, s16 n, cplx z, s16 step = 1)
 {
 	s16 best = 0;
-	float bd = 1e30f;
+	f32 bd = 1e30f;
 	for (s16 k = 0; k < n; k += step) {
-		float d = cplx_pow(cplx_sub(z, pts[k]));
+		f32 d = cplx_pow(cplx_sub(z, pts[k]));
 		if (d < bd) {
 			bd = d;
 			best = k;
@@ -192,7 +192,7 @@ struct Viterbi {
 	s16 nbits;              /* bits per symbol */
 	const cplx *points;     /* constellation, indexed like trellis_encode */
 	s16 npoints;
-	float metric[8];
+	f32 metric[8];
 	/* survivor paths: per state, the decided constellation index */
 	s16 path[VITERBI_DEPTH][8];
 	s16 prev[VITERBI_DEPTH][8];
@@ -201,10 +201,10 @@ struct Viterbi {
 	s16 last_y12;           /* differential decoder state */
 	/* the points by subset (index bits 0-2), real and imaginary parts
 	   apart: point j * 8 + k is sub_re[k][j], sub_im[k][j] */
-	float sub_re[8][VITERBI_SUB_MAX], sub_im[8][VITERBI_SUB_MAX];
+	f32 sub_re[8][VITERBI_SUB_MAX], sub_im[8][VITERBI_SUB_MAX];
 	/* nearest()'s results: the nearest point of each subset (its
 	   index) and the square of its distance */
-	float near_d[8];
+	f32 near_d[8];
 	s16 near_i[8];
 
 	/* points: the 2^(nbits + 1) point constellation; clears the paths */
@@ -225,11 +225,11 @@ struct Viterbi {
  */
 struct EchoCanceller {
 	s16 len;
-	std::vector<float> w;
-	std::vector<float> hist;
+	std::vector<f32> w;
+	std::vector<f32> hist;
 	s16 pos;
-	float tx_power;
-	float pw_rx, pw_err;    /* in and out while it adapts */
+	f32 tx_power;
+	f32 pw_rx, pw_err;    /* in and out while it adapts */
 	s16 training, off;
 
 	/* len taps (samples); 0, or -1 when out of memory */
@@ -237,11 +237,11 @@ struct EchoCanceller {
 	/* the end of the training: what did it take away (dB)?  Below 6 dB
 	   there was no echo to cancel (a 4-wire network, or the remote was
 	   not silent) and the canceller stays off rather than add noise */
-	float judge();
+	f32 judge();
 	void  release();        /* the buffers init took */
 	/* returns rx with the echo of the transmitted signal removed; adapts
 	   when mu > 0 */
-	float run(float tx, float rx, float mu);
+	f32 run(f32 tx, f32 rx, f32 mu);
 };
 
 /*
@@ -275,7 +275,7 @@ struct ToneTrk {
 	cplx lo_tab[TONETRK_LO_MAX];
 	s16 lo_n, lo_i;
 	cplx lp1, lp2;
-	float a;
+	f32 a;
 	cplx hist[256];
 	u32 pos;
 	s16 lag;
@@ -283,8 +283,8 @@ struct ToneTrk {
 	s32 on_count;
 	s16 hold;
 
-	void init(float freq, s32 srate);
-	s16 run(float x, float in_power, s32 srate);
+	void init(f32 freq, s32 srate);
+	s16 run(f32 x, f32 in_power, s32 srate);
 };
 
 } // namespace dsp

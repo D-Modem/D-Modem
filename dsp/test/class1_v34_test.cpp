@@ -223,7 +223,7 @@ struct World {
 	short to_fax[TICK] = { 0 }, to_t30[TICK] = { 0 };
 	std::vector<int> results;
 	long now = 0;
-	double sigma = 3000 / pow(10, 40 / 20.0);
+	f64 sigma = 3000 / pow(10, 40 / 20.0);
 	T4Page sent = {}, got = {};
 	int got_pages = 0;
 
@@ -254,7 +254,7 @@ struct World {
 	}
 
 	/* the next result code (FAX_STATUS_*), 0 if none came in secs */
-	int result(double secs)
+	int result(f64 secs)
 	{
 		for (long end = now + (long)(secs * 8000); results.empty();) {
 			if (now >= end)
@@ -267,7 +267,7 @@ struct World {
 	}
 
 	/* the engine's +F34: line, up to its CR LF ("" if none in secs) */
-	std::string f34(double secs)
+	std::string f34(f64 secs)
 	{
 		for (long end = now + (long)(secs * 8000);;) {
 			size_t at = tty.out.find("+F34:"), e;
@@ -284,7 +284,7 @@ struct World {
 	}
 
 	/* the next item for the DTE; false if none came in secs */
-	bool item(double secs, Item *it)
+	bool item(f64 secs, Item *it)
 	{
 		for (long end = now + (long)(secs * 8000);;) {
 			std::string f;
@@ -324,7 +324,7 @@ struct World {
 
 	/* the frames of a message, up to the final one (their codes
 	   skipped) */
-	std::vector<std::string> message(double secs = 10)
+	std::vector<std::string> message(f64 secs = 10)
 	{
 		std::vector<std::string> m;
 		Item it;
@@ -341,7 +341,7 @@ struct World {
 
 	/* a code from the engine (others before it skipped up to its
 	   frames): whether code and then next came */
-	bool code(int c, int next, double secs = 10)
+	bool code(int c, int next, f64 secs = 10)
 	{
 		Item it;
 		while (item(secs, &it)) {

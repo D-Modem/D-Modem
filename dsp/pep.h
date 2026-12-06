@@ -83,7 +83,7 @@ const s16 PILOT = 15;           /* a loading's code for a pilot */
    4, 5, 6, or pep::PILOT) and its amplitude against the comb's */
 struct PepLoading {
 	std::vector<u8> bits;
-	std::vector<float> gain;
+	std::vector<f32> gain;
 	s32 total = 0;          /* data bits an epoch */
 
 	/* every carrier off, the pilots at the comb's level */
@@ -108,7 +108,7 @@ public:
 	struct Config {
 		bool calling = true;
 		s16 max_bits = pep::MAX_BITS;
-		float margin_db = 3;    /* over a carrier's bits' SNR */
+		f32 margin_db = 3;    /* over a carrier's bits' SNR */
 		s16 turn_max = 10;      /* packets a turn at most (N) */
 		bool micro = true;      /* micro turns when little is to go */
 		s32 timeout_s = 60;     /* nothing received so long: FAILED */
@@ -141,9 +141,9 @@ public:
 	/* (see tx_loading()) */
 	const PepLoading &rx_loading() const { return rx_final_; }
 	/* carrier k's noise, dBm0 in its bin's band (S76) */
-	float noise_dbm0(s16 k) const;
+	f32 noise_dbm0(s16 k) const;
 	/* the line's noise by bin, dB against the comb's carrier */
-	const std::vector<float> &noise_db() const { return noise_db_; }
+	const std::vector<f32> &noise_db() const { return noise_db_; }
 	/* packets received again (S74) and taken (S75) */
 	s64 packets_bad() const { return pk_bad_; }
 	/* (see packets_bad()) */
@@ -151,11 +151,11 @@ public:
 	/* packets we sent again */
 	s64 packets_again() const { return pk_again_; }
 	/* the far side's sample clock against ours, less 1, in ppm */
-	double clock_ppm() const { return (r_ - 1) * 1e6; }
+	f64 clock_ppm() const { return (r_ - 1) * 1e6; }
 	/* the mean SNR of the carriers received (dB) */
-	float snr_db() const { return snr_db_; }
+	f32 snr_db() const { return snr_db_; }
 	/* the round trip's delay (samples at 8000 Hz) between the turns */
-	double rtd() const { return rtd_; }
+	f64 rtd() const { return rtd_; }
 	/* the turns each way: ours sent, the far side's received */
 	s32 turns_tx() const { return turns_tx_; }
 	/* (see turns_tx()) */
@@ -206,7 +206,7 @@ private:
 				 const std::vector<u8> *mask);
 	void tx_turn();
 	void tx_epoch_tones(s32 len);
-	void tx_epoch_comb(float sign, float gain,
+	void tx_epoch_comb(f32 sign, f32 gain,
 			   const std::vector<u8> *mask, s32 len);
 	void tx_epoch_data(const PepLoading &l, const std::vector<u8> &oct,
 			   s32 len);
@@ -219,12 +219,12 @@ private:
 	void tx_micro(const PepLoading &l, const std::vector<u8> &oct);
 
 	/* the receiver */
-	void rx_sample(float x);
+	void rx_sample(f32 x);
 	void rx_run();
-	bool tones_found(s64 at, float *ratio, double *energy) const;
-	void window(double at, cf *Y) const;
-	void window(double at, cf *Y, double r) const;
-	double comb_fit(const cf *Y, const std::vector<cf> *H, cf *C) const;
+	bool tones_found(s64 at, f32 *ratio, f64 *energy) const;
+	void window(f64 at, cf *Y) const;
+	void window(f64 at, cf *Y, f64 r) const;
+	f64 comb_fit(const cf *Y, const std::vector<cf> *H, cf *C) const;
 	void rx_comb_epochs();
 	void rx_noise();
 	void rx_phase_epochs();
@@ -232,7 +232,7 @@ private:
 	void rx_turn_epoch();
 	bool rx_packet(const std::vector<u8> &oct);
 	void rx_turn_end();
-	void window_short(double at, cf *Y) const;
+	void window_short(f64 at, cf *Y) const;
 	bool rx_micro();
 	bool phase_bit(s16 k) const;
 	void decode(const cf *Z, const PepLoading &l, std::vector<u8> &oct,
@@ -240,7 +240,7 @@ private:
 
 	/* the start-up's decisions */
 	std::vector<u8> capable(s16 b) const;
-	double noise(s16 k) const;
+	f64 noise(s16 k) const;
 	PepLoading allocate() const;
 	void load_bytes(const PepLoading &l, std::vector<u8> &b) const;
 	bool load_from(const u8 *b, s32 n, PepLoading &l) const;
@@ -265,12 +265,12 @@ private:
 	VwbFft fft_;
 	VwbInterp interp_;
 	std::vector<cf> comb_;          /* the comb's points, by bin */
-	float scale_ = 0;               /* a unit point's amplitude */
+	f32 scale_ = 0;               /* a unit point's amplitude */
 
 	/* samples */
 	s64 t_ = 0;                     /* the next one's index */
 	VwbHistory in_;
-	std::deque<float> out_;         /* to send */
+	std::deque<f32> out_;         /* to send */
 	s64 tx_end_ = 0;                /* when what was queued ends */
 	s64 first_end_ = 0;             /* (see first_end()) */
 	bool far_heard_ = false;        /* (see far_heard()) */
@@ -280,25 +280,25 @@ private:
 	s64 rx_from_ = 0;               /* listen from this sample on */
 	s64 rx_scan_ = 0;               /* the next block to look at */
 	s32 hits_ = 0;
-	double at_ = 0;                 /* the next epoch's start */
-	double r_ = 1;                  /* far samples per ours */
+	f64 at_ = 0;                 /* the next epoch's start */
+	f64 r_ = 1;                  /* far samples per ours */
 	s16 rx_left_ = 0;               /* epochs to come */
 	s32 rx_got_ = 0;                /* of the turn's, decoded */
 	bool rx_final_on_ = false;      /* the turn on the final loading */
 	std::vector<cf> H_;             /* the channel by bin */
-	std::vector<double> nacc_;      /* noise power by bin */
-	std::vector<double> dist_;      /* the comb's unsteadiness by bin */
+	std::vector<f64> nacc_;      /* noise power by bin */
+	std::vector<f64> dist_;      /* the comb's unsteadiness by bin */
 	s32 nacc_n_ = 0;
-	std::vector<float> noise_db_;
+	std::vector<f32> noise_db_;
 	std::vector<cf> phase_acc_;
 	s32 phase_n_ = 0;
 	std::vector<u8> mask_far_;      /* the far side's 2 bit carriers */
 	std::vector<u8> mask_both_;     /* the link's */
 	s64 heard_ = 0;                 /* the last good packet's sample */
 	s64 wait_until_ = 0;            /* no turn by then: ours again */
-	double floor_ = 0;              /* the quiet line's block energy */
-	float snr_db_ = 0;
-	double rtd_ = 0;
+	f64 floor_ = 0;              /* the quiet line's block energy */
+	f32 snr_db_ = 0;
+	f64 rtd_ = 0;
 
 	/* loadings */
 	PepLoading link_;               /* 2 bits both ways */

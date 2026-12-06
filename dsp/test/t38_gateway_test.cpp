@@ -36,7 +36,7 @@ struct GwCase {
 	int version;            /* T38FaxVersion */
 	int lose;               /* every lose'th UDPTL packet lost (0:
 				   none), both ways; redundancy 3 */
-	double snr;             /* dB on the audio, 0: no noise */
+	f64 snr;             /* dB on the audio, 0: no noise */
 };
 
 /* c, for the test's name */
@@ -156,7 +156,7 @@ static void call(const GwCase &gc, s16 no_ecm, s32 max_bps, int bps,
 	struct t38gw_status gs = {};
 	struct t38gw_config gc_ = {};
 	short line_in[160] = { 0 }, line_out[160] = { 0 }, oa[160], og[160];
-	double sigma = gc.snr ? 3000 / pow(10, gc.snr / 20) : 0;
+	f64 sigma = gc.snr ? 3000 / pow(10, gc.snr / 20) : 0;
 	long n;
 
 	if (getenv("DSP_DEBUG"))

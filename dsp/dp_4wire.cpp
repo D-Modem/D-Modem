@@ -114,7 +114,7 @@ struct FourWirePump : PumpBase<FourWirePump, fw_state> {
 	s32 drop_at;                    /* ... the first of them (total) */
 	s16 connected;
 	s32 syncs_sent;
-	float mse_limit;                /* the active rate's loss of
+	f32 mse_limit;                /* the active rate's loss of
 					   equalization */
 	s32 report_at;                  /* the next statistics (total) */
 
@@ -124,7 +124,7 @@ struct FourWirePump : PumpBase<FourWirePump, fw_state> {
 	bool in_data() const { return state == FW_DATA; }
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* the line's samples (PumpBase) */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -143,7 +143,7 @@ struct FourWirePump : PumpBase<FourWirePump, fw_state> {
 	bool choose();
 	void put_bit(s16 k, s16 bit);
 	s16 get_bit();
-	float limit_of(enum fax_mod mod) const;
+	f32 limit_of(enum fax_mod mod) const;
 	bool slower(enum fax_mod to);
 	/* a modulation's rate, bit/s */
 	s32 rate_of(enum fax_mod mod) const { return fax_mod_bps(mod); }
@@ -188,7 +188,7 @@ void FourWirePump::put_bit(s16 k, s16 bit)
 /* the data mse (of the constellation's power) past which the receiver
    has lost its equalization: where the simulated line of the tests
    (leased_call_test) begins to give bit errors, white noise alone */
-float FourWirePump::limit_of(enum fax_mod mod) const
+f32 FourWirePump::limit_of(enum fax_mod mod) const
 {
 	switch (mod) {
 	case FM_V17_14400: return 0.0045f;
@@ -277,13 +277,13 @@ s16 FourWirePump::rx_reset()
 bool FourWirePump::choose()
 {
 	bool unasked = !initiated;
-	float best = 0;
+	f32 best = 0;
 	s16 k, pick = -1;
 	for (k = 0; k < nrx; k++) {
 		const FaxRx &r = rx[k];
 		if (r.stage != FaxRx::RXS_DATA)
 			continue;
-		float e = dp.id == DP_V33 ?
+		f32 e = dp.id == DP_V33 ?
 			r.bridge_err / (r.bridge_n ? r.bridge_n : 1) :
 			r.trn_err / (r.trn_n ? r.trn_n : 1);
 		DSP_DBG("%s: receiver at %" PRId32 ": training error %.4f\n",
@@ -374,7 +374,7 @@ s16 FourWirePump::start(struct modem *m, enum DP_ID id, s16 caller_,
    synchronizing (see the top).  DPSTAT_CONNECT once both ways are up
    (the time limit, S7, and the loss of carrier in data, S10, are
    pump_loop()'s) */
-s16 FourWirePump::sample(float x, float *y)
+s16 FourWirePump::sample(f32 x, f32 *y)
 {
 	s16 ret = DPSTAT_OK, k, carrier = 0;
 

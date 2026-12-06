@@ -121,7 +121,7 @@ struct V29fpPump : PumpBase<V29fpPump, fp_state> {
 	FaxRx rx;
 	s16 rx_ready;           /* rx's init() worked */
 	PowerMeter level;       /* the line's power (10 ms) ... */
-	float floor_pwr;        /* ... its noise floor ... */
+	f32 floor_pwr;        /* ... its noise floor ... */
 	s16 busy;               /* ... and a signal on it */
 	s32 quiet;              /* samples without one */
 	s16 rx_mute;            /* the far end's burst is over */
@@ -132,7 +132,7 @@ struct V29fpPump : PumpBase<V29fpPump, fp_state> {
 	u8 lead[FP_LEAD_BITS];  /* the last bits taken, a ring */
 	s16 lead_pos, lead_n;
 	s16 lead_out;           /* of them still to send */
-	float bit_clock;        /* bits due while we listen */
+	f32 bit_clock;        /* bits due while we listen */
 	s32 bursts_sent, bursts_heard;
 
 	/* its name in the log */
@@ -152,10 +152,10 @@ struct V29fpPump : PumpBase<V29fpPump, fp_state> {
 	}
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	s16 connect();
 	void rx_restart();
-	void listen(float x);
+	void listen(f32 x);
 	s16 take_bit();
 	s16 tx_bit();
 	void rx_bit(s16 bit);
@@ -243,9 +243,9 @@ s16 V29fpPump::connect()
 
 /* a sample in while we listen: the receiver, and the link's bits while
    the line is quiet (a burst of ours when they show data) */
-void V29fpPump::listen(float x)
+void V29fpPump::listen(f32 x)
 {
-	float p = level.run(x);
+	f32 p = level.run(x);
 
 	if (rx_ready)
 		rx.sample(x);
@@ -274,7 +274,7 @@ void V29fpPump::listen(float x)
 	quiet = busy ? 0 : quiet + 1;
 	if (quiet < ms2samples(FP_QUIET_MS, srate))
 		return;
-	bit_clock += static_cast<float>(rate) / srate;
+	bit_clock += static_cast<f32>(rate) / srate;
 	while (bit_clock >= 1) {
 		bit_clock -= 1;
 		if (!take_bit())
@@ -293,7 +293,7 @@ void V29fpPump::listen(float x)
 
 /* a sample x in, *y out: the answerer's tones, then the turns.  In data
    the call has carrier whatever the line does (half duplex) */
-s16 V29fpPump::sample(float x, float *y)
+s16 V29fpPump::sample(f32 x, f32 *y)
 {
 	s32 ms = static_cast<s32>(s64{count} * 1000 / srate);
 	s16 r = DPSTAT_OK;

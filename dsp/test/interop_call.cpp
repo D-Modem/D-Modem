@@ -8,6 +8,7 @@
  *
  */
 
+#include "dm_types.h"
 #include "interop_call.h"
 
 #include <errno.h>
@@ -52,17 +53,17 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 /* seconds on the steady clock */
-double now()
+f64 now()
 {
-	return std::chrono::duration<double>(Clock::now().time_since_epoch())
+	return std::chrono::duration<f64>(Clock::now().time_since_epoch())
 		.count();
 }
 
 /* sleeps s seconds (none if s <= 0) */
-void sleep_s(double s)
+void sleep_s(f64 s)
 {
 	if (s > 0)
-		std::this_thread::sleep_for(std::chrono::duration<double>(s));
+		std::this_thread::sleep_for(std::chrono::duration<f64>(s));
 }
 
 /* the environment's name, def if unset */
@@ -264,7 +265,7 @@ struct Modem {
 		   a few seconds of the processor to start, and runs nicer
 		   than the calls in real time next to it) */
 		std::string line;
-		double end = now() + 60;
+		f64 end = now() + 60;
 		static const std::regex created("created (\\S+): (\\S+)");
 		while (now() < end) {
 			struct pollfd p = { out, POLLIN, 0 };
@@ -307,7 +308,7 @@ struct Modem {
 			pid_t r = 0;
 			if (!hard) {
 				kill(pid, SIGTERM);
-				double end = now() + 2;
+				f64 end = now() + 2;
 				while (now() < end &&
 				       (r = waitpid(pid, nullptr, WNOHANG)) == 0)
 					sleep_s(0.02);
@@ -409,8 +410,8 @@ struct Dte {
 	long long us = 0;               /* the line's time */
 	unsigned long long seq = 0;     /* of the RTSs */
 	bool realtime = false;          /* MODEM_REALTIME */
-	double wall0 = 0;               /* the wall clock at the line's 0 */
-	double limit_s;                 /* the wall clock's limit on a CTS
+	f64 wall0 = 0;               /* the wall clock at the line's 0 */
+	f64 limit_s;                 /* the wall clock's limit on a CTS
 					   (LINE_STALL=<s>, 120) */
 
 	/* the sockets made; the line's pipes are there (Pipe) */
@@ -487,7 +488,7 @@ struct Dte {
 						   modem's (re)start */
 
 	/* the line's seconds since the call's start */
-	double t() const { return us * 1e-6; }
+	f64 t() const { return us * 1e-6; }
 
 	/* n octets at p to f, all of them; Stalled if f does not take them */
 	void put(int f, const char *p, size_t n, const char *who)
@@ -507,7 +508,7 @@ struct Dte {
 	void get(int f, size_t n, std::string *to, const char *who)
 	{
 		char b[4096];
-		double end = now() + limit_s;
+		f64 end = now() + limit_s;
 		while (n) {
 			struct pollfd p = { f, POLLIN, 0 };
 			if (poll(&p, 1, 100) <= 0) {
@@ -539,7 +540,7 @@ struct Dte {
 	   the limit, or the program has gone */
 	Cts cts(int sock, unsigned long long n, const char *who)
 	{
-		double end = now() + limit_s;
+		f64 end = now() + limit_s;
 		for (;;) {
 			struct pollfd p = { sock, POLLIN, 0 };
 			Cts t;
@@ -696,7 +697,7 @@ struct Dte {
 	bool in_each_step = false;
 
 	/* the line for s seconds (one step at least) */
-	void pump(double s)
+	void pump(f64 s)
 	{
 		long long end = us + (long long)(s * 1e6 + 0.5);
 		do
@@ -718,7 +719,7 @@ struct Dte {
 
 	/* the line goes on until modem k's output from mark on has pat, s
 	   seconds at most; whether it came */
-	bool wait_from(int k, const std::regex &pat, size_t mark, double s)
+	bool wait_from(int k, const std::regex &pat, size_t mark, f64 s)
 	{
 		long long end = us + (long long)(s * 1e6 + 0.5);
 		for (;;) {
@@ -733,7 +734,7 @@ struct Dte {
 	}
 
 	/* the same from the start of its buffer */
-	bool wait(int k, const std::regex &pat, double s)
+	bool wait(int k, const std::regex &pat, f64 s)
 	{
 		return wait_from(k, pat, 0, s);
 	}
@@ -977,7 +978,7 @@ bool v80_transparent(Dte &dte, long rate)
 		return v80_parse(dte.buf[k].substr(from)).rest.find(want) !=
 			std::string::npos;
 	};
-	double end = dte.t() + 20 + 15.0 * 3000 / rate;
+	f64 end = dte.t() + 20 + 15.0 * 3000 / rate;
 	while (dte.t() < end && !(got(0, block[1], 0) && got(1, block[0], 0)))
 		dte.pump(0.2);
 	/* the octets from where the DTE's buffer starts: the SYN idle,
@@ -1090,7 +1091,7 @@ bool v80_exchange(Dte &dte, long rate)
 			total += len;
 		}
 	}
-	double end = dte.t() + 40 + 15.0 * total / 2 / rate;
+	f64 end = dte.t() + 40 + 15.0 * total / 2 / rate;
 	/* (the ptys kept full: a DCE that runs out in a frame aborts it) */
 	for (int k = 0; k < 2; k++)
 		dte.send(k, out[k]);
@@ -1351,7 +1352,7 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		if (pn > 0) {
 			/* netsim ends on its inputs' end (and writes its
 			   WAV then) */
-			double end = now() + 5;
+			f64 end = now() + 5;
 			pid_t r = 0;
 			while (now() < end &&
 			       (r = waitpid(pn, nullptr, WNOHANG)) == 0)
@@ -1548,8 +1549,8 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 			/* ANSWER_AFTER: B off hook once A has dialed (its
 			   blind dial wait and digits), as the call rings only
 			   then on a line; else both at once */
-			double t_call = dte.t();
-			double ans_after = atof(env("ANSWER_AFTER", "0").c_str());
+			f64 t_call = dte.t();
+			f64 ans_after = atof(env("ANSWER_AFTER", "0").c_str());
 			if (ringing) {
 				dte.cmd(0, "ATD" + env("DIAL"));
 			} else if (ans_after > 0) {
@@ -1637,13 +1638,13 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		for (int i = 0; i < 8; i++)
 			msg[1] += "The quick brown fox jumps over the lazy dog. ";
 		size_t bulk_n = atol(env("BULK", "0").c_str());
-		double bench_t0 = 0;    /* when BULK's data started */
-		double stream = atof(env("STREAM", "0").c_str());
+		f64 bench_t0 = 0;    /* when BULK's data started */
+		f64 stream = atof(env("STREAM", "0").c_str());
 		if (stream) {
 			std::string sent[2];
-			double t_end = dte.t() + stream;
+			f64 t_end = dte.t() + stream;
 			struct Mid {
-				double at;
+				f64 at;
 				std::string cmds;
 			};
 			std::map<int, Mid> mids;
@@ -1752,7 +1753,7 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 			bench_t0 = dte.t();
 			/* (as long as the wait for it below: a modem that
 			   stops taking data or goes away ends the call) */
-			double bulk_end = dte.t() + 40 + 15.0 * bulk_n / rate;
+			f64 bulk_end = dte.t() + 40 + 15.0 * bulk_n / rate;
 			for (int k = 0; k < 2; k++)
 				dte.send(k, msg[k]);
 			while (dte.unsent(0) || dte.unsent(1)) {
@@ -1776,10 +1777,10 @@ bool data_call(const std::string &exe_a, const std::string &exe_b,
 		}
 		/* 10 bits a character, and half as much again for V.42
 		   framing */
-		double end = dte.t() + 40 + stream + 15.0 *
+		f64 end = dte.t() + 40 + stream + 15.0 *
 			std::max(msg[0].size(), msg[1].size()) / rate;
 		/* when each side had it all (for "bench:") */
-		double got_t[2] = { 0, 0 };
+		f64 got_t[2] = { 0, 0 };
 		while (dte.t() < end && (dte.buf[1].size() < msg[0].size() ||
 				       dte.buf[0].size() < msg[1].size())) {
 			dte.pump(bench_t0 > 0 ? 0.05 : 0.2);
@@ -1891,7 +1892,7 @@ std::string unshield(const std::string &data, bool *ended, size_t *end)
 struct FaxDte : Dte {
 	/* a result code: the text before it and the code ("" if none came
 	   in t seconds of the line), both taken off the buffer */
-	std::string wait_code(int k, const std::regex &pat, double t,
+	std::string wait_code(int k, const std::regex &pat, f64 t,
 			      std::string *before = nullptr)
 	{
 		long long end = us + (long long)(t * 1e6 + 0.5);
@@ -1928,7 +1929,7 @@ struct Fax {
 	/* the command s to modem k and its result code (expect, else OK or
 	   ERROR), t seconds at most; "" if none came */
 	std::string cmd(int k, const std::string &s,
-			const std::regex *expect = nullptr, double t = 5)
+			const std::regex *expect = nullptr, f64 t = 5)
 	{
 		static const std::regex ok_err("(OK|ERROR)\r\n");
 		dte.cmd(k, s);
@@ -1957,10 +1958,10 @@ struct Fax {
 	}
 
 	/* after CONNECT: received data up to DLE ETX and the result */
-	std::string recv_until_etx(int k, double t, std::string *r,
+	std::string recv_until_etx(int k, f64 t, std::string *r,
 				   const char *what)
 	{
-		double end = dte.t() + t;
+		f64 end = dte.t() + t;
 		while (dte.t() < end) {
 			dte.pump(what ? 0.02 : 0.05);
 			bool ended;
@@ -2222,10 +2223,10 @@ bool fax_call(const std::string &exe_a, const std::string &exe_b, int mod,
 				if (fax.cmd(k, c) != "OK")
 					fail("setup");
 		}
-		double t0 = dte.t();
+		f64 t0 = dte.t();
 		/* ANSWER_AFTER: B off hook that long after A dialed (as on a
 		   line, where the call rings first) */
-		double ans_after = atof(env("ANSWER_AFTER", "0").c_str());
+		f64 ans_after = atof(env("ANSWER_AFTER", "0").c_str());
 		std::string atd = "ATD" + env("DIAL") + "\r";
 		if (ans_after > 0) {
 			dte.send(0, atd);
@@ -2267,7 +2268,7 @@ bool fax_call(const std::string &exe_a, const std::string &exe_b, int mod,
 			Fax::Receiver rx(fax, 0);
 			dte.each_step = [&rx] { rx.poll(); };
 			fax.send_frames(1, { csi, dis });
-			for (double end = dte.t() + 30; !rx.done && dte.t() < end;)
+			for (f64 end = dte.t() + 30; !rx.done && dte.t() < end;)
 				dte.step();
 			dte.each_step = nullptr;
 			if (!rx.done)

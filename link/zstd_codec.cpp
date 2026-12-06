@@ -691,15 +691,15 @@ bool huf_desc_fse(const u8 *w, s32 nw, std::vector<u8> *o)
 
 /* the estimated bits of the symbols on the counts (an accuracy log
    al table); -1 if one of them is not in it */
-double fse_cost(const std::vector<s16> &cnt, s16 al, const s16 *sym, s32 n)
+f64 fse_cost(const std::vector<s16> &cnt, s16 al, const s16 *sym, s32 n)
 {
-	double bits = 0;
+	f64 bits = 0;
 	for (s32 k = 0; k < n; k++) {
 		if (sym[k] >= static_cast<s16>(cnt.size()) || !cnt[sym[k]])
 			return -1;
 		s16 c = cnt[sym[k]] < 0 ? 1 : cnt[sym[k]];
 		bits += al - (hbit(static_cast<u32>(c)) +
-			      static_cast<double>(c - (1 << hbit(static_cast<u32>(c)))) /
+			      static_cast<f64>(c - (1 << hbit(static_cast<u32>(c)))) /
 				      (1 << hbit(static_cast<u32>(c))));
 	}
 	return bits;
@@ -1166,7 +1166,7 @@ void Zstd::enc_block(bool last)
 		std::vector<u8> descs;
 		for (s16 t = 0; t < 3; t++) {
 			std::vector<s16> def(defs[t], defs[t] + dn[t]);
-			double cp = fse_cost(def, dal[t], codes[t], ns), cr = -1;
+			f64 cp = fse_cost(def, dal[t], codes[t], ns), cr = -1;
 			if (!cur_[t].cnt.empty())
 				cr = fse_cost(cur_[t].cnt, cur_[t].al, codes[t], ns);
 			u32 f[53] = {};
@@ -1182,7 +1182,7 @@ void Zstd::enc_block(bool last)
 			std::vector<s16> nc = fse_normalize(f, nsym, al);
 			std::vector<u8> d;
 			fse_desc_write(nc, al, &d);
-			double cn = 8.0 * static_cast<double>(d.size()) +
+			f64 cn = 8.0 * static_cast<f64>(d.size()) +
 				    fse_cost(nc, al, codes[t], ns);
 			s16 mode = 0;
 			if (cr >= 0 && (cp < 0 || cr <= cp) && cr <= cn) {

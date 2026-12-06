@@ -66,8 +66,8 @@ public:
 
 private:
 	struct Osc {
-		double phase = 0, inc = 0;      /* cycles */
-		double next();
+		f64 phase = 0, inc = 0;      /* cycles */
+		f64 next();
 	};
 
 	u32 rate_;
@@ -81,8 +81,8 @@ private:
 					   packet */
 	s32 hold_ = 0;                  /* left_ again at each packet */
 	Osc o1_, o2_, am_;
-	double a1_ = 0, a2_ = 0;
-	double f1_ = 0;
+	f64 a1_ = 0, a2_ = 0;
+	f64 f1_ = 0;
 	bool mod_ = false;              /* ANSam's 15 Hz */
 	bool rev_ = false;              /* phase reversals every 450 ms */
 	s32 rev_count_ = 0;

@@ -54,7 +54,7 @@ static s16 known_lag(u32 *scr, s16 tap, u8 *b)
 
 /* a comb part: its reference, then n - 1 symbols of known steps */
 static void comb_part(s16 code, s32 fs, bool sym22, s16 n, u32 *scr,
-		      s16 tap, std::vector<float> &out)
+		      s16 tap, std::vector<f32> &out)
 {
 	VcvmCombTx tx;
 	if (tx.init(code, fs, sym22))
@@ -75,7 +75,7 @@ static void comb_part(s16 code, s32 fs, bool sym22, s16 n, u32 *scr,
 
 /* a parametric part: its preamble, then n symbols of known lags */
 static void param_part(s32 fs, bool p10, s16 n, u32 *scr, s16 tap,
-		       std::vector<float> &out)
+		       std::vector<f32> &out)
 {
 	VcvmParamTx tx;
 	if (tx.init(fs, p10))
@@ -93,7 +93,7 @@ static void param_part(s32 fs, bool p10, s16 n, u32 *scr, s16 tap,
 
 /* see vcvm_startup.h: L1's combs, L2, L3's P20 and P10, the known
    steps from one scrambler throughout */
-void vcvm_probe_send(const VcvmProbe &p, std::vector<float> &out)
+void vcvm_probe_send(const VcvmProbe &p, std::vector<f32> &out)
 {
 	u32 scr = 0;
 	for (s16 c = 0; c < 9; c++)
@@ -159,7 +159,7 @@ void VcvmProbeRx::start(s32 from)
 
 /* see vcvm_startup.h: the last 3 to 4 s kept, the parts taken as they
    come */
-void VcvmProbeRx::push(const float *x, s32 n)
+void VcvmProbeRx::push(const f32 *x, s32 n)
 {
 	hist_.insert(hist_.end(), x, x + n);
 	if (static_cast<s32>(hist_.size()) > 4L * p_.fs) {
@@ -171,7 +171,7 @@ void VcvmProbeRx::push(const float *x, s32 n)
 }
 
 /* the samples a receiver has not had yet */
-template <class R> static void feed(R &r, const std::vector<float> &h,
+template <class R> static void feed(R &r, const std::vector<f32> &h,
 				    s32 hbase)
 {
 	s32 a = std::max(r.received(), hbase),
@@ -225,16 +225,16 @@ void VcvmProbeRx::begin_param(bool p10)
    error, the magnitude's change, the level, the DQPSK errors */
 void VcvmProbeRx::finish_comb(VcvmCombMeas *cm)
 {
-	double mx = 0;
+	f64 mx = 0;
 	for (s16 k = 0; k < cm->tones; k++)
 		mx = std::max(mx, lv_[k]);
 	cm->n = n_;
 	for (s16 k = 0; k < cm->tones; k++) {
-		double n = std::max<s16>(n_, 1), mu = se_[k] / n;
-		cm->sigma[k] = static_cast<float>(
+		f64 n = std::max<s16>(n_, 1), mu = se_[k] / n;
+		cm->sigma[k] = static_cast<f32>(
 			sqrt(std::max(0.0, see_[k] / n - mu * mu)));
-		cm->sigma_a[k] = static_cast<float>(sqrt(sa_[k] / n));
-		cm->level_db[k] = static_cast<float>(
+		cm->sigma_a[k] = static_cast<f32>(sqrt(sa_[k] / n));
+		cm->level_db[k] = static_cast<f32>(
 			20 * log10((lv_[k] + 1e-9) / (mx + 1e-9)));
 		cm->errs[k] = static_cast<s16>(err_[k]);
 	}
@@ -256,7 +256,7 @@ s16 VcvmProbeRx::resolve_start()
 	feed(crx_, hist_, hbase_);
 	if (crx_.received() < s0 + static_cast<s32>(NS + 3) * sps)
 		return -1;
-	double best = 1e300;
+	f64 best = 1e300;
 	s32 at = s0;
 	for (s16 d = -1; d <= 1; d++) {
 		s32 c0 = s0 + d * sps;
@@ -267,7 +267,7 @@ s16 VcvmProbeRx::resolve_start()
 		u32 scr = scr_;
 		u8 ph8[VCVM_TONES];
 		VcvmCombSym s;
-		double e = 0;
+		f64 e = 0;
 		if (!c.next(&s))
 			continue;
 		for (s16 i = 1; i <= NS; i++) {
@@ -305,12 +305,12 @@ void VcvmProbeRx::run()
 			   the message mode's receiver takes for quiet (-40),
 			   which a codec's tail after a message may keep */
 			const s16 w = p_.fs / 200, step = p_.fs / 1000;
-			const double thr = pow(32767 * pow(10, -35 / 20.0), 2) * w;
+			const f64 thr = pow(32767 * pow(10, -35 / 20.0), 2) * w;
 			s32 e = received();
 			for (; scan_ + w <= e; scan_ += step) {
-				double s = 0;
+				f64 s = 0;
 				for (s16 t = 0; t < w; t++) {
-					double v = hist_[static_cast<size_t>(
+					f64 v = hist_[static_cast<size_t>(
 						scan_ - hbase_ + t)];
 					s += v * v;
 				}
@@ -365,11 +365,11 @@ void VcvmProbeRx::run()
 				   codec's start, the last comb's end */
 				if (sym_ >= 3) {
 					for (s16 k = 0; k < K; k++) {
-						double e = s.perr[k] * 180 / M_PI;
+						f64 e = s.perr[k] * 180 / M_PI;
 						se_[k] += e;
 						see_[k] += e * e;
 						sa_[k] +=
-							static_cast<double>(
+							static_cast<f64>(
 								s.ratio_db[k]) *
 							s.ratio_db[k];
 						lv_[k] += s.level[k];
@@ -411,7 +411,7 @@ void VcvmProbeRx::run()
 			}
 			const s16 N = p10 ? VcvmProbe::L3_P10 : VcvmProbe::L3_P20;
 			s16 idx;
-			float c;
+			f32 c;
 			while (sym_ < N) {
 				u8 b[4];
 				if (!pend_) {
@@ -433,7 +433,7 @@ void VcvmProbeRx::run()
 			}
 			first_ = end_ = prx_.next_start();
 			if (!p10) {
-				m_.cbar = static_cast<float>(csum_ / N);
+				m_.cbar = static_cast<f32>(csum_ / N);
 				m_.l3 = true;
 				begin_param(true);
 			} else
@@ -450,14 +450,14 @@ void VcvmProbeRx::run()
 
 /* the tones' loading of a comb, its bits a second; the tones whose
    phase error says no have none */
-static double load_comb(const VcvmCombMeas &cm, s16 allowed, VcvmLoad *l)
+static f64 load_comb(const VcvmCombMeas &cm, s16 allowed, VcvmLoad *l)
 {
 	zero(*l);
-	double bits = 0;
+	f64 bits = 0;
 	for (s16 k = 0; k < cm.tones; k++) {
 		if (cm.level_db[k] < -20)
 			continue;               /* a) out of the band */
-		double s = cm.sigma[k];
+		f64 s = cm.sigma[k];
 		s16 pb = s <= 9 && (allowed & VCVM_M_8DPSK) ? 3 : s <= 20 ? 2 : 0;
 		if (!pb)
 			continue;
@@ -476,15 +476,15 @@ static double load_comb(const VcvmCombMeas &cm, s16 allowed, VcvmLoad *l)
    loaded */
 static s16 comb_rate(const VcvmCombMeas &cm, const VcvmLoad &l)
 {
-	double p = 0;
+	f64 p = 0;
 	s16 n = 0;
 	for (s16 k = 0; k < cm.tones; k++) {
 		if (!l.phase[k])
 			continue;
-		double M = l.phase[k] == 2 ? 4 : 8;
-		double sr = std::max(cm.sigma[k], 0.1f) * M_PI / 180;
-		double pred = erfc(M_PI / M / (sr * sqrt(2.0)));
-		double meas = cm.n ? static_cast<double>(cm.errs[k]) / cm.n : 0;
+		f64 M = l.phase[k] == 2 ? 4 : 8;
+		f64 sr = std::max(cm.sigma[k], 0.1f) * M_PI / 180;
+		f64 pred = erfc(M_PI / M / (sr * sqrt(2.0)));
+		f64 meas = cm.n ? static_cast<f64>(cm.errs[k]) / cm.n : 0;
 		p += std::max(pred, l.phase[k] == 2 ? meas : 0.0);
 		n++;
 	}
@@ -512,7 +512,7 @@ static bool comb_allowed(s16 code, bool sym22, s16 allowed)
 VcvmLoading vcvm_choose(const VcvmProbeMeas &m, s16 allowed)
 {
 	VcvmLoading best;
-	double bbps = -1;
+	f64 bbps = -1;
 	const VcvmCombMeas *cand[4];
 	s16 nc = 0;
 	for (s16 i = 0; i < m.ncomb; i++)
@@ -523,7 +523,7 @@ VcvmLoading vcvm_choose(const VcvmProbeMeas &m, s16 allowed)
 		if (!cm.ok || !comb_allowed(cm.code, cm.sym22, allowed))
 			continue;
 		VcvmLoad l;
-		double bps = load_comb(cm, allowed, &l);
+		f64 bps = load_comb(cm, allowed, &l);
 		if (bps > bbps) {
 			bbps = bps;
 			best.kind = VcvmLoading::COMB;

@@ -48,26 +48,26 @@ std::vector<int16_t> frames(EventPlayer &p, int n)
 }
 
 /* x's component at f (complex amplitude, over [a, b)) */
-std::complex<double> at(const std::vector<int16_t> &x, double f, size_t a,
+std::complex<f64> at(const std::vector<int16_t> &x, f64 f, size_t a,
 			size_t b)
 {
-	std::complex<double> s = 0;
+	std::complex<f64> s = 0;
 	for (size_t i = a; i < b; i++)
-		s += (double)x[i] * std::polar(1.0, -2 * M_PI * f * i / RATE);
-	return s * 2.0 / (double)(b - a);
+		s += (f64)x[i] * std::polar(1.0, -2 * M_PI * f * i / RATE);
+	return s * 2.0 / (f64)(b - a);
 }
 
 /* x's rms over [a, b) */
-double rms(const std::vector<int16_t> &x, size_t a, size_t b)
+f64 rms(const std::vector<int16_t> &x, size_t a, size_t b)
 {
-	double e = 0;
+	f64 e = 0;
 	for (size_t i = a; i < b; i++)
-		e += (double)x[i] * x[i];
+		e += (f64)x[i] * x[i];
 	return sqrt(e / (b - a));
 }
 
 /* a sine's rms at dbm0 */
-double rms_dbm0(double dbm0)
+f64 rms_dbm0(f64 dbm0)
 {
 	return 22764.0 / sqrt(2.0) * pow(10.0, dbm0 / 20.0);
 }
@@ -106,9 +106,9 @@ TEST(RtpEvents, DtmfDigitLevelAndEnd)
 /* every digit is its key's pair */
 TEST(RtpEvents, DtmfDigitsPairs)
 {
-	const double lo[] = { 941, 697, 697, 697, 770, 770, 770, 852, 852,
+	const f64 lo[] = { 941, 697, 697, 697, 770, 770, 770, 852, 852,
 			      852, 941, 941, 697, 770, 852, 941 };
-	const double hi[] = { 1336, 1209, 1336, 1477, 1209, 1336, 1477, 1209,
+	const f64 hi[] = { 1336, 1209, 1336, 1477, 1209, 1336, 1477, 1209,
 			      1336, 1477, 1209, 1477, 1633, 1633, 1633, 1633 };
 	for (int d = 0; d < 16; d++) {
 		EventPlayer p;
@@ -157,21 +157,21 @@ TEST(RtpEvents, AnsThenSlashAnsPhaseReversals)
 		x.insert(x.end(), f.begin(), f.end());
 	}
 	/* the phase of 2100 Hz over 10 ms blocks; its jumps */
-	std::vector<double> ph;
+	std::vector<f64> ph;
 	for (size_t a = 0; a + 80 <= x.size(); a += 80)
 		ph.push_back(arg(at(x, 2100, a, a + 80)));
 	std::vector<size_t> jumps;
 	for (size_t i = 1; i < ph.size(); i++) {
-		double d = remainder(ph[i] - ph[i - 1], 2 * M_PI);
+		f64 d = remainder(ph[i] - ph[i - 1], 2 * M_PI);
 		if (fabs(d) > M_PI / 2)
 			jumps.push_back(i);
 	}
 	/* at 200 ms (/ANS's start: block 20, its first sample in block
 	   20 or 21), then 450 ms and 900 ms on */
 	ASSERT_EQ(jumps.size(), 3u);
-	EXPECT_NEAR((double)jumps[0], 20.5, 0.6);
-	EXPECT_NEAR((double)(jumps[1] - jumps[0]), 45, 1);
-	EXPECT_NEAR((double)(jumps[2] - jumps[1]), 45, 1);
+	EXPECT_NEAR((f64)jumps[0], 20.5, 0.6);
+	EXPECT_NEAR((f64)(jumps[1] - jumps[0]), 45, 1);
+	EXPECT_NEAR((f64)(jumps[2] - jumps[1]), 45, 1);
 }
 
 /* ANSam: 2100 Hz between 0.8 and 1.2 of its amplitude at 15 Hz */
@@ -186,9 +186,9 @@ TEST(RtpEvents, AnsamModulation)
 		x.insert(x.end(), f.begin(), f.end());
 	}
 	/* the envelope over 5 ms blocks (a 15 Hz period is 66.7 ms) */
-	double lo = 1e9, hi = 0;
+	f64 lo = 1e9, hi = 0;
 	for (size_t a = 0; a + 40 <= x.size(); a += 40) {
-		double r = rms(x, a, a + 40);
+		f64 r = rms(x, a, a + 40);
 		lo = std::min(lo, r);
 		hi = std::max(hi, r);
 	}
@@ -201,7 +201,7 @@ TEST(RtpEvents, AnsamModulation)
 /* the other tones at their frequencies */
 TEST(RtpEvents, Tones)
 {
-	struct { int event; double f1, f2; } cases[] = {
+	struct { int event; f64 f1, f2; } cases[] = {
 		{ 36, 1100, 0 }, { 49, 1300, 0 }, { 52, 2225, 0 },
 		{ 37, 1180, 0 }, { 38, 980, 0 }, { 39, 1850, 0 },
 		{ 40, 1650, 0 }, { 23, 1900, 0 }, { 24, 400, 0 },
@@ -213,7 +213,7 @@ TEST(RtpEvents, Tones)
 		ASSERT_EQ(send(p, c.event, false, 13, 160, 9),
 			  EventPlayer::PLAYED) << c.event;
 		std::vector<int16_t> x = frames(p, 4);
-		double want = c.f2 > 0 ? rms_dbm0(-16.01) : rms_dbm0(-13);
+		f64 want = c.f2 > 0 ? rms_dbm0(-16.01) : rms_dbm0(-13);
 		EXPECT_NEAR(abs(at(x, c.f1, 0, x.size())) / sqrt(2.0), want,
 			    want * 0.05) << c.event;
 		if (c.f2 > 0) {
@@ -250,7 +250,7 @@ TEST(RtpEvents, NotPlayed)
 	EXPECT_TRUE(p.playing());
 	std::vector<int16_t> b = frames(p, 1);
 	/* no step in the phase of 2100 Hz across the CI */
-	double d = remainder(arg(at(b, 2100, 0, 80)) -
+	f64 d = remainder(arg(at(b, 2100, 0, 80)) -
 			     arg(at(a, 2100, 240, 320)) -
 			     2 * M_PI * 2100 * 80.0 / RATE, 2 * M_PI);
 	EXPECT_LT(fabs(d), 0.2);

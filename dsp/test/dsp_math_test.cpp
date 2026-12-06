@@ -19,7 +19,7 @@
 using namespace dsp;
 
 /* returns a uniform value in -1 .. 1 (a fixed sequence) */
-static double uniform(unsigned *st)
+static f64 uniform(unsigned *st)
 {
 	*st = *st * 1103515245u + 12345u;
 	return (*st >> 8) / 8388608.0 - 1;
@@ -30,14 +30,14 @@ static double uniform(unsigned *st)
 TEST(DspMath, Atan2MatchesTheCLibrary)
 {
 	unsigned st = 1;
-	double worst = 0;
+	f64 worst = 0;
 	for (int i = 0; i < 200000; i++) {
-		double y = uniform(&st) * 1000, x = uniform(&st) * 1000;
+		f64 y = uniform(&st) * 1000, x = uniform(&st) * 1000;
 		if (i % 7 == 0)
 			y *= 1e-6;      /* near the axes */
 		if (i % 11 == 0)
 			x *= 1e-6;
-		double e = fabs(dsp_atan2(y, x) - atan2(y, x));
+		f64 e = fabs(dsp_atan2(y, x) - atan2(y, x));
 		if (e > worst)
 			worst = e;
 	}
@@ -64,12 +64,12 @@ TEST(DspMath, Atan2AxesAndZeros)
 TEST(DspMath, OscillatorMatchesTheCLibrary)
 {
 	Osc o;
-	double ph = 0, worst = 0;
+	f64 ph = 0, worst = 0;
 	o.phase = 0;
 	o.set_freq(1234.5f, 8000);
 	for (int i = 0; i < 100000; i++) {
 		cplx v = o.next_cplx();
-		double ec = fabs(v.re - cos(2 * M_PI * ph)),
+		f64 ec = fabs(v.re - cos(2 * M_PI * ph)),
 		       es = fabs(v.im - sin(2 * M_PI * ph));
 		if (ec > worst)
 			worst = ec;
@@ -87,7 +87,7 @@ TEST(DspMath, OscillatorMatchesTheCLibrary)
    strictly smallest way in */
 struct PlainViterbi {
 	enum { TB = V34_TB };
-	float metric[64];
+	f32 metric[64];
 	unsigned char prev[TB][64];
 	s32 pa[TB][64], pb[TB][64];
 	int t = 0, n = 0;
@@ -95,17 +95,17 @@ struct PlainViterbi {
 	/* the paths cleared: a path from each state */
 	void init()
 	{
-		for (float &m : metric)
+		for (f32 &m : metric)
 			m = 0;
 	}
 
 	/* a 4D symbol (the arguments of Viterbi4d::step()); returns 1
 	   with out the symbol TB - 1 back, 0 while the paths fill */
-	int step(int states, int v0, const float *da, const s32 *ca,
-		 const float *db, const s32 *cb, s32 *out)
+	int step(int states, int v0, const f32 *da, const s32 *ca,
+		 const f32 *db, const s32 *cb, s32 *out)
 	{
 		const int ny = states == 16 ? 4 : 16;
-		float m2[64];
+		f32 m2[64];
 		for (int s = 0; s < states; s++)
 			m2[s] = 1e30f;
 		for (int s = 0; s < states; s++)
@@ -121,7 +121,7 @@ struct PlainViterbi {
 							static_cast<s16>(states),
 							static_cast<s16>(s),
 							static_cast<s16>(y));
-						const float m = metric[s] +
+						const f32 m = metric[s] +
 								(da[l0] + db[l1]);
 						if (m < m2[ns]) {
 							m2[ns] = m;
@@ -135,7 +135,7 @@ struct PlainViterbi {
 		for (int s = 1; s < states; s++)
 			if (m2[s] < m2[bs])
 				bs = s;
-		const float best = m2[bs];
+		const f32 best = m2[bs];
 		for (int s = 0; s < states; s++)
 			metric[s] = m2[s] - best;
 		int tt = t;
@@ -166,11 +166,11 @@ TEST(DspMath, Viterbi4dMatchesAPlainDecoder)
 		vit->init(-1);
 		ref->init();
 		for (int i = 0; i < 3000; i++) {
-			float da[8], db[8];
+			f32 da[8], db[8];
 			s32 ca[8], cb[8], o1[2] = {}, o2[2] = {};
 			for (int l = 0; l < 8; l++) {
-				da[l] = static_cast<float>(uniform(&st) + 1);
-				db[l] = static_cast<float>(uniform(&st) + 1);
+				da[l] = static_cast<f32>(uniform(&st) + 1);
+				db[l] = static_cast<f32>(uniform(&st) + 1);
 				ca[l] = i * 16 + l;
 				cb[l] = i * 16 + 8 + l;
 			}

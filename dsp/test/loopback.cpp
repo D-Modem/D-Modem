@@ -51,8 +51,8 @@ static const int FRAG = 48;
 static const long RECORD_BITS = 1L << 20;
 /* ok(): the share of the bits expected that a call must carry, and the
    bit error rate it may have */
-static const double CARRIED_MIN = 0.9;
-static const double BER_MAX = 1e-3;
+static const f64 CARRIED_MIN = 0.9;
+static const f64 BER_MAX = 1e-3;
 
 /* the line's delay each way, samples */
 static const int DELAY_TO_ANSWERER = 37;
@@ -331,7 +331,7 @@ public:
 	/* for a clock step and a run of n samples: the lag and the
 	   history sized so that the reading neither overtakes the input
 	   nor falls off the end of what is kept */
-	void init(double step_, long n)
+	void init(f64 step_, long n)
 	{
 		long drift = (long)(fabs(step_ - 1) * n) + 64;
 		long need;
@@ -351,10 +351,10 @@ public:
 
 	/* x in, the interpolated sample out (0 while the taps are not
 	   all within what has come and is kept) */
-	float run(float x)
+	f32 run(f32 x)
 	{
 		long newest = count++;
-		double pos = newest * step - lag;
+		f64 pos = newest * step - lag;
 		long i = (long)floor(pos);
 
 		hist[newest & mask] = x;
@@ -364,25 +364,25 @@ public:
 
 		/* sin(pi (k - f)) is -(-1)^k sin(pi f), and the window's
 		   second cosine is the first's double angle */
-		double f = pos - i;
-		double s = sin(M_PI * f);
-		double acc = 0;
+		f64 f = pos - i;
+		f64 s = sin(M_PI * f);
+		f64 acc = 0;
 		for (int k = -15; k <= 16; k++) {
-			double d = k - f;
-			double sinc = d == 0 ? 1 :
+			f64 d = k - f;
+			f64 sinc = d == 0 ? 1 :
 				((k & 1) ? s : -s) / (M_PI * d);
-			double c = cos(M_PI * d / 16.5);
-			double win = 0.42 + 0.5 * c + 0.08 * (2 * c * c - 1);
+			f64 c = cos(M_PI * d / 16.5);
+			f64 win = 0.42 + 0.5 * c + 0.08 * (2 * c * c - 1);
 			acc += sinc * win * hist[(i + k) & mask];
 		}
-		return (float)acc;
+		return (f32)acc;
 	}
 
 private:
-	std::vector<float> hist;
+	std::vector<f32> hist;
 	size_t mask;
 	long count;             /* inputs so far */
-	double step;
+	f64 step;
 	long lag;
 };
 
@@ -393,7 +393,7 @@ class LineDirection {
 public:
 	/* delay_n samples of delay, a clock step (1: none) over a run of
 	   n samples, the rest from cfg */
-	void init(int delay_n, double step, long n, const LoopbackConfig &cfg)
+	void init(int delay_n, f64 step, long n, const LoopbackConfig &cfg)
 	{
 		delay.assign(delay_n, 0);
 		delay_at = 0;
@@ -412,9 +412,9 @@ public:
 
 	/* a sample of the sender's into the line, the sample at the far
 	   end out (one gauss() drawn each time) */
-	float run(float x)
+	f32 run(f32 x)
 	{
-		float y = delay[delay_at];
+		f32 y = delay[delay_at];
 
 		delay[delay_at] = x;
 		if (++delay_at == delay.size())
@@ -424,30 +424,30 @@ public:
 		if (!flat)
 			y = lowpass.run(y);
 		if (tilt > 0) {
-			float t = tilt * (y + tilt_x[1]) + tilt_x[0];
+			f32 t = tilt * (y + tilt_x[1]) + tilt_x[0];
 			tilt_x[1] = tilt_x[0];
 			tilt_x[0] = y;
 			y = t;
 		}
 		y *= gain;
-		power += ((double)y * y - power) / 2400;
+		power += ((f64)y * y - power) / 2400;
 		if (power > 0.05 * ref)
 			ref = power;
-		return (float)(y + sqrt(ref) * noise * gauss());
+		return (f32)(y + sqrt(ref) * noise * gauss());
 	}
 
 private:
-	std::vector<float> delay;
+	std::vector<f32> delay;
 	size_t delay_at;
 	bool drift;
 	ClockOffset clock;
 	bool flat;
 	Biquad lowpass;
-	float tilt, tilt_x[2];  /* (cfg.tilt) and its last inputs */
-	float gain;
-	double noise;           /* the noise's rms for a reference of 1 */
-	double power;           /* the signal's slow mean square */
-	double ref;             /* the one the noise follows */
+	f32 tilt, tilt_x[2];  /* (cfg.tilt) and its last inputs */
+	f32 gain;
+	f64 noise;           /* the noise's rms for a reference of 1 */
+	f64 power;           /* the signal's slow mean square */
+	f64 ref;             /* the one the noise follows */
 };
 
 /* what a side hears of its own signal: the near hybrid's echo and the
@@ -473,22 +473,22 @@ public:
 	}
 
 	/* the side's sample x in, both echoes at its input out */
-	float run(float x)
+	f32 run(f32 x)
 	{
 		long n = count++;
 
 		own[n & (ECHO_HISTORY - 1)] = x;
-		float e_near = near_bp.run(own[(n - NEAR_ECHO_DELAY) &
+		f32 e_near = near_bp.run(own[(n - NEAR_ECHO_DELAY) &
 					       (ECHO_HISTORY - 1)]);
-		float e_far = far_bp.run(own[(n - far_n) & (ECHO_HISTORY - 1)]);
+		f32 e_far = far_bp.run(own[(n - far_n) & (ECHO_HISTORY - 1)]);
 		return near_gain * e_near + far_gain * e_far;
 	}
 
 private:
-	std::vector<float> own; /* the side's samples, the last ones */
+	std::vector<f32> own; /* the side's samples, the last ones */
 	long count;
 	Biquad near_bp, far_bp;
-	float near_gain, far_gain;
+	f32 near_gain, far_gain;
 	long far_n;             /* the far echo's delay */
 };
 
@@ -499,7 +499,7 @@ public:
 	   each way, and each side's echoes, from cfg */
 	void init(const LoopbackConfig &cfg, long n)
 	{
-		double offset = cfg.ppm * 1e-6;
+		f64 offset = cfg.ppm * 1e-6;
 
 		to_answerer.init(DELAY_TO_ANSWERER + to_answerer_delay(cfg),
 				 1 + offset, n, cfg);
@@ -530,8 +530,8 @@ public:
 	void run(const s16 out[2][FRAG], s16 in[2][FRAG])
 	{
 		for (int i = 0; i < FRAG; i++) {
-			float a = to_answerer.run(out[0][i]);
-			float c = to_caller.run(out[1][i]);
+			f32 a = to_answerer.run(out[0][i]);
+			f32 c = to_caller.run(out[1][i]);
 			if (codecs) {
 				a = codec[0].sample(dsp_clip16(a));
 				c = codec[1].sample(dsp_clip16(c));
@@ -701,7 +701,7 @@ static bool start_pump(int k, int id, long t, int srate)
 					 srate, FRAG, op) : nullptr;
 	if (sides[k].pump)
 		return true;
-	printf("%.2f s: %s has no data pump %d\n", (double)t / srate,
+	printf("%.2f s: %s has no data pump %d\n", (f64)t / srate,
 	       side_name[k], id);
 	return false;
 }
@@ -722,7 +722,7 @@ static void pump_status(int k, int st, long t, const LoopbackConfig &cfg,
 			LoopbackResult &res)
 {
 	Side &s = sides[k];
-	double at = (double)t / cfg.srate;
+	f64 at = (f64)t / cfg.srate;
 
 	if (st == DPSTAT_OK)
 		return;
@@ -764,7 +764,7 @@ static void side_result(int k, const LoopbackConfig &cfg, LoopbackSide &r)
 	if (!s.connected)
 		return;
 	r.connected = true;
-	r.connect_s = (double)s.connect_at / cfg.srate;
+	r.connect_s = (f64)s.connect_at / cfg.srate;
 	r.carried = r.received - s.rx_at_connect;
 	r.expected = std::min((long)(r.rx_rate * (cfg.secs - r.connect_s)),
 			      RECORD_BITS - s.rx_at_connect);
@@ -780,11 +780,11 @@ static void side_result(int k, const LoopbackConfig &cfg, LoopbackSide &r)
 	size_t len = std::min<size_t>(s.ear.size(), 8000);
 	if (f > 0 && len > 0) {
 		const s16 *x = s.ear.data() + s.ear.size() - len;
-		double c = 0, sn = 0, all = 0;
+		f64 c = 0, sn = 0, all = 0;
 		for (size_t i = 0; i < len; i++) {
 			c += x[i] * cos(2 * M_PI * f * i / 8000);
 			sn += x[i] * sin(2 * M_PI * f * i / 8000);
-			all += (double)x[i] * x[i];
+			all += (f64)x[i] * x[i];
 		}
 		r.tone_share = all > 0 ? 2 * (c * c + sn * sn) / len / all : 0;
 	}
@@ -884,7 +884,7 @@ LoopbackResult loopback_run(const LoopbackConfig &cfg)
 bool LoopbackSide::ok() const
 {
 	return connected && carried >= CARRIED_MIN * expected && checked &&
-		(double)errors / checked <= BER_MAX;
+		(f64)errors / checked <= BER_MAX;
 }
 
 /* see loopback.h */
@@ -897,7 +897,7 @@ std::string LoopbackSide::text(const char *name) const
 	snprintf(buf, sizeof(buf), ": %ld bits received, %ld of %ld carried, "
 		 "%ld checked, %ld errors, BER %.2e", received, carried,
 		 expected, checked, errors,
-		 checked ? (double)errors / checked : 1.0);
+		 checked ? (f64)errors / checked : 1.0);
 	std::string s = std::string(name) + buf;
 	if (resyncs > 0)
 		s += ", realigned " + std::to_string(resyncs) + " times";

@@ -221,7 +221,7 @@ private:
 	[[noreturn]] void usage() const;
 	/* option o, if given, a number of dB from lo to hi into *db; false
 	   (and why on stderr) if it is not */
-	bool wb_gain(const Option &o, double lo, double hi, double &db) const;
+	bool wb_gain(const Option &o, f64 lo, f64 hi, f64 &db) const;
 
 	int argc_;
 	char **argv_;
@@ -380,13 +380,13 @@ void list_countries()
 }
 
 /* see CommandLine */
-bool CommandLine::wb_gain(const Option &o, double lo, double hi,
-			  double &db) const
+bool CommandLine::wb_gain(const Option &o, f64 lo, f64 hi,
+			  f64 &db) const
 {
 	if (!o.given)
 		return true;
 	char *end = nullptr;
-	double v = strtod(o.value, &end);
+	f64 v = strtod(o.value, &end);
 	if (end == o.value || *end || !(v >= lo && v <= hi)) {
 		fprintf(stderr, "%s: --%s: dB from %g to %g\n", prog_, o.name,
 			lo, hi);

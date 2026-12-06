@@ -39,7 +39,7 @@ JpegImage picture(u32 w, u32 h, s16 comps, unsigned seed)
 	for (u32 y = 0; y < h; y++)
 		for (u32 x = 0; x < w; x++)
 			for (int c = 0; c < comps; c++) {
-				double v = 128 + 80 * sin((x + 3 * c) / 23.0) * cos(y / 31.0 + c);
+				f64 v = 128 + 80 * sin((x + 3 * c) / 23.0) * cos(y / 31.0 + c);
 				if ((x / 40 + y / 40) % 5 == 0)
 					v = c == 1 ? 40 : 220;
 				v += (int)(rng() % 5) - 2;
@@ -50,14 +50,14 @@ JpegImage picture(u32 w, u32 h, s16 comps, unsigned seed)
 }
 
 /* the peak signal to noise ratio between two images of one size, dB */
-double psnr(const JpegImage &a, const JpegImage &b)
+f64 psnr(const JpegImage &a, const JpegImage &b)
 {
-	double e = 0;
+	f64 e = 0;
 	for (size_t i = 0; i < a.pix.size(); i++) {
-		double d = (double)a.pix[i] - b.pix[i];
+		f64 d = (f64)a.pix[i] - b.pix[i];
 		e += d * d;
 	}
-	e /= (double)a.pix.size();
+	e /= (f64)a.pix.size();
 	return e ? 10 * log10(255.0 * 255 / e) : 99;
 }
 
@@ -75,14 +75,14 @@ JpegImage picture12(u32 w, u32 h, s16 comps, unsigned seed)
 }
 
 /* the peak signal to noise ratio between two 12-bit images, dB */
-double psnr12(const JpegImage &a, const JpegImage &b)
+f64 psnr12(const JpegImage &a, const JpegImage &b)
 {
-	double e = 0;
+	f64 e = 0;
 	for (size_t i = 0; i < a.pix16.size(); i++) {
-		double d = (double)a.pix16[i] - b.pix16[i];
+		f64 d = (f64)a.pix16[i] - b.pix16[i];
 		e += d * d;
 	}
-	e /= (double)a.pix16.size();
+	e /= (f64)a.pix16.size();
 	return e ? 10 * log10(4095.0 * 4095 / e) : 99;
 }
 
@@ -115,7 +115,7 @@ std::vector<int> markers(const std::vector<unsigned char> &j)
 }
 
 /* the encoded image decoded: whole, its size, and close */
-void round_trip(const JpegImage &img, const JpegOptions &opt, double min_psnr, JpegImage *out = nullptr)
+void round_trip(const JpegImage &img, const JpegOptions &opt, f64 min_psnr, JpegImage *out = nullptr)
 {
 	std::vector<unsigned char> j;
 	jpeg_encode(img, opt, &j);
@@ -159,7 +159,7 @@ TEST(Jpeg, DataStructure)
 	int tables = 0;
 	while (p < end) {
 		int tc = j[p] >> 4, n = 0;
-		double kraft = 0;
+		f64 kraft = 0;
 		for (int i = 0; i < 16; i++) {
 			n += j[p + 1 + i];
 			kraft += j[p + 1 + i] / pow(2.0, i + 1);
@@ -514,7 +514,7 @@ TEST(Jpeg, OptionalGamut)
    53.24, a* 80.09, b* 67.20); white neutral under each illuminant */
 TEST(Jpeg, Illuminants)
 {
-	double w[3];
+	f64 w[3];
 	ASSERT_TRUE(t42_white(T42_D65, w));
 	EXPECT_DOUBLE_EQ(w[0], 0.95045);
 	EXPECT_DOUBLE_EQ(w[2], 1.08892);

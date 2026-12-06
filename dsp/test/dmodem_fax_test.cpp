@@ -540,7 +540,7 @@ TEST(DmodemFaxFiles, MissingFileRefused)
 
 /* ms of the tone of f Hz (0: silence) at amp, 20 ms at a time, into the
    detector as G.711 (mu-law): 1 when it has heard a fax machine */
-static int detect_feed(struct dmodem_faxdetect *d, double f, double amp,
+static int detect_feed(struct dmodem_faxdetect *d, f64 f, f64 amp,
 		       int ms, long *t)
 {
 	int heard = 0;
@@ -549,7 +549,7 @@ static int detect_feed(struct dmodem_faxdetect *d, double f, double amp,
 		unsigned char g[160];
 		for (int i = 0; i < 160; i++, (*t)++)
 			lin[i] = static_cast<int16_t>(
-				amp * sin(2 * 3.14159265358979 * f * (double)*t / 8000));
+				amp * sin(2 * 3.14159265358979 * f * (f64)*t / 8000));
 		for (int i = 0; i < 160; i++)
 			g[i] = dsp::g711::encode(0, lin[i]);
 		heard = dmodem_faxdetect_process_g711(d, g, 160);

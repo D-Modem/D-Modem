@@ -25,6 +25,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include "dm_types.h"
+
 namespace dcore {
 
 /* AT+EF's sets */
@@ -44,11 +46,11 @@ constexpr int16_t etc_taps[ETC_FILTERS][ETC_TAPS] = {
 };
 
 /* set's gain (a ratio) at f Hz with the samples at rate Hz */
-inline double etc_gain(int set, double f, double rate)
+inline f64 etc_gain(int set, f64 f, f64 rate)
 {
-	double re = 0, im = 0;
+	f64 re = 0, im = 0;
 	for (int k = 0; k < ETC_TAPS; k++) {
-		const double w = 2 * M_PI * f / rate * k;
+		const f64 w = 2 * M_PI * f / rate * k;
 		re += etc_taps[set][k] / 16384.0 * cos(w);
 		im -= etc_taps[set][k] / 16384.0 * sin(w);
 	}
@@ -59,13 +61,13 @@ inline double etc_gain(int set, double f, double rate)
 class EtcFilter {
 public:
 	/* set (AT+EF) at rate Hz; a set out of range is set 5 */
-	void start(int set, double rate)
+	void start(int set, f64 rate)
 	{
 		if (set < 0 || set >= ETC_FILTERS)
 			set = 5;
-		const double g = etc_gain(set, 1800, rate);
+		const f64 g = etc_gain(set, 1800, rate);
 		for (int k = 0; k < ETC_TAPS; k++) {
-			c_[k] = static_cast<float>(etc_taps[set][k] / 16384.0 /
+			c_[k] = static_cast<f32>(etc_taps[set][k] / 16384.0 /
 						   (g > 0 ? g : 1));
 			x_[k] = 0;
 		}
@@ -77,7 +79,7 @@ public:
 			for (int k = 0; k < ETC_TAPS - 1; k++)
 				x_[k] = x_[k + 1];
 			x_[ETC_TAPS - 1] = s[i];
-			float y = 0;
+			f32 y = 0;
 			for (int k = 0; k < ETC_TAPS; k++)
 				y += c_[k] * x_[ETC_TAPS - 1 - k];
 			s[i] = static_cast<int16_t>(
@@ -87,7 +89,7 @@ public:
 	}
 
 private:
-	float c_[ETC_TAPS] = {}, x_[ETC_TAPS] = {};
+	f32 c_[ETC_TAPS] = {}, x_[ETC_TAPS] = {};
 };
 
 /* the landline side's detector of an ETC caller (the firmware's tone
@@ -99,13 +101,13 @@ private:
 class EtcToneDetector {
 public:
 	/* the detector at rate Hz, nothing found */
-	void start(double rate)
+	void start(f64 rate)
 	{
-		const double r = exp(-M_PI * 50 / rate);
-		const double w = 2 * M_PI * 1500 / rate;
-		a1_ = static_cast<float>(2 * r * cos(w));
-		a2_ = static_cast<float>(-r * r);
-		g_ = static_cast<float>(1 - r);
+		const f64 r = exp(-M_PI * 50 / rate);
+		const f64 w = 2 * M_PI * 1500 / rate;
+		a1_ = static_cast<f32>(2 * r * cos(w));
+		a2_ = static_cast<f32>(-r * r);
+		g_ = static_cast<f32>(1 - r);
 		block_ = static_cast<int>(rate / 20);
 		x1_ = x2_ = y1_ = y2_ = 0;
 		e_tone_ = e_all_ = 0;
@@ -116,9 +118,9 @@ public:
 	bool process(const int16_t *s, int n)
 	{
 		for (int i = 0; i < n && !found_; i++) {
-			const float x = s[i];
+			const f32 x = s[i];
 			/* (b0 1, b2 -1: the firmware's band-pass) */
-			const float y = g_ * (x - x2_) + a1_ * y1_ +
+			const f32 y = g_ * (x - x2_) + a1_ * y1_ +
 				a2_ * y2_;
 			x2_ = x1_;
 			x1_ = x;
@@ -143,10 +145,10 @@ public:
 
 private:
 	/* the least mean square (DP_DBM0_POWER: -43 dBm0) */
-	static constexpr float FLOOR = 12500;
-	float a1_ = 0, a2_ = 0, g_ = 0;
-	float x1_ = 0, x2_ = 0, y1_ = 0, y2_ = 0;
-	float e_tone_ = 0, e_all_ = 0;
+	static constexpr f32 FLOOR = 12500;
+	f32 a1_ = 0, a2_ = 0, g_ = 0;
+	f32 x1_ = 0, x2_ = 0, y1_ = 0, y2_ = 0;
+	f32 e_tone_ = 0, e_all_ = 0;
 	int block_ = 400, n_ = 0, hits_ = 0;
 	bool found_ = false;
 };

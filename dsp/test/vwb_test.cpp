@@ -74,14 +74,14 @@ struct PrbsCheck {
 
 struct SideResult {
 	bool connected = false;
-	double connect_s = 0;
+	f64 connect_s = 0;
 	s32 tx_rate = 0, rx_rate = 0;
 	s64 bits = 0, errors = 0;
-	double last_error_s = -1;
+	f64 last_error_s = -1;
 	s32 retrains = 0;
 	s64 cw = 0, cw_fixed = 0, cw_failed = 0;
-	double ppm = 0;
-	double cpu = 0;         /* its process()'s time to the line's */
+	f64 ppm = 0;
+	f64 cpu = 0;         /* its process()'s time to the line's */
 	std::string tx_loading;
 };
 
@@ -90,7 +90,7 @@ struct PairResult {
 };
 
 /* caller and answerer on line for secs of line time; their results */
-PairResult run_pair(const VwbLineConfig &lc0, double secs)
+PairResult run_pair(const VwbLineConfig &lc0, f64 secs)
 {
 	VwbLineConfig lc = lc0;
 	if (getenv("VWB_PPM"))
@@ -118,7 +118,7 @@ PairResult run_pair(const VwbLineConfig &lc0, double secs)
 	}
 	const s32 block = 480 * lc.fs / 96000;
 	std::vector<s16> c_in, a_in, c_out, a_out;
-	double cpu[2] = {};
+	f64 cpu[2] = {};
 	s64 end = static_cast<s64>(secs * lc.fs);
 	while (line.time() < end) {
 		line.inputs(block, c_in, a_in);
@@ -131,8 +131,8 @@ PairResult run_pair(const VwbLineConfig &lc0, double secs)
 		m[1].process(a_in.data(), a_out.data(),
 			     static_cast<s32>(a_in.size()));
 		auto t2 = std::chrono::steady_clock::now();
-		cpu[0] += std::chrono::duration<double>(t1 - t0).count();
-		cpu[1] += std::chrono::duration<double>(t2 - t1).count();
+		cpu[0] += std::chrono::duration<f64>(t1 - t0).count();
+		cpu[1] += std::chrono::duration<f64>(t2 - t1).count();
 		line.outputs(c_out, a_out);
 		for (s16 i = 0; i < 2; i++) {
 			if (debug) {
@@ -144,7 +144,7 @@ PairResult run_pair(const VwbLineConfig &lc0, double secs)
 			SideResult &r = res.side[i];
 			if (m[i].connected() && !r.connected) {
 				r.connected = true;
-				r.connect_s = static_cast<double>(line.time()) /
+				r.connect_s = static_cast<f64>(line.time()) /
 					lc.fs;
 			}
 		}
@@ -159,14 +159,14 @@ PairResult run_pair(const VwbLineConfig &lc0, double secs)
 		r.bits = chk[i].seen;
 		r.errors = chk[i].errors;
 		r.last_error_s = chk[i].last_error_at < 0 ? -1 :
-			static_cast<double>(chk[i].last_error_at) / lc.fs;
+			static_cast<f64>(chk[i].last_error_at) / lc.fs;
 		r.retrains = m[i].retrains();
 		r.cw = m[i].cw_total();
 		r.cw_fixed = m[i].cw_corrected();
 		r.cw_failed = m[i].cw_failed();
 		r.ppm = m[i].clock_ppm();
 		r.tx_loading = m[i].tx_loading().str();
-		r.cpu = cpu[i] / (static_cast<double>(line.time()) / lc.fs);
+		r.cpu = cpu[i] / (static_cast<f64>(line.time()) / lc.fs);
 	}
 	return res;
 }
@@ -193,15 +193,15 @@ void print(const char *name, const PairResult &r)
 
 /* both up, data both ways (at least half of what the rate carries
    since the later CONNECT, less a second), no errors, no retrains */
-void expect_clean(const PairResult &r, double secs)
+void expect_clean(const PairResult &r, f64 secs)
 {
 	for (s16 i = 0; i < 2; i++) {
 		const SideResult &s = r.side[i];
 		ASSERT_TRUE(s.connected) << (i ? "answerer" : "caller");
 		EXPECT_EQ(s.errors, 0) << (i ? "answerer" : "caller");
 		EXPECT_EQ(s.retrains, 0) << (i ? "answerer" : "caller");
-		double up = std::max(r.side[0].connect_s, r.side[1].connect_s);
-		EXPECT_GT(static_cast<double>(s.bits),
+		f64 up = std::max(r.side[0].connect_s, r.side[1].connect_s);
+		EXPECT_GT(static_cast<f64>(s.bits),
 			  0.5 * s.rx_rate * (secs - up - 1))
 			<< (i ? "answerer" : "caller");
 	}
@@ -221,11 +221,11 @@ TEST(VwbParts, Fft)
 	y = x;
 	f.forward(y.data());
 	for (s32 k = 0; k < 64; k += 7) {
-		std::complex<double> s = 0;
+		std::complex<f64> s = 0;
 		for (s32 n = 0; n < 64; n++)
-			s += std::complex<double>(x[static_cast<size_t>(n)]) *
+			s += std::complex<f64>(x[static_cast<size_t>(n)]) *
 				std::polar(1.0, -2 * M_PI * k * n / 64);
-		EXPECT_NEAR(std::abs(s - std::complex<double>(
+		EXPECT_NEAR(std::abs(s - std::complex<f64>(
 			y[static_cast<size_t>(k)])), 0, 1e-3) << k;
 	}
 	f.inverse(y.data());
@@ -238,16 +238,16 @@ TEST(VwbParts, Fft)
    SNR they need rising 1.5 to 5 dB a bit (3 on average) */
 TEST(VwbParts, Qam)
 {
-	float last = 0;
+	f32 last = 0;
 	for (s16 b = 1; b <= dsp::VWB_MAX_BITS; b++) {
-		double p = 0;
+		f64 p = 0;
 		for (u32 v = 0; v < (1u << b); v++) {
 			dsp::cf z = dsp::VwbQam::map(b, v);
 			p += std::norm(z);
 			EXPECT_EQ(dsp::VwbQam::slice(b, z * 1.01f), v) << b;
 		}
 		EXPECT_NEAR(p / (1u << b), 1, 1e-3) << b;
-		float db = 10 * std::log10(dsp::VwbQam::snr_needed(b));
+		f32 db = 10 * std::log10(dsp::VwbQam::snr_needed(b));
 		if (b > 1) {
 			EXPECT_GT(db - last, 1.5) << b;
 			EXPECT_LT(db - last, 5) << b;
@@ -261,15 +261,15 @@ TEST(VwbParts, Qam)
 TEST(VwbParts, Interp)
 {
 	dsp::VwbInterp in;
-	for (double f : { 0.05, 0.2, 0.375, 0.4 }) {
+	for (f64 f : { 0.05, 0.2, 0.375, 0.4 }) {
 		auto x = [f](s64 i) {
-			return static_cast<float>(std::cos(2 * M_PI * f *
-							   static_cast<double>(i)));
+			return static_cast<f32>(std::cos(2 * M_PI * f *
+							   static_cast<f64>(i)));
 		};
-		double e = 0;
+		f64 e = 0;
 		for (s32 i = 100; i < 200; i++) {
-			double t = i + 0.37;
-			double d = in.at(x, t) - std::cos(2 * M_PI * f * t);
+			f64 t = i + 0.37;
+			f64 d = in.at(x, t) - std::cos(2 * M_PI * f * t);
 			e += d * d;
 		}
 		EXPECT_LT(10 * std::log10(e / 50), -55) << f;
@@ -304,7 +304,7 @@ TEST(VwbPair, ShortPair)
 TEST(VwbPair, RateFallsWithLength)
 {
 	s32 last = 1 << 30;
-	for (double km : { 0.5, 1.0, 3.0, 5.0 }) {
+	for (f64 km : { 0.5, 1.0, 3.0, 5.0 }) {
 		VwbLineConfig lc;
 		lc.km = km;
 		lc.snr_db = 50;
@@ -316,7 +316,7 @@ TEST(VwbPair, RateFallsWithLength)
 		s32 both = r.side[0].tx_rate + r.side[1].tx_rate;
 		EXPECT_LT(both, last) << km;
 		last = both;
-		double ratio = static_cast<double>(r.side[0].tx_rate) /
+		f64 ratio = static_cast<f64>(r.side[0].tx_rate) /
 			std::max(r.side[1].tx_rate, 1);
 		EXPECT_GT(ratio, 0.8) << km;
 		EXPECT_LT(ratio, 1.25) << km;
@@ -338,7 +338,7 @@ TEST(VwbPair, Interferers)
    no error, the answerer's receiver on the caller's clock */
 TEST(VwbPair, ClockOffsetMinutes)
 {
-	for (double ppm : { 100.0, -100.0 }) {
+	for (f64 ppm : { 100.0, -100.0 }) {
 		VwbLineConfig lc;
 		lc.km = 1;
 		lc.ppm = ppm;
@@ -369,7 +369,7 @@ TEST(VwbPair, RetrainAfterDropout)
 		ASSERT_TRUE(s.connected);
 		EXPECT_GE(s.retrains, 1);
 		EXPECT_LT(s.last_error_s, 20) << "errors after the retrain";
-		EXPECT_GT(static_cast<double>(s.bits), 0.5 * s.rx_rate * 15);
+		EXPECT_GT(static_cast<f64>(s.bits), 0.5 * s.rx_rate * 15);
 	}
 }
 
