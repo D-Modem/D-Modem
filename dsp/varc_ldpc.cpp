@@ -334,7 +334,11 @@ void CellGrid::halve(const std::vector<u64> &ways, s32 total, u64 n,
 		n -= here;
 		first++;
 	}
-	u64 low = n % count(first), high = n / count(first);
+	/* (not 0: here was more than n) */
+	u64 ways_first = count(first);
+	if (ways_first == 0)
+		ways_first = 1;
+	u64 low = n % ways_first, high = n / ways_first;
 	if (half == 2) {
 		pair(first, low, out);
 		pair(total - first, high, out + 2);
