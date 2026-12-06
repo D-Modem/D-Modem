@@ -1165,6 +1165,14 @@ std::vector<Call> calls()
 	      "EXPECT_A=(?s)V.8 agreed on V.ARC.*varc: V.ARC/QAM at 2667 "
 	      "baud.*varc: V.ARC/QAM loaded",
 	      "EXPECT_B=varc: V.ARC/QAM loaded" });
+	/* the DTE's retrain (ATO1) in V.ARC/QAM: AGAIN on the handshake's
+	   carrier (4.7), and both ends train again; the stream goes on */
+	add("open", "open_varcq_again", "open8", "open8", "ATX3;AT+MS=VARCQ",
+	    { "NET=8000:8000:ulaw", "STREAM=25", "MIDCALL_A=6:WAIT 0",
+	      "MIDCALL_ATO_A=ATO1",
+	      "EXPECT_A=(?s)AGAIN said \\(asked for\\).*V.ARC/QAM trains "
+	      "again \\(asked for\\)",
+	      "EXPECT_B=V.ARC/QAM trains again \\(the far end asked\\)" });
 	/* V.ARC/PCM where the handshake does not lock it (both ends say
 	   that their line carries a waveform): the waveform at 5333 baud */
 	add("open", "open_varcp_wave", "open8", "open8", "ATX3;AT+MS=VARCP",

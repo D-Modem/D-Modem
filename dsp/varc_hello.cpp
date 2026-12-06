@@ -386,5 +386,53 @@ float Hello::sample(float x)
 	return y;
 }
 
+/* See varc_hello.h. */
+void Watch::init(bool caller, float fs)
+{
+	ear_.init(fs, caller ? ANSWERER_HZ : CALLER_HZ);
+	voice_.init(fs, caller ? CALLER_HZ : ANSWERER_HZ);
+}
+
+/* See varc_hello.h. */
+Watch::Said Watch::hear(float x, u8 *speed)
+{
+	std::vector<u8> f;
+	if (!ear_.sample(x, &f) || f.empty() || f[0] >> 4 != 1)
+		return NOTHING;
+	if ((f[0] & 15) == M_SLOWED && f.size() == 2) {
+		*speed = f[1];
+		return SLOWED;
+	}
+	if ((f[0] & 15) == M_AGAIN && f.size() == 1)
+		return AGAIN;
+	return NOTHING;
+}
+
+/* m three times, after 16 zeros and two flags for the far end's
+   clock */
+void Watch::three(const std::vector<u8> &m)
+{
+	voice_.clear();
+	voice_.bits(std::vector<u8>(16, 0));
+	voice_.flags(2);
+	for (s32 i = 0; i < 3; i++) {
+		voice_.flags(1);
+		voice_.frame(m);
+		voice_.flags(1);
+	}
+}
+
+/* See varc_hello.h. */
+void Watch::tell(u8 speed)
+{
+	three({ static_cast<u8>(0x10 | M_SLOWED), speed });
+}
+
+/* See varc_hello.h. */
+void Watch::tell_again()
+{
+	three({ static_cast<u8>(0x10 | M_AGAIN) });
+}
+
 } // namespace varc
 } // namespace dsp

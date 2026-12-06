@@ -75,6 +75,7 @@ public:
 	}
 
 private:
+	/* range_ back to 2^24 or more, an octet out for each 8 bits */
 	void normalize()
 	{
 		while (range_ < TOP) {
@@ -83,6 +84,7 @@ private:
 		}
 	}
 
+	/* the top octet of low_ out (held while a carry can change it) */
 	void shift()
 	{
 		if (low_ < 0xFF000000ull || low_ > 0xFFFFFFFFull) {
@@ -164,6 +166,7 @@ public:
 	bool overran() const { return at_ > in_.size() + 4; }
 
 private:
+	/* the next octet of the block, 0 past its end */
 	u8 next()
 	{
 		u8 o = at_ < in_.size() ? in_[at_] : 0;
@@ -171,6 +174,7 @@ private:
 		return o;
 	}
 
+	/* range_ back to 2^24 or more, an octet in for each 8 bits */
 	void normalize()
 	{
 		while (range_ < TOP) {

@@ -2438,9 +2438,10 @@ bool Modem::rate_limit(u32 tx, u32 rx)
 #endif
 
 /* the DTE's retrain (what 1) or rate renegotiation (2) for the pump to
-   start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92, V.61 or
-   the V.32 family (their data modes take it; V.32's renegotiation is a
-   retrain); false (logged) where it cannot be */
+   start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92, V.61,
+   the V.32 family or V.ARC (their data modes take it; V.32's
+   renegotiation is a retrain, V.ARC has none); false (logged) where it
+   cannot be */
 bool Modem::link_req(s32 what)
 {
 	const char *n = what == 1 ? "retrain" : "rate renegotiation";
@@ -2450,7 +2451,7 @@ bool Modem::link_req(s32 what)
 	    (id != DP_V8 && id != DP_V34 && id != DP_V90 && id != DP_V92 &&
 	     id != DP_K56 && id != DP_X2 && id != DP_V32 &&
 	     id != DP_V32BIS && id != DP_V32TERBO && id != DP_ZYX &&
-	     id != DP_V61)) {
+	     id != DP_V61 && !DP_IS_VARC(id))) {
 		logf("%s asked: not with this modulation\n", n);
 		return false;
 	}

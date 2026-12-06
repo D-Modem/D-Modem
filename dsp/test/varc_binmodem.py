@@ -29,6 +29,7 @@
 # of the other. The exit status is 0 for a pass, 1 for a failure and 77
 # when a program is missing (a skipped test).
 import argparse
+import math
 import os
 import re
 import select
@@ -87,6 +88,35 @@ def nearest_table(dec):
     return enc
 
 
+def lowpass(hz, dec_t, enc):
+    """A filter of codewords: a windowed sinc low-pass at hz (65 taps),
+    as a function of 160 codewords that keeps its history; None for 0."""
+    if not hz:
+        return None
+    n = 65
+    fc = hz / 8000
+    taps = []
+    for i in range(n):
+        x = i - (n - 1) / 2
+        sinc = 2 * fc if x == 0 else math.sin(2 * math.pi * fc * x) / (
+            math.pi * x)
+        win = 0.54 - 0.46 * math.cos(2 * math.pi * i / (n - 1))
+        taps.append(sinc * win)
+    gain = sum(taps)
+    taps = [t / gain for t in taps]
+    past = [0.0] * n
+
+    def run(codewords):
+        out = bytearray()
+        for c in codewords:
+            past.pop()
+            past.insert(0, dec_t[c])
+            y = sum(t * p for t, p in zip(taps, past))
+            out.append(enc(int(round(max(-32768, min(32767, y))))))
+        return bytes(out)
+    return run
+
+
 def main():
     """Run the call and return the exit status."""
     ap = argparse.ArgumentParser()
@@ -105,6 +135,12 @@ def main():
                     help="more AT commands for D-Modem, as +VARCZ=1")
     ap.add_argument("--bm-at", action="append", default=[],
                     help="an AT command for BinModem, as +VARCZ=1")
+    ap.add_argument("--lowpass-to-bm", type=float, default=0,
+                    help="a low-pass filter at HZ toward BinModem")
+    ap.add_argument("--lowpass-to-dm", type=float, default=0,
+                    help="a low-pass filter at HZ toward D-Modem")
+    ap.add_argument("--bm-retrain-after", type=float, default=0,
+                    help="BinModem asks for a retrain S after CONNECT")
     ap.add_argument("--ms", default="VARC",
                     help="the +MS name of both modems: VARC or VARCP")
     o = ap.parse_args()
@@ -120,6 +156,9 @@ def main():
     # the pad: each codeword decoded, made lower and encoded again
     gain = 10 ** (-o.pad / 20)
     pad_t = bytes(enc(int(round(dec(c) * gain))) for c in range(256))
+
+    lp_bm = lowpass(o.lowpass_to_bm, dec_t, enc)
+    lp_dm = lowpass(o.lowpass_to_dm, dec_t, enc)
 
     # codewords for D-Modem, as samples, and back: high fds, so that
     # fds 3 and 4 of the child are free for them
@@ -176,7 +215,9 @@ def main():
          "--line", o.line, "--linger", "5",
          "--send", b_text, "--send-after", str(o.after),
          "--expect", d_text, "--seconds", str(o.seconds)] +
-        [a for at in o.bm_at for a in ("--at", at)],
+        [a for at in o.bm_at for a in ("--at", at)] +
+        (["--retrain-after", str(o.bm_retrain_after)]
+         if o.bm_retrain_after else []),
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     dte = b""
@@ -240,6 +281,10 @@ def main():
                 b_out = bytes([quiet]) * 160
         if o.pad:
             d_out, b_out = d_out.translate(pad_t), b_out.translate(pad_t)
+        if lp_bm:
+            d_out = lp_bm(d_out)
+        if lp_dm:
+            b_out = lp_dm(b_out)
         to_bm, to_dm = d_out, b_out
         n += 160
         dte_read()

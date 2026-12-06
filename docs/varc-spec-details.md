@@ -305,8 +305,59 @@ sends flags.
 
 The modulated modes can use the handshake signal again, later in the call:
 SLOWED asks the far modem to send more slowly, and AGAIN asks the far modem
-to train again. The direct modes (section 7) do not use these messages. A
-later edition will specify them.
+to train again. The direct modes (section 7) and V.ARC/PCM locked to G.711
+(section 10) do not use these messages.
+
+In a modulated mode, each modem continues to receive the carrier of the
+far modem (1200 Hz from the caller, 2400 Hz from the answerer), as in the
+handshake. To send a message, a modem sends 16 bits 0, 2 flags, and then
+3 times: a flag, the frame and a flag. While it sends the message, it
+does not send the samples of the mode, and it continues to receive.
+
+**The speed.** SLOWED has one octet, the speed of the direction:
+
+| Speed | V.ARC/QAM | V.ARC/PCM | V.ARC/DMT |
+|---|---|---|---|
+| 0 | The carrier as built (2667 baud at 8000 Hz) | 5333 baud at 8000 Hz (section 11.8) | As built |
+| 1 to 3 | Slowed 2, 4 or 8 times | Slowed 2, 4 or 8 times | Slowed 2, 4 or 8 times |
+| 4 | Not used | Slowed 16 times | Not used |
+| 16 to 18 | Fit 1 to 3 (section 11.8) | Not used | Not used |
+
+A mode slowed `k` times is the mode as built, with `k` samples of the
+line for each sample of the mode (a low-pass interpolation). Each
+frequency of the mode is `k` times lower, and each symbol is `k` times
+longer. V.ARC/PCM at speed 1 or more does not use the double rate of
+section 11.8: it has `k / 2` samples of the line for each sample of the
+mode. At the start of the mode, a direction of V.ARC/QAM has the speed of
+the fit of the receiving modem (fit 0 is speed 0, fit `f` is speed
+`15 + f`). The other directions start at speed 0.
+
+**Asking for a slower speed.** A receiver has read the far modem when it
+has corrected 4 codewords since it started at its speed. If it has never
+read the far modem, it waits for a time, then it changes to the next
+speed and sends SLOWED with that speed:
+
+- From a fit, the next fit. After fit 3, speed 0.
+- Else the speed plus 1, up to 3 (4 for V.ARC/PCM). At the slowest speed,
+  the modem sends SLOWED again.
+
+BinModem waits `6 + 3 × k` seconds, where the direction is slowed `k`
+times (1 for a fit). D-Modem waits `15 + 3 × k` seconds. When a receiver
+has read the far modem once, it does not ask again in the call.
+
+**Obeying SLOWED.** The transmitter changes to the speed that SLOWED
+gives (V.ARC/QAM: the fit, if the speed is a fit; else not more than the
+slowest speed). It starts on the starting table (mark 0). The frames that
+wait continue.
+
+**AGAIN.** A modem asks the far modem to train again when its user asks
+for a retrain (BinModem: also on one pair of wires when no table is
+agreed for 25 s). It sends AGAIN. When it has sent it, it starts again:
+a new transmitter and a new receiver at the speeds of the two
+directions, on the starting table. The stream, its numbers and the
+frames that are not acknowledged stay. A modem that receives AGAIN
+starts again at once. A modem ignores AGAIN for 3 s after it started
+again.
 
 ## 5. The framing layer
 

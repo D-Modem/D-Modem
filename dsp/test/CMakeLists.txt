@@ -550,6 +550,35 @@ if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
 		set_tests_properties(${_t} PROPERTIES LABELS binmodem
 			SKIP_RETURN_CODE 77 TIMEOUT 120)
 	endforeach()
+	# SLOWED and AGAIN (4.7) in V.ARC/QAM: a low-pass filter at 2 kHz
+	# toward BinModem, which asks D-Modem to send slower; one at 1400 Hz
+	# toward D-Modem, which asks BinModem; BinModem asks for a retrain
+	dmodem_add_test(varc_binmodem_slowed_mulaw_call ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		--law mu --dmodem-calls --ms VARCQ --seconds 120
+		--lowpass-to-bm 2000
+		--expect-mode "the far end cannot hear this end: SLOWED 1"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_slowed_mulaw_call.log)
+	dmodem_add_test(varc_binmodem_slows_alaw_answer ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		--law a --ms VARCQ --seconds 150 --lowpass-to-dm 1400
+		--expect-mode "nothing read of the far end: SLOWED 1"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_slows_alaw_answer.log)
+	dmodem_add_test(varc_binmodem_again_mulaw_answer ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		--binmodem "${DMODEM_BINMODEM_PIPE}"
+		--law mu --ms VARCQ --seconds 120 --after 6
+		--bm-retrain-after 2
+		--expect-mode "trains again (the far end asked)"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_again_mulaw_answer.log)
+	set_tests_properties(varc_binmodem_slowed_mulaw_call
+		varc_binmodem_slows_alaw_answer varc_binmodem_again_mulaw_answer
+		PROPERTIES LABELS binmodem SKIP_RETURN_CODE 77 TIMEOUT 400)
 	# V.ARC/PCM locked to G.711 (+MS=VARCP at both ends)
 	foreach(_law mu a)
 		foreach(_dir answer call)

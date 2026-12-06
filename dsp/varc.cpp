@@ -1301,6 +1301,35 @@ double Station::speak()
 }
 
 /* See varc.h. */
+void Station::listen(double in)
+{
+	measure(in);
+	hear(in);
+	now_++;
+}
+
+/* See varc.h. */
+void Station::send_with(std::unique_ptr<Sender> tx)
+{
+	tx_ = std::move(tx);
+	if (trim_db_ > 0)
+		tx_->trim(trim_db_);
+}
+
+/* See varc.h. */
+void Station::listen_with(std::unique_ptr<Receiver> rx)
+{
+	rx_ = std::move(rx);
+	unpacker_ = Unpacker();
+	offered_ = false;
+	lost_run_ = 0;
+	trouble_ = 0;
+	starved_since_ = -1;
+	wants_reset_ = false;
+	silent_for_ = 0;
+}
+
+/* See varc.h. */
 double Station::step(double in)
 {
 	measure(in);

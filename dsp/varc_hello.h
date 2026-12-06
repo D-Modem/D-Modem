@@ -137,6 +137,35 @@ private:
 	const char *why_ = "";
 };
 
+/* The handshake's carrier for the rest of a call in a modulated mode
+   (4.7): an ear for the far carrier and a voice on this end's own, for
+   SLOWED and AGAIN. */
+class Watch {
+public:
+	/* What the far end said. */
+	enum Said { NOTHING, SLOWED, AGAIN };
+
+	/* The watch of the caller or the answerer, at fs samples/s. */
+	void init(bool caller, float fs);
+	/* One sample from the line: what the far end said, if a message
+	   ends at it (the new speed of SLOWED in *speed). */
+	Said hear(float x, u8 *speed);
+	/* Say SLOWED with speed: three times, about 0.6 s. */
+	void tell(u8 speed);
+	/* Say AGAIN: three times. */
+	void tell_again();
+	/* True while a message is said. */
+	bool saying() const { return !voice_.silent(); }
+	/* The next sample of what is said; 0 when nothing is. */
+	float say() { return voice_.silent() ? 0 : voice_.sample(); }
+
+private:
+	void three(const std::vector<u8> &m);
+
+	HelloEar ear_;
+	HelloVoice voice_;
+};
+
 } // namespace varc
 } // namespace dsp
 

@@ -375,6 +375,14 @@ public:
 		    LineKind line);
 	/* One sample in, one out (see Sender::next()). */
 	double step(double in);
+	/* One sample in, and none out: the transmitter waits (while the
+	   handshake's carrier has the line, 4.7). */
+	void listen(double in);
+	/* Send with tx from now, at the level of the link; the frames in
+	   hand go on (SLOWED, 4.7). */
+	void send_with(std::unique_ptr<Sender> tx);
+	/* Hear with rx from now, which measures the line from the start. */
+	void listen_with(std::unique_ptr<Receiver> rx);
 
 	/* The stream to send, and the stream that arrived. */
 	Arq arq;

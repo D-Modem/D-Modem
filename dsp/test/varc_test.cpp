@@ -949,3 +949,29 @@ TEST(Varc, SqueezeNone)
 	EXPECT_EQ(r.s[0].method_out(), 0);
 	EXPECT_EQ(r.got[1].size(), 5u * 20);
 }
+
+/* SLOWED and AGAIN on the handshake's carrier (4.7), from each end to
+   the other */
+TEST(Varc, WatchMessages)
+{
+	for (int k = 0; k < 2; k++) {
+		Watch a, b;
+		a.init(k == 0, 8000);
+		b.init(k != 0, 8000);
+		a.tell(2);
+		int slowed = 0, again = 0;
+		u8 speed = 0;
+		for (int i = 0; i < 2 * 8000; i++) {
+			if (i == 8000)
+				a.tell_again();
+			Watch::Said s = b.hear(a.say(), &speed);
+			slowed += s == Watch::SLOWED && speed == 2;
+			again += s == Watch::AGAIN;
+		}
+		/* said three times; at least one heard */
+		EXPECT_GE(slowed, 1) << k;
+		EXPECT_LE(slowed, 3) << k;
+		EXPECT_GE(again, 1) << k;
+		EXPECT_FALSE(a.saying());
+	}
+}

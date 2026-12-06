@@ -120,6 +120,20 @@ the far modem can read when it arrives. The log tells the methods in
 use: `varc: compression LZ out, LZ in`. If the far stream does not
 decode, the pump ends the call.
 
+## SLOWED and AGAIN
+
+In V.ARC/DMT, V.ARC/QAM and V.ARC/PCM as a waveform, the pump keeps the
+handshake's carrier (`varc::Watch` in `dsp/varc_hello.cpp`, section 4.7
+of the technical details):
+
+- If the receiver reads no codeword of the far modem for `15 + 3 × k`
+  seconds, it changes to the next slower speed and sends SLOWED.
+- When SLOWED arrives, the transmitter changes to that speed.
+- `ATO1` (or V.80's `<EM><rtn>`) sends AGAIN. Then both modems train
+  again on the same link. When AGAIN arrives, the pump trains again.
+
+While the carrier sends a message, the transmitter of the mode waits.
+
 ## Limits
 
 - D-Modem does not measure the probe tones. It asks for fit 0, so the
@@ -128,7 +142,6 @@ decode, the pump ends the call.
   transmitter sends the trellis code when the far modem asks for it.
 - D-Modem cannot send the low-density parity-check code of V.ARC/QAM.
   BinModem asks for it only on wide lines.
-- D-Modem does not send or obey SLOWED and AGAIN yet.
 - V.ARC/DMT runs at 8000 Hz only. D-Modem does not have the wideband
   rates of a sound card.
 - D-Modem does not put the V.ARC block in V.8 bis.
@@ -165,6 +178,10 @@ decode, the pump ends the call.
   The `varc_binmodem_pcmwave_*` tests make V.ARC/PCM waveform calls.
   The `varc_binmodem_lz_*`, `varc_binmodem_v44_*` and
   `varc_binmodem_v42bis_*` tests check that each method of compression
-  works in the two directions. `binmodem-pipe` links BinModem, which is GPL-3.0, so
+  works in the two directions. `varc_binmodem_slowed_mulaw_call` and
+  `varc_binmodem_slows_alaw_answer` put a low-pass filter on one
+  direction, so that one modem asks the other for a slower speed.
+  `varc_binmodem_again_mulaw_answer` makes BinModem ask for a retrain.
+  `binmodem-pipe` links BinModem, which is GPL-3.0, so
   it is not part of D-Modem. Give its path in the CMake variable
   `DMODEM_BINMODEM_PIPE`. Without it, the tests are skipped.

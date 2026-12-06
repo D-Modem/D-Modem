@@ -97,9 +97,9 @@ void Half::feed(double x)
 }
 
 /* See varc_pace.h. */
-Faster::Faster(std::unique_ptr<Sender> inner, s32 times)
+Faster::Faster(std::unique_ptr<Sender> inner, s32 times, double scale)
 	: SenderWrap(std::move(inner)), times_(std::max(times, 1)),
-	  taps_(pace_filter(times_)),
+	  scale_(scale), taps_(pace_filter(times_)),
 	  past_(taps_.size() / static_cast<size_t>(times_) + 1, 0.0)
 {
 }
@@ -122,9 +122,9 @@ double Faster::next()
 }
 
 /* See varc_pace.h. */
-Slower::Slower(std::unique_ptr<Receiver> inner, s32 times)
+Slower::Slower(std::unique_ptr<Receiver> inner, s32 times, double scale)
 	: ReceiverWrap(std::move(inner)), times_(std::max(times, 1)),
-	  taps_(pace_filter(times_)), past_(taps_.size(), 0.0)
+	  scale_(scale), taps_(pace_filter(times_)), past_(taps_.size(), 0.0)
 {
 }
 

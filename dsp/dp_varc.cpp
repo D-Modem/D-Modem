@@ -68,6 +68,11 @@ private:
 	void to_dmt();
 	void to_locked();
 	void to_wave(bool pcm);
+	std::unique_ptr<varc::Sender> make_tx(u8 speed) const;
+	std::unique_ptr<varc::Receiver> make_rx(u8 speed) const;
+	double speed_baud(u8 speed) const;
+	void watch(double x);
+	void start_again(const char *why);
 	void offer_squeeze();
 	s32 dte_char();
 	void to_link(const std::vector<u8> &b);
@@ -89,7 +94,45 @@ private:
 	u64 logged_resets_ = 0, logged_proposals_ = 0;
 	u8 logged_z_ = 0;               /* the compression methods logged,
 					   out << 4 | in */
+	/* the modulated modes (4.7): the mode, the speed of each
+	   direction, the handshake's carrier, and SLOWED and AGAIN */
+	enum Wave { W_NONE, W_DMT, W_QAM, W_PCM } wave_ = W_NONE;
+	u8 sends_speed_ = 0, hears_speed_ = 0;
+	varc::Watch watch_;
+	bool heard_once_ = false;
+	u64 unheard_ = 0, read_before_ = 0;
+	const char *again_wanted_ = nullptr, *again_saying_ = nullptr;
+	bool again_heard_ = false;
+	u32 again_ = 0;
+	u64 again_at_ = 0;
 };
+
+namespace {
+
+/* the first speed of a fit (4.7): FITS[speed - FIT_SPEED]; below it,
+   slowed by 2^speed; the most a direction is slowed (PCM one more) */
+const u8 FIT_SPEED = 16;
+const u8 SLOWEST = 3;
+/* how long a receiver that has read nothing waits before it asks for a
+   slower speed, s: by how slowed it already is.  BinModem waits 6 s
+   more than the 3 s a speed; D-Modem's DMT receiver can take 10 s to
+   read its first codewords on the starting table, so it waits 15 s */
+double patience(u8 speed)
+{
+	return 15 + 3.0 * (speed >= FIT_SPEED ? 1 : 1 << speed);
+}
+/* the least time between two trainings, s */
+const double BETWEEN_TRAININGS = 3;
+
+/* the fit of a speed, null if it is not one */
+const varc::Fit *fit_of(u8 speed)
+{
+	if (speed < FIT_SPEED || speed - FIT_SPEED >= 3)
+		return nullptr;
+	return &varc::FITS[speed - FIT_SPEED];
+}
+
+} // namespace
 
 /* the pump at 8000 Hz on a G.711 line, after V.8 agreed on V.ARC: 0,
    or -1 */
@@ -190,9 +233,27 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 			u8 cw = g711::encode(alaw_, in[i]);
 			out[i] = g711::decode(alaw_, st_.step(cw));
 		} else {
-			double y = st_.Station::step(in[i] / 32768.0);
+			double x = in[i] / 32768.0, y;
+			watch(x);
+			/* the handshake's carrier has the line while it
+			   says something; the modulation waits (4.7) */
+			if (watch_.saying()) {
+				y = watch_.say();
+				st_.listen(x);
+			} else {
+				y = st_.Station::step(x);
+			}
 			out[i] = dsp_clip16(static_cast<float>(y * 32767));
 		}
+	}
+	/* the DTE asks for a retrain (V.80's <EM><rtn>, ATO1): AGAIN in a
+	   modulated mode; V.ARC has no renegotiation (the tables follow
+	   the line) */
+	intptr_t req = moving_ ? modem_get_param(modem, MDMPRM_LINK_REQ) : 0;
+	if (req > 0) {
+		modem_set_param(modem, MDMPRM_LINK_REQ, 0);
+		if (req == 1 && !direct_ && !again_wanted_ && !again_saying_)
+			again_wanted_ = "asked for";
 	}
 	if (moving_) {
 		std::vector<u8> got;
@@ -295,8 +356,9 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 				"no sync word in 4 s");
 			to_dmt();
 		}
-	} else if (t >= 60 * 8000) {
-		DSP_DBG("varc: %s: the channel is not loaded in 60 s\n", mode_);
+	} else if (t >= 120 * 8000) {
+		DSP_DBG("varc: %s: the channel is not loaded in 120 s\n",
+			mode_);
 		return DPSTAT_ERROR;
 	}
 	return ret;
@@ -305,16 +367,13 @@ s16 VarcPump::run_block(const s16 *in, s16 *out, s32 cnt)
 /* V.ARC/DMT at 8000 Hz from now, on the same link */
 void VarcPump::to_dmt()
 {
-	/* the caller's known points are colour 0, the answerer's 8 (9.1) */
-	varc::DmtPlan plan = varc::DmtPlan::for_rate(8000);
-	varc::DmtPlan sends = plan, hears = plan;
-	sends.colour = caller ? 0 : 8;
-	hears.colour = caller ? 8 : 0;
-	st_.change(std::make_unique<varc::DmtTx>(sends),
-		   std::make_unique<varc::DmtRx>(hears), varc::LineKind::WAVE);
+	wave_ = W_DMT;
+	sends_speed_ = hears_speed_ = 0;
+	st_.change(make_tx(0), make_rx(0), varc::LineKind::WAVE);
 	direct_ = false;
 	locked_ = false;
 	mode_ = "V.ARC/DMT";
+	watch_.init(caller, 8000);
 	DSP_DBG("varc: V.ARC/DMT\n");
 }
 
@@ -323,40 +382,211 @@ void VarcPump::to_dmt()
    fast, QAM with the far end's fit (11.8) */
 void VarcPump::to_wave(bool pcm)
 {
-	const double fs = 8000;
-	varc::ScShape sends = pcm ? varc::ScShape::pcm() : varc::ScShape::qam();
-	varc::ScShape hears = sends;
-	sends.colour = caller ? 0 : 8;
-	hears.colour = caller ? 8 : 0;
-	sends.pace = hears.pace = (pcm ? 2 : 1) * fs / varc::SC_BUILT;
-	std::unique_ptr<varc::Sender> tx;
-	std::unique_ptr<varc::Receiver> rx;
-	if (pcm) {
-		tx = std::make_unique<varc::Twice>(
-			std::make_unique<varc::ScTx>(sends));
-		rx = std::make_unique<varc::Half>(
-			std::make_unique<varc::ScRx>(hears));
-	} else if (fit_ >= 1 && fit_ <= 3) {
-		const varc::Fit &f = varc::FITS[fit_ - 1];
-		double own = 3 * f.baud * fs;
-		u8 colour = sends.colour;
-		sends = varc::ScShape::fitted(varc::SC_BAUD * f.carrier / f.baud,
-					      f.rolloff);
-		sends.colour = colour;
-		sends.pace = own / varc::SC_BUILT;
-		tx = std::make_unique<varc::Fitted>(
-			std::make_unique<varc::ScTx>(sends), own, fs);
-		rx = std::make_unique<varc::ScRx>(hears);
-	} else {
-		tx = std::make_unique<varc::ScTx>(sends);
-		rx = std::make_unique<varc::ScRx>(hears);
-	}
-	st_.change(std::move(tx), std::move(rx), varc::LineKind::WAVE);
+	wave_ = pcm ? W_PCM : W_QAM;
+	/* this end asks for fit 0: the carrier as built */
+	hears_speed_ = 0;
+	sends_speed_ = !pcm && fit_ >= 1 && fit_ <= 3 ?
+		static_cast<u8>(FIT_SPEED + fit_ - 1) : 0;
+	st_.change(make_tx(sends_speed_), make_rx(hears_speed_),
+		   varc::LineKind::WAVE);
 	direct_ = false;
 	locked_ = false;
 	mode_ = pcm ? "V.ARC/PCM" : "V.ARC/QAM";
-	DSP_DBG("varc: %s at %.0f baud%s\n", mode_, sends.baud(),
-		!pcm && fit_ ? ", fitted" : "");
+	watch_.init(caller, 8000);
+	DSP_DBG("varc: %s at %.0f baud%s\n", mode_, speed_baud(sends_speed_),
+		fit_of(sends_speed_) ? ", fitted" : "");
+}
+
+/* the baud of a single-carrier direction at speed (0 for DMT) */
+double VarcPump::speed_baud(u8 speed) const
+{
+	const double fs = 8000;
+	if (const varc::Fit *f = wave_ == W_QAM ? fit_of(speed) : nullptr)
+		return f->baud * fs;
+	double slow = fit_of(speed) ? 1 : 1 << speed;
+	if (wave_ == W_QAM)
+		return fs / 3 / slow;
+	if (wave_ == W_PCM)
+		return 2 * fs / 3 / slow;
+	return 0;
+}
+
+/* the transmitter of the mode at speed (4.7, 11.8) */
+std::unique_ptr<varc::Sender> VarcPump::make_tx(u8 speed) const
+{
+	const double fs = 8000;
+	u8 colour = caller ? 0 : 8;
+	s32 slow = fit_of(speed) ? 1 : 1 << speed;
+	if (wave_ == W_DMT) {
+		/* the caller's known points are colour 0, the answerer's
+		   8 (9.1) */
+		varc::DmtPlan plan = varc::DmtPlan::for_rate(8000);
+		plan.colour = colour;
+		auto tx = std::make_unique<varc::DmtTx>(plan);
+		if (slow > 1)
+			return std::make_unique<varc::Faster>(std::move(tx), slow,
+							      1.0 / slow);
+		return tx;
+	}
+	if (wave_ == W_QAM) {
+		if (const varc::Fit *f = fit_of(speed)) {
+			double own = 3 * f->baud * fs;
+			varc::ScShape sh = varc::ScShape::fitted(
+				varc::SC_BAUD * f->carrier / f->baud, f->rolloff);
+			sh.colour = colour;
+			sh.pace = own / varc::SC_BUILT;
+			return std::make_unique<varc::Fitted>(
+				std::make_unique<varc::ScTx>(sh), own, fs);
+		}
+		varc::ScShape sh = varc::ScShape::qam();
+		sh.colour = colour;
+		sh.pace = fs / varc::SC_BUILT / slow;
+		auto tx = std::make_unique<varc::ScTx>(sh);
+		if (slow > 1)
+			return std::make_unique<varc::Faster>(std::move(tx), slow);
+		return tx;
+	}
+	varc::ScShape sh = varc::ScShape::pcm();
+	sh.colour = colour;
+	sh.pace = 2 * fs / varc::SC_BUILT / slow;
+	if (slow == 1)
+		return std::make_unique<varc::Twice>(
+			std::make_unique<varc::ScTx>(sh));
+	auto tx = std::make_unique<varc::ScTx>(sh);
+	if (slow > 2)
+		return std::make_unique<varc::Faster>(std::move(tx), slow / 2);
+	return tx;
+}
+
+/* the receiver of the mode at speed (see make_tx()) */
+std::unique_ptr<varc::Receiver> VarcPump::make_rx(u8 speed) const
+{
+	const double fs = 8000;
+	u8 colour = caller ? 8 : 0;
+	s32 slow = fit_of(speed) ? 1 : 1 << speed;
+	if (wave_ == W_DMT) {
+		varc::DmtPlan plan = varc::DmtPlan::for_rate(8000);
+		plan.colour = colour;
+		auto rx = std::make_unique<varc::DmtRx>(plan);
+		if (slow > 1)
+			return std::make_unique<varc::Slower>(std::move(rx), slow,
+							      1.0 / slow);
+		return rx;
+	}
+	if (wave_ == W_QAM) {
+		if (const varc::Fit *f = fit_of(speed)) {
+			double own = 3 * f->baud * fs;
+			varc::ScShape sh = varc::ScShape::fitted(
+				varc::SC_BAUD * f->carrier / f->baud, f->rolloff);
+			sh.colour = colour;
+			sh.pace = own / varc::SC_BUILT;
+			return std::make_unique<varc::Unfitted>(
+				std::make_unique<varc::ScRx>(sh), own, fs);
+		}
+		varc::ScShape sh = varc::ScShape::qam();
+		sh.colour = colour;
+		sh.pace = fs / varc::SC_BUILT / slow;
+		auto rx = std::make_unique<varc::ScRx>(sh);
+		if (slow > 1)
+			return std::make_unique<varc::Slower>(std::move(rx), slow);
+		return rx;
+	}
+	varc::ScShape sh = varc::ScShape::pcm();
+	sh.colour = colour;
+	sh.pace = 2 * fs / varc::SC_BUILT / slow;
+	if (slow == 1)
+		return std::make_unique<varc::Half>(
+			std::make_unique<varc::ScRx>(sh));
+	auto rx = std::make_unique<varc::ScRx>(sh);
+	if (slow > 2)
+		return std::make_unique<varc::Slower>(std::move(rx), slow / 2);
+	return rx;
+}
+
+/* one sample of the handshake's carrier in a modulated mode (4.7):
+   SLOWED and AGAIN heard and obeyed; a slower speed asked for when
+   nothing of the far end was read; a training asked for */
+void VarcPump::watch(double x)
+{
+	u8 asked = 0;
+	varc::Watch::Said said = watch_.hear(static_cast<float>(x), &asked);
+	if (said == varc::Watch::AGAIN)
+		again_heard_ = true;
+	if (said == varc::Watch::SLOWED) {
+		u8 most = wave_ == W_PCM ? SLOWEST + 1 : SLOWEST;
+		if (!(wave_ == W_QAM && fit_of(asked)))
+			asked = std::min(asked, most);
+		if (asked != sends_speed_) {
+			sends_speed_ = asked;
+			st_.send_with(make_tx(asked));
+			DSP_DBG("varc: the far end cannot hear this end: "
+				"SLOWED %u, %.0f baud\n", asked,
+				speed_baud(asked));
+		}
+	}
+	/* heard means read: four codewords since the receiver began */
+	u64 read = st_.words - st_.failed;
+	if (read >= read_before_ + 4) {
+		heard_once_ = true;
+		unheard_ = 0;
+	} else if (!heard_once_) {
+		unheard_++;
+	}
+	if (unheard_ > patience(hears_speed_) * 8000) {
+		unheard_ = 0;
+		u8 next;
+		if (fit_of(hears_speed_))
+			next = fit_of(hears_speed_ + 1) ? hears_speed_ + 1 : 0;
+		else
+			next = std::min<u8>(hears_speed_ + 1, wave_ == W_PCM ?
+					    SLOWEST + 1 : SLOWEST);
+		if (next != hears_speed_) {
+			hears_speed_ = next;
+			read_before_ = read;
+			st_.listen_with(make_rx(next));
+			DSP_DBG("varc: nothing read of the far end: SLOWED "
+				"%u asked for, %.0f baud\n", next,
+				speed_baud(next));
+		}
+		watch_.tell(next);
+	}
+	/* AGAIN: the far end trains again, and this end does too */
+	bool soon = again_ > 0 && st_.now() - again_at_ <
+		static_cast<u64>(BETWEEN_TRAININGS * 8000);
+	if (again_heard_) {
+		again_heard_ = false;
+		if (!soon) {
+			again_wanted_ = again_saying_ = nullptr;
+			start_again("the far end asked");
+		}
+		return;
+	}
+	if (again_saying_) {
+		if (!watch_.saying()) {
+			const char *why = again_saying_;
+			again_saying_ = nullptr;
+			start_again(why);
+		}
+		return;
+	}
+	if (again_wanted_ && !soon && !watch_.saying()) {
+		watch_.tell_again();
+		DSP_DBG("varc: AGAIN said (%s)\n", again_wanted_);
+		again_saying_ = again_wanted_;
+		again_wanted_ = nullptr;
+	}
+}
+
+/* the line trained again on the same link: a new transmitter and
+   receiver at the speeds of each direction; the stream stays */
+void VarcPump::start_again(const char *why)
+{
+	st_.change(make_tx(sends_speed_), make_rx(hears_speed_),
+		   varc::LineKind::WAVE);
+	watch_.init(caller, 8000);
+	again_++;
+	again_at_ = st_.now();
+	DSP_DBG("varc: %s trains again (%s)\n", mode_, why);
 }
 
 /* V.ARC/PCM locked to G.711 from now, on the same link (10) */

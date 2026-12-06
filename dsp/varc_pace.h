@@ -117,13 +117,21 @@ private:
    the line. */
 class Faster : public SenderWrap {
 public:
-	/* A wrapper of inner, times (1 or more) samples a sample. */
-	Faster(std::unique_ptr<Sender> inner, s32 times);
+	/* A wrapper of inner, times (1 or more) samples a sample; its
+	   rate is inner's times scale (1/times for a mode that does not
+	   know that it is slowed). */
+	Faster(std::unique_ptr<Sender> inner, s32 times, double scale = 1);
 	/* See Sender. */
 	double next() override;
+	/* See Sender. */
+	s32 bps() const override
+	{
+		return static_cast<s32>(inner_->bps() * scale_);
+	}
 
 private:
 	s32 times_, phase_ = 0;
+	double scale_;
 	std::vector<double> taps_;
 	std::deque<double> past_;
 };
@@ -132,13 +140,20 @@ private:
    mode's. */
 class Slower : public ReceiverWrap {
 public:
-	/* A wrapper of inner, times (1 or more) samples a sample. */
-	Slower(std::unique_ptr<Receiver> inner, s32 times);
+	/* A wrapper of inner, times (1 or more) samples a sample; its
+	   rate is inner's times scale (see Faster). */
+	Slower(std::unique_ptr<Receiver> inner, s32 times, double scale = 1);
 	/* See Receiver. */
 	void feed(double x) override;
+	/* See Receiver. */
+	s32 bps() const override
+	{
+		return static_cast<s32>(inner_->bps() * scale_);
+	}
 
 private:
 	s32 times_, count_ = 0;
+	double scale_;
 	std::vector<double> taps_;
 	std::deque<double> past_;
 };
