@@ -21,7 +21,7 @@ namespace dsp {
 
 namespace {
 
-const float TWO_PI = 6.283185307179586f;
+const f32 TWO_PI = 6.283185307179586f;
 
 /* the start-up's lengths, in symbols */
 const s32 L_SYNC = 160;        /* each side's full-band sync */
@@ -64,9 +64,9 @@ u32 crc32(const u8 *p, size_t n)
 }
 
 /* the modified Bessel function I0 (the Kaiser window's) */
-double bessel_i0(double x)
+f64 bessel_i0(f64 x)
 {
-	double s = 1, t = 1;
+	f64 s = 1, t = 1;
 	for (s16 k = 1; k < 40; k++) {
 		t *= (x / (2 * k)) * (x / (2 * k));
 		s += t;
@@ -96,7 +96,7 @@ void VwbFft::init(s32 n)
 	tw_.resize(static_cast<size_t>(n / 2));
 	for (s32 k = 0; k < n / 2; k++)
 		tw_[static_cast<size_t>(k)] = std::polar(1.0f,
-			-TWO_PI * static_cast<float>(k) / static_cast<float>(n));
+			-TWO_PI * static_cast<f32>(k) / static_cast<f32>(n));
 	rev_.resize(static_cast<size_t>(n));
 	s32 bits = 0;
 	while ((1 << bits) < n)
@@ -140,24 +140,24 @@ void VwbFft::run(cf *x, bool inv) const
    each phase's taps summing to 1 */
 VwbInterp::VwbInterp() : tab_(static_cast<size_t>((PHASES + 1) * 2 * HALF))
 {
-	const double fc = 0.92, beta = 5.65, i0b = bessel_i0(beta);
+	const f64 fc = 0.92, beta = 5.65, i0b = bessel_i0(beta);
 	for (s32 p = 0; p <= PHASES; p++) {
-		double frac = static_cast<double>(p) / PHASES, sum = 0;
-		float *h = &tab_[static_cast<size_t>(p * 2 * HALF)];
+		f64 frac = static_cast<f64>(p) / PHASES, sum = 0;
+		f32 *h = &tab_[static_cast<size_t>(p * 2 * HALF)];
 		for (s32 j = 0; j < 2 * HALF; j++) {
 			/* tap j weighs sample i0 - HALF + 1 + j: at u from
 			   the instant */
-			double u = (j - HALF + 1) - frac;
-			double x = M_PI * fc * u;
-			double sinc = std::fabs(u) < 1e-9 ? 1 : std::sin(x) / x;
-			double w = u / HALF;
-			double win = std::fabs(w) >= 1 ? 0 :
+			f64 u = (j - HALF + 1) - frac;
+			f64 x = M_PI * fc * u;
+			f64 sinc = std::fabs(u) < 1e-9 ? 1 : std::sin(x) / x;
+			f64 w = u / HALF;
+			f64 win = std::fabs(w) >= 1 ? 0 :
 				bessel_i0(beta * std::sqrt(1 - w * w)) / i0b;
-			h[j] = static_cast<float>(fc * sinc * win);
+			h[j] = static_cast<f32>(fc * sinc * win);
 			sum += h[j];
 		}
 		for (s32 j = 0; j < 2 * HALF; j++)
-			h[j] = static_cast<float>(h[j] / sum);
+			h[j] = static_cast<f32>(h[j] / sum);
 	}
 }
 
@@ -173,7 +173,7 @@ void VwbHistory::init(s32 n)
 }
 
 /* see vwb.h */
-void VwbClock::loop(double v, double e, s32 s, double alpha, double beta)
+void VwbClock::loop(f64 v, f64 e, s32 s, f64 alpha, f64 beta)
 {
 	/* the mapping stays continuous: the phase's correction too is a
 	   change of rate, over the next symbol (a jump would put a step
@@ -185,7 +185,7 @@ void VwbClock::loop(double v, double e, s32 s, double alpha, double beta)
 }
 
 /* see vwb.h */
-void VwbClock::set_ppm(double v, double ppm, s32 s)
+void VwbClock::set_ppm(f64 v, f64 ppm, s32 s)
 {
 	t0 = line(v);
 	v0 = v;
@@ -202,12 +202,12 @@ cf VwbQam::map(s16 b, u32 bits)
 {
 	s16 mi = static_cast<s16>((b + 1) / 2), mq = static_cast<s16>(b / 2);
 	s32 li = 1 << mi, lq = 1 << mq;
-	float p = static_cast<float>((li * li - 1) + (lq * lq - 1)) / 3;
-	float sc = 1 / std::sqrt(p);
+	f32 p = static_cast<f32>((li * li - 1) + (lq * lq - 1)) / 3;
+	f32 sc = 1 / std::sqrt(p);
 	s32 ii = gray_index(bits & ((1u << mi) - 1));
 	s32 iq = gray_index(bits >> mi);
-	return cf(static_cast<float>(2 * ii - (li - 1)) * sc,
-		  static_cast<float>(2 * iq - (lq - 1)) * sc);
+	return cf(static_cast<f32>(2 * ii - (li - 1)) * sc,
+		  static_cast<f32>(2 * iq - (lq - 1)) * sc);
 }
 
 /* see vwb.h */
@@ -215,9 +215,9 @@ u32 VwbQam::slice(s16 b, cf z)
 {
 	s16 mi = static_cast<s16>((b + 1) / 2), mq = static_cast<s16>(b / 2);
 	s32 li = 1 << mi, lq = 1 << mq;
-	float p = static_cast<float>((li * li - 1) + (lq * lq - 1)) / 3;
-	float sc = std::sqrt(p);
-	auto axis = [](float x, s32 l) {
+	f32 p = static_cast<f32>((li * li - 1) + (lq * lq - 1)) / 3;
+	f32 sc = std::sqrt(p);
+	auto axis = [](f32 x, s32 l) {
 		s32 i = static_cast<s32>(std::lround((x + (l - 1)) / 2));
 		i = std::min(std::max(i, 0), l - 1);
 		return static_cast<u32>(i ^ (i >> 1));
@@ -228,11 +228,11 @@ u32 VwbQam::slice(s16 b, cf z)
 }
 
 /* see vwb.h */
-float VwbQam::snr_needed(s16 b, float q)
+f32 VwbQam::snr_needed(s16 b, f32 q)
 {
 	s16 mi = static_cast<s16>((b + 1) / 2), mq = static_cast<s16>(b / 2);
 	s32 li = 1 << mi, lq = 1 << mq;
-	float p = static_cast<float>((li * li - 1) + (lq * lq - 1)) / 3;
+	f32 p = static_cast<f32>((li * li - 1) + (lq * lq - 1)) / 3;
 	return q * q * p / 2;
 }
 
@@ -304,7 +304,7 @@ s16 VwbModem::init(const Config &c, Source src, Sink sink)
 	khi_ = c.hi ? c.hi :
 		static_cast<s16>(std::min<s32>(193, n_ * 2 / 5 + 1));
 	kprobe_ = 24;
-	scale_ = static_cast<float>(TX_LEVEL /
+	scale_ = static_cast<f32>(TX_LEVEL /
 		std::sqrt(2.0 * (khi_ - klo_)));
 	fft_.init(n_);
 	/* the sync symbol: QPSK from a PRBS (x^9 + x^5 + 1) */
@@ -371,7 +371,7 @@ s16 VwbModem::init(const Config &c, Source src, Sink sink)
 	     "%.1f symbols/s\n", c.calling ? "caller" : "answerer",
 	     static_cast<int>(c.fs), static_cast<int>(n_),
 	     static_cast<int>(cp_), klo_, khi_ - 1,
-	     static_cast<double>(c.fs) / s_);
+	     static_cast<f64>(c.fs) / s_);
 	restart();
 	return 0;
 }
@@ -386,7 +386,7 @@ void VwbModem::logf(const char *fmt, ...)
 	va_end(ap);
 	char t[32];
 	snprintf(t, sizeof(t), "%.3f s: ",
-		 static_cast<double>(line_t_) / cfg_.fs);
+		 static_cast<f64>(line_t_) / cfg_.fs);
 	log_ += t;
 	log_ += buf;
 }
@@ -449,9 +449,9 @@ void VwbModem::process(const s16 *in, s16 *out, s32 n)
 	/* the receiver: the far clock's samples, a window at a time */
 	auto lin = [this](s64 i) { return line_in_(i); };
 	for (;;) {
-		double t = clk_.line(static_cast<double>(rx_next_));
+		f64 t = clk_.line(static_cast<f64>(rx_next_));
 		if (std::floor(t) + VwbInterp::HALF >=
-		    static_cast<double>(line_in_.end()))
+		    static_cast<f64>(line_in_.end()))
 			break;
 		rx_hist_.push(interp_.at(lin, t));
 		rx_next_++;
@@ -467,14 +467,14 @@ void VwbModem::process(const s16 *in, s16 *out, s32 n)
 	   receiver's), the caller's on its own */
 	auto txh = [this](s64 i) { return tx_hist_(i); };
 	for (s32 i = 0; i < n; i++, line_t_++) {
-		float y;
+		f32 y;
 		if (cfg_.calling) {
 			while (tx_next_ <= line_t_)
 				tx_symbol();
 			y = tx_hist_(line_t_);
 		} else {
-			double u = clk_.virt(static_cast<double>(line_t_));
-			while (static_cast<double>(tx_next_) <=
+			f64 u = clk_.virt(static_cast<f64>(line_t_));
+			while (static_cast<f64>(tx_next_) <=
 			       std::floor(u) + VwbInterp::HALF)
 				tx_symbol();
 			y = interp_.at(txh, u);
@@ -513,14 +513,14 @@ void VwbModem::rx_symbol(cf *y)
 	switch (rx_state_) {
 	case RX_PROBE_WAIT: {
 		/* the caller's probe: its tone 20 dB over the others */
-		float p = std::norm(y[kprobe_]), o = 0;
+		f32 p = std::norm(y[kprobe_]), o = 0;
 		s32 m = 0;
 		for (s16 k = klo_; k < khi_; k++)
 			if (std::abs(k - kprobe_) > 2) {
 				o += std::norm(y[k]);
 				m++;
 			}
-		o = o / static_cast<float>(std::max(m, 1)) + 1e-3f;
+		o = o / static_cast<f32>(std::max(m, 1)) + 1e-3f;
 		if (p > 100 * o && p > 1e6f)
 			detect_hits_++;
 		else
@@ -664,7 +664,7 @@ bool VwbModem::acquire(const VwbLoading &l, s16 mask_lo, s16 mask_hi)
 		if (l.code[static_cast<size_t>(k)])
 			tones++;
 	s32 wide = std::min(std::max(n_ / (2 * std::max(tones, 1)), 2), 32);
-	float best_q = 0;
+	f32 best_q = 0;
 	s64 best_p = 0;
 	s32 best_m = 0;
 	for (s64 p = first; p <= rx_next_ - n_; p += 16) {
@@ -679,20 +679,20 @@ bool VwbModem::acquire(const VwbLoading &l, s16 mask_lo, s16 mask_hi)
 				cf(0, 0);
 		}
 		fft_.inverse(y.data());
-		float tot = 0, mx = 0;
+		f32 tot = 0, mx = 0;
 		s32 m = 0;
 		for (s32 i = 0; i < n_; i++) {
-			float e = std::norm(y[static_cast<size_t>(i)]);
+			f32 e = std::norm(y[static_cast<size_t>(i)]);
 			tot += e;
 			if (e > mx) {
 				mx = e;
 				m = i;
 			}
 		}
-		float pk = 0;
+		f32 pk = 0;
 		for (s32 d = -wide; d <= wide; d++)
 			pk += std::norm(y[static_cast<size_t>(mod(m + d, n_))]);
-		float q = tot > 0 ? pk / tot : 0;
+		f32 q = tot > 0 ? pk / tot : 0;
 		if (q > best_q) {
 			best_q = q;
 			best_p = p;
@@ -716,9 +716,9 @@ bool VwbModem::acquire(const VwbLoading &l, s16 mask_lo, s16 mask_hi)
    their phases against H X; y's phases then less that slope (and their
    mean) */
 void VwbModem::track(cf *y, const VwbLoading &l, bool pilots_only,
-		     float sign)
+		     f32 sign)
 {
-	double sw = 0, sk = 0, sp = 0, skk = 0, skp = 0;
+	f64 sw = 0, sk = 0, sp = 0, skk = 0, skp = 0;
 	for (s16 k = l.lo; k < l.hi; k++) {
 		u8 c = l.code[static_cast<size_t>(k)];
 		if (!c || (pilots_only && c != VWB_PILOT))
@@ -727,8 +727,8 @@ void VwbModem::track(cf *y, const VwbLoading &l, bool pilots_only,
 			xsync_[static_cast<size_t>(k)] *
 			l.gain[static_cast<size_t>(k)] * sign;
 		cf e = y[k] * std::conj(hx);
-		double w = std::norm(hx);
-		double ph = std::arg(e);
+		f64 w = std::norm(hx);
+		f64 ph = std::arg(e);
 		sw += w;
 		sk += w * k;
 		sp += w * ph;
@@ -737,24 +737,24 @@ void VwbModem::track(cf *y, const VwbLoading &l, bool pilots_only,
 	}
 	if (sw <= 0)
 		return;
-	double den = sw * skk - sk * sk;
+	f64 den = sw * skk - sk * sk;
 	if (den <= 0)
 		return;
-	double slope = (sw * skp - sk * sp) / den;
-	double theta = (sp - slope * sk) / sw;
-	double e = -slope * n_ / TWO_PI;
+	f64 slope = (sw * skp - sk * sp) / den;
+	f64 theta = (sp - slope * sk) / sw;
+	f64 e = -slope * n_ / TWO_PI;
 	e = std::min(std::max(e, -2.0), 2.0);
 	/* known symbols on every tone: a fast loop; pilots alone (data):
 	   a slow one, the clock found already (and its noise the less in
 	   the window's rate, which our own echo would feel) */
 	if (pilots_only)
-		clk_.loop(static_cast<double>(rx_next_), e, s_, 0.05, 0.002);
+		clk_.loop(static_cast<f64>(rx_next_), e, s_, 0.05, 0.002);
 	else
-		clk_.loop(static_cast<double>(rx_next_), e, s_, 0.3, 0.05);
+		clk_.loop(static_cast<f64>(rx_next_), e, s_, 0.3, 0.05);
 	/* this window's own lateness taken out of it: the decisions, the
 	   channel's estimate and the SNR without the loop's lag */
 	for (s32 k = 0; k < n_ / 2; k++)
-		y[k] *= std::polar(1.0f, static_cast<float>(-(theta + slope * k)));
+		y[k] *= std::polar(1.0f, static_cast<f32>(-(theta + slope * k)));
 }
 
 /* a window of known symbols on l's tones (the sync symbol, or its
@@ -774,12 +774,12 @@ void VwbModem::rx_known(cf *y, const VwbLoading &l, bool train)
 				h_[static_cast<size_t>(k)] = rx_count_ == 1 ? v :
 					h_[static_cast<size_t>(k)] +
 					(v - h_[static_cast<size_t>(k)]) /
-					static_cast<float>(rx_count_);
+					static_cast<f32>(rx_count_);
 			}
 		return;
 	}
-	float rho = known_corr(y, l);
-	float sign = rho < 0 ? -1.0f : 1.0f;
+	f32 rho = known_corr(y, l);
+	f32 sign = rho < 0 ? -1.0f : 1.0f;
 	track(y, l, false, sign);
 	for (s16 k = l.lo; k < l.hi; k++) {
 		if (!l.code[static_cast<size_t>(k)])
@@ -811,13 +811,13 @@ void VwbModem::rx_known(cf *y, const VwbLoading &l, bool train)
 	lost_ = 0;
 	switch (rx_state_) {
 	case RX_TRAIN: {
-		double mean = 0;
+		f64 mean = 0;
 		s32 m = 0;
 		for (s16 k = klo_; k < khi_; k++) {
-			double nz = noise_acc_[static_cast<size_t>(k)] + 1e-9;
-			double s = sig_acc_[static_cast<size_t>(k)];
-			float db = acc_n_ ?
-				static_cast<float>(10 * std::log10(s / nz)) : 0;
+			f64 nz = noise_acc_[static_cast<size_t>(k)] + 1e-9;
+			f64 s = sig_acc_[static_cast<size_t>(k)];
+			f32 db = acc_n_ ?
+				static_cast<f32>(10 * std::log10(s / nz)) : 0;
 			snr_rx_[static_cast<size_t>(k)] = db;
 			mean += db;
 			m++;
@@ -833,7 +833,7 @@ void VwbModem::rx_known(cf *y, const VwbLoading &l, bool train)
 			tx_band_ = &full_;
 			tx_after_seg_ = TX_IDLE;
 			echo_tx0_ = -1;
-			clk_.set_ppm(static_cast<double>(rx_next_), 0, s_);
+			clk_.set_ppm(static_cast<f64>(rx_next_), 0, s_);
 			rx_state_ = RX_DETECT2;
 			rx_count_ = -(L_SYNC + 2);
 		} else {
@@ -865,9 +865,9 @@ void VwbModem::rx_known(cf *y, const VwbLoading &l, bool train)
 
 /* Re sum y conj(H X) / sum |H X|^2 on l's tones (X at their gains):
    about 1 for the sync symbol, -1 for the segue */
-float VwbModem::known_corr(const cf *y, const VwbLoading &l) const
+f32 VwbModem::known_corr(const cf *y, const VwbLoading &l) const
 {
-	float c = 0, p = 0;
+	f32 c = 0, p = 0;
 	for (s16 k = l.lo; k < l.hi; k++) {
 		if (!l.code[static_cast<size_t>(k)])
 			continue;
@@ -887,7 +887,7 @@ void VwbModem::rx_message(cf *y)
 {
 	const VwbLoading &l = msg_rx_;
 	track(y, l, true, 1);
-	float pc = 0, pp = 0;
+	f32 pc = 0, pp = 0;
 	for (s16 k = l.lo; k < l.hi; k++)
 		if (l.code[static_cast<size_t>(k)] == VWB_PILOT) {
 			cf hx = h_[static_cast<size_t>(k)] *
@@ -900,7 +900,7 @@ void VwbModem::rx_message(cf *y)
 		retrain("pilots lost in the messages");
 		return;
 	}
-	std::vector<float> slot;
+	std::vector<f32> slot;
 	for (s16 k = l.lo; k < l.hi; k++) {
 		u8 c = l.code[static_cast<size_t>(k)];
 		cf &h = h_[static_cast<size_t>(k)];
@@ -912,7 +912,7 @@ void VwbModem::rx_message(cf *y)
 		if (c != 2)
 			continue;
 		cf z = y[k] / h;
-		float w = std::pow(10.0f, std::min(snr_rx_[static_cast<size_t>(k)],
+		f32 w = std::pow(10.0f, std::min(snr_rx_[static_cast<size_t>(k)],
 						   40.0f) / 10);
 		slot.push_back(z.real() * w);
 		slot.push_back(z.imag() * w);
@@ -923,7 +923,7 @@ void VwbModem::rx_message(cf *y)
 	}
 	s32 per = static_cast<s32>(slot.size()) / rep_rx_;
 	for (s32 i = 0; i < per; i++) {
-		float s = 0;
+		f32 s = 0;
 		for (s16 r = 0; r < rep_rx_; r++)
 			s += slot[static_cast<size_t>(i + r * per)];
 		frame_soft_.push_back(s);
@@ -1009,7 +1009,7 @@ void VwbModem::start_data_rx()
 	rx_acc_n_ = 0;
 	dscr_ = 0;
 	std::fill(cw_hist_.begin(), cw_hist_.end(), 0);
-	double s = 0;
+	f64 s = 0;
 	s32 m = 0;
 	for (s16 k = rx_.lo; k < rx_.hi; k++)
 		if (rx_.code[static_cast<size_t>(k)] &&
@@ -1017,7 +1017,7 @@ void VwbModem::start_data_rx()
 			s += snr_rx_[static_cast<size_t>(k)];
 			m++;
 		}
-	snr_db_ = m ? static_cast<float>(s / m) : 0;
+	snr_db_ = m ? static_cast<f32>(s / m) : 0;
 	logf("receiving data: %d bit/s, interleaver %d; clock %+.1f ppm\n",
 	     static_cast<int>(rx_rate()), depth_rx_, clock_ppm());
 	if (tx_data_)
@@ -1045,13 +1045,13 @@ void VwbModem::rx_data(cf *y)
 {
 	const VwbLoading &l = rx_;
 	track(y, l, true, 1);
-	float pc = 0, pp = 0;
+	f32 pc = 0, pp = 0;
 	for (s16 k = l.lo; k < l.hi; k++) {
 		u8 c = l.code[static_cast<size_t>(k)];
 		if (!c)
 			continue;
 		cf &h = h_[static_cast<size_t>(k)];
-		float g = l.gain[static_cast<size_t>(k)];
+		f32 g = l.gain[static_cast<size_t>(k)];
 		if (c == VWB_PILOT) {
 			cf hx = h * xsync_[static_cast<size_t>(k)] * g;
 			pc += (y[k] * std::conj(hx)).real();
@@ -1065,7 +1065,7 @@ void VwbModem::rx_data(cf *y)
 		cf d = VwbQam::map(c, bits);
 		if (std::norm(d) > 0.04f)
 			h += (y[k] / (d * g) - h) * 0.01f;
-		float &ev = err_[static_cast<size_t>(k)];
+		f32 &ev = err_[static_cast<size_t>(k)];
 		ev = rx_count_ == 1 ? std::norm(z - d) :
 			ev + (std::norm(z - d) - ev) * 0.01f;
 		for (s16 i = 0; i < c; i++) {
@@ -1079,14 +1079,14 @@ void VwbModem::rx_data(cf *y)
 	}
 	if (rx_count_ % 1000 == 200) {
 		/* the tones' SNR in data, from the decisions */
-		double sum = 0;
+		f64 sum = 0;
 		s32 m = 0, worst = 0;
-		float wdb = 100;
+		f32 wdb = 100;
 		for (s16 k = l.lo; k < l.hi; k++) {
 			u8 c = l.code[static_cast<size_t>(k)];
 			if (!c || c == VWB_PILOT)
 				continue;
-			float db = -10 * std::log10(err_[static_cast<size_t>(k)] +
+			f32 db = -10 * std::log10(err_[static_cast<size_t>(k)] +
 						    1e-9f);
 			sum += db;
 			m++;
@@ -1095,7 +1095,7 @@ void VwbModem::rx_data(cf *y)
 				worst = k;
 			}
 		}
-		snr_db_ = m ? static_cast<float>(sum / m) : 0;
+		snr_db_ = m ? static_cast<f32>(sum / m) : 0;
 		logf("data: SNR %.1f dB, the worst tone %d at %.1f dB "
 		     "(needs %.1f); codewords %lld, %lld corrected, %lld "
 		     "failed\n", snr_db_, static_cast<int>(worst), wdb,
@@ -1105,7 +1105,7 @@ void VwbModem::rx_data(cf *y)
 		     static_cast<long long>(cw_fixed_),
 		     static_cast<long long>(cw_failed_));
 	}
-	float rho = pp > 0 ? pc / pp : 0;
+	f32 rho = pp > 0 ? pc / pp : 0;
 	lost_ = rho < 0.3f ? lost_ + 1 : 0;
 	if (lost_ >= 8) {
 		retrain("pilots lost");
@@ -1159,8 +1159,8 @@ void VwbModem::rx_data(cf *y)
    both ways, each tone's bits and gain, 8 pilots a band */
 void VwbModem::make_plan()
 {
-	const float margin = cfg_.margin_db;
-	auto bits_for = [this, margin](float db) {
+	const f32 margin = cfg_.margin_db;
+	auto bits_for = [this, margin](f32 db) {
 		s16 b = 0;
 		for (s16 c = 1; c <= cfg_.max_bits; c++)
 			if (db >= 10 * std::log10(VwbQam::snr_needed(c)) + margin)
@@ -1204,7 +1204,7 @@ void VwbModem::make_plan()
 		     "%d\n", static_cast<long long>(o), static_cast<int>(shift_));
 	}
 	auto fill = [&](VwbLoading &l, s16 lo, s16 hi,
-			const std::vector<float> &snr) {
+			const std::vector<f32> &snr) {
 		l.band(n_, lo, hi, 0, 0);
 		for (s16 k = lo; k < hi; k++)
 			l.code[static_cast<size_t>(k)] = static_cast<u8>(
@@ -1214,7 +1214,7 @@ void VwbModem::make_plan()
 		for (s16 i = 0; i < 8; i++) {
 			s32 at = lo + ((2 * i + 1) * (hi - lo)) / 16;
 			s32 pick = at;
-			float bs = -100;
+			f32 bs = -100;
 			for (s32 k = std::max<s32>(lo, at - 4);
 			     k <= std::min<s32>(hi - 1, at + 4); k++)
 				if (snr[static_cast<size_t>(k)] > bs &&
@@ -1226,19 +1226,19 @@ void VwbModem::make_plan()
 		}
 		/* fine gains: each tone at the same margin, within
 		   max_gain_db, the power of the tones in use kept */
-		double sum = 0;
+		f64 sum = 0;
 		s32 used = 0;
 		for (s16 k = lo; k < hi; k++) {
 			u8 c = l.code[static_cast<size_t>(k)];
-			float g = 0;
+			f32 g = 0;
 			if (c == VWB_PILOT) {
 				g = 1;
 			} else if (c) {
-				float need = VwbQam::snr_needed(c) *
+				f32 need = VwbQam::snr_needed(c) *
 					std::pow(10.0f, margin / 10);
-				float have = std::pow(10.0f,
+				f32 have = std::pow(10.0f,
 					snr[static_cast<size_t>(k)] / 10);
-				float gdb = 10 * std::log10(need / have);
+				f32 gdb = 10 * std::log10(need / have);
 				gdb = std::min(std::max(gdb, -cfg_.max_gain_db),
 					       cfg_.max_gain_db);
 				g = std::pow(10.0f, gdb / 20);
@@ -1249,12 +1249,12 @@ void VwbModem::make_plan()
 				used++;
 			}
 		}
-		float norm = used ? static_cast<float>(std::sqrt(used / sum)) : 1;
+		f32 norm = used ? static_cast<f32>(std::sqrt(used / sum)) : 1;
 		for (s16 k = lo; k < hi; k++) {
-			float &g = l.gain[static_cast<size_t>(k)];
+			f32 &g = l.gain[static_cast<size_t>(k)];
 			if (!g)
 				continue;
-			float db = 20 * std::log10(g * norm);
+			f32 db = 20 * std::log10(g * norm);
 			db = std::min(std::max(db, -cfg_.max_gain_db),
 				      cfg_.max_gain_db);
 			/* (as the plan's octets carry it: 0.1 dB) */
@@ -1285,7 +1285,7 @@ void VwbModem::plan_bytes(std::vector<u8> &b) const
 		b.push_back(k < split_ ? lo.code[static_cast<size_t>(k)] :
 			    up.code[static_cast<size_t>(k)]);
 	for (s16 k = klo_; k < khi_; k++) {
-		float g = k < split_ ? lo.gain[static_cast<size_t>(k)] :
+		f32 g = k < split_ ? lo.gain[static_cast<size_t>(k)] :
 			up.gain[static_cast<size_t>(k)];
 		s32 v = g > 0 ? static_cast<s32>(std::lround(
 			200 * std::log10(g))) + 128 : 0;
@@ -1347,7 +1347,7 @@ s16 VwbModem::depth_for(const VwbLoading &l) const
 /* bit/s of octets on loading l: its bits a symbol less RS's checks */
 s32 VwbModem::rate_of(const VwbLoading &l) const
 {
-	return static_cast<s32>(static_cast<double>(l.bits) * RS_K / RS_N *
+	return static_cast<s32>(static_cast<f64>(l.bits) * RS_K / RS_N *
 				cfg_.fs / s_);
 }
 
@@ -1400,9 +1400,9 @@ void VwbModem::tx_symbol()
 		tx_next_ += s_;
 		break;
 	case TX_PROBE: {
-		double w = TWO_PI * kprobe_ / static_cast<double>(n_);
+		f64 w = TWO_PI * kprobe_ / static_cast<f64>(n_);
 		for (s32 i = 0; i < s_; i++) {
-			tx_hist_.push(static_cast<float>(8000 *
+			tx_hist_.push(static_cast<f32>(8000 *
 							 std::cos(probe_phase_)));
 			probe_phase_ = std::fmod(probe_phase_ + w, TWO_PI);
 		}

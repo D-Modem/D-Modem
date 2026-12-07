@@ -57,6 +57,7 @@ int prop_dp_init(void)
 	dp_v61_init();
 	dp_v34_init();
 	dp_vcvm_init();
+	dp_varc_init();
 	dp_vwb_init();
 	dp_pep_init();
 	dp_4wire_init();
@@ -86,6 +87,7 @@ void prop_dp_exit(void)
 	dp_v61_exit();
 	dp_v34_exit();
 	dp_vcvm_exit();
+	dp_varc_exit();
 	dp_vwb_exit();
 	dp_pep_exit();
 	dp_4wire_exit();
@@ -210,7 +212,7 @@ s16 DcRemover::process(void *buf, s32 len)
 		ret = 1;
 	if (flags & DCR_SUBTRACT && dc)
 		for (i = 0; i < len; i++)
-			s[i] = dsp_clip16(static_cast<float>(s[i]) - dc);
+			s[i] = dsp_clip16(static_cast<f32>(s[i]) - dc);
 	return ret;
 }
 
@@ -242,6 +244,12 @@ void dp_runtime_set_law(void *runtime, int law)
 	struct dp_runtime *rt = static_cast<dp_runtime*>(runtime);
 	if (rt)
 		rt->law = law;
+}
+
+/* see dsp.h */
+bool dsp::digital_line(struct modem *m)
+{
+	return modem_get_param(m, MDMPRM_ANALOG) == 0;
 }
 
 /* see dsplibs.h */
@@ -329,11 +337,17 @@ void dp_runtime_delete(void *runtime)
  *      (0x04) or MDMF (0x80, ETSI's Call Set-up) message, its checksum
  *      checked.  The parameters of both are the same: 0x01 date and
  *      time, 0x02 number, 0x04 its absence, 0x07 name, 0x08 its absence.
- *    - DTMF (ETSI EN 300 659-1 Annex B, Denmark, the Netherlands, Sweden,
- *      Finland, Brazil, India...): A then the number, or B (some send D)
+ *      The messages without a call are taken too (EN 300 659-3 5.2):
+ *      Message Waiting Indicator (0x82, its parameter 0x0B the visual
+ *      indicator; GR-30's SDMF 0x06), Advice of Charge (0x86) and Short
+ *      Message Service (0x89, reported in hex).
+ *    - DTMF (ETSI EN 300 659-1 Annex B: Denmark, the Netherlands, Sweden,
+ *      Finland, Brazil, India...): segments, each a start code and its
+ *      digits, ended with C or # or by a pause; A or D then the number
+ *      (a D after a number is a redirecting number, not reported), B
  *      then a two digit reason the number is absent (00 not available,
- *      10 private), ended with C or # or by a pause; made an MDMF message
- *      as the FSK ones are.
+ *      01 private; some networks send 10 for private, and D with the two
+ *      digits); made an MDMF message as the FSK ones are.
  *
  *    cid_val 1 reports the formatted fields, other values the message in
  *    hex; in voice mode (packet) inside <DLE>X and <DLE>. (V.253 7.1.2,
@@ -352,12 +366,12 @@ struct CidFsk {
 	s16 len;
 
 	/* mark and space in Hz at rate */
-	void init(float mark, float space, s32 rate)
+	void init(f32 mark, f32 space, s32 rate)
 	{
 		fsk.init(mark, space, 1200, rate);
 	}
 	s16 byte(u8 b);
-	s16 sample(float x);
+	s16 sample(f32 x);
 };
 
 struct CallerId {
@@ -365,24 +379,38 @@ struct CallerId {
 	u16 format;
 	s16 packet;
 	CidFsk bell, v23;
-	/* DTMF: the detector, what came so far ('A' or 'B' first, 0 before
-	   either), the samples since the last digit went */
+	/* DTMF: the detector, the segment so far (its start code first, 0
+	   before one), the samples since the last digit went; the number
+	   and the reason of the segments before it (0 for none) */
 	DtmfDetect dtmf;
 	char dtmf_got[40];
 	s16 dtmf_n;
 	s32 dtmf_quiet, dtmf_pause;
+	char dtmf_number[40];
+	s16 dtmf_number_n;
+	char dtmf_reason;
 	/* the message reported */
 	u8 msg[CID_MAX_MSG];
 	s16 len;
 
 	void send(const char *s);
 	void field(const char *tag, const u8 *p, s16 n);
+	void report_hex();
+	void mwi(u8 v);
 	void report();
 	void report_fields();
 	s16 dtmf_digit(char d);
+	void dtmf_segment();
 	s16 dtmf_done();
 	s16 process(void *in, s32 count);
 };
+
+/* t is the type of a message that the receiver takes (see above) */
+static bool cid_type(u8 t)
+{
+	return t == 0x04 || t == 0x06 || t == 0x80 || t == 0x82 ||
+	       t == 0x86 || t == 0x89;
+}
 
 /* a caller ID receiver at rate Hz, cid_val the report format (1:
    formatted fields), packet the voice mode's; NULL when out of memory */
@@ -450,16 +478,15 @@ void CallerId::report_fields()
 {
 	const u8 *p = msg + 2;
 	s16 n = msg[1];
-	char buf[8];
 
-	if (format != 1) {
-		s16 i;
-		send("MESG = ");
-		for (i = 0; i < len; i++) {
-			snprintf(buf, sizeof(buf), "%02X", msg[i]);
-			send(buf);
-		}
-		send("\r\n");
+	/* (Advice of Charge and SMS: no fields of their own) */
+	if (format != 1 || msg[0] == 0x86 || msg[0] == 0x89) {
+		report_hex();
+		return;
+	}
+	if (msg[0] == 0x06) {        /* SDMF MWI: 0x42 x3 on, 0x6F x3 off */
+		if (n >= 1 && (p[0] == 0x42 || p[0] == 0x6F))
+			mwi(p[0] == 0x42 ? 0xFF : 0);
 		return;
 	}
 	if (msg[0] == 0x04) {        /* SDMF: MMDDHHMM number */
@@ -491,6 +518,11 @@ void CallerId::report_fields()
 			      1);
 			break;
 		case 0x07: field("NAME", p + 2, l); break;
+		/* the visual indicator of a message waiting (MWI) */
+		case 0x0B:
+			if (l >= 1)
+				mwi(p[2]);
+			break;
 		case 0x08:
 			field("NAME",
 			      l >= 1 ? p + 2 :
@@ -504,6 +536,32 @@ void CallerId::report_fields()
 	}
 }
 
+/* all of the message in hex: "MESG = <hex>" */
+void CallerId::report_hex()
+{
+	char buf[8];
+	send("MESG = ");
+	for (s16 i = 0; i < len; i++) {
+		snprintf(buf, sizeof(buf), "%02X", msg[i]);
+		send(buf);
+	}
+	send("\r\n");
+}
+
+/* the message waiting indicator v (EN 300 659-3: 0 off, 0xFF on, 1 to
+   254 on with that number of messages): "MWI = ON" or "MWI = OFF", and
+   "MSGS = <n>" with a number */
+void CallerId::mwi(u8 v)
+{
+	field("MWI", reinterpret_cast<const u8 *>(v ? "ON" : "OFF"),
+	      v ? 2 : 3);
+	if (v && v != 0xFF) {
+		char buf[4];
+		s16 k = static_cast<s16>(snprintf(buf, sizeof(buf), "%u", v));
+		field("MSGS", reinterpret_cast<const u8 *>(buf), k);
+	}
+}
+
 /* a message octet: 0 to continue, 1 when msg is a whole message with
    a good checksum, -1 for a bad one or an overflow (the message
    dropped, the channel ready for the next) */
@@ -511,7 +569,7 @@ s16 CidFsk::byte(u8 b)
 {
 	u8 sum = 0;
 
-	if (len == 0 && b != 0x04 && b != 0x80)
+	if (len == 0 && !cid_type(b))
 		return 0;
 	msg[len++] = b;
 	if (len < 2 || len < msg[1] + 3)
@@ -529,7 +587,7 @@ s16 CidFsk::byte(u8 b)
 /* one sample through the demodulator and an async 8N1 receiver (a start
    bit only after 10 marks before the first octet, octets with framing
    errors dropped): as byte() */
-s16 CidFsk::sample(float x)
+s16 CidFsk::sample(f32 x)
 {
 	s16 bit = fsk.run(x);
 
@@ -561,12 +619,14 @@ s16 CidFsk::sample(float x)
 	return byte(static_cast<u8>(shift));
 }
 
-/* a DTMF digit of the caller ID: A or B (or D) starts it, C or # ends
-   it; 1 once it is reported, else 0 */
+/* a DTMF digit of the caller ID: A, B or D starts a segment (the one
+   before it kept, dtmf_segment()), C or # ends the information; 1 once
+   it is reported, else 0 */
 s16 CallerId::dtmf_digit(char d)
 {
 	if (d == 'A' || d == 'B' || d == 'D') {
-		dtmf_got[0] = d == 'A' ? 'A' : 'B';
+		dtmf_segment();
+		dtmf_got[0] = d;
 		dtmf_n = 1;
 		return 0;
 	}
@@ -580,33 +640,59 @@ s16 CallerId::dtmf_digit(char d)
 	return 0;
 }
 
-/* the DTMF digits so far as an MDMF message, reported: the number, or
-   for B the reason it is absent (10: 'P' private, else 'O'); 1 if there
-   was one, else 0 */
-s16 CallerId::dtmf_done()
+/* the segment so far kept (Annex B of EN 300 659-1), then none: A, or
+   D with more than two digits, the number unless there is one (a
+   second number is a redirecting one); B, or D with two digits or
+   fewer, the reason the number is absent ('P' private for 01 or 10,
+   else 'O' not available) */
+void CallerId::dtmf_segment()
 {
 	s16 n = dtmf_n - 1;
 	const char *what = dtmf_got + 1;
-	u8 sum = 0;
+	char code = dtmf_got[0];
 
-	DSP_DBG("cid: DTMF %.*s\n", dtmf_n, dtmf_got);
 	dtmf_n = 0;
 	if (n <= 0)
+		return;
+	if (code == 'A' || (code == 'D' && n > 2)) {
+		if (!dtmf_number_n) {
+			std::memcpy(dtmf_number, what, n);
+			dtmf_number_n = n;
+		}
+		return;
+	}
+	if (!dtmf_reason)
+		dtmf_reason = n >= 2 && ((what[0] == '0' && what[1] == '1') ||
+					 (what[0] == '1' && what[1] == '0')) ?
+				      'P' : 'O';
+}
+
+/* the DTMF segments so far as an MDMF message, reported: the number,
+   else the reason it is absent; 1 if there was either, else 0 */
+s16 CallerId::dtmf_done()
+{
+	u8 sum = 0;
+
+	dtmf_segment();
+	DSP_DBG("cid: DTMF number %.*s, reason %c\n", dtmf_number_n,
+		dtmf_number, dtmf_reason ? dtmf_reason : '-');
+	if (!dtmf_number_n && !dtmf_reason)
 		return 0;
 	len = 0;
 	msg[len++] = 0x80;
 	msg[len++] = 0;
-	if (dtmf_got[0] == 'A') {
+	if (dtmf_number_n) {
 		msg[len++] = 0x02;
-		msg[len++] = static_cast<u8>(n);
-		std::memcpy(msg + len, what, n);
-		len += n;
+		msg[len++] = static_cast<u8>(dtmf_number_n);
+		std::memcpy(msg + len, dtmf_number, dtmf_number_n);
+		len += dtmf_number_n;
 	} else {
 		msg[len++] = 0x04;
 		msg[len++] = 1;
-		msg[len++] = n >= 2 && what[0] == '1' && what[1] == '0' ?
-			'P' : 'O';
+		msg[len++] = static_cast<u8>(dtmf_reason);
 	}
+	dtmf_number_n = 0;
+	dtmf_reason = 0;
 	msg[1] = static_cast<u8>(len - 2);
 	for (s16 i = 0; i < len; i++)
 		sum += msg[i];
@@ -659,7 +745,7 @@ int CID_report(struct modem *m, unsigned cid_val, int packet,
 	const u8 *b = static_cast<const u8 *>(msg);
 
 	if (len < 3 || len > CID_MAX_MSG || b[1] + 3 != len ||
-	    (b[0] != 0x04 && b[0] != 0x80))
+	    !cid_type(b[0]))
 		return -1;
 	CallerId *c = static_cast<CallerId *>(CID_create(m, 8000, cid_val,
 							 packet));
@@ -710,11 +796,11 @@ struct Voice {
 	/* resampling between srate and vsr: the DTE's samples, the next
 	   decoded ones waiting; the line's last sample and where the next
 	   DTE sample falls after it, in line samples */
-	double tx_pos;
-	float tx_prev, tx_cur;
+	f64 tx_pos;
+	f32 tx_prev, tx_cur;
 	s16 tx_more[voice::Codec::MAX_SAMPLES], tx_nmore, tx_next;
-	double rx_t;
-	float rx_prev;
+	f64 rx_t;
+	f32 rx_prev;
 	/* this process()'s characters to the DTE */
 	std::string rxbuf;
 	s16 dle;
@@ -746,7 +832,7 @@ struct Voice {
 	   samples of it left; then the caller ID receiver for 1 s, the
 	   samples left, the line's audio to the DTE silent meanwhile */
 	Goertzel cas[2];
-	float cas_energy;
+	f32 cas_energy;
 	s16 cas_blocks;
 	DtmfGen ack;
 	s32 ack_left;
@@ -755,10 +841,10 @@ struct Voice {
 
 	struct voice_info *info();
 	void set_format();
-	s16 get_tx_sample(float *x);
+	s16 get_tx_sample(f32 *x);
 	void tx_done();
 	s16 command(enum VOICE_CMD cmd);
-	float type2(float x);
+	f32 type2(f32 x);
 	s16 process(void *in, void *out, s32 count);
 };
 
@@ -832,7 +918,8 @@ s16 Voice::command(enum VOICE_CMD cmd)
 		tone_left = static_cast<long>(vi->tone_duration) * srate / 100;
 		tone_dtmf = cmd == VOICE_CMD_DTMF;
 		if (tone_dtmf) {
-			if (dtmf.set(vi->dtmf_symbol, srate))
+			if (dtmf.set(vi->dtmf_symbol, srate,
+				     digital_line(modem)))
 				tone_left = 0;
 		} else {
 			t1.set_freq(vi->tone1_freq, srate);
@@ -886,7 +973,7 @@ void Voice::set_format()
    ignored (V.253 10.1.4.1): tx_end), decoded from +VSM's format as a
    16 bit level in *x; returns 1 for a sample, 0 when there is none (yet
    or any more) */
-s16 Voice::get_tx_sample(float *x)
+s16 Voice::get_tx_sample(f32 *x)
 {
 	char ch;
 
@@ -937,10 +1024,10 @@ void Voice::tx_done()
    acknowledgement (DTMF A, GR-30's for a CPE without ADSI), then the
    caller ID receiver (its report a <DLE>X packet).  Returns our
    acknowledgement's sample, 0 when none. */
-float Voice::type2(float x)
+f32 Voice::type2(f32 x)
 {
 	struct voice_info *vi = info();
-	float y = 0;
+	f32 y = 0;
 
 	if (ack_left > 0) {
 		y = ack.next();
@@ -967,7 +1054,7 @@ float Voice::type2(float x)
 	cas[1].run(x);
 	if (!cas[0].run(x))
 		return 0;
-	float ms = cas_energy / cas[0].len;
+	f32 ms = cas_energy / cas[0].len;
 	cas_energy = 0;
 	if (ms > 30000.0f && cas[0].power + cas[1].power > 0.6f * ms &&
 	    cas[0].power > 0.2f * ms && cas[1].power > 0.2f * ms) {
@@ -1000,8 +1087,8 @@ float Voice::type2(float x)
 s16 Voice::process(void *in, void *out, s32 count)
 {
 	s16 *src = static_cast<s16*>(in), *dst = static_cast<s16*>(out);
-	const double step = static_cast<double>(vsr) / srate;
-	const double rx_step = static_cast<double>(srate) / vsr;
+	const f64 step = static_cast<f64>(vsr) / srate;
+	const f64 rx_step = static_cast<f64>(srate) / vsr;
 	s16 status;
 	s32 i;
 	const long repeat = static_cast<long>(srate) * 70 / 1000;
@@ -1010,7 +1097,7 @@ s16 Voice::process(void *in, void *out, s32 count)
 		rxbuf += c;
 	};
 	/* a sample to the DTE in its format, <DLE> doubled */
-	auto to_dte = [&](float y) {
+	auto to_dte = [&](f32 y) {
 		u8 b[2];
 		int n = rx_codec.encode(dsp_clip16(y), b);
 		for (int k = 0; k < n; k++) {
@@ -1023,7 +1110,7 @@ s16 Voice::process(void *in, void *out, s32 count)
 	rxbuf.clear();
 
 	for (i = 0; i < count; i++) {
-		float y = 0;
+		f32 y = 0;
 		s16 x_in = src[i];
 
 		if (tone_left > 0) {
@@ -1042,7 +1129,7 @@ s16 Voice::process(void *in, void *out, s32 count)
 			/* linear interpolation from vsr */
 			tx_pos += step;
 			while (tx_pos >= 1) {
-				float x;
+				f32 x;
 				tx_pos -= 1;
 				tx_prev = tx_cur;
 				if (get_tx_sample(&x))
@@ -1057,13 +1144,13 @@ s16 Voice::process(void *in, void *out, s32 count)
 				}
 			}
 			y = tx_prev +
-			    static_cast<float>(tx_pos) * (tx_cur - tx_prev);
+			    static_cast<f32>(tx_pos) * (tx_cur - tx_prev);
 		}
 		{
 			/* Type II caller ID: our acknowledgement out, the
 			   line's audio to the DTE silent while it is on */
 			bool was = ack_left > 0 || cid2;
-			float a = type2(src[i]);
+			f32 a = type2(src[i]);
 			if (was || ack_left > 0 || cid2) {
 				y = a;
 				x_in = 0;
@@ -1133,9 +1220,9 @@ s16 Voice::process(void *in, void *out, s32 count)
 		if ((state & VOICE_STATE_RX) && pending != VOICE_STATUS_CONNECT) {
 			/* the DTE's samples between the last line sample and
 			   this one, interpolated (this one's own at rx_t 1) */
-			float cur = rx_dtmf.digit ? 0.0f : x_in;
+			f32 cur = rx_dtmf.digit ? 0.0f : x_in;
 			while (rx_t <= 1 + 1e-9) {
-				to_dte(rx_prev + static_cast<float>(rx_t) *
+				to_dte(rx_prev + static_cast<f32>(rx_t) *
 				       (cur - rx_prev));
 				rx_t += rx_step;
 			}

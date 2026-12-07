@@ -67,6 +67,8 @@
 #include "qam.h"
 #include "qam_rx_core.h"
 #include "rate_table.h"
+#include "reinit.h"
+#include "v34_echo.h"
 #include "zyx.h"
 
 namespace dsp {
@@ -199,10 +201,10 @@ static void zyx_scale_tables()
 	for (s16 i = 0; i < ZYX_NRATES; i++) {
 		const struct v32_rate *r = &zyx_rates[i];
 		s32 n = 1 << (r->nbits + 1);
-		double ring_p[4] = { 0.25, 0.25, 0.25, 0.25 };
+		f64 ring_p[4] = { 0.25, 0.25, 0.25, 0.25 };
 		if (r->frame) {
 			s32 rows = 1 << r->frame->k;
-			double c[4] = { 0, 0, 0, 0 };
+			f64 c[4] = { 0, 0, 0, 0 };
 			for (s32 j = 0; j < rows; j++)
 				for (s16 k = 0; k < ZYX_FRAME; k++)
 					c[(zyx_rings[j] >> (2 * k)) & 3] += 1;
@@ -210,12 +212,12 @@ static void zyx_scale_tables()
 				ring_p[g] = c[g] / (rows * ZYX_FRAME);
 		}
 		/* each ring a quarter of the points: label bits 3-4 */
-		double pw = 0;
+		f64 pw = 0;
 		for (s32 j = 0; j < n; j++)
 			pw += ring_p[(j >> 3) & 3] * 4 / n *
 				(src[i][j].re * src[i][j].re +
 				 src[i][j].im * src[i][j].im);
-		float g = static_cast<float>(sqrt(V32_POWER / pw));
+		f32 g = static_cast<f32>(sqrt(V32_POWER / pw));
 		cplx *dst = const_cast<cplx *>(r->points);
 		for (s32 j = 0; j < n; j++)
 			dst[j] = { src[i][j].re * g, src[i][j].im * g };
@@ -322,11 +324,20 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	TrellisEnc tx_trellis;
 	const struct v32_rate *tx_rate;
 	Osc ans;
-	float last_tx;
+	f32 last_tx;
 
 	/* receiver */
 	EchoCanceller ec;
-	float ec_mu;
+	f32 ec_mu;
+	/* the far echo (the hybrid at the other end of the network, a
+	   round trip late): V.34's canceller after ours, on what ours
+	   leaves.  It trains with ours (ec_mu), finds the far echo's delay
+	   in our TRN and takes it away; when it takes less than 6 dB (no
+	   far echo), it is off.  Empty: out of memory, or DSP_V32_FAR=0
+	   (for tests).  fec_was: ec_mu was on at the last sample. */
+	std::vector<V34Echo> fec;
+	s16 fec_was;
+	f32 far_echo(f32 x);
 	ToneTrk aa, ac, usb1, ans2100;
 	/* ZyXEL's peer markers: their lines; we send ours (S115 1: the
 	   V.32bis and ZyX pumps); listening for the remote's, the symbols
@@ -347,8 +358,8 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	s32 rx_nbits;
 	u16 rx_word, rx_r_word;
 	s16 rx_word_align;
-	float rx_mse;
-	float data_power;       /* the input's power as data mode began */
+	f32 rx_mse;
+	f32 data_power;       /* the input's power as data mode began */
 	s16 rx_e_seen;
 	const struct v32_rate *rx_rate;
 	Viterbi vit;
@@ -359,7 +370,7 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	   one chosen (-1: not yet), B1's symbols received */
 	u32 b1_scr;
 	TrellisEnc b1_enc[32];
-	float b1_err[32];
+	f32 b1_err[32];
 	s16 b1_best;
 	s16 b1_syms;
 	s16 b1_out;             /* B1's decoded symbols still to come,
@@ -392,7 +403,7 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	s32 reneg_to = 0;       /* ... to this rate at most (bit/s) */
 	s32 retrain_at;         /* test: our own retrain this far (samples)
 				   into the data, $DSP_V32_RETRAIN ms */
-	float lost_mse;         /* the data mse past which the receiver has
+	f32 lost_mse;         /* the data mse past which the receiver has
 				   lost its equalization (its rate's) ... */
 	s32 lost_syms;          /* ... symbols in a row past it */
 	s16 lost_off;           /* (tests: none of that) */
@@ -404,7 +415,7 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	   ZyX 16800 to 7200: the symbol in the frame we send, receive, the
 	   data bits of the frame's symbols (the remote's B1 frame's) */
 	bool zyx = false;
-	float baud = V32_BAUD;
+	f32 baud = V32_BAUD;
 	s16 tx_fpos = 0, rx_fpos = 0;
 	s16 tx_fq[ZYX_FRAME], rx_fq[ZYX_FRAME], b1_fq[ZYX_FRAME];
 
@@ -416,12 +427,12 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	/* (and its length) */
 	s16 nrates() const { return zyx ? ZYX_NRATES : V32_NRATES; }
 	const struct v32_rate *rate_of_word(u16 w) const;
-	void set_baud(float b);
+	void set_baud(f32 b);
 	void zyx_switch(const char *why);
 	bool zmark_heard(bool from_caller);
 	/* the carrier at the symbol rate now: 1800 Hz, ZyX's at
 	   ZYX_BAUD */
-	float line_carrier() const {
+	f32 line_carrier() const {
 		return baud == V32_BAUD ? 1800.0f : ZYX_CARRIER;
 	}
 	void zyx_frame(u32 *scr, s16 tap, const struct v32_rate *r, bool ones,
@@ -438,7 +449,7 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	bool b1_point(s16 n, cplx z, cplx *d);
 	void rx_word_bit(s16 bit);
 	void rx_symbol();
-	void rx_sample(float x);
+	void rx_sample(f32 x);
 	/* (QamRxCore's) the far end's carrier come, gone */
 	void carrier_came();
 	void carrier_went();
@@ -473,14 +484,14 @@ struct V32Pump : PumpBase<V32Pump, v32_state>, QamRxCore<V32Pump> {
 	bool bis_words() const;
 	u16 rate_word(u16 rates) const;
 	u16 final_word(const struct v32_rate *r) const;
-	float lost_limit(const struct v32_rate *r);
+	f32 lost_limit(const struct v32_rate *r);
 	const struct v32_rate *choose(u16 w);
 	s16 handshake();
 	cplx abcd_point(s16 k);
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
 	void cleanup();
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -511,13 +522,13 @@ const struct v32_rate *V32Pump::rate_of_word(u16 w) const
 
 /* the transmitter and the receiver at b baud (ZyX: V32_BAUD for AA, AC
    and CC, ZYX_BAUD from S); the receiver from its start */
-void V32Pump::set_baud(float b)
+void V32Pump::set_baud(f32 b)
 {
 	if (b == baud)
 		return;
 	baud = b;
 	bool z = b != V32_BAUD;
-	float t = tx.t;
+	f32 t = tx.t;
 	tx.init(srate, line_carrier(), b, z ? ZYX_ALPHA : V32_ALPHA,
 		z ? ZYX_SPAN : V32_SPAN, sqrtf(V32_POWER), V32_TX_AMPLITUDE);
 	tx.t = t;
@@ -887,7 +898,7 @@ void V32Pump::rx_symbol()
 {
 	cplx z = rx.z, d, st;
 	s16 k, q, sgn;
-	float a;
+	f32 a;
 
 	/* while we send our own training the line carries mostly our echo
 	   (the echo canceller is still learning): don't listen */
@@ -966,9 +977,13 @@ void V32Pump::rx_symbol()
 	case RX_R:
 		k = nearest_abcd(z);
 		/* no training on noise while the remote is silent */
-		if (rx_mse < 0.15f)
+		if (rx_mse < 0.15f) {
+			/* (the line's phase jitter: the predictor from the
+			   scrambled training on, see the data's) */
+			if (!rx.jit_on)
+				rx.jitter(true);
 			rx.adapt(v32_abcd[k], 0.02f, 0.05f, 0.0005f);
-		else
+		} else
 			rx.adapt(v32_abcd[k], 0.002f, 0.05f, 0);
 		/* 4800 bit/s decoding for the R and E words */
 		q = abcd_to_4800[k];
@@ -993,7 +1008,7 @@ void V32Pump::rx_symbol()
 			   a caller's AA (one training point again and again),
 			   an answerer's AC (two opposite points in turn), at
 			   any of the four phases data's lock may have */
-			float pre_mu = 1;
+			f32 pre_mu = 1;
 			if (pre_watch()) {
 				s16 a = nearest_abcd(z);
 				bool on = cplx_pow(cplx_sub(z, v32_abcd[a])) <
@@ -1019,8 +1034,13 @@ void V32Pump::rx_symbol()
 				if (pre_run >= 4)
 					pre_mu = 0;
 			}
-			k = nearest_point(r->points, 1 << (uncoded ? n : n + 1),
-					  z);
+			/* (the trellis decoder finds the nearest point on
+			   its way) */
+			const bool by_vit = !uncoded && vit.points == r->points &&
+				vit.npoints == 1 << (n + 1);
+			k = by_vit ? vit.nearest(z) :
+				nearest_point(r->points,
+					      1 << (uncoded ? n : n + 1), z);
 			d = r->points[k];
 			/* B1: train on the points the remote sends */
 			bool b1 = !uncoded && b1_point(n, z, &d);
@@ -1045,6 +1065,11 @@ void V32Pump::rx_symbol()
 				DSP_TRACE("%s data mse %.4f t %.3f tadj %.5f th %.2f dth %.5f\n",
 					  caller ? "C" : "A", rx_mse, rx.t_next,
 					  rx.t_adj, rx.theta, rx.dtheta);
+			/* a line's phase jitter is for the predictor, not
+			   the loop: on the data's decisions (off again
+			   with rx.reset()) */
+			if (!rx.jit_on)
+				rx.jitter(true);
 			rx.adapt(d, pre_mu * (b1 ? 0.01f : 0.004f),
 				 pre_mu * 0.02f, pre_mu * 0.0002f);
 			if (uncoded) {
@@ -1058,7 +1083,8 @@ void V32Pump::rx_symbol()
 				if (n == 4)
 					q |= ((k >> 1) & 1) << 2 | (k & 1) << 3;
 			} else
-				q = vit.decode(z, nullptr);
+				q = by_vit ? vit.decode_nearest(nullptr) :
+					vit.decode(z, nullptr);
 			if (q >= 0 && r->frame) {
 				/* ZyX 16800 to 7200: the frame's 7N bits once
 				   its 8 symbols are in */
@@ -1099,19 +1125,66 @@ void V32Pump::rx_symbol()
 	last_z = z;
 }
 
+/* the far echo canceller's sample: x is what our canceller left of the
+   line's sample; returns it less the far echo.  Its training is our
+   canceller's (ec_mu on: our TRN, the remote silent) */
+f32 V32Pump::far_echo(f32 x)
+{
+	V34Echo *e = &fec[0];
+	const s16 training = ec_mu > 0;
+
+	if (training && !fec_was)
+		e->start(0);
+	if (training) {
+		e->train_step(srate);
+	} else if (fec_was) {
+		/* the end of the training: what it took away */
+		f32 erle = 10 * log10f((e->pw_rx + 1) / (e->pw_err + 1));
+		e->mu = 0;
+		e->judged = 1;
+		/* (3 dB: on a line with much loss the far echo is not far
+		   above the noise, and still too much for 14400 bit/s) */
+		e->bypass = erle < 3 || !e->far_on;
+		if (e->far_on)
+			DSP_DBG("v32: far echo canceller took %.1f dB away%s\n",
+				erle, e->bypass ? ": off" : "");
+		if (e->bypass) {
+			e->roll_hold = 1;
+			e->roll_dth = 0;
+		} else {
+			f32 hz = e->roll_decide(srate);
+			if (hz != 0)
+				DSP_DBG("v32: the far echo's phase rolls at "
+					"%.2f Hz\n", hz);
+		}
+	}
+	fec_was = training;
+	if (!e->on || e->bypass)
+		return x;
+	return e->run(last_tx, x);
+}
+
 /* one received sample x: echo canceller, the tone trackers (AA / AC
    and their reversals, V.22 unscrambled ones, 2100 Hz, FSK marks) as
    ev_* events, the QAM receiver and the carrier detector */
-void V32Pump::rx_sample(float x)
+void V32Pump::rx_sample(f32 x)
 {
 	x = ec.run(last_tx, x, ec_mu);
+	if (!fec.empty())
+		x = far_echo(x);
 
 	if (ac.run(x, rx.power, srate) && caller)
 		ev_rev = 1;
 	if (aa.run(x, rx.power, srate) && !caller)
 		ev_rev = 1;
-	usb1.run(x, rx.power, srate);
-	ans2100.run(x, rx.power, srate);
+	/* (only C_AA with automode reads these two, and no way leads
+	   back to it from the data with automode set: retrain() clears
+	   it) */
+	const bool fb_tones = automode && state != V32_DATA;
+	if (fb_tones) {
+		usb1.run(x, rx.power, srate);
+		ans2100.run(x, rx.power, srate);
+	}
 	if (zlisten)
 		for (ToneTrk *t : { &z1200, &z2400, &z1500, &z2100 })
 			t->run(x, rx.power, srate);
@@ -1122,7 +1195,7 @@ void V32Pump::rx_sample(float x)
 	ev_ac = ac.on;
 	ev_aa = aa.on;
 	/* V.22 unscrambled ones (2250 Hz), not the 2100 Hz answer tone */
-	ev_usb1 = usb1.on && !ac.on &&
+	ev_usb1 = fb_tones && usb1.on && !ac.on &&
 		cplx_pow(usb1.lp2) > 4 * cplx_pow(ans2100.lp2);
 
 	qam_rx(x);
@@ -1279,7 +1352,7 @@ s16 V32Pump::fallback()
    from back to back calls (pump_test): our training's estimate tops out
    near 31 dB; 19200 bit/s is clean from about 32 dB of line SNR (an
    estimate of 29.6), 16800 from 24 dB (25.6) */
-static const float v32_min_snr[] = { 29.5f, 26.5f, 25, 22, 19, 16, 23,
+static const f32 v32_min_snr[] = { 29.5f, 26.5f, 25, 22, 19, 16, 23,
 				     0 };
 static_assert(std::size(v32_min_snr) == std::size(v32_rates));
 /* ZyX's, from back to back calls (pump_test, ZYX_ALPHA 0.2): each
@@ -1289,12 +1362,12 @@ static_assert(std::size(v32_min_snr) == std::size(v32_rates));
    same bits a symbol.  On the 1828.571 Hz carrier the estimate is
    about 1 dB lower than on 1800 Hz (19200 and 16800 down by 1 dB:
    from 27 to 32 dB of line SNR the rate chosen has no errors) */
-static const float zyx_min_snr[] = { 26.5f, 26, 23, 19.5f, 18, 0 };
+static const f32 zyx_min_snr[] = { 26.5f, 26, 23, 19.5f, 18, 0 };
 static_assert(std::size(zyx_min_snr) == std::size(zyx_rates));
 
 /* the data mse (of V32_POWER) past which a receiver at rate r has
    lost its equalization (rate_lost_limit()) */
-float V32Pump::lost_limit(const struct v32_rate *r)
+f32 V32Pump::lost_limit(const struct v32_rate *r)
 {
 	return zyx ? rate_lost_limit(zyx_rates, zyx_min_snr, r) :
 		rate_lost_limit(v32_rates, v32_min_snr, r);
@@ -1338,8 +1411,8 @@ u16 V32Pump::offered_caps()
    without B8 in it (no trellis code), the uncoded rates alone */
 u16 V32Pump::quality_caps(u16 w)
 {
-	const float snr = -10 * log10f(rx_mse + 1e-6f);
-	const float *min_snr = zyx ? zyx_min_snr : v32_min_snr;
+	const f32 snr = -10 * log10f(rx_mse + 1e-6f);
+	const f32 *min_snr = zyx ? zyx_min_snr : v32_min_snr;
 	u16 c = 0;
 	for (s16 i = 0; i < nrates(); i++) {
 		const struct v32_rate *r = &rates()[i];
@@ -1477,8 +1550,13 @@ s16 V32Pump::handshake()
 		/* S, S-bar, TRN; our echo canceller learns while the remote
 		   is silent.  The caller's S is NT long before the 256 of
 		   its conditioning signal (5.4.1): the answerer, the ESS
-		   modem's at least, needs it */
-		if (txm == TXM_S && sym >= 256 + (state == C_TRAIN ? nt_syms : 0))
+		   modem's at least, needs it.  NT to the next even number:
+		   S is AB again and again, and after an odd number of
+		   symbols it ends on A, not on the B that S-bar's C has
+		   to follow (the Broadcom and PCTEL modems then find no
+		   S-bar and send no R3) */
+		if (txm == TXM_S &&
+		    sym >= 256 + (state == C_TRAIN ? (nt_syms + 1) & ~1 : 0))
 			set_tx(TXM_SBAR);
 		else if (txm == TXM_SBAR && sym >= 16) {
 			set_tx(TXM_TRN2);
@@ -1497,7 +1575,7 @@ s16 V32Pump::handshake()
 				ec_mu = 0.05f;
 		} else if (txm == TXM_TRN4 && sym >= V32_TRN_LEN) {
 			if (ec_mu > 0) {
-				float erle = ec.judge();
+				f32 erle = ec.judge();
 				DSP_DBG("v32: echo canceller took %.1f dB "
 					"away%s\n", erle, ec.off ? ": off" : "");
 			}
@@ -1828,7 +1906,7 @@ s16 V32Pump::handshake()
    DPSTAT_CONNECT once, DPSTAT_CHANGEDP on a fallback, DPSTAT_ERROR on
    a handshake failure (the time limit, S7, and the loss of carrier in
    data, S10, are pump_loop()'s) */
-s16 V32Pump::sample(float x, float *y)
+s16 V32Pump::sample(f32 x, f32 *y)
 {
 	s16 r = DPSTAT_OK;
 
@@ -1896,6 +1974,12 @@ s16 V32Pump::start(struct modem *m, enum DP_ID id, s16 caller_,
 			V32_EQ_LEN, V32_POWER) ||
 	    ec.init(V32_EC_LEN))
 		return -1;
+	/* (without it when there is no memory for it: 260 kB) */
+	if (!env_off("DSP_V32_FAR") && resize_zeroed(fec, 1)) {
+		fec[0].init();
+		fec[0].who = "v32";
+	}
+	fec_was = 0;
 	aa.init(1800, srate_);
 	ac.init(600, srate_);
 	usb1.init(2250, srate_);
@@ -1947,6 +2031,7 @@ void V32Pump::cleanup()
 {
 	rx.release();
 	ec.release();
+	free_buffer(fec);
 }
 
 /* the V.8/V.34 pump (dp_v34.cpp) hands over to this one, with the

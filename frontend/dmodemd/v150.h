@@ -43,7 +43,6 @@
 
 #include <cstddef>
 #include <deque>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -87,6 +86,75 @@ size_t sse_encode(const Sse &e, u8 *p);
 /* p (n octets) into *e: false when it is short */
 bool sse_decode(const u8 *p, size_t n, Sse *e);
 
+/* packets, one after the other in one buffer that keeps its room when
+   it is cleared: no memory is allocated for each packet once it has
+   grown */
+class Packets {
+public:
+	/* one packet: its octets (they stay valid until the next add() or
+	   clear()) */
+	struct View {
+		const u8 *p;
+		size_t n;
+		/* its first octet */
+		const u8 *data() const { return p; }
+		/* its length */
+		size_t size() const { return n; }
+		/* octet i */
+		u8 operator[](size_t i) const { return p[i]; }
+		/* its first octet (iteration) */
+		const u8 *begin() const { return p; }
+		/* the place after its last octet (iteration) */
+		const u8 *end() const { return p + n; }
+	};
+	/* the packets in order (range for) */
+	class Iter {
+	public:
+		/* packet i of ps */
+		Iter(const Packets *ps, size_t i) : ps_(ps), i_(i) {}
+		/* the packet */
+		View operator*() const { return (*ps_)[i_]; }
+		/* the next packet */
+		Iter &operator++() { i_++; return *this; }
+		/* not at the same packet */
+		bool operator!=(const Iter &o) const { return i_ != o.i_; }
+	private:
+		const Packets *ps_;
+		size_t i_;
+	};
+
+	/* how many packets */
+	size_t size() const { return end_.size(); }
+	/* no packets */
+	bool empty() const { return end_.empty(); }
+	/* packet i */
+	View operator[](size_t i) const
+	{
+		size_t at = i ? end_[i - 1] : 0;
+		return { buf_.data() + at, end_[i] - at };
+	}
+	/* the first packet (range for) */
+	Iter begin() const { return Iter(this, 0); }
+	/* the place after the last packet (range for) */
+	Iter end() const { return Iter(this, end_.size()); }
+	/* a packet of n octets from p, at the end */
+	void add(const u8 *p, size_t n)
+	{
+		buf_.insert(buf_.end(), p, p + n);
+		end_.push_back(buf_.size());
+	}
+	/* no packets; the room stays */
+	void clear()
+	{
+		buf_.clear();
+		end_.clear();
+	}
+
+private:
+	std::vector<u8> buf_;
+	std::vector<size_t> end_;       /* the end of each packet in buf_ */
+};
+
 /* SPRT: one end of the transport, on one UDP socket */
 class Sprt {
 public:
@@ -106,52 +174,75 @@ public:
 	   SPRT's (too short, or another payload type) */
 	bool receive(const u8 *p, size_t n, u64 now);
 	/* the next payload in order for the user (TC2's first), its
-	   channel in *tc: false for none */
+	   channel in *tc: false for none.  The payload is swapped into
+	   *payload, and the buffer that was there is kept for a later
+	   packet: keep *payload from call to call and no memory is
+	   allocated */
 	bool next(int *tc, std::vector<u8> *payload);
 	/* a payload on tc (1, 2 or 3) at now: false when the window is
 	   full or it is too long */
 	bool send(int tc, const u8 *p, size_t n, u64 now);
 	/* tc has room in its window */
 	bool can_send(int tc) const;
-	/* the packets due at now (new ones, retransmissions, acks), into
-	   *out */
-	void poll(u64 now, std::vector<std::vector<u8>> *out);
+	/* the packets due at now (new ones, retransmissions, acks), added
+	   to *out */
+	void poll(u64 now, Packets *out);
 	/* packets sent again so far */
 	unsigned retransmits() const { return retransmits_; }
 
 private:
+	/* the slots of a reliable channel's packets, by SEQUENCE NUMBER
+	   modulo RING: as many as the largest window, so that the
+	   packets in a window never share a slot */
+	static constexpr u16 RING = TC1_WINDOW;
+	static_assert(RING >= TC2_WINDOW && (SEQ_MASK + 1) % RING == 0,
+		      "a window's packets each have a slot");
+	static_assert(TC1_PAYLOAD <= 255 && TC2_PAYLOAD <= 255,
+		      "a payload's length fits in Sent::len");
 	struct Sent {
-		std::vector<u8> payload;
-		u64 at;
+		u64 at = 0;
+		u16 seq = 0;
+		u8 len = 0;
+		bool used = false;
+		u8 payload[TC1_PAYLOAD > TC2_PAYLOAD ? TC1_PAYLOAD :
+			   TC2_PAYLOAD];
 	};
 	struct Tx {
 		u16 next = 0;           /* the next SEQUENCE NUMBER */
 		u16 peer_bsn = 0;       /* the far end's BASE SEQUENCE NUMBER */
-		std::map<u16, Sent> unacked;
+		Sent unacked[RING];     /* sent, not acknowledged yet */
+		u16 unacked_n = 0;      /* how many of them are used */
 		u64 last = 0;           /* a packet sent on it last */
 		u16 bsn_sent = 0;       /* our BSN as it last went */
+	};
+	struct Got {
+		std::vector<u8> data;   /* (its room stays for the next) */
+		u16 seq = 0;
+		bool have = false;
 	};
 	struct Rx {
 		u16 expected = 0;       /* the next in order */
 		u16 user_next = 0;      /* our BSN: the user's next */
-		std::map<u16, std::vector<u8>> early;
-		std::deque<std::vector<u8>> ready;
+		/* user_next to expected: ready for the user; beyond:
+		   early, in a gap */
+		Got got[RING];
 	};
 	struct Ack {
 		u16 tcn, sqn;
 		u64 at;
 	};
-	std::vector<u8> packet(int tc, u16 seq, const std::vector<u8> &pl);
+	void packet(int tc, u16 seq, const u8 *pl, size_t n, Packets *out);
 	u16 window(int tc) const;
 
 	u8 pt_;
-	Tx tx_[4];
-	Rx rx_[4];
+	Tx tx_[4];                      /* by channel (TC0's not used) */
+	Rx rx_[3];                      /* TC1 and TC2's (TC0's not used) */
 	bool tc3_any_ = false;          /* TC3's last sequence number set */
 	u16 tc3_last_ = 0;
-	size_t tc3_bytes_ = 0;          /* the octets in rx_[3].ready */
+	std::deque<std::vector<u8>> tc3_ready_;
+	size_t tc3_bytes_ = 0;          /* the octets in tc3_ready_ */
 	std::deque<Ack> acks_;
-	std::deque<std::vector<u8>> out_;
+	Packets out_;                   /* sent, for the next poll() */
 	unsigned retransmits_ = 0;
 };
 
@@ -205,7 +296,7 @@ public:
 	/* SPRT's packets: the far end's (true if p is a valid SPRT
 	   packet), ours due at now */
 	bool packet_in(const u8 *p, size_t n, u64 now);
-	void poll(u64 now, std::vector<std::vector<u8>> *out);
+	void poll(u64 now, Packets *out);
 	/* modem relay is on: the RTP audio stops, SPRT goes */
 	bool relaying() const { return phase_ == RELAY || phase_ == UP; }
 
@@ -251,6 +342,7 @@ private:
 	std::deque<Sse> sse_q_;
 	std::deque<std::vector<u8>> ctl_q_;   /* TC2's, waiting for room */
 	std::deque<u8> rx_;
+	std::vector<u8> msg_;           /* pull()'s, its room kept */
 	std::string why_;
 };
 

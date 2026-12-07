@@ -130,8 +130,8 @@ struct V26bisPump : PumpBase<V26bisPump, v26b_state>, QamRxCore<V26bisPump> {
 	cplx rx_last;           /* and the symbol */
 	s16 run225, run270;     /* symbols of either synchronizing signal
 				   in a row */
-	float rx_mse;
-	float data_power;
+	f32 rx_mse;
+	f32 data_power;
 	s32 data_sym;           /* rx.symbols at CONNECT */
 	Biquad c109_bp;         /* the forward channel's band */
 	Circuit109 c109;        /* the carrier in data */
@@ -156,7 +156,7 @@ struct V26bisPump : PumpBase<V26bisPump, v26b_state>, QamRxCore<V26bisPump> {
 	s16 handshake();
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -200,7 +200,7 @@ void V26bisPump::rx_symbol()
 {
 	cplx z = rx.z, d;
 	s16 k;
-	float a;
+	f32 a;
 
 	k = nearest_point(v26b_points, 8, z);
 	if (!rx_on) {
@@ -218,7 +218,7 @@ void V26bisPump::rx_symbol()
 	d = cplx_mulc(z, rx_last);
 	rx_last = z;
 	/* the phase change in degrees, 0 to 360 */
-	a = atan2f(d.im, d.re) * (180.0f / static_cast<float>(M_PI));
+	a = atan2f(d.im, d.re) * (180.0f / static_cast<f32>(M_PI));
 	if (a < 0)
 		a += 360;
 
@@ -314,7 +314,7 @@ s16 V26bisPump::handshake()
 /* a sample x in, *y out: the handshake, then the answerer's forward
    channel and backward channel receiver, or the caller's forward channel
    receiver and backward channel */
-s16 V26bisPump::sample(float x, float *y)
+s16 V26bisPump::sample(f32 x, f32 *y)
 {
 	s16 r = handshake();
 

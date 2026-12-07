@@ -27,6 +27,7 @@
 
 #include <string>
 
+#include "dm_types.h"
 #include "hw/es2838.hpp"
 #include "hw/codec_line.hpp"
 #include "hw/pci.hpp"
@@ -128,7 +129,7 @@ void Ess::io_out(unsigned a, u32 v, int size)
    way through the FIFO); then the kernel's time (its timers, the ISR) */
 short Ess::line_sample(short in)
 {
-	short out = codec_line_sample(in, (double)line_rate / es_rate(),
+	short out = codec_line_sample(in, (f64)line_rate / es_rate(),
 				      [this](short adc) { return es_sample(adc); });
 	line_n++;
 	win_tick();

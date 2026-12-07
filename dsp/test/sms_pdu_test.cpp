@@ -132,3 +132,20 @@ TEST(SmsPdu, Others)
 	EXPECT_FALSE(sms::from_hex(&v, "123"));
 	EXPECT_FALSE(sms::from_hex(&v, "XY"));
 }
+
+/* 23.040 9.2.2.1a and 9.2.2.2a: an SMS-SUBMIT gets an
+   SMS-SUBMIT-REPORT with the service centre's time stamp, an
+   SMS-DELIVER (or anything else) an SMS-DELIVER-REPORT */
+TEST(SmsPdu, Reports)
+{
+	std::vector<u8> sub, rep;
+	ASSERT_TRUE(sms::submit(&sub, "+4412345", "hi", 7));
+	sms::Scts t = { 26, 12, 6, 1, 30, 5, -4 };
+	sms::report(&rep, sub.data(), static_cast<s32>(sub.size()), t);
+	EXPECT_EQ(rep, (std::vector<u8>{ 0x01, 0x00, 0x62, 0x21, 0x60,
+					 0x10, 0x03, 0x50, 0x48 }));
+	std::vector<u8> dlv;
+	ASSERT_TRUE(sms::deliver(&dlv, "Centre", "x", t));
+	sms::report(&rep, dlv.data(), static_cast<s32>(dlv.size()), t);
+	EXPECT_EQ(rep, (std::vector<u8>{ 0x00, 0x00 }));
+}

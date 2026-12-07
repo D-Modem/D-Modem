@@ -250,7 +250,7 @@ struct T38Gw : HdlcTx<T38Gw, GW_FRAME_MAX, HdlcEcm>,
 	CngDetect cng;
 	s16 cng_sent;
 	Goertzel ced_g;
-	float ced_e;
+	f32 ced_e;
 	s16 ced_n, ced_blocks, ced_sent;
 	s16 last_ind;                   /* the last indicator sent, -1 */
 
@@ -296,13 +296,13 @@ struct T38Gw : HdlcTx<T38Gw, GW_FRAME_MAX, HdlcEcm>,
 	void fast_end_sig();
 	void start_fast_rx();
 	void restart_rx();
-	void tones(float x);
-	void rx_sample(float x);
+	void tones(f32 x);
+	void rx_sample(f32 x);
 	/* to the audio */
 	void want_tx(enum gw_tx kind, s16 r, s16 long_train);
 	void start_tx();
 	void tx_ended();
-	float tx_sample();
+	f32 tx_sample();
 	s16 t4_bit();
 	void rx_v21(const struct t38_ifp *p);
 	s16 v21_tx_bit();
@@ -727,7 +727,7 @@ void T38Gw::restart_rx()
 }
 
 /* CNG and CED from the audio as indicators (CED's end: no-signal) */
-void T38Gw::tones(float x)
+void T38Gw::tones(f32 x)
 {
 	if (v21_sig || fast_sig)
 		return;
@@ -745,7 +745,7 @@ void T38Gw::tones(float x)
 	}
 	ced_g.run(x);
 	/* most of the block's power at 2100 Hz, and not too quiet */
-	float mean = ced_e / ced_n;
+	f32 mean = ced_e / ced_n;
 	bool on = mean > tone_power(100) && ced_g.power > 0.6f * mean;
 	ced_e = 0;
 	ced_n = 0;
@@ -766,7 +766,7 @@ void T38Gw::tones(float x)
 /* an audio sample to the receivers.  While a signal goes out they get
    silence (T.30 is half duplex), and keep their time: they are ready
    when it ends.  While a tone goes out, all but the tone detectors */
-void T38Gw::rx_sample(float x)
+void T38Gw::rx_sample(f32 x)
 {
 	if (tx_kind == GTX_V21 || tx_kind == GTX_FAST || tx_kind == GTX_GAP)
 		x = 0;
@@ -897,9 +897,9 @@ s16 T38Gw::t4_bit()
 }
 
 /* the next audio sample: the transmitter, a tone, or silence */
-float T38Gw::tx_sample()
+f32 T38Gw::tx_sample()
 {
-	float y = 0;
+	f32 y = 0;
 	switch (tx_kind) {
 	case GTX_V21:
 	case GTX_FAST:
@@ -911,7 +911,7 @@ float T38Gw::tx_sample()
 		/* 1100 Hz, 0.5 s on, 3 s off */
 		if (tx_count % ms2samples(3500, srate) < ms2samples(500, srate))
 			y = FAX_CED_RMS * 1.41421f * 0.5f *
-				sinf(2 * static_cast<float>(M_PI) * 1100 *
+				sinf(2 * static_cast<f32>(M_PI) * 1100 *
 				     tx_count / srate);
 		tx_count++;
 		break;
@@ -921,7 +921,7 @@ float T38Gw::tx_sample()
 		break;
 	case GTX_CED:
 		y = FAX_CED_RMS * 1.41421f *
-			sinf(2 * static_cast<float>(M_PI) * 2100 * tx_count / srate);
+			sinf(2 * static_cast<f32>(M_PI) * 2100 * tx_count / srate);
 		if (++tx_count >= ms2samples(GW_CED_MAX_MS, srate))
 			tx_ended();
 		break;
@@ -1207,7 +1207,7 @@ void t38gw_audio(T38Gw *g, const s16 *in, s16 *out, s32 n)
 {
 	for (s32 i = 0; i < n; i++) {
 		g->rx_sample(in ? in[i] : 0);
-		float y = g->tx_sample();
+		f32 y = g->tx_sample();
 		if (y > 32767)
 			y = 32767;
 		else if (y < -32768)

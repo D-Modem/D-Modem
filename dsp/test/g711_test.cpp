@@ -14,18 +14,18 @@
 
 using namespace dsp;
 
-/* each octet decodes to a value that codes to it again (mu-law's 0x7F,
-   negative zero, codes as 0xFF) */
+/* each octet decodes to a value that codes to it again, mu-law's 0x7F
+   (negative zero, -1) too: symmetric x2 sends all 256 through the
+   linear audio */
 TEST(G711, OctetsRoundTrip)
 {
 	for (int alaw = 0; alaw < 2; alaw++)
-		for (int c = 0; c < 256; c++) {
-			if (!alaw && c == 0x7F)
-				continue;
+		for (int c = 0; c < 256; c++)
 			EXPECT_EQ(g711::encode(alaw, g711::decode(alaw, c)), c)
 				<< (alaw ? "A-law " : "mu-law ") << c;
-		}
-	EXPECT_EQ(g711::encode(0, g711::decode(0, 0x7F)), 0xFF);
+	EXPECT_EQ(g711::ulaw2lin(0x7F), -1);
+	EXPECT_EQ(g711::lin2ulaw(-1), 0x7F);
+	EXPECT_EQ(g711::lin2ulaw(-2), 0x7E);
 }
 
 /* the ends and the zeros of each law */
@@ -54,16 +54,24 @@ TEST(G711, SignAndMagnitude)
 			unsigned char p = g711::encode_sm(alaw, x),
 				n = g711::encode_sm(alaw, -x);
 			ASSERT_EQ(p ^ n, 0x80) << alaw << " " << x;
-			ASSERT_EQ(g711::decode(alaw, n), -g711::decode(alaw, p));
+			/* (mu-law's -0 decodes to -1) */
+			if (!alaw && n == 0x7F) {
+				ASSERT_EQ(g711::decode(0, n), -1);
+			} else {
+				ASSERT_EQ(g711::decode(alaw, n),
+					  -g711::decode(alaw, p));
+			}
 			ASSERT_EQ(p, g711::encode(alaw, x));
 			if (!alaw && x % 4 == 0) {
 				ASSERT_EQ(n, g711::encode(0, -x));
 			}
 		}
-	/* the reference rounds a negative value down: -1 is mu-law's
-	   first step below 0, but 0 by its magnitude */
-	EXPECT_EQ(g711::decode(0, g711::encode(0, -1)), -8);
-	EXPECT_EQ(g711::decode(0, g711::encode_sm(0, -1)), 0);
+	/* the reference rounds a negative value down: -2 is mu-law's
+	   first step below 0, but -0 by its magnitude (-1, as -1 is
+	   itself) */
+	EXPECT_EQ(g711::decode(0, g711::encode(0, -2)), -8);
+	EXPECT_EQ(g711::decode(0, g711::encode_sm(0, -2)), -1);
+	EXPECT_EQ(g711::decode(0, g711::encode(0, -1)), -1);
 }
 
 /* each octet decodes to the quantized value of Tables 1a and 2a/G.711,
@@ -82,7 +90,9 @@ TEST(G711, TableValues)
 		const int u = ~c & 0xff;
 		const int us = u >> 4 & 7, um = u & 15;
 		const int umag = ((2 * um + 33) << us) - 33;
+		/* (-0 is -1: OctetsRoundTrip) */
 		EXPECT_EQ(g711::ulaw2lin(static_cast<unsigned char>(c)),
-			  (u & 0x80 ? -1 : 1) * umag * 4) << "mu-law " << c;
+			  c == 0x7F ? -1 : (u & 0x80 ? -1 : 1) * umag * 4)
+			<< "mu-law " << c;
 	}
 }

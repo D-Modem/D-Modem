@@ -20,27 +20,27 @@ namespace dsp {
 
 /* a sinc cut at c of the symbol rate's half (1: 4000 Hz) with unit gain
    at 0 Hz, at u symbols from its centre */
-static double sinc_cut(double u, double c)
+static f64 sinc_cut(f64 u, f64 c)
 {
-	double x = M_PI * c * u;
+	f64 x = M_PI * c * u;
 	return fabs(x) < 1e-12 ? c : c * sin(x) / x;
 }
 
 /* see v92a.h: the pulses Blackman windowed sincs over V92A_SPAN symbols
    either side, tabulated by symbol from -V92A_SPAN; Su's cut at
    V92A_SU_CUT */
-void V92ATx::init(s32 rate_, float lu_)
+void V92ATx::init(s32 rate_, f32 lu_)
 {
 	s16 i;
 	reinit(*this);
 	rate = rate_;
 	lu = lu_;
 	for (i = 0; i <= 2 * V92A_SPAN * V92A_P; i++) {
-		double u = static_cast<double>(i) / V92A_P - V92A_SPAN;
-		double x = M_PI * u / V92A_SPAN;
-		double w = 0.42 + 0.5 * cos(x) + 0.08 * cos(2 * x);
-		pulse[i] = static_cast<float>(sinc_cut(u, 1) * w);
-		pulse_su[i] = static_cast<float>(
+		f64 u = static_cast<f64>(i) / V92A_P - V92A_SPAN;
+		f64 x = M_PI * u / V92A_SPAN;
+		f64 w = 0.42 + 0.5 * cos(x) + 0.08 * cos(2 * x);
+		pulse[i] = static_cast<f32>(sinc_cut(u, 1) * w);
+		pulse_su[i] = static_cast<f32>(
 			sinc_cut(u, V92A_SU_CUT / 4000.0) * w);
 	}
 	pulse[2 * V92A_SPAN * V92A_P + 1] = 0;
@@ -50,7 +50,7 @@ void V92ATx::init(s32 rate_, float lu_)
 }
 
 /* see v92a.h */
-void V92ATx::set_ppm(double ppm)
+void V92ATx::set_ppm(f64 ppm)
 {
 	T = rate / 8000.0 * (1 + ppm * 1e-6);
 }
@@ -86,25 +86,25 @@ void V92ATx::segment(enum v92a_seg s)
 }
 
 /* a bit scrambled (GPA) and differentially encoded: its symbol */
-float V92ATx::dbit(s16 bit)
+f32 V92ATx::dbit(s16 bit)
 {
 	last_d ^= scramble(&scr, SCR_GPA, bit);
 	return last_d ? -lu : lu;
 }
 
 /* a symbol of TRN1u: scrambled ones, 0 positive */
-float V92ATx::trn()
+f32 V92ATx::trn()
 {
 	last_d = scramble(&scr, SCR_GPA, 1);
 	return last_d ? -lu : lu;
 }
 
 /* the next symbol, and the segment after it once it is the last */
-float V92ATx::symbol()
+f32 V92ATx::symbol()
 {
-	static const float su[6] = { 1, 0, 1, -1, 0, -1 };
-	const float a15 = 1.2247449f * lu;
-	float y = 0;
+	static const f32 su[6] = { 1, 0, 1, -1, 0, -1 };
+	const f32 a15 = 1.2247449f * lu;
+	f32 y = 0;
 	s16 k;
 
 	switch (seg) {
@@ -237,19 +237,19 @@ float V92ATx::symbol()
    for 1), the second the MSB (the sign, differentially encoded); both
    scrambled.  The HSF, ESS, Intel and Broadcom modems and libv90modem
    send them in this order */
-float V92ATx::sym4(s16 first, s16 second)
+f32 V92ATx::sym4(s16 first, s16 second)
 {
 	s16 m = scramble(&scr, SCR_GPA, first);
 	last_d ^= scramble(&scr, SCR_GPA, second);
-	float l = (m ? 1.3416408f : 0.4472136f) * lu;
+	f32 l = (m ? 1.3416408f : 0.4472136f) * lu;
 	return last_d ? -l : l;
 }
 
 /* point e (-LC .. LC - 1, negative ones negative) of constellation c */
-float V92ATx::point(s16 c, s16 e) const
+f32 V92ATx::point(s16 c, s16 e) const
 {
-	return e >= 0 ? static_cast<float>(cpd.pts[c][e]) :
-			-static_cast<float>(cpd.pts[c][-e - 1]);
+	return e >= 0 ? static_cast<f32>(cpd.pts[c][e]) :
+			-static_cast<f32>(cpd.pts[c][-e - 1]);
 }
 
 /* an unsigned integer of 4 words, least significant first: the
@@ -423,12 +423,12 @@ void V92ATx::data_frame()
    frame's 4th symbol with the parity the trellis code's Y0 asks for)
    the point that keeps the precoder's output least; the precoder's
    output through the prefilter, times G, in LU */
-float V92ATx::data_symbol()
+f32 V92ATx::data_symbol()
 {
 	const s16 *z1 = cpd.coef[0], *p1 = cpd.coef[1];
 	const s16 *z2 = cpd.coef[2], *p2 = cpd.coef[3];
 	s16 c, lc, M, k = fi % 4, e, step, best = 0, i;
-	double fb = 0, x, v = 0, bd = 1e300;
+	f64 fb = 0, x, v = 0, bd = 1e300;
 
 	/* (a new CPd comes in at a frame's start) */
 	if (fi == 0)
@@ -454,7 +454,7 @@ float V92ATx::data_symbol()
 	while (e < -lc)
 		e += step;
 	for (best = e; e <= lc - 1; e += step) {
-		double d = fabs(point(c, e) + fb);
+		f64 d = fabs(point(c, e) + fb);
 		if (d < bd) {
 			bd = d;
 			best = e;
@@ -482,15 +482,15 @@ float V92ATx::data_symbol()
 	fi = (fi + 1) % 12;
 	dn++;
 	n++;
-	return static_cast<float>(lu * cpd.g * v);
+	return static_cast<f32>(lu * cpd.g * v);
 }
 
 /* see v92a.h: the symbols whose pulses reach this sample made, then
    their sum at it */
-float V92ATx::sample()
+f32 V92ATx::sample()
 {
-	double reach = V92A_SPAN * T;
-	float y = 0;
+	f64 reach = V92A_SPAN * T;
+	f32 y = 0;
 	s32 j;
 
 	while (tnext <= m + reach) {
@@ -505,20 +505,21 @@ float V92ATx::sample()
 		tnext += T * (1 + delay);
 		delay = 0;
 	}
-	for (j = nsym - 1; j >= 0 && j >= nsym - V92A_RING; j--) {
-		s16 r = static_cast<s16>(j & (V92A_RING - 1));
-		double u = (m - at[r]) / T;
-		const float *p = su_p[r] ? pulse_su : pulse;
-		double f;
-		s16 i;
+	const s32 first = nsym > V92A_RING ? nsym - V92A_RING : 0;
+	const f64 md = m;
+	for (j = nsym - 1; j >= first; j--) {
+		const s32 r = j & (V92A_RING - 1);
+		const f64 u = (md - at[r]) / T;
+		const f32 ar = a[r];
 		if (u >= V92A_SPAN)
 			break;
-		if (u <= -V92A_SPAN || a[r] == 0)
+		if (u <= -V92A_SPAN || ar == 0)
 			continue;
-		f = (u + V92A_SPAN) * V92A_P;
-		i = static_cast<s16>(f);
-		y += a[r] * (p[i] + static_cast<float>(f - i) *
-			     (p[i + 1] - p[i]));
+		const f32 *p = su_p[r] ? pulse_su : pulse;
+		const f64 f = (u + V92A_SPAN) * V92A_P;
+		const s32 i = static_cast<s32>(f);
+		y += ar * (p[i] + static_cast<f32>(f - i) *
+			   (p[i + 1] - p[i]));
 	}
 	m++;
 	return y;

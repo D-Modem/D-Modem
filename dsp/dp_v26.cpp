@@ -165,11 +165,11 @@ struct V26Pump : PumpBase<V26Pump, v26_state>, QamRxCore<V26Pump> {
 	u32 tx_scr;
 	s16 tx_scr_tap;
 	Osc tone;
-	float last_tx;
+	f32 last_tx;
 
 	/* receiver */
 	EchoCanceller ec;
-	float ec_mu;
+	f32 ec_mu;
 	Circuit109 c109;        /* the carrier detector in data (3.3.2):
 				   the start-up's is slower, as its 25 ms
 				   gaps need */
@@ -186,11 +186,11 @@ struct V26Pump : PumpBase<V26Pump, v26_state>, QamRxCore<V26Pump> {
 	s16 rx_pattern;         /* a rate pattern seen (its octet), -1 */
 	s16 rx_ones;            /* the data reaches the link */
 	s16 ones_seen;          /* answerer: the caller's ones have come */
-	float rx_mse;
-	float rx_zpow;          /* the last symbols' power (of V26_POWER) */
+	f32 rx_mse;
+	f32 rx_zpow;          /* the last symbols' power (of V26_POWER) */
 	s32 rx_good;            /* symbols of the far end's signal ... */
 	s16 rx_gap;             /* ... and of a gap after them */
-	float data_power;
+	f32 data_power;
 
 	cplx tx_symbol();
 	s16 tx_bit();
@@ -199,7 +199,7 @@ struct V26Pump : PumpBase<V26Pump, v26_state>, QamRxCore<V26Pump> {
 	void rx_reset();
 	void rx_bit(s16 bit);
 	void rx_symbol();
-	void rx_sample(float x);
+	void rx_sample(f32 x);
 	/* (QamRxCore's) the far end's carrier come, gone */
 	void carrier_came();
 	void carrier_went();
@@ -214,7 +214,7 @@ struct V26Pump : PumpBase<V26Pump, v26_state>, QamRxCore<V26Pump> {
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
 	void cleanup();
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -467,7 +467,7 @@ void V26Pump::rx_symbol()
 
 /* one received sample x: the echo canceller, the receiver, the carrier
    (the start-up's detector, then circuit 109's in data) */
-void V26Pump::rx_sample(float x)
+void V26Pump::rx_sample(f32 x)
 {
 	x = ec.run(last_tx, x, ec_mu);
 
@@ -612,7 +612,7 @@ s16 V26Pump::handshake()
 		    count >= ms2samples(V26_EC_HOLD_MS, srate))
 			ec_mu = V26_EC_MU;
 		if (count >= ms2samples(V26_EC_MS, srate)) {
-			float erle = ec.judge();
+			f32 erle = ec.judge();
 			DSP_DBG("v26: echo canceller took %.1f dB away%s\n",
 				erle, ec.off ? ": off" : "");
 			ec_mu = 0;
@@ -741,7 +741,7 @@ s16 V26Pump::handshake()
 
 /* a sample x in, *y out: the handshake (at symbol boundaries, and every
    sample in silence or a tone), the transmitter, the receiver */
-s16 V26Pump::sample(float x, float *y)
+s16 V26Pump::sample(f32 x, f32 *y)
 {
 	s16 r = DPSTAT_OK;
 

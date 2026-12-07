@@ -351,6 +351,53 @@ inline u32 tmpl(const Lines &l, u32 x, s16 two, s16 tx)
 	       (u32)r0[-2] << 1 | r0[-1];
 }
 
+/* enc.code(st, pix), with the most frequent case here: the more
+   probable pixel and no renormalization, which only makes A smaller */
+static inline void qm_code(QmEnc &enc, QmState *st, s16 pix)
+{
+	if (pix == *st >> 7) {
+		const u32 na = enc.a - qm_table[*st & 0x7f].lsz;
+		if (na >= 0x8000) {
+			enc.a = na;
+			return;
+		}
+	}
+	enc.code(st, pix);
+}
+
+/* a line of width pixels coded in its contexts (the lowest layer, the
+   AT pixel at its default place): tmpl()'s context of each pixel, kept
+   as the bits of each line that move one pixel on */
+static void encode_line(QmEnc &enc, QmState *st, const Lines &l, u32 width,
+			s16 two)
+{
+	const unsigned char *r0 = l.r[0], *r1 = l.r[1], *r2 = l.r[2];
+	if (two) {
+		/* w1: r1[x - 3] to r1[x + 2]; w0: r0[x - 4] to r0[x - 1] */
+		u32 w1 = (u32)r1[-3] << 4 | (u32)r1[-2] << 3 | (u32)r1[-1] << 2 |
+			 (u32)r1[0] << 1 | r1[1];
+		u32 w0 = (u32)r0[-4] << 3 | (u32)r0[-3] << 2 | (u32)r0[-2] << 1 |
+			 r0[-1];
+		for (u32 x = 0; x < width; x++) {
+			w1 = (w1 << 1 | r1[x + 2]) & 63;
+			qm_code(enc, &st[w1 << 4 | w0], r0[x]);
+			w0 = (w0 << 1 | r0[x]) & 15;
+		}
+		return;
+	}
+	/* w2: r2[x - 1] to r2[x + 1]; w1: r1[x - 2] to r1[x + 2]; w0:
+	   r0[x - 2] and r0[x - 1] */
+	u32 w2 = (u32)r2[-1] << 1 | r2[0];
+	u32 w1 = (u32)r1[-2] << 3 | (u32)r1[-1] << 2 | (u32)r1[0] << 1 | r1[1];
+	u32 w0 = (u32)r0[-2] << 1 | r0[-1];
+	for (u32 x = 0; x < width; x++) {
+		w2 = (w2 << 1 | r2[x + 1]) & 7;
+		w1 = (w1 << 1 | r1[x + 2]) & 31;
+		qm_code(enc, &st[w2 << 7 | w1 << 2 | w0], r0[x]);
+		w0 = (w0 << 1 | r0[x]) & 3;
+	}
+}
+
 /* a packed row unpacked into a line */
 void unpack(const unsigned char *src, u32 width, unsigned char *line)
 {
@@ -1304,8 +1351,12 @@ void jbig_encode_image(const JbigImage &img, const JbigOptions &opt, std::vector
 					continue;
 				}
 			}
-			for (u32 x = 0; x < width; x++)
-				enc.code(&p.st[tmpl(p.l, x, two, p.tx)], p.l.r[0][x]);
+			if (p.tx == 0)
+				encode_line(enc, p.st.data(), p.l, width, two);
+			else
+				for (u32 x = 0; x < width; x++)
+					enc.code(&p.st[tmpl(p.l, x, two, p.tx)],
+						 p.l.r[0][x]);
 			if (opt.stats)
 				opt.stats->coded_pixels += width;
 		}

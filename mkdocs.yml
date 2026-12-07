@@ -147,6 +147,76 @@ nav:
       - "V.58: technical details": standards/v58-details.md
       - "V.59": standards/v59.md
       - "V.59: technical details": standards/v59-details.md
+      - "TBR 21": standards/tbr21.md
+      - "TBR 21: technical details": standards/tbr21-details.md
+      - "ES 203 021": standards/es203021.md
+      - "ES 203 021: technical details": standards/es203021-details.md
+      - "ETS 300 001": standards/ets300001.md
+      - "ETS 300 001: technical details": standards/ets300001-details.md
+      - "ETS 300 114": standards/ets300114.md
+      - "ETS 300 114: technical details": standards/ets300114-details.md
+      - "ES 201 970": standards/es201970.md
+      - "ES 201 970: technical details": standards/es201970-details.md
+      - "ES 201 187": standards/es201187.md
+      - "ES 201 187: technical details": standards/es201187-details.md
+      - "ES 201 235": standards/es201235.md
+      - "ES 201 235: technical details": standards/es201235-details.md
+      - "EN 300 659": standards/en300659.md
+      - "EN 300 659: technical details": standards/en300659-details.md
+      - "ES 200 778": standards/es200778.md
+      - "ES 200 778: technical details": standards/es200778-details.md
+      - "ES 201 912": standards/es201912.md
+      - "ES 201 912: technical details": standards/es201912-details.md
+      - "EN 300 403-1": standards/en300403.md
+      - "EN 300 403-1: technical details": standards/en300403-details.md
+      - "EN 300 402": standards/en300402.md
+      - "EN 300 402: technical details": standards/en300402-details.md
+      - "Q.850": standards/q850.md
+      - "Q.850: technical details": standards/q850-details.md
+      - "ETS 300 838": standards/ets300838.md
+      - "ETS 300 838: technical details": standards/ets300838-details.md
+      - "I.460": standards/i460.md
+      - "I.460: technical details": standards/i460-details.md
+      - "E.180": standards/e180.md
+      - "E.180: technical details": standards/e180-details.md
+      - "Q.23 and Q.24": standards/q24.md
+      - "Q.23 and Q.24: technical details": standards/q24-details.md
+      - "G.168": standards/g168.md
+      - "G.168: technical details": standards/g168-details.md
+      - "V.56 bis": standards/v56bis.md
+      - "V.56 bis: technical details": standards/v56bis-details.md
+      - "K.21": standards/k21.md
+      - "K.21: technical details": standards/k21-details.md
+      - "V.24 and V.28": standards/v24.md
+      - "V.24 and V.28: technical details": standards/v24-details.md
+      - "V.14": standards/v14.md
+      - "V.14: technical details": standards/v14-details.md
+      - "V.43": standards/v43.md
+      - "V.43: technical details": standards/v43-details.md
+      - "FCC Part 68 and TIA-968": standards/part68.md
+      - "FCC Part 68 and TIA-968: technical details": standards/part68-details.md
+      - "CS-03": standards/cs03.md
+      - "CS-03: technical details": standards/cs03-details.md
+      - "AS/CA S002": standards/s002.md
+      - "AS/CA S002: technical details": standards/s002-details.md
+      - "PTC 200": standards/ptc200.md
+      - "PTC 200: technical details": standards/ptc200-details.md
+      - "Japan": standards/japan.md
+      - "Japan: technical details": standards/japan-details.md
+      - "RFC 3261: SIP": standards/rfc3261.md
+      - "RFC 3261: SIP: technical details": standards/rfc3261-details.md
+      - "RFC 3264: SDP offer and answer": standards/rfc3264.md
+      - "RFC 3264: SDP offer and answer: technical details": standards/rfc3264-details.md
+      - "RFC 3550: RTP and RTCP": standards/rfc3550.md
+      - "RFC 3550: RTP and RTCP: technical details": standards/rfc3550-details.md
+      - "RFC 4733: telephone events": standards/rfc4733.md
+      - "RFC 4733: telephone events: technical details": standards/rfc4733-details.md
+      - "RFC 4040: CLEARMODE": standards/rfc4040.md
+      - "RFC 4040: CLEARMODE: technical details": standards/rfc4040-details.md
+      - "RFC 2198: redundancy": standards/rfc2198.md
+      - "RFC 2198: redundancy: technical details": standards/rfc2198-details.md
+      - "RFC 3711: SRTP": standards/rfc3711.md
+      - "RFC 3711: SRTP: technical details": standards/rfc3711-details.md
   - The modem:
     - The modem core: core.md
     - The data pumps: dsp/README.md
@@ -199,6 +269,7 @@ nav:
     - Haiku: haiku.md
   - Development:
     - Building and testing: testing.md
+    - The CPU benchmark: benchmark.md
     - Interop against other soft modems: interop.md
     - Tests against a physical modem: hwtest.md
     - Source layout: layout.md

@@ -57,6 +57,8 @@ PARTS = [
      "How D-Modem implements each modulation in its data pumps, and the "
      "vendor modulations that it also supports.",
      [["dsp/README.md", "dsp/dsp-details.md"],
+      ["floating-point.md"],
+      ["benchmark.md"],
       ["dsp/v26.md", "dsp/v26-details.md"],
       ["dsp/fastpos.md", "dsp/fastpos-details.md"],
       ["leased.md", "leased-details.md"],
@@ -68,6 +70,7 @@ PARTS = [
       ["dsp/v61.md", "dsp/v61-details.md"],
       ["dsp/k56flex.md", "dsp/k56flex-details.md"],
       ["dsp/x2.md", "dsp/x2-details.md"],
+      ["dsp/x2-symmetric.md", "dsp/x2-symmetric-details.md"],
       ["dsp/v32terbo.md", "dsp/v32terbo-details.md"],
       ["dsp/vfc.md", "dsp/vfc-details.md"],
       ["dsp/hst.md", "dsp/hst-details.md"],
@@ -76,7 +79,9 @@ PARTS = [
       ["dsp/zyxel-adpcm.md"],
       ["dsp/vcvm.md", "dsp/vcvm-details.md"],
       ["vcvm-spec.md", "vcvm-spec-details.md"],
-      ["dsp/vwb.md", "dsp/vwb-details.md"]]),
+      ["dsp/vwb.md", "dsp/vwb-details.md"],
+      ["dsp/varc.md"],
+      ["varc-spec.md", "varc-spec-details.md"]]),
     ("Error correction and data compression",
      "Link protocols that correct errors and compress data, and the "
      "D-Modem link layer.",
@@ -137,25 +142,40 @@ PARTS = [
       ["standards/h245.md", "standards/h245-details.md"],
       ["specs/v70.md", "specs/v70-details.md"]]),
     ("ISDN",
-     "Standards for data calls on ISDN, and the D-Modem ISDN "
-     "implementation.",
-     [["standards/v110.md", "standards/v110-details.md"],
+     "Standards for data calls on ISDN, the signalling on the D-channel, "
+     "CAPI, and the D-Modem ISDN implementation.",
+     [["standards/en300403.md", "standards/en300403-details.md"],
+      ["standards/en300402.md", "standards/en300402-details.md"],
+      ["standards/q850.md", "standards/q850-details.md"],
+      ["standards/ets300838.md", "standards/ets300838-details.md"],
+      ["standards/i460.md", "standards/i460-details.md"],
+      ["standards/v110.md", "standards/v110-details.md"],
       ["standards/v120.md", "standards/v120-details.md"],
       ["standards/x75.md", "standards/x75-details.md"],
       ["isdn.md", "isdn-details.md"]]),
     ("Internet protocol",
-     "Standards for modem calls over IP networks, and the D-Modem SIP "
-     "line.",
+     "Standards for modem calls over IP networks, the IETF protocols for "
+     "SIP and RTP, and the D-Modem SIP line.",
      [["standards/v150-1.md", "standards/v150-1-details.md"],
       ["standards/v152.md", "standards/v152-details.md"],
+      ["standards/rfc3261.md", "standards/rfc3261-details.md"],
+      ["standards/rfc3264.md", "standards/rfc3264-details.md"],
+      ["standards/rfc3550.md", "standards/rfc3550-details.md"],
+      ["standards/rfc4733.md", "standards/rfc4733-details.md"],
+      ["standards/rfc4040.md", "standards/rfc4040-details.md"],
+      ["standards/rfc2198.md", "standards/rfc2198-details.md"],
+      ["standards/rfc3711.md", "standards/rfc3711-details.md"],
       ["specs/v150.md", "specs/v150-details.md"],
       ["dsp/sip-client.md", "dsp/sip-client-details.md"]]),
     ("The interface to the computer",
-     "AT commands, synchronous access mode, and the modem core that "
-     "implements them.",
-     [["standards/v250.md", "standards/v250-details.md"],
+     "The circuits to the computer, AT commands, flow control, "
+     "synchronous access mode, and the modem core that implements them.",
+     [["standards/v24.md", "standards/v24-details.md"],
+      ["standards/v250.md", "standards/v250-details.md"],
       ["standards/v251.md", "standards/v251-details.md"],
       ["standards/v80.md", "standards/v80-details.md"],
+      ["standards/v14.md", "standards/v14-details.md"],
+      ["standards/v43.md", "standards/v43-details.md"],
       ["core.md", "core-details.md"],
       ["ebcdic.md"]]),
     ("Tests and management",
@@ -165,6 +185,30 @@ PARTS = [
       ["standards/v52.md", "standards/v52-details.md"],
       ["standards/v58.md", "standards/v58-details.md"],
       ["standards/v59.md", "standards/v59-details.md"]]),
+    ("The telephone network",
+     "The rules for terminals on the analogue telephone network in Europe "
+     "and in other countries, the tones and signals of the network, and "
+     "caller ID.",
+     [["standards/tbr21.md", "standards/tbr21-details.md"],
+      ["standards/es203021.md", "standards/es203021-details.md"],
+      ["standards/ets300001.md", "standards/ets300001-details.md"],
+      ["standards/ets300114.md", "standards/ets300114-details.md"],
+      ["standards/es201970.md", "standards/es201970-details.md"],
+      ["standards/es201187.md", "standards/es201187-details.md"],
+      ["standards/es201235.md", "standards/es201235-details.md"],
+      ["standards/e180.md", "standards/e180-details.md"],
+      ["standards/q24.md", "standards/q24-details.md"],
+      ["standards/g168.md", "standards/g168-details.md"],
+      ["standards/v56bis.md", "standards/v56bis-details.md"],
+      ["standards/k21.md", "standards/k21-details.md"],
+      ["standards/en300659.md", "standards/en300659-details.md"],
+      ["standards/es200778.md", "standards/es200778-details.md"],
+      ["standards/es201912.md", "standards/es201912-details.md"],
+      ["standards/part68.md", "standards/part68-details.md"],
+      ["standards/cs03.md", "standards/cs03-details.md"],
+      ["standards/s002.md", "standards/s002-details.md"],
+      ["standards/ptc200.md", "standards/ptc200-details.md"],
+      ["standards/japan.md", "standards/japan-details.md"]]),
 ]
 
 REPO = "https://github.com/D-Modem/D-Modem/blob/main/"
@@ -188,12 +232,12 @@ def gfm_id(text):
 
 
 # Text that is correct on a page in docs/ but not in the manual, by page:
-# (old, new).  The manual says once, in "About this manual", that the
-# descriptions are our own and that the text is in ASD-STE100.
+# (old, new). The manual has chapters, not pages, and pdflatex cannot set
+# the Japanese characters.
 MANUAL_TEXT = {
     "standards/README.md": [
         ("This folder has a description of each", "This chapter lists each"),
-        ("Each page tells what the standard", "Each chapter tells what the standard"),
+        ("Each page tells what the\nstandard", "Each chapter tells what the\nstandard"),
         ("Each standard has two pages. The first page is a summary: what the standard\n"
          "does, the main steps and where D-Modem uses it. The second page,\n"
          "\"technical details\", gives",
@@ -206,6 +250,9 @@ MANUAL_TEXT = {
         ("our page for that standard", "our chapter for that standard"),
         ("If\nwe have no page for a standard", "If\nwe have no chapter for a standard"),
         ("They\nhave no pages yet.", "They\nhave no chapter yet."),
+    ],
+    "standards/japan.md": [
+        ("(端末設備等規則)", "(Tanmatsu Setsubi-tō Kisoku)"),
     ],
     "proprietary/README.md": [
         ("This folder has the pages about protocols", "This part has the chapters about protocols"),
@@ -271,7 +318,7 @@ def convert(md, shift):
     """Convert Markdown to LaTeX with pandoc."""
     r = subprocess.run(
         ["pandoc", "-f", "gfm+attributes+raw_attribute-gfm_auto_identifiers",
-         "-t", "latex", "--wrap=preserve",
+         "-t", "latex", "--wrap=preserve", "--no-highlight",
          "--top-level-division=chapter", f"--shift-heading-level-by={shift}"],
         input=md, capture_output=True, text=True, check=True)
     return r.stdout
@@ -481,16 +528,83 @@ ETSI_STANDARDS = [
      "standardized for use on the PSTN",
      ETSI + "etsi_i_ets/300100_300199/300114/02_60/ets_300114e02p.pdf",
      "The test lines of Annex C in the tests (work in progress)"),
+    ("ES 203 021-1", "V2.1.1, 2005",
+     "Harmonized basic attachment requirements for terminals for connection "
+     "to analogue interfaces of the telephone networks; Part 1: General aspects",
+     ETSI + "etsi_es/203000_203099/20302101/02.01.01_60/es_20302101v020101p.pdf",
+     "The country `CTR21EUROPE` (the same software rules as TBR 21)"),
+    ("ES 203 021-2", "V2.1.2, 2006",
+     "Part 2: Basic transmission and protection of the network from harm",
+     ETSI + "etsi_es/203000_203099/20302102/02.01.02_60/es_20302102v020102p.pdf",
+     "The transmission levels and the line interface (DAA)"),
+    ("ES 203 021-3", "V2.1.2, 2006",
+     "Part 3: Basic interworking with the Public Telephone Networks",
+     ETSI + "etsi_es/203000_203099/20302103/02.01.02_60/es_20302103v020102p.pdf",
+     "Blind dialling, the time on hook and the limits for repeated call attempts"),
+    ("ES 201 970", "V1.1.1, 2002",
+     "Harmonized specification of physical and electrical characteristics at "
+     "a 2-wire analogue presented Network Termination Point (NTP)",
+     ETSI + "etsi_es/201900_201999/201970/01.01.01_60/es_201970v010101p.pdf",
+     "The network tones and the hook flash of `CTR21EUROPE`"),
+    ("ES 201 187", "V1.1.1, 1999",
+     "2-wire analogue voice band interfaces; Loop Disconnect (LD) dialling "
+     "specific requirements",
+     ETSI + "etsi_es/201100_201199/201187/01.01.01_60/es_201187v010101p.pdf",
+     "Pulse dialling (`ATDP`), with the timing of the country record"),
+    ("ES 201 235-1", "V1.1.1, 2000",
+     "Specification of Dual Tone Multi-Frequency (DTMF) Transmitters and "
+     "Receivers; Part 1: General",
+     ETSI + "etsi_es/201200_201299/20123501/01.01.01_60/es_20123501v010101p.pdf",
+     "DTMF dialling and DTMF detection"),
+    ("ES 201 235-2", "V1.2.1, 2002",
+     "Part 2: Transmitters",
+     ETSI + "etsi_es/201200_201299/20123502/01.02.01_60/es_20123502v010201p.pdf",
+     "The DTMF transmitter (dialling and `+VTS`)"),
+    ("ES 201 235-3", "V1.3.1",
+     "Part 3: Receivers",
+     ETSI + "etsi_es/201200_201299/20123503/01.03.01_60/es_20123503v010301p.pdf",
+     "The rules for receivers in the network (D-Modem uses part 4)"),
+    ("ES 201 235-4", "V1.3.1, 2006",
+     "Part 4: Transmitters and receivers for use in terminal equipment for "
+     "end-to-end signalling",
+     ETSI + "etsi_es/201200_201299/20123504/01.03.01_60/es_20123504v010301p.pdf",
+     "The DTMF receiver in voice mode, for Contact ID and for caller ID"),
     ("EN 300 659-1", "V1.3.1, 2001",
      "Subscriber line protocol over the local loop for display (and related) "
      "services; Part 1: On-hook data transmission",
      ETSI + "etsi_en/300600_300699/30065901/01.03.01_60/en_30065901v010301p.pdf",
      "Caller ID before the first ring, and DTMF caller ID (Annex B)"),
+    ("EN 300 659-2", "V1.3.1, 2001",
+     "Part 2: Off-hook data transmission",
+     ETSI + "etsi_en/300600_300699/30065902/01.03.01_60/en_30065902v010301p.pdf",
+     "Not implemented. D-Modem has the Type II caller ID of North America"),
+    ("EN 300 659-3", "V1.3.1, 2001",
+     "Part 3: Data link message and parameter codings",
+     ETSI + "etsi_en/300600_300699/30065903/01.03.01_60/en_30065903v010301p.pdf",
+     "The caller ID messages and their parameters"),
+    ("ES 200 778-1", "V1.2.2, 2002",
+     "Protocol over the local loop for display and related services; "
+     "Terminal equipment requirements; Part 1: On-hook data transmission",
+     ETSI + "etsi_es/200700_200799/20077801/01.02.02_60/es_20077801v010202p.pdf",
+     "The caller ID receiver (no detection of the dual tone alerting signal on hook)"),
+    ("ES 200 778-2", "V1.2.2, 2002",
+     "Part 2: Off-hook data transmission",
+     ETSI + "etsi_es/200700_200799/20077802/01.02.02_60/es_20077802v010202p.pdf",
+     "Not implemented"),
+    ("ES 200 778-3", "V1.1.2, 2002",
+     "Part 3: Data link message and parameter codings",
+     ETSI + "etsi_es/200700_200799/20077803/01.01.02_60/es_20077803v010102p.pdf",
+     "The caller ID messages, at the terminal"),
     ("EN 300 403-1", "V1.3.2, 1999",
      "ISDN; DSS1 protocol; signalling network layer for circuit-mode basic "
      "call control (Q.931, modified)",
      ETSI + "etsi_en/300400_300499/30040301/01.03.02_60/en_30040301v010302p.pdf",
      "The user side of Euro-ISDN call control on a basic rate interface"),
+    ("EN 300 402-1, -2", "",
+     "Digital Subscriber Signalling System No. one (DSS1) protocol; Data "
+     "link layer (LAPD, ITU-T Q.921 with the European changes)",
+     "",
+     "LAPD of the mISDN layer 2 of the Linux kernel"),
     ("ETS 300 838", "1998",
      "ISDN; Harmonized Programmable Communication Interface (HPCI) for ISDN "
      "(COMMON-ISDN-API 2.0)",
@@ -525,6 +639,99 @@ ETSI_STANDARDS = [
      "The EVS codec of the V.cvm proposal (not in the tests yet)"),
 ]
 
+# The IETF RFCs of appendix A: the number, the date, the title and the
+# page of the manual. The URL is on www.rfc-editor.org.
+RFC_URL = "https://www.rfc-editor.org/rfc/rfc"
+IETF_RFCS = [
+    ("2198", "September 1997", "RTP Payload for Redundant Audio Data", "standards/rfc2198.md"),
+    ("3261", "June 2002", "SIP: Session Initiation Protocol", "standards/rfc3261.md"),
+    ("3263", "June 2002", "Session Initiation Protocol (SIP): Locating SIP Servers",
+     "standards/rfc3261.md"),
+    ("3264", "June 2002", "An Offer/Answer Model with the Session Description "
+     "Protocol (SDP)", "standards/rfc3264.md"),
+    ("3323", "November 2002", "A Privacy Mechanism for the Session Initiation "
+     "Protocol (SIP)", "standards/rfc3261.md"),
+    ("3550", "July 2003", "RTP: A Transport Protocol for Real-Time Applications",
+     "standards/rfc3550.md"),
+    ("3551", "July 2003", "RTP Profile for Audio and Video Conferences with "
+     "Minimal Control", "standards/rfc3550.md"),
+    ("3711", "March 2004", "The Secure Real-time Transport Protocol (SRTP)",
+     "standards/rfc3711.md"),
+    ("4040", "April 2005", "RTP Payload Format for a 64 kbit/s Transparent Call",
+     "standards/rfc4040.md"),
+    ("4568", "July 2006", "Session Description Protocol (SDP) Security "
+     "Descriptions for Media Streams", "standards/rfc3711.md"),
+    ("4733", "December 2006", "RTP Payload for DTMF Digits, Telephony Tones, "
+     "and Telephony Signals", "standards/rfc4733.md"),
+    ("4734", "December 2006", "Definition of Events for Modem, Fax, and Text "
+     "Telephony Signals", "standards/rfc4733.md"),
+    ("5109", "December 2007", "RTP Payload Format for Generic Forward Error "
+     "Correction", "standards/rfc2198.md"),
+    ("8866", "January 2021", "SDP: Session Description Protocol",
+     "standards/rfc3264.md"),
+]
+
+# The national rules of appendix A: the name, the body, the title, the URL
+# and the page of the manual.
+NATIONAL_RULES = [
+    ("47 CFR Part 68", "FCC, USA",
+     "Connection of terminal equipment to the telephone network",
+     "https://www.ecfr.gov/current/title-47/chapter-I/subchapter-B/part-68",
+     "standards/part68.md"),
+    ("TIA-968", "TIA, USA",
+     "The technical criteria of Part 68 since 2001 (TIA sells it)", "",
+     "standards/part68.md"),
+    ("CS-03", "ISED, Canada",
+     "Compliance Specification for Terminal Equipment, Terminal Systems, "
+     "Network Protection Devices, Connection Arrangements and Hearing Aids "
+     "Compatibility",
+     "https://ised-isde.canada.ca/site/spectrum-management-telecommunications/"
+     "en/devices-and-equipment/standards", "standards/cs03.md"),
+    ("AS/CA S002:2010", "Communications Alliance, Australia",
+     "Analogue interworking and non-interference requirements for Customer "
+     "Equipment for connection to the Public Switched Telephone Network",
+     "https://www.commsalliance.com.au/wp-content/uploads/2025/06/S002_2010.pdf",
+     "standards/s002.md"),
+    ("PTC 200", "Spark, New Zealand",
+     "Requirements for connection of customer equipment to analogue lines", "",
+     "standards/ptc200.md"),
+    ("Terminal facilities ordinance", "MIC, Japan",
+     "Ordinance concerning terminal facilities (in Japanese)",
+     "https://www.soumu.go.jp/main_content/000245247.pdf", "standards/japan.md"),
+]
+
+
+def doc_table(head, rows):
+    """Return a LaTeX table of standards with their documents and chapters.
+
+    Each row of rows has the number, a second value (the date or the
+    body), the title, the URL (or "") and the page of the manual.
+    """
+    out = ["\\begin{longtable}[]{@{}"
+           ">{\\raggedright\\arraybackslash}p{2.6cm}"
+           ">{\\raggedright\\arraybackslash}p{\\dimexpr\\linewidth-8.2cm-6\\tabcolsep\\relax}"
+           ">{\\raggedright\\arraybackslash}p{2.8cm}"
+           ">{\\raggedright\\arraybackslash}p{2.8cm}@{}}",
+           "\\toprule\\noalign{}", head + " \\\\",
+           "\\midrule\\noalign{}", "\\endhead",
+           "\\bottomrule\\noalign{}", "\\endlastfoot"]
+    for number, second, title, url, page in rows:
+        doc = f"\\newline{{\\footnotesize\\url{{{url}}}}}" if url else ""
+        out.append(f"{cell_tex(number)} & {cell_tex(title)}{doc} & "
+                   f"{cell_tex(second)} & \\hyperlink{{{slug(page)}}}"
+                   f"{{{cell_tex(chapter_name(page))}}} \\\\")
+    out.append("\\end{longtable}")
+    return "\n".join(out)
+
+
+def chapter_name(page):
+    """Return the short name of a chapter: its title before the colon."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", page)
+    with open(path, encoding="utf-8") as f:
+        title = f.readline().lstrip("# ").strip()
+    return title.split(":")[0]
+
+
 
 def etsi_table():
     """Return the LaTeX table of the ETSI standards.
@@ -542,9 +749,9 @@ def etsi_table():
            "\\midrule\\noalign{}", "\\endhead",
            "\\bottomrule\\noalign{}", "\\endlastfoot"]
     for number, edition, title, url, use in ETSI_STANDARDS:
-        out.append(f"{cell_tex(number)} & {cell_tex(title)}\\newline"
-                   f"{{\\footnotesize\\url{{{url}}}}} & {cell_tex(edition)} "
-                   f"& {cell_tex(use)} \\\\")
+        doc = f"\\newline{{\\footnotesize\\url{{{url}}}}}" if url else ""
+        out.append(f"{cell_tex(number)} & {cell_tex(title)}{doc} "
+                   f"& {cell_tex(edition)} & {cell_tex(use)} \\\\")
     out.append("\\end{longtable}")
     return "\n".join(out)
 
@@ -575,11 +782,20 @@ def rec_page(name, docs):
     return None
 
 
-def rec_edition(page, docs):
-    """Return the edition that a page describes, for example "10/1996"."""
+def rec_edition(page, docs, name=""):
+    """Return the edition that a page describes, for example "10/1996".
+
+    A page can describe two Recommendations. Then the edition after the
+    name of the Recommendation is the edition of that Recommendation.
+    """
     if not page:
         return ""
     text = open(os.path.join(docs, page), encoding="utf-8").read()
+    if name:
+        m = re.search(re.escape(name).replace("\\ ", "\\s") + r"\s+\(([0-9]{1,2}/[0-9]{2,4})\)",
+                      text)
+        if m:
+            return m.group(1)
     m = re.search(r"ITU-T\s+Recommendations?\s+[A-Z]\.[0-9.]+(?:\s(?:bis|ter))?"
                   r"\s+\(([0-9]{1,2}/[0-9]{2,4})\)", text)
     return m.group(1) if m else ""
@@ -599,14 +815,37 @@ def cell_tex(md):
     return convert(md, 0).strip()
 
 
-def rec_table(specs, docs):
+def network_rows(std):
+    """Return the rows of the ITU-T Recommendations of the later README tables.
+
+    docs/specs/README.md does not list these Recommendations (the network,
+    the DTE interface and ISDN). Each row has the name with its ITU-T URL,
+    the subject, an empty cell and the page.
+    """
+    rows = []
+    for section in ("ITU-T: the network and the DTE interface", "ISDN"):
+        part = std.split("## " + section + "\n", 1)[1].split("\n## ", 1)[0]
+        for line in part.split("\n"):
+            m = re.match(r"\| \[([^\]]*)\]\(([^)]*)\)[^|]*\| ([^|]*) \|", line)
+            if not m:
+                continue
+            for name in m.group(1).split(" and "):
+                if re.match(r"[A-Z]\.[0-9]", name):
+                    url = ITU_URL + "T-REC-" + name.replace(" ", "")
+                    rows.append([f"[{name}]({url})", m.group(3), "",
+                                 "standards/" + m.group(2)])
+    return rows
+
+
+def rec_table(specs, docs, std=""):
     """Return the LaTeX table of the Recommendations that D-Modem implements.
 
     Each row has the number, the subject with the full URL of the original
     document under it, the edition and the chapter.
     """
-    rows = sorted(rec_rows(specs, "Recommendation | Subject | In D-Modem"),
-                  key=lambda r: rec_key(re.sub(r"\[([^\]]*)\].*", r"\1", r[0])))
+    rows = [r + [None] for r in rec_rows(specs, "Recommendation | Subject | In D-Modem")]
+    rows += network_rows(std)
+    rows = sorted(rows, key=lambda r: rec_key(re.sub(r"\[([^\]]*)\].*", r"\1", r[0])))
     out = ["\\begin{longtable}[]{@{}"
            ">{\\raggedright\\arraybackslash}p{1.5cm}"
            ">{\\raggedright\\arraybackslash}p{\\dimexpr\\linewidth-5.5cm-6\\tabcolsep\\relax}"
@@ -619,8 +858,8 @@ def rec_table(specs, docs):
     for cells in rows:
         m = re.match(r"\[([^\]]*)\]\(([^)]*)\)", cells[0])
         name, url = m.group(1), m.group(2)
-        page = rec_page(name, docs)
-        ed = rec_edition(page, docs)
+        page = cells[-1] or rec_page(name, docs)
+        ed = rec_edition(page, docs, name)
         edition = f"\\mbox{{{rec_body(ed)} {ed}}}" if ed else ""
         chap = f"\\hyperlink{{{slug(page)}}}{{{name}}}" if page else ""
         out.append(f"{name} & {cell_tex(cells[1])}\\newline"
@@ -668,7 +907,7 @@ def appendix_md(docs):
     """Return the Markdown of the appendix: the Recommendations and links."""
     specs = open(os.path.join(docs, "specs/README.md"), encoding="utf-8").read()
     std = open(os.path.join(docs, "standards/README.md"), encoding="utf-8").read()
-    out = ["# ITU-T, CCITT, EIA, TIA and ETSI standards", "",
+    out = ["# ITU-T, ETSI, IETF and other standards", "",
            "This appendix lists the standards that this manual refers to. "
            "The URL under the subject of each Recommendation goes to its page "
            "on the ITU-T website. On that page, you can download each edition "
@@ -677,7 +916,7 @@ def appendix_md(docs):
            "Recommendations. Then the ITU-T replaced the CCITT.", "",
            "## The Recommendations that D-Modem implements", "",
            "The edition is the edition that the chapter describes.", "",
-           "```{=latex}", rec_table(specs, docs), "```"]
+           "```{=latex}", rec_table(specs, docs, std), "```"]
     out += ["", "## Related Recommendations", "",
             "The chapters refer to these Recommendations. D-Modem does not "
             "implement them as a whole, or they are only a part of a different "
@@ -702,6 +941,22 @@ def appendix_md(docs):
             "TS 1xx xxx. ETSI publishes its standards free of charge. The URL "
             "under each title goes to the PDF of the edition in the table.", "",
             "```{=latex}", etsi_table(), "```"]
+    out += ["", "```{=latex}", "\\clearpage", "```", "", "## IETF RFCs", "",
+            "The Internet Engineering Task Force (IETF) makes the protocols of "
+            "the Internet. D-Modem uses these RFCs for its SIP line. The IETF "
+            "publishes the RFCs free of charge. The URL under each title goes "
+            "to the RFC.", "",
+            "```{=latex}",
+            doc_table("RFC & Title and document & Date & Chapter",
+                      [(f"RFC {n}", d, t, RFC_URL + n, p) for n, d, t, p in IETF_RFCS]),
+            "```"]
+    out += ["", "## National rules outside Europe", "",
+            "Each of these countries has its own rules for terminals on its "
+            "telephone network. The URL under each title goes to the document, "
+            "if the body publishes it free of charge.", "",
+            "```{=latex}",
+            doc_table("Rules & Title and document & Body & Chapter", NATIONAL_RULES),
+            "```"]
     return "\n".join(out) + "\n"
 
 

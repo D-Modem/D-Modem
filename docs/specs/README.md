@@ -117,10 +117,18 @@ builds it from its LaTeX source in [docs/cellular](../cellular/v_cvm.tex).
 
 These standards do not come from the ITU:
 
+- V.ARC, the wideband mode of BinModem (`AT+MS=VARC`, `AT+MS=VARCP`,
+  `dsp/dp_varc.cpp`).
+  [V.ARC](../varc-spec.md) and [its technical details](../varc-spec-details.md)
+  describe it.
 - Bell 103 and Bell 212A (AT&T).
 - Bell 202 caller ID (Telcordia GR-30).
 - TIFF-F (RFC 3949).
 - Contact ID (SIA DC-05, `dsp/dp_contactid.cpp`).
+- The ETSI standards for terminals on the analogue PSTN (TBR 21,
+  ES 203 021, ETS 300 001, ETS 300 114, ES 201 970, ES 201 187 and
+  ES 201 235). ETSI publishes them free of charge. Refer to
+  [the standards in STE](../standards/README.md#etsi-terminals-on-the-analogue-pstn).
 - Fixed-line SMS (ETSI ES 201 912 protocol 1, `dsp/dp_sms.cpp`). Its messages are the SMS-SUBMIT and SMS-DELIVER of 3GPP TS 23.040, in the alphabets of TS 23.038 (`dsp/sms_pdu.cpp`).
 
 Section references in the code and in these

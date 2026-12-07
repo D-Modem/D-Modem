@@ -102,10 +102,10 @@ void V90Tx::anspcm_init(s16 level)
 {
 	static const s16 scl_u[4] = { 1334, 1000, 708, 500 };
 	static const s16 scl_a[4] = { 667, 500, 354, 250 };
-	double scl = alaw ? scl_a[level & 3] : scl_u[level & 3];
+	f64 scl = alaw ? scl_a[level & 3] : scl_u[level & 3];
 	s16 k;
 	for (k = 0; k < 301; k++) {
-		double x = scl * sqrt(2.0) * cos(2 * M_PI * k * 79 / 301 +
+		f64 x = scl * sqrt(2.0) * cos(2 * M_PI * k * 79 / 301 +
 						  0.25 * M_PI / 301) + 0.5;
 		s16 v = static_cast<s16>(floor(x));
 		/* (v: 13 bits for A-law, 14 for mu-law) */
@@ -726,7 +726,7 @@ s16 V90Cp::build(unsigned char *b) const
    ask for more) */
 s16 V90Cp::usable(s16 D, s16 S) const
 {
-	double prod = 1;
+	f64 prod = 1;
 	s16 K = D - S, i, u, n;
 
 	if (D > 48 || K < 1 || S < 0)
@@ -740,7 +740,7 @@ s16 V90Cp::usable(s16 D, s16 S) const
 			return 0;
 		prod *= n;
 	}
-	return prod >= static_cast<double>(1ULL << K);
+	return prod >= static_cast<f64>(1ULL << K);
 }
 
 /*
@@ -826,14 +826,14 @@ s16 V90Enc::init(const V90Cp *cp, s16 D, const s16 *lin_)
 
 /* the shaping filter F(z) over a frame with the given signs, from the
    state f[3] (updated); returns the sum of v^2 */
-double V90Enc::shape_metric(const s16 *mag, s16 n, s16 signs, double *f) const
+f64 V90Enc::shape_metric(const s16 *mag, s16 n, s16 signs, f64 *f) const
 {
-	double x1_ = f[0], y1_ = f[1], v1_ = f[2], w = 0;
+	f64 x1_ = f[0], y1_ = f[1], v1_ = f[2], w = 0;
 	s16 i;
 	for (i = 0; i < n; i++) {
-		double x = signs >> i & 1 ? mag[i] : -mag[i];
-		double y = x - b1 * x1_ + a1 * y1_;
-		double v = y - b2 * y1_ + a2 * v1_;
+		f64 x = signs >> i & 1 ? mag[i] : -mag[i];
+		f64 y = x - b1 * x1_ + a1 * y1_;
+		f64 v = y - b2 * y1_ + a2 * v1_;
 		w += v * v;
 		x1_ = x;
 		y1_ = y;
@@ -856,15 +856,15 @@ static s16 rule_mask(s16 fs, s16 Q, s16 r)
 }
 
 /* the least metric of the rule sequences for frames k..depth from a state */
-double V90Enc::best_path(s16 k, s16 depth, s16 Q_, s16 tprev, const double *f) const
+f64 V90Enc::best_path(s16 k, s16 depth, s16 Q_, s16 tprev, const f64 *f) const
 {
-	double best = 1e300;
+	f64 best = 1e300;
 	s16 r;
 	for (r = 0; r < 2; r++) {
 		const struct v90_shf *s = &q[k];
 		s16 sg = (s->p ^ tprev) ^ rule_mask(s->fs, Q_, r);
-		double st[3] = { f[0], f[1], f[2] };
-		double w = shape_metric(s->mag, s->fs, sg, st);
+		f64 st[3] = { f[0], f[1], f[2] };
+		f64 w = shape_metric(s->mag, s->fs, sg, st);
 		if (k < depth)
 			w += best_path(k + 1, depth, r, sg, st);
 		if (w < best)
@@ -877,13 +877,13 @@ double V90Enc::best_path(s16 k, s16 depth, s16 Q_, s16 tprev, const double *f) c
 void V90Enc::decide_frame(s16 depth)
 {
 	const struct v90_shf *s = &q[0];
-	double f[3] = { x1, y1, v1 }, bw = 1e300, bst[3] = { 0, 0, 0 };
+	f64 f[3] = { x1, y1, v1 }, bw = 1e300, bst[3] = { 0, 0, 0 };
 	s16 r, best = 0, bsg = 0;
 
 	for (r = 0; r < 2; r++) {
 		s16 sg = (s->p ^ t_prev) ^ rule_mask(s->fs, Q, r);
-		double st[3] = { f[0], f[1], f[2] };
-		double w = shape_metric(s->mag, s->fs, sg, st);
+		f64 st[3] = { f[0], f[1], f[2] };
+		f64 w = shape_metric(s->mag, s->fs, sg, st);
 		if (depth > 0)
 			w += best_path(1, depth, r, sg, st);
 		if (w < bw) {

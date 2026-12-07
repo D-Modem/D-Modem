@@ -32,6 +32,8 @@
 #include "ebcdic.h"
 #include "etc.h"
 #include "modem_homolog.h"
+#include "national.h"
+#include "q850.h"
 #include "v13.h"
 #include "v54.h"
 #include "zyxel_sec.h"
@@ -308,6 +310,11 @@ enum class Result {
 	/* T.31's +FCERROR (8.4.1): +FRM or +FRH found a different signal
 	   (with ATV0 +F4) */
 	FcError = 12,
+	/* the country's rules for repeated call attempts (national.h):
+	   the number must wait, or has had too many unsuccessful calls
+	   (with ATV0 24 and 32, as Conexant's modems have them; ERROR
+	   below ATX4) */
+	Delayed = 13, Blacklisted = 14,
 };
 
 /* the call (for programs that embed the modem) */
@@ -336,6 +343,12 @@ public:
 	/* the characters dte_input() takes now (in V.80's Synchronous
 	   Access Mode, up to +ITF's <off> in the buffer) */
 	s16 dte_space() const;
+	/* the DTE's characters that wait for the line: those held at the
+	   escape, then the buffer's (MDMPRM_DTE_WAITING) */
+	s32 dte_waiting() const
+	{
+		return xmit_count_ + static_cast<s32>(esc_held_.size());
+	}
 	/* the line's samples, while started(): n in, n out */
 	void process(const s16 *in, s16 *out, s32 n);
 	/* the timers: what is due now; the ms until the next one, or -1 */
@@ -378,6 +391,13 @@ public:
 	   result, the line's line_dropped() to follow) */
 	void line_answered();
 	void line_failed(Result r);
+	/* the line's Q.850 cause of the call's end (q850.h: Q.931's
+	   cause, a SIP Reason header or the value of a SIP status), before
+	   line_failed() or line_dropped(); AT+CEER gives it.  0: none, the
+	   modem's own reason then */
+	void set_line_cause(u8 cause) { line_cause_ = cause; }
+	/* (see set_line_cause()) this call's, 0 for none yet */
+	u8 line_cause() const { return line_cause_; }
 	/* ATA, ATD<number> (adaptive false: no +FAA adaptive answer) */
 	s16 answer(bool adaptive = true);
 	s16 dial(const char *number);
@@ -439,6 +459,11 @@ public:
 	   which have no answer tone to wait for;
 	   the voice band's others listen for the answerer's tone first */
 	bool leased_direct() const;
+	/* V.ARC on a wideband line whose rate is a whole number of times
+	   8000 Hz: that number (call progress and V.8 run at 8000 Hz on
+	   the line's samples, as BinModem runs V.8 on a sound card); else
+	   1 */
+	s32 varc_narrow() const;
 	/* the call is on a clear 64 kbit/s channel: +MS=CLEAR, or the
 	   line says so (Host::clear_line()), on a digital line at 8000 Hz:
 	   the clear channel pump at once, as on a leased line */
@@ -499,8 +524,8 @@ public:
 		u32 dp_have;             /* DP_STATS_* */
 		u32 have;                /* SNAP_* */
 		struct dp_stats dp;
-		float rx_level, tx_level;        /* dBm0, while online */
-		float train_peak;                /* dBm0, before CONNECT */
+		f32 rx_level, tx_level;        /* dBm0, while online */
+		f32 train_peak;                /* dBm0, before CONNECT */
 		u32 tx_chars, rx_chars, tx_frames, tx_resent;
 		u32 rx_frames, rx_errors, timeouts, naks, rx_lost, tx_lost;
 	};
@@ -532,10 +557,9 @@ public:
 	   ones (dp_runtime_set_law: 1 mu-law, 2 A-law, 0 not known) */
 	void set_line_law(s16 law);
 
-	/* S-registers */
-	s16 sreg(u32 num) const {
-		return num < sizeof(sregs_) ? sregs_[num] : -1;
-	}
+	/* S-register num as the pumps use it, -1 if there is none: S7
+	   and S11 kept in the country's limits (national.h) */
+	s16 sreg(u32 num) const;
 	/* sets S-register num (8 bits); -1 if there is none */
 	s16 set_sreg(u32 num, s32 val) {
 		if (num >= sizeof(sregs_))
@@ -569,12 +593,15 @@ public:
 		ST_OK, ST_DP_LINK, ST_PACK_LINK, ST_EC_LINK, ST_EC_RELEASE,
 		ST_EC_ERROR, ST_ERROR, ST_DP_ERROR, ST_NOCARRIER,
 		ST_NODIALTONE, ST_BUSY, ST_NOANSWER,
+		/* a special information tone (call progress) */
+		ST_SIT,
 	};
 	/* what the core does with it */
 	void update_status(Status s);
 	/* what XID (or MNP's LRs) agreed */
 	void negotiated(s16 comp, bool v44, bool zstd, s32 dict_size,
-			s32 max_string, bool mnp5, bool adc = false);
+			s32 max_string, bool mnp5, bool adc = false,
+			bool mnp7 = false);
 	/* HST (+MS=HST): the link agreed it in XID at 2400 bit/s, the
 	   forward channel at bps; the call changes to DP_HST */
 	void hst_switch(s32 bps);
@@ -632,6 +659,9 @@ private:
 		/* ZyXEL's security (*G3 to *G5): the third wrong
 		   password */
 		Security,
+		/* a special information tone (E.180 6): the network
+		   cannot complete the call */
+		Sit,
 	};
 	enum { EV_RING_CHECK = 0x01, EV_ESCAPE = 0x02 };
 
@@ -679,6 +709,7 @@ private:
 	s16 check_escape(const char *buf, s32 n);
 	void run(s16 *in, s16 *out, s32 n);
 	void dp_process(s16 *in, s16 *out, s32 n);
+	int narrow_process(s16 *in, s16 *out, s32 n);
 	void cid_process(s16 *in, s16 *out, s32 n);
 	void cid_stop();
 	s16 cid_start(u32 ms);
@@ -715,6 +746,13 @@ private:
 	/* the call starts with V.8 bis (+A8E's <v8b> 1): a data call that
 	   starts with V.8, not on a leased line */
 	bool v8bis_call() const;
+	/* the V.ARC mode that V.8 bis and V.8 offer (MDMPRM_VARC_OFFER):
+	   the one +MS names, else +VARCBIS's, 0 on a call that is not
+	   data */
+	s32 varc_offer() const;
+	/* V.ARC's block tells one pair of wires (MDMPRM_VARC_WIRES): the
+	   2W name in +MS, else +VARCBIS's <wires> */
+	bool varc_wires() const;
 	/* and offers V.70's DSVD in it (+DSVD=1) */
 	bool dsvd_offered() const;
 	/* and offers V.61's ASVD in it (+ASVD=1) */
@@ -803,6 +841,7 @@ private:
 	s16 at_GCI(char *p, s16 *len);
 	/* +GMI, +GMM, +GMR, +GSN, +GOI, +GCAP (see at.cpp) */
 	s16 at_identity(char *p, s16 *len);
+	s16 at_CEER(char *p, s16 *len);
 	s16 at_MS(char *p, s16 *len);
 	s16 at_text(char *p, s16 *len);
 	s16 at_PMH(char *p, s16 *len);
@@ -873,6 +912,14 @@ private:
 	const char *name_, *dev_name_, *serial_;
 	s32 srate_;
 	s32 frag_;
+	/* V.8 before V.ARC on a wideband line: the pump runs at 8000 Hz
+	   and has 1 of each narrow_ of the line's samples (their mean),
+	   and each of its samples goes out narrow_ times; 1 when the pump
+	   runs at the line's rate */
+	s32 narrow_ = 1;
+	s32 narrow_sum_ = 0, narrow_count_ = 0;
+	std::vector<s16> narrow_in_, narrow_out_;
+	std::deque<s16> narrow_held_;
 
 	/* the call */
 	u16 state_ = IDLE;
@@ -934,6 +981,9 @@ private:
 	   numbers (AT&Z0= to AT&Z9=), and a call back due: its number,
 	   when (now_ms(), 0: none) */
 	ZyxelSecurity zsec_;
+	/* ZyXEL's secondary channel (AT*S1): V.34's auxiliary channel
+	   asked for in MP (MDMPRM_V34_AUX) */
+	s16 sec_channel_ = 0;
 	std::string stored_[ZyxelSecurity::SLOTS];
 	/* the NVRAM (NULL: none), the setting lines of its stored profile,
 	   and a line of the profile that runs now */
@@ -969,6 +1019,38 @@ private:
 	/* rings */
 	u16 ring_count_ = 0;
 	u32 ring_first_ = 0, ring_last_ = 0;
+	/* the start of the call's first ring burst (S1 0 then) */
+	u32 call_ring_ms_ = 0;
+	/* the country's least time from the first ring to the auto
+	   answer, ms (0: none) */
+	u32 answer_min_ms() const;
+	/* the country's rules (national.h) */
+	const national::Rules &rules() const;
+	/* the unsuccessful calls of each number (AT*B, AT*D), the number
+	   of this call */
+	national::CallAttempts attempts_;
+	std::string attempt_number_;
+	/* when the last call went on hook (now_ms(), 0: none yet), and
+	   if we answered it; a dial that waits for the country's time on
+	   hook: when it is due (0: none) */
+	u64 onhook_ms_ = 0;
+	/* the Q.850 cause: the line's for this call (set_line_cause()),
+	   the last call's for AT+CEER */
+	u8 line_cause_ = 0, last_cause_ = 0;
+	/* the Q.850 cause of a call that ended for cause (no cause from
+	   the line): the modem's own reasons as a network would give
+	   them */
+	static u8 q850_of(Cause cause);
+	bool onhook_after_in_ = false;
+	u64 dial_wait_at_ms_ = 0;
+	/* ATD's checks of the national rules on number (null: the last
+	   number): 0 to dial now, 1 when the dial waits for the time on
+	   hook, -1 when a result was reported (DELAYED, BLACKLISTED or
+	   ERROR) */
+	s16 dial_rules(const char *number);
+	void dial_wait_poll();
+	/* AT*B and AT*D: the blacklisted or delayed numbers */
+	void list_attempts(national::CallAttempts::Verdict v);
 	u16 cid_requested_ = 0;
 	void *cid_ = nullptr;
 	/* idle_audio()'s receiver */
@@ -985,6 +1067,19 @@ private:
 	   rest of the ATD line, to run then */
 	char dialing_[128] = {};
 	bool dialed_ = false;
+	/* MNP 10's dial modifiers (Microcom's) in the number we dial, for
+	   that call alone: K the cellular mode ()M1), J the start at 1200
+	   bit/s (*H1), O the cell side's call (MNP reliable, )M1, @M18,
+	   *H1); -1 where a modifier sets nothing (the S-register then) */
+	struct DialMods {
+		bool cell = false;
+		bool reliable = false;
+		s16 level = -1;
+		s16 start = -1;
+	};
+	DialMods dial_mods_;
+	static DialMods read_dial_mods(const char *number);
+	s16 mnp10_start_mode() const;
 	char dial_rest_[64] = {};
 	u16 escape_count_ = 0;
 	u32 last_esc_check_ = 0;
@@ -1011,6 +1106,7 @@ private:
 		bool zstd;              /* zstd (V.cvm) rather than either */
 		bool adc;               /* Hayes ADC (S46) rather than all */
 		bool mnp5;
+		bool mnp7;              /* MNP 7 rather than MNP 5 */
 		bool mnp_on;            /* the call has MNP */
 		bool sync;              /* V.80 Synchronous Access Mode */
 	} cfg_ = {};
@@ -1035,6 +1131,8 @@ private:
 	/* the highest rate to receive at (V.80's <EM><rate>), 0: as
 	   max_rate_ */
 	u32 max_rx_rate_ = 0;
+	/* +MS named a V.ARC mode on one pair of wires (VARC2W, ...) */
+	bool ms_two_wire_ = false;
 	dlink::Link *link_ = nullptr;
 	LinkOwner *link_owner_ = nullptr;
 	/* V.54's loop tests (AT&T): the test, loop 3's samples back into
@@ -1071,7 +1169,9 @@ private:
 	u32 shift_dp_ = 0;
 	/* the cellular transmit level (a gain on the pump's samples), the
 	   received signal's power (mean square, smoothed) */
-	float tx_gain_ = 1;
+	f32 tx_gain_ = 1;
+	/* the data transmit level's gain (S91) on this call */
+	f32 level_gain_ = 1;
 	/* ETC's transmit filter (S116 bit 5, +EF) on this call */
 	EtcFilter etc_filter_;
 	bool etc_tx_ = false;
@@ -1080,7 +1180,7 @@ private:
 	EtcToneDetector etc_det_;
 	s32 etc_listen_ = 0;
 	bool etc_peer_ = false;
-	float rx_pow_ = 0;
+	f32 rx_pow_ = 0;
 	void shift_tick();
 	void shift_end(bool ok);
 	void shift_pump();
@@ -1126,11 +1226,11 @@ private:
 		   buffer (lost) */
 		u32 tx_lost;
 		Cause cause;
-		double rx_pow, tx_pow;
+		f64 rx_pow, tx_pow;
 		u64 samples;
 		/* the transmit power in the first second of data, and its
 		   samples (V.59's initialTxPower) */
-		double tx_pow0;
+		f64 tx_pow0;
 		u64 samples0;
 		/* the rates each way from CONNECT on, as they changed (the
 		   last RATE_HISTORY) */
@@ -1142,7 +1242,7 @@ private:
 		   before CONNECT (dBm0; -99 if none): they tell how far a
 		   call that failed came */
 		char tried[96];
-		float train_peak;
+		f32 train_peak;
 #endif
 	} stats_ = {};
 	/* the last +TMO's arguments (+TMO alone repeats it) */
@@ -1277,6 +1377,8 @@ private:
 	struct dp_text text_ = {};
 	/* DP_RELAY's way to the Host (MDMPRM_RELAY) */
 	struct dp_relay relay_ = {};
+	/* a V.ARC call's compression (MDMPRM_VARCZ): +VARCZ, +DS, +DS44 */
+	struct dp_varcz varcz_ = {};
 	/* DP_V61's way to the voice path (MDMPRM_VOICE) */
 	struct dp_voice asvd_voice_ = {};
 	u32 mv18s_[5] = {};

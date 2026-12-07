@@ -47,15 +47,15 @@ struct K56Rx : PcmEqualizer<K56Rx, K56RX_TAPS> {
 	enum Stage stage;
 
 	V90Interp ip;
-	float x[K56RX_HIST];
+	f32 x[2 * K56RX_HIST];
 	s32 n;
-	float x8[K56RX_HIST8];
+	f32 x8[K56RX_HIST8];
 	s32 n8;
 
 	/* R (+ + - -, 2000 Hz): its sums over 16 samples at lag 4 */
 	ReversalSums<4, 16> rev;
 	s16 r_run, r_dip;
-	double dip;
+	f64 dip;
 	s32 dip_at;
 
 	/* symbol k (0: R's first reversed one, its 265th) at sample
@@ -65,11 +65,11 @@ struct K56Rx : PcmEqualizer<K56Rx, K56RX_TAPS> {
 	/* the digital modem's training as it sends it, from R's 265th
 	   symbol to Js; its first TRN1A values (refine()) */
 	K56Train ref;
-	float trn0[96];
-	float level;            /* TRN1A's: lin[0x4f] */
-	double err_sum;
+	f32 trn0[96];
+	f32 level;            /* TRN1A's: lin[0x4f] */
+	f64 err_sum;
 	s32 err_n;
-	float mse;              /* of late, to level's power */
+	f32 mse;              /* of late, to level's power */
 	/* (the equaliser and the timing loop: PcmEqualizer) */
 	s16 ls2_n;
 
@@ -78,15 +78,15 @@ struct K56Rx : PcmEqualizer<K56Rx, K56RX_TAPS> {
 	   (rbs_detect) the pad and the robbed bits that fit them best,
 	   our J's octet, the equaliser's gain taken out of it, and what
 	   each code comes to at each symbol (rv), either sign */
-	double rb_sum[24][6];
+	f64 rb_sum[24][6];
 	s32 rb_n[24][6];
 	s16 det;                /* found */
 	s16 pad;                /* 0, 1: 3 dB, 2: 6 dB */
 	s16 rb_a[24], rb_b[24]; /* the models (k56_rbs_value) */
 	unsigned char robbed;   /* bit k: symbol k in 6 robbed */
 	unsigned char j_rbs;    /* pad << 6 | robbed */
-	float gain;
-	float rv[2][24][128];   /* [negative][symbol][magnitude] */
+	f32 gain;
+	f32 rv[2][24][128];   /* [negative][symbol][magnitude] */
 
 	/* where the segments start (symbols); -1 not yet known */
 	s32 k_js, k_sil2, k_r2, k_trn2a, k_trn2b, k_mp, k_data;
@@ -116,16 +116,16 @@ struct K56Rx : PcmEqualizer<K56Rx, K56RX_TAPS> {
 	s32 frames;
 	unsigned char q[K56RX_Q];
 	s16 qh, qn;
-	float dpow, de_mse;
+	f32 dpow, de_mse;
 	/* the data mode's gaps of silence (a lost SIP packet) */
 	PcmGap<8, K56RX_TAPS / 2 + 8> gap;
 	s32 dec_err0;
 	/* data mode: the last 16 symbols (R's search), R2's first 16
 	   codes; the error each rate allows (lim, as SM56's
 	   MOD_rate_det: 0 none) */
-	float dy[16];
+	f32 dy[16];
 	unsigned char r2c[16];
-	double lim[K56_NRATES];
+	f64 lim[K56_NRATES];
 
 	/* events (cleared by the caller) */
 	s16 ev_r;               /* R's reversal */
@@ -149,39 +149,46 @@ struct K56Rx : PcmEqualizer<K56Rx, K56RX_TAPS> {
 	/* data mode: the decisions' error of late in the units of the
 	   limits (lim: the code values' steps, 14 bit mu-law, 13 bit
 	   A-law, squared) */
-	double data_err() const;
+	f64 data_err() const;
 	/* the step of rate i's (0: 32000 bit/s) constellation at its
 	   closest, in those units, with the pad and robbed bits found */
-	double dmin(s16 i) const;
+	f64 dmin(s16 i) const;
 
 	/* the line at rate (9600 Hz), the law */
 	void init(s16 alaw_, s16 rate = 9600);
 	/* one sample of the line */
-	void line(float v);
+	void line(f32 v);
 	/* data mode: up to n of its bits into b, oldest first (how many) */
 	s16 take(unsigned char *b, s16 n);
 
 private:
 	friend struct PcmEqualizer<K56Rx, K56RX_TAPS>;
 	/* the sample i of the history */
-	float at(s32 i) const { return x[i & (K56RX_HIST - 1)]; }
+	f32 at(s32 i) const { return x[i & (K56RX_HIST - 1)]; }
 	/* the sample i of the 8 kHz history */
-	float at8(s32 i) const { return x8[i & (K56RX_HIST8 - 1)]; }
+	f32 at8(s32 i) const { return x8[i & (K56RX_HIST8 - 1)]; }
 	/* tap i's input for symbol kk, d samples later */
-	float xin(s32 kk, s16 i, s16 d = 0) const
+	f32 xin(s32 kk, s16 i, s16 d = 0) const
 	{
 		return at(b + 2 * kk + K56RX_EQ_D + d - i);
 	}
-	void sample(float v);
-	void r_detect(float v);
+	/* the newest equaliser input for symbol kk, d samples later:
+	   xin(kk, i, d) is xrow(kk, d)[-i] (x holds each sample twice) */
+	const f32 *xrow(s32 kk, s16 d = 0) const
+	{
+		return &x[((b + 2 * kk + K56RX_EQ_D + d) & (K56RX_HIST - 1)) +
+			  K56RX_HIST];
+	}
+	void sample(f32 v);
+	void r_detect(f32 v);
 	void refine();
-	void timing_locked(double loop_ppm) const;
-	float value(unsigned char code) const;
-	float expect(unsigned char code, s32 kk) const;
+	void timing_locked(f64 loop_ppm) const;
+	f32 value(unsigned char code) const;
+	f32 expect(unsigned char code, s32 kk) const;
 	void rbs_detect();
-	void symbol(float y);
+	void symbol(f32 y);
 	void mp_bit(s16 bit);
-	void data(float y);
+	void data(f32 y);
 	void reneg_r(s32 s);
 };
 

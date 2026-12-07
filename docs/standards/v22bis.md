@@ -51,7 +51,7 @@ change between 2400 bit/s and 1200 bit/s during the call.
   bit/s mode and its handshake.
 - [V.25](v25.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.25)): the answer
   tone.
-- V.14 ([ITU-T](https://www.itu.int/rec/T-REC-V.14)): start-stop
+- [V.14](v14.md): start-stop
   characters.
 - [V.32 bis](v32bis.md) ([ITU-T](https://www.itu.int/rec/T-REC-V.32bis)):
   Annex A of V.32 bis starts V.22 bis when the far modem does not answer

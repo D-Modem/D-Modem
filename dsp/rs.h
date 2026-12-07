@@ -23,7 +23,7 @@ namespace dsp {
 
 class ReedSolomon {
 public:
-	enum { MAX_N = 255, MAX_CHECK = 64 };
+	enum { MAX_N = 255, MAX_CHECK = 254 };
 
 	/* n octets a codeword, k of them information: 0, or -1 */
 	s16 init(s16 n, s16 k);

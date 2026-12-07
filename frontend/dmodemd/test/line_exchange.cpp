@@ -96,9 +96,9 @@ struct Line {
 
 int rate = 9600, frame = 192;
 /* a line's echo of its own (LINE_ECHO=<dB>, -24 by default; "off") */
-float echo = 0.063f;
+f32 echo = 0.063f;
 /* the loss between two lines (LINE_LOSS=<dB>, 3 by default) */
-float gain = 0.708f;
+f32 gain = 0.708f;
 std::vector<Line> lines;
 unsigned seed = 1;
 
@@ -147,11 +147,11 @@ void set_mode(Line &l, Mode m)
    at -13 dBm0 a tone */
 struct Fsk {
 	std::vector<int16_t> out;
-	double phase = 0, clock = 0;
+	f64 phase = 0, clock = 0;
 	/* bit b */
 	void bit(int b)
 	{
-		clock += (double)rate / 1200;
+		clock += (f64)rate / 1200;
 		while (clock >= 1) {
 			clock -= 1;
 			phase += 2 * M_PI * (b ? 1200 : 2200) / rate;
@@ -202,21 +202,21 @@ std::vector<int16_t> caller_id(const std::string &number)
 }
 
 /* t (samples) of tones f1 and f2 (0: none), on and off ms at a time */
-float tones(long t, double f1, double f2, int on, int off)
+f32 tones(long t, f64 f1, f64 f2, int on, int off)
 {
 	long ms = t * 1000 / rate;
 	if (off && ms % (on + off) >= on)
 		return 0;
-	double s = (double)t / rate;
-	return 5000 * (float)(sin(2 * M_PI * f1 * s) +
+	f64 s = (f64)t / rate;
+	return 5000 * (f32)(sin(2 * M_PI * f1 * s) +
 			      (f2 ? sin(2 * M_PI * f2 * s) : 0));
 }
 
 /* a sample of noise at rms (uniform, pseudo-random) */
-float noise(float rms)
+f32 noise(f32 rms)
 {
 	seed = seed * 1103515245 + 12345;
-	return rms * 1.7f * ((float)((seed >> 16) & 0x7fff) / 16384 - 1);
+	return rms * 1.7f * ((f32)((seed >> 16) & 0x7fff) / 16384 - 1);
 }
 
 /* the line of number, nullptr if none */
@@ -365,13 +365,13 @@ void hears(Line &l, const std::vector<std::vector<int16_t>> &out,
 	size_t me = (size_t)(&l - &lines[0]);
 
 	for (int i = 0; i < frame; i++) {
-		float x = noise(4);
+		f32 x = noise(4);
 		long t = l.mode_t + i;
 		if (!l.off_hook) {
 			if (l.caller && l.monitor) {
 				long r = l.ring_t + i, ms = r * 1000 / rate;
 				if (ms % 6000 < 2000)
-					x = 24000 * (float)sin(2 * M_PI * 20 *
+					x = 24000 * (f32)sin(2 * M_PI * 20 *
 							       r / rate);
 				long c = r - (long)rate * 2500 / 1000;
 				if (ms < 6000 && c >= 0 &&
@@ -577,9 +577,9 @@ int main(int argc, char *argv[])
 	}
 	rate = atoi(argv[1]);
 	if (const char *e = getenv("LINE_ECHO"))
-		echo = strcmp(e, "off") ? powf(10, (float)atof(e) / 20) : 0;
+		echo = strcmp(e, "off") ? powf(10, (f32)atof(e) / 20) : 0;
 	if (const char *e = getenv("LINE_LOSS"))
-		gain = powf(10, -(float)atof(e) / 20);
+		gain = powf(10, -(f32)atof(e) / 20);
 	frame = rate / 50;
 	lines.resize((size_t)(argc - 3));
 	for (int i = 3; i < argc; i++) {

@@ -126,7 +126,7 @@ inline s32 leading_long(std::string_view s)
    (snprintf(), not a stream: the libc++ for Mac OS X 10.0 to 10.3 has no
    streams and no locales. A comma that the locale gives for the point
    becomes a point.) */
-inline std::string fixed(double v, s16 prec)
+inline std::string fixed(f64 v, s16 prec)
 {
 	char buf[64];
 	int n = std::snprintf(buf, sizeof(buf), "%.*f", static_cast<int>(prec), v);

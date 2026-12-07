@@ -78,6 +78,7 @@ Some tests need data that is not in the repository:
 
 | Variable | The test | The data |
 |---|---|---|
+| `DMODEM_BINMODEM_PIPE` | The `varc_binmodem_*` tests and `VarcWideBinModem.*` (label `binmodem`) | The path of `binmodem-pipe`, a small program that runs BinModem 6.3.1 on a G.711 line, an L16 line or a sound card (`--rate`). It links BinModem, which is GPL-3.0, so it is not in the repository. Give it as a CMake variable. CMake gives it to `varc_wide_binmodem_test` in the environment. Without it, the tests are skipped (refer to [V.ARC in D-Modem](dsp/varc.md)). |
 | `DMODEM_T88_CONFORMANCE` | `Jbig2.ConformanceStreams` | The directory of the 10 conformance streams of T.88 Annex K (`*.jb2`). ITU does not permit them in the repository. Each stream must decode, and `jbig2_recode()` must code it again to the same octets (refer to [T.88: technical details](standards/t88-details.md)). Without the variable, the test is skipped. |
 
 ### The flaky tests
@@ -111,6 +112,7 @@ separate test, with the name `<suite>/<Test>.<case>/<parameters>`, for example
 `Line/PumpLoopback.DataBothWays/v34_echoes`. The names of the interop
 calls are `<label>.<call>`, for example `agere.agere_v92_qc`. The other tests are
 scripts and commands added directly to ctest (`doc_check`,
+`float_check`,
 `v44_preset_check`, `compress_bench_check`, the `dmodemd_*` Python
 tests, and other items).
 
@@ -287,31 +289,80 @@ for the test programs.
 
 ## How the calls keep time
 
-The interop calls run as fast as the modems can. Each modem keeps time
-by the samples of its line. The Agere, SM56, PCTel, HSF and Broadcom
-harnesses count jiffies and timers in samples. Our core, under the open
-pumps or the original library, does this with `PIPE_SYNC`. Thus, a call
-goes as it would in real time, only sooner, and a busy machine only
-makes it slower.
+The interop calls do not use the wall clock. The time of a call is the
+time of its line, and the driver (`interop_call.cpp`) carries the line.
 
-The seconds of the call itself (`STREAM`, `MIDCALL`, `WAIT`,
-`ANSWER_AFTER`, `HANGUP_WAIT`, and the time that the driver waits for the
-messages of the modems) are then the seconds of the line, from the clock
-of netsim (`NET_CLOCK_FD`). They run faster or slower than the wall
-clock, as the machine permits. The driver uses the wall clock only while
-the line does not move (a modem has stopped).
+### Flow control of the line (RTS and CTS)
 
-Three things keep such a call the same from run to run, also when the
-driver answers late:
+The driver moves the samples itself: from the output of each modem to
+the input of the other modem, or through netsim with `NET`. It moves
+them in steps of 10 ms of line time. Between the driver and each
+program (our modem, a peer, netsim) there is flow control, as RTS and
+CTS do it for a serial port (`LINE_FLOW_FD`, a socket;
+`frontend/dmodemd/line_flow.h`):
 
-- **On hook, our modem and the original library always run in real
-  time** (`PIPE_SYNC`). Thus, the commands of the driver meet the samples
-  that they would meet in real time. The call itself, from the dial or
-  the answer, runs as fast as it can. Their line also runs from the
-  start, as the lines of the other harnesses do: they write the lead
-  silence when they start, not at the first `ATD` or `ATA`. If the line
-  did not move until then, the call would start at the positions where
-  the scheduler had the two modems at that time.
+1. The driver writes the samples of one step to the inputs of the two
+   modems.
+2. The driver sends RTS to each modem. The RTS gives the number of
+   samples and the number of DTE octets that the driver has written.
+3. Each modem reads all of that and does its work. Then it waits, and
+   sends CTS. The CTS gives the number of samples and of DTE octets
+   that the modem has written, and the number of DTE octets that it
+   has taken.
+4. The driver reads exactly those samples and octets.
+5. With `NET`, the driver gives the samples of the two modems to
+   netsim (those of A first), sends RTS, and reads the output of netsim
+   after its CTS.
+
+The driver sends no more of the line before the CTS. Thus:
+
+- **A program cannot run ahead of another program.** The two modems
+  and netsim are always at the same time of the line.
+- **A command or an octet of data meets the line at the same sample in
+  each run.** The driver writes to a DTE only between two steps. The
+  kernel passes the octets of a pty on a moment after the write. Thus,
+  a modem sends CTS only when it has all the octets that the RTS
+  names.
+- **A signal to netsim meets the line at the same sample in each run**
+  (`NET_SYNC`, `WAV`), and also the hook changes of the modems for
+  `NET_RING`.
+- **A load on the machine changes only how long a call takes**, not
+  what the call does.
+
+The seconds of the call (`STREAM`, `MIDCALL`, `WAIT`, `ANSWER_AFTER`,
+`HANGUP_WAIT`, the pauses of a fax call, and the time that the driver
+waits for the messages of the modems) are counted in steps of the line.
+
+The wall clock has two functions only:
+
+- A limit on each CTS (`LINE_STALL=<s>`, 120 s by default). If a
+  program does not send CTS in that time, or stops, the call fails with
+  "the line stopped".
+- `MODEM_REALTIME=1`, which gives each step its time of the wall clock
+  (this helps when you listen to a call or compare a failure).
+
+### What the modems do
+
+Each modem keeps time by the samples of its line. The Agere, SM56,
+PCTel, HSF and Broadcom harnesses count jiffies and timers in samples.
+Our core, under the open pumps or the original library, does this with
+`PIPE_SYNC`. With `LINE_FLOW_FD`, our modem (`pipe_modem.cpp`):
+
+- does not pace itself, and does not call a line idle after a time of
+  the wall clock;
+- accepts the commands of the DTE at the periods of `PIPE_SYNC` only
+  (each 0.5 s in a data call). The driver gives the first command
+  (`ATZ`) 0.25 s into the line;
+- accepts the data of the DTE between two half frames (48 samples), or
+  immediately while the line waits for the driver.
+
+The peers (`modem_half.cpp`) serve their DTE each 48 samples of the
+line, as before.
+
+Three more things keep a call the same from run to run:
+
+- **The line runs from the start.** The modems write the lead silence
+  when they start, not at the first `ATD` or `ATA`.
 - **The driver waits 100 ms of the line after a CONNECT before it sends
   data** (`DATA_WAIT`). The SM56 shows CONNECT a little before it accepts
   data, and echoes as a command line all data that comes sooner.
@@ -320,45 +371,28 @@ driver answers late:
 
 ### Fax calls
 
-The fax calls (`interop_call --fax`) keep time by the relay of the line
-by the driver (the samples of A at `LINE_RATE`: 8000, or 9600 with the
-original library). They go at a maximum of ten times as fast as real time
-(`MODEM_SPEED=10`, for `half_open` and `half_smartlink`):
+In a fax call (`interop_call --fax`) the driver does T.30 for the two
+machines. The line is at `LINE_RATE` (8000, or 9600 with the original
+library). The modems accept the commands of the DTE each 192 samples
+(`PIPE_SYNC=192`: 20 ms at 9600 Hz, the frame of the original library).
+The V.17 receiver of the original library accepts a short train or not
+because of the position of its frames. Thus, our training must start at
+the same point of those frames each time.
 
-- The fax modems use so little processor time that the line would
-  otherwise run some hundred times as fast. Then the milliseconds that
-  the driver takes to answer a modem (it does T.30 for the two machines) would be
-  most of a second of the line, more than the turnarounds of T.30.
-- The modems accept the commands of the DTE each 192 samples
-  (`PIPE_SYNC=192`: 20 ms at 9600 Hz, the frame of the original library).
-  The V.17 receiver of the original library accepts a short train or not
-  because of the position of its frames. Thus, our training must start at the same point of those
-  frames each time.
-
-Thus, the calls use the same turnarounds as the real-time calls, and give
-the same TCF and pages, in a tenth of the time.
-
-The relay also holds the line while the driver has not yet answered a
-message of a modem (from the output of the modem until the next poll or
-write of the driver). Also when the scheduler lets the driver run late,
-its answer meets the line at the position where an immediate answer
-would meet it. (Without this, the `+FTH` of the Agere modem can stop with
-ERROR, because its frame arrives some seconds of line time after its
-CONNECT.)
+The driver gives `AT+FRH=3` again immediately after each received frame,
+while the other modem still sends (CSI and DIS are two frames). A modem
+passes over a frame that comes while it has no `+FRH`. Before the flow
+control, the sending modem ran ahead of the receiving modem in the
+pipes, and the driver had the time to wait for the last result of the
+sender first.
 
 ### Parallel runs
 
 The calls run at a lower priority (`nice` 10) than the remaining
-processes of the machine. Each takes about one processor while it runs,
-but not during the moments on hook in real time. Thus, `-j` can be about
-four times the number of processors. On 4 processors, the full suite
-takes approximately 75 s at `-j16` (105 s at `-j8`; 13 minutes when all
-calls run in real time). With much more than that (`-j32` on 4), the
-calls on hook become slower than real time. None of the calls must run
-alone.
+processes of the machine. None of the calls must run alone, and the
+number of jobs (`-j`) does not change a result.
 
-`MODEM_REALTIME=1 ctest ...` runs all calls in real time (this helps
-when you compare a failure).
+`MODEM_REALTIME=1 ctest ...` runs all calls in real time.
 
 ## Tools to try a line by hand
 
@@ -505,6 +539,132 @@ The `NET_ECHO` delay must be more than the time by which the modem at A
 sends ahead of what it has received (approximately 20 ms for the HSF
 modem). If not, netsim tells how many samples went without their echo.
 A canceller cannot learn an echo with gaps in it.
+
+`NET_ECHO` is the far echo of the modem at B: the signal of B goes
+through the network, comes back from the hybrid of A, and goes through
+the network again. `NET_ECHO_B=<dB>:<ms>` adds the same echo at the line
+of B, which is the far echo of the modem at A. The two can be set
+together. `NET_DELAY=<ms>` adds the delay of the network to each
+direction, and thus two times that delay to each far echo.
+
+### Impairments of an analogue network
+
+Old trunks use analogue carrier systems, and the local lines pick up
+interference. `line_impair.h` has these impairments, each as a class of
+its own. `line_impair_test` tests each class alone with a known signal.
+
+- `NET_FREQ=<Hz>[:<Hz>]` moves the spectrum of the signal by that
+  frequency offset, as a carrier system does when its two carriers are
+  not equal. The second value is the offset of the direction from B to
+  A. If it is not given, the two directions have the same offset.
+- `NET_JITTER=<degrees>:<Hz>` moves the phase of the signal as a sine
+  wave: `<degrees>` from peak to peak, at `<Hz>`. The hum of the power
+  supply in a carrier system causes this, thus 50 Hz or 60 Hz and their
+  harmonics are typical.
+- `NET_HUM=<rms>[:<Hz>]` adds the hum of the power supply: the frequency
+  (60 Hz if not given) with its third harmonic at half the amplitude and
+  its fifth harmonic at a quarter of the amplitude. `<rms>` is the level
+  of the sum.
+- `NET_IMPULSE=<at s>:<peak>[:<ms>[:<every s>]]` adds impulse noise. One
+  burst starts at `<at s>`. Its length is `<ms>` (1 ms if not given). If
+  `<every s>` is given, a burst comes again after each such interval. A
+  burst is an oscillation at 1000 Hz. It starts at `<peak>` and
+  decreases to one twentieth of `<peak>` at its end.
+- `NET_TONE=<rms>:<Hz>[:<to Hz>[:<at s>[:<for s>]]][,...]` adds single
+  tones. Each tone has its level, its frequency, its start time and its
+  length. If `<to Hz>` is different from `<Hz>`, the frequency changes at
+  a constant rate from `<Hz>` to `<to Hz>` during the length. A tone
+  without a length stays for all the call. Use a comma between tones (a
+  maximum of 8).
+- `NET_PHASE_HIT=<at s>:<degrees>` turns the phase of the carrier system
+  by `<degrees>` at that time, in the two directions.
+- `NET_LOSS=<dB>` decreases the signal of each direction by that loss
+  before the noise is added. The level of the noise does not change, thus
+  the signal-to-noise ratio decreases.
+- `NET_HUM_DIR`, `NET_IMPULSE_DIR` and `NET_TONE_DIR` set the direction:
+  `ab` for the signal from A to B only, `ba` for the signal from B to A
+  only.
+
+The levels are in units of a 16-bit sample. A sine wave of 0 dBm0 has
+15770 rms, thus -20 dBm0 is 1577 rms and -45 dBm0 is 89 rms. The times
+are in seconds of the line. With `NET_SYNC=1`, the times of
+`NET_IMPULSE`, `NET_TONE` and `NET_PHASE_HIT` start at CONNECT.
+
+The frequency offset and the phase jitter operate on the linear samples
+of the line, before the G.711 law of the network. They make that
+direction approximately 8 ms later (63 samples), because the filter that
+makes the analytic signal has this delay. The far echo of a modem goes
+through the two directions. Thus, its offset is the sum of the two
+offsets, and it is zero only when the two offsets are opposite.
+
+The hum, the impulse noise and the tones come at the same location as
+the noise of `NET_NOISE`.
+
+These calls between two open modems go through the impairments
+(`open_test`), and the data must come through each:
+
+| Call | Line | Result |
+|---|---|---|
+| `open_34_freq_offset` | 7 Hz from A to B, -7 Hz from B to A | V.34 at 33600 bit/s, as without the offset. Each modem tells the offset that it measured |
+| `open_132_freq_offset` | the same | V.32bis at 14400 bit/s |
+| `open_122_freq_offset` | the same | V.22bis at 2400 bit/s. Each modem tells the offset that it took |
+| `open_34_jitter`, `open_34_jitter_50` | 10 degrees of jitter at 60 Hz, at 50 Hz | V.34 at 31200 bit/s (16800 to 19200 bit/s before the predictor) |
+| `open_34_jitter_100` | 5 degrees at 100 Hz | V.34 at 33600 bit/s |
+| `open_132_jitter`, `_50`, `_100` | the same three | V.32bis at 14400 bit/s (12000 bit/s before the predictor) |
+| `open_122_jitter`, `_50`, `_100` | the same three | V.22bis at 2400 bit/s |
+| `open_34_hum`, `open_34_hum_50` | hum at 100 rms and 60 Hz, at 300 rms and 50 Hz | V.34 at 31200 to 33600 bit/s (24000 bit/s before) |
+| `open_34_impulse` | a burst of 2 ms each second, peak 8000 | V.34 stays at 33600 bit/s. V.42 sends the broken frames again |
+| `open_34_far_echo` | each far echo 15 dB down, 100 ms each way | each modem finds its far echo and cancels it. V.34 at 24000 to 26400 bit/s |
+| `open_34_far_echo_roll` | the same, and 0.1 Hz of offset each way: the phase of the far echo rolls at 0.2 Hz | the canceller measures the roll and follows it. V.34 at 24000 to 26400 bit/s |
+| `open_34_far_echo_offset` | the same with 1 Hz each way: a roll of 2 Hz | V.34 at 21600 bit/s (9600 bit/s before, with the canceller off) |
+| `open_132_far_echo` | each far echo 15 dB down, 100 ms each way | V.32bis finds its far echo and cancels it (12 dB). 14400 bit/s. Before, the call retrained continuously |
+
+### European lines (ETS 300 114)
+
+ETS 300 114 (edition 2, annex C) of ETSI gives the test lines and the
+interference for modems on the European telephone network. These calls
+apply its values between two open modems:
+
+| Call | Line | Result |
+|---|---|---|
+| `open_34_tone_16`, `open_34_tone_100` | a tone of 16 2/3 Hz (railway supply) or 100 Hz at -20 dBm0 during all the call | V.34 at 33600 bit/s |
+| `open_<m>_tones` | tones of 16 2/3, 25, 50, 100 and 150 Hz at -20 dBm0, 3 s each, in data mode | V.34 retrains one time and goes back to 33600 bit/s. V.32bis and V.22bis continue |
+| `open_<m>_sweep` | a tone at -45 dBm0 that goes from 300 Hz to 3400 Hz | V.34 decreases its rate while the tone is in the band. V.32bis and V.22bis continue |
+| `open_<m>_phase_hit` | a phase hit of 30 degrees | V.34 retrains one time and goes back to 33600 bit/s. V.32bis and V.22bis continue |
+| `open_<m>_break_5ms` | an interruption of 5 ms | all three continue |
+| `open_<m>_etsi_line1` | test line 1 (severe): loss 20 dB, noise 39 dB below our signal, offset 4 Hz, roll of the far echo 0.2 Hz, jitter 5 degrees at 100 Hz, echo at 50 ms. Then a phase hit, impulses and an interruption | V.34 at 12000 to 14400 bit/s, V.32bis at 7200 bit/s, V.22bis at 2400 bit/s |
+| `open_<m>_etsi_line2` | test line 2 (average): loss 12 dB, echo at 5 ms. Then impulses, an interruption, the tone that sweeps and the five single tones | V.34 at 24000 bit/s, with retrains during the tones. V.32bis at 14400 bit/s with its far echo canceller. V.22bis at 2400 bit/s |
+
+`<m>` is `34`, `132` or `122`.
+
+The modem has these functions for such lines:
+
+- The call progress detector and the retrain detector of V.34 compare a
+  tone with the energy above 200 Hz only. Before, a strong tone of
+  16 2/3 Hz hid the answer tone, and the call fell back to V.22bis.
+- The line probing and the other receivers of phase 2 of V.34 get their
+  samples through a high pass filter at 200 Hz. Before, a tone of 100 Hz
+  at -20 dBm0 gave 2400 bit/s on a line that is good for 33600 bit/s.
+- The primary channel receiver of V.34 has a high pass filter at 180 Hz.
+  `DSP_RXHP=0` removes it (for tests).
+- V.32bis has a canceller for the far echo: the echo canceller of V.34
+  operates after the near echo canceller of V.32bis. `DSP_V32_FAR=0`
+  removes it (for tests).
+- If a retrain of V.34 does not complete before its timeout, the modem
+  starts a retrain again (a maximum of two times) before it ends the
+  call.
+
+These limits are not corrected:
+
+- A tone of 100 Hz or 150 Hz at -20 dBm0 that starts in data mode causes
+  one retrain of V.34. With a loss of 12 dB, such a tone is stronger than
+  the signal of the remote modem.
+- The far echo canceller follows a roll of 2 Hz at most.
+
+`INTEROP_ENV="<name>=<value> ..."` sets more environment for each call of
+a test run, after the environment of the call. Use it to try a call on a
+different line, for example
+`INTEROP_ENV="NET_FREQ=3" ./open_test --gtest_filter=open.open_34_hum`.
 
 ## The fax calls and the fax modulation tests
 

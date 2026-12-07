@@ -44,6 +44,7 @@
 #include <string>
 #include <vector>
 
+#include "dm_types.h"
 #include "script.h"
 
 static const int RATE = 8000, BLOCK = 160;      /* 20 ms */
@@ -58,11 +59,11 @@ struct Side {
 	std::vector<int16_t> in, out;
 	/* a tone on its line: frequencies, on and off samples (off 0:
 	   steady), the samples since it began */
-	std::vector<double> tone;
+	std::vector<f64> tone;
 	unsigned long tone_on = 0, tone_off = 0, tone_n = 0;
 	/* its echoes (gain, delay in samples), what it sent (the last
 	   ECHO_HIST samples) */
-	std::vector<std::pair<double, int>> echo;
+	std::vector<std::pair<f64, int>> echo;
 	std::vector<int16_t> sent;
 };
 
@@ -161,8 +162,8 @@ static void add_tone(Side &s)
 		unsigned long t = s.tone_n++;
 		if (s.tone_off && t % (s.tone_on + s.tone_off) >= s.tone_on)
 			continue;
-		double y = x;
-		for (double f : s.tone)
+		f64 y = x;
+		for (f64 f : s.tone)
 			y += 3000 * sin(2 * M_PI * f * t / RATE);
 		x = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
 	}
@@ -177,7 +178,7 @@ static void add_echo(Side &s)
 	for (int i = 0; i < BLOCK; i++) {
 		/* this block's sample i, in the side's count */
 		unsigned long t = samples + i;
-		double y = s.in[i];
+		f64 y = s.in[i];
 		for (const auto &e : s.echo)
 			if (t >= (unsigned long)(BLOCK + e.second))
 				y += e.first * s.sent[(t - BLOCK - e.second) %
@@ -319,7 +320,7 @@ int main(int argc, char **argv)
 				s.tone.push_back(atof(t));
 		} else if (!strcmp(cmd, "echo")) {
 			Side &s = side(a);
-			double db[2], ms[2];
+			f64 db[2], ms[2];
 			int n = sscanf(buf, "%*s %*s %lf %lf %lf %lf", &db[0],
 				       &ms[0], &db[1], &ms[1]);
 			s.echo.clear();

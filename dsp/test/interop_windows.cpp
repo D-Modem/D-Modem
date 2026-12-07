@@ -49,6 +49,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 
+#include "dm_types.h"
 #include "hw/tsc.hpp"
 #include "hw/x86_traps.hpp"
 #include "interop_windows.h"
@@ -1621,7 +1622,7 @@ static int ms_vsnprintf(char *out, size_t size, const char *fmt, va_list ap)
 			break;
 		case 'e': case 'E': case 'f': case 'g': case 'G':
 			spec[k++] = *fmt; spec[k] = 0;
-			PUT(spec, va_arg(ap, double));
+			PUT(spec, va_arg(ap, f64));
 			break;
 		case 'n':
 			(void)va_arg(ap, int *);

@@ -40,6 +40,7 @@
 #include "g711.h"
 #include "v90.h"
 #include "v90a.h"
+#include "vec4.h"
 
 namespace dsp {
 
@@ -90,14 +91,14 @@ void V90Interp::init(s16 rate)
 		for (j = 0; j < 2 * V90_INTERP_T; j++) {
 			/* the output's time less input j's (from the
 			   oldest of those it takes) */
-			double u = static_cast<double>(p) / V90_INTERP_P +
+			f64 u = static_cast<f64>(p) / V90_INTERP_P +
 				   V90_INTERP_T - 1 - j,
 			       x = M_PI * u / V90_INTERP_T;
-			double h = fabs(u) < 1e-12 ? 1 : sin(M_PI * u) /
+			f64 h = fabs(u) < 1e-12 ? 1 : sin(M_PI * u) /
 				(M_PI * u);
 			g[p][j] = fabs(u) >= V90_INTERP_T ?
 					  0 :
-					  static_cast<float>(
+					  static_cast<f32>(
 						  h * (0.42 + 0.5 * cos(x) +
 						       0.08 * cos(2 * x)));
 		}
@@ -106,23 +107,30 @@ void V90Interp::init(s16 rate)
 }
 
 /* see v90a.h: outputs step input samples apart, each from the inputs
-   either side of its time */
-s16 V90Interp::run(float x, float *out)
+   either side of its time (four partial sums: vec4.h) */
+s16 V90Interp::run(f32 x, f32 *out)
 {
 	const s16 L = 2 * V90_INTERP_T;
 	s16 m = 0;
+	static_assert(L % 4 == 0, "vec4 sums need a multiple of 4 taps");
 	hist[nin % L] = hist[nin % L + L] = x;
 	nin++;
 	while (t + V90_INTERP_T <= nin - 1 && m < 3) {
 		s32 n0 = static_cast<s32>(floor(t));
-		double fp = (t - n0) * V90_INTERP_P;
+		f64 fp = (t - n0) * V90_INTERP_P;
 		s16 p = static_cast<s16>(fp), j;
-		float w = static_cast<float>(fp - p), y = 0;
-		const float *bp = hist + (n0 - V90_INTERP_T + 1) % L;
-		const float *g0 = g[p], *g1 = g[p + 1];
-		for (j = 0; j < L; j++)
-			y += (g0[j] + w * (g1[j] - g0[j])) * bp[j];
-		out[m++] = y;
+		f32 w = static_cast<f32>(fp - p);
+		const f32 *bp = hist + (n0 - V90_INTERP_T + 1) % L;
+		const f32 *g0 = g[p], *g1 = g[p + 1];
+		const vec4 wv = vec4_splat(w);
+		vec4 y = vec4_splat(0);
+		/* four partial sums (vec4.h); L is a multiple of 4 */
+		for (j = 0; j < L; j += 4) {
+			vec4 a = vec4_load(g0 + j);
+			y = y + (a + wv * (vec4_load(g1 + j) - a)) *
+				    vec4_load(bp + j);
+		}
+		out[m++] = vec4_sum(y);
 		t += step;
 	}
 	return m;
@@ -137,7 +145,7 @@ void V90Rx::init(s16 alaw_, s16 uinfo_, s16 rate)
 	uinfo = uinfo_;
 	for (i = 0; i < 128; i++)
 		lin[i] = v90_ucode_linear(alaw_, i);
-	level = static_cast<float>(lin[uinfo & 127]);
+	level = static_cast<f32>(lin[uinfo & 127]);
 	for (i = 0; i < 6; i++) {
 		tlev[i] = level;
 		tmag[i] = level;
@@ -151,10 +159,10 @@ void V90Rx::init(s16 alaw_, s16 uinfo_, s16 rate)
    8000 Hz); Sd
    there for SD_MIN_RUN samples, then its reversal: the least of
    rev.r() once it has gone below -0.5 and come back */
-void V90Rx::sd_detect(float v)
+void V90Rx::sd_detect(f32 v)
 {
 	s32 i = n8 - 1;
-	double r, q;
+	f64 r, q;
 	s16 there;
 
 	if (!rev.add(v, i, [this](s32 j) { return at8(j); }))
@@ -221,7 +229,7 @@ void V90Rx::sd_detect(float v)
 
 /* the clock's offset fitted (PcmEqualizer::timing_step()), and the
    loop's own before it */
-void V90Rx::timing_locked(double loop_ppm) const
+void V90Rx::timing_locked(f64 loop_ppm) const
 {
 	DSP_DBG("v90a: timing %+.2f ppm (the loop's %+.2f)\n", ppm(),
 		loop_ppm);
@@ -233,13 +241,13 @@ void V90Rx::refine()
 {
 	u32 scr = 0;
 	signed char a[REFINE_N];
-	double best = -1;
+	f64 best = -1;
 	s16 d, j, bd = 0;
 
 	for (j = 0; j < REFINE_N; j++)
 		a[j] = scramble(&scr, SCR_GPC, 1) ? 1 : -1;
 	for (d = -REFINE_D; d <= REFINE_D; d++) {
-		double cc = 0;
+		f64 cc = 0;
 		for (j = 0; j < REFINE_N; j++)
 			cc += a[j] * at(b + 2 * (TRN1D_K0 + j) + d);
 		if (fabs(cc) > best) {
@@ -316,7 +324,7 @@ void V90Rx::jd_bit(s16 bit)
 }
 
 /* a decision's sign into Jd's bits (differential, then descrambled) */
-void V90Rx::decide(float y)
+void V90Rx::decide(f32 y)
 {
 	s16 s = y > 0;
 	s16 bit = descramble(&dscr, SCR_GPC, s ^ last_sign);
@@ -337,18 +345,18 @@ void V90Rx::dil_set(const V90Dil &d)
 
 /* a DIL symbol's value y: to its frame interval's and Ucode's sums,
    times its sign; the segments and rounds counted on */
-static inline void dil_add(V90Rx *r, float y)
+static inline void dil_add(V90Rx *r, f32 y)
 {
 	const V90Dil *d = &r->dil;
 	s16 u = d->ucode[r->dil_seg], c = u >> 4;
 	s16 len = (d->h[c] + 1) * 6, k = r->dil_k,
 	    j = static_cast<s16>(r->k % 6);
-	float s = d->sp[k % d->lsp] ? 1.0f : -1.0f;
+	f32 s = d->sp[k % d->lsp] ? 1.0f : -1.0f;
 
 	if (!d->tp[k % d->ltp])
 		u = d->ref[c];
 	r->dsum[j][u] += s * y;
-	r->dsq[j][u] += static_cast<double>(y) * y;
+	r->dsq[j][u] += static_cast<f64>(y) * y;
 	r->dcnt[j][u]++;
 	if (++r->dil_k >= len) {
 		r->dil_k = 0;
@@ -360,7 +368,7 @@ static inline void dil_add(V90Rx *r, float y)
 }
 
 /* the median of n values (sorted in place); 0 for none */
-static float median(float *v, s16 n)
+static f32 median(f32 *v, s16 n)
 {
 	if (!n)
 		return 0;
@@ -371,18 +379,18 @@ static float median(float *v, s16 n)
 /* the levels Ucodes 0..127 have through a digital loss pad of db
    (each code requantized that much lower), as our equaliser scales them
    (UINFO through it to lin[UINFO]) */
-static void pad_levels(s16 alaw, const s16 *lin, s16 uinfo, float db,
-		       float *out)
+static void pad_levels(s16 alaw, const s16 *lin, s16 uinfo, f32 db,
+		       f32 *out)
 {
-	double g = pow(10, -db / 20), ref;
+	f64 g = pow(10, -db / 20), ref;
 	s16 u;
 	for (u = 0; u < 128; u++)
-		out[u] = static_cast<float>(g711::decode(
+		out[u] = static_cast<f32>(g711::decode(
 			alaw, g711::encode(alaw, static_cast<s16>(
 							 lrint(lin[u] * g)))));
 	ref = out[uinfo] > 0 ? lin[uinfo] / out[uinfo] : 1;
 	for (u = 0; u < 128; u++)
-		out[u] = static_cast<float>(out[u] * ref);
+		out[u] = static_cast<f32>(out[u] * ref);
 }
 
 /* see v90a.h: the levels and their noise (each Ucode's; the median of
@@ -396,8 +404,8 @@ static void pad_levels(s16 alaw, const s16 *lin, s16 uinfo, float db,
    times the noise and more) */
 void V90Rx::dil_analyse()
 {
-	float r[6 * 128], nz[6][128], lv[128], pl[128];
-	double best = -1;
+	f32 r[6 * 128], nz[6][128], lv[128], pl[128];
+	f64 best = -1;
 	char rb[16] = "none";
 	s16 j, u, m, nr = 0, nm, pd, most = 0;
 
@@ -406,14 +414,14 @@ void V90Rx::dil_analyse()
 	for (j = 0; j < 6; j++)
 		for (u = 0; u < 128; u++) {
 			s32 n_ = dcnt[j][u];
-			double mu, var;
+			f64 mu, var;
 			nz[j][u] = 0;
 			if (!n_)
 				continue;
 			mu = dsum[j][u] / n_;
 			var = dsq[j][u] / n_ - mu * mu;
-			dil_level[j][u] = static_cast<float>(mu);
-			nz[j][u] = static_cast<float>(sqrt(var > 0 ? var : 0));
+			dil_level[j][u] = static_cast<f32>(mu);
+			nz[j][u] = static_cast<f32>(sqrt(var > 0 ? var : 0));
 			r[nr++] = nz[j][u];
 		}
 	nm = nr;
@@ -458,8 +466,8 @@ void V90Rx::dil_analyse()
 			s16 pairs = 0, alike = 0;
 			for (m = 0; 2 * m + off + 1 < 128; m++) {
 				s16 a = 2 * m + off, b_ = a + 1;
-				float step =
-					static_cast<float>(lin[b_] - lin[a]);
+				f32 step =
+					static_cast<f32>(lin[b_] - lin[a]);
 				if (!dil_usable[j][a] || !dil_usable[j][b_] ||
 				    step < 4 * dil_noise)
 					continue;
@@ -475,7 +483,7 @@ void V90Rx::dil_analyse()
 
 	dil_pad_db = 0;
 	for (pd = 0; pd <= 18; pd++) {
-		double e = 0;
+		f64 e = 0;
 		pad_levels(alaw, lin, uinfo, pd * 0.5f, pl);
 		for (j = 0; j < 6; j++) {
 			if (dil_robbed & (1 << j))
@@ -483,7 +491,7 @@ void V90Rx::dil_analyse()
 			for (u = 1; u < 128; u++)
 				if (dil_usable[j][u] &&
 				    pl[u] > 10 * dil_noise) {
-					double d = (dil_level[j][u] - pl[u]) /
+					f64 d = (dil_level[j][u] - pl[u]) /
 						pl[u];
 					e += d * d;
 				}
@@ -514,18 +522,19 @@ void V90Rx::dil_analyse()
 }
 
 /* see v90a.h */
-void V90Rx::line(float v)
+void V90Rx::line(f32 v)
 {
-	float o[3];
+	f32 o[3];
 	s16 m = ip.run(v, o), i;
 	for (i = 0; i < m; i++)
 		sample(o[i]);
 }
 
 /* see v90a.h */
-void V90Rx::sample(float v)
+void V90Rx::sample(f32 v)
 {
-	x[n & (V90RX_HIST - 1)] = v;
+	/* twice, for xrow() */
+	x[n & (V90RX_HIST - 1)] = x[(n & (V90RX_HIST - 1)) + V90RX_HIST] = v;
 	n++;
 	if (stage == WAIT_SD || stage == SD) {
 		/* Sd at 8000 Hz: it repeats every 6 symbols at any phase */
@@ -539,7 +548,7 @@ void V90Rx::sample(float v)
 	/* symbol k's samples are in */
 	while (b + 2 * k + EQ_D <= n - 1) {
 		s32 t = k - TRN1D_K0;
-		float a = 0, y;
+		f32 a = 0, y;
 
 		if (t >= 0)
 			a = scramble(&trn_scr, SCR_GPC, 1) ? tlev[k % 6] :
@@ -554,7 +563,7 @@ void V90Rx::sample(float v)
 				stage = DECIDE;
 				ev_trained = 1;
 				t_on = 1;
-				t_pow = static_cast<double>(level) * level;
+				t_pow = static_cast<f64>(level) * level;
 				err_sum = 0;
 				err_n = 0;
 			}
@@ -574,9 +583,8 @@ void V90Rx::sample(float v)
 			s16 j = static_cast<s16>(k % 6);
 			rs[j] = y > 0;
 			if (ev_ri) {
-				float a4 = y > 0 ? tlev[j] : -tlev[j];
-				adapt(k, a4 - y);
-				timing(k, y, a4);
+				f32 a4 = y > 0 ? tlev[j] : -tlev[j];
+				train(k, y, a4);
 			} else
 				timing_free();
 			if (j == 5)
@@ -619,13 +627,13 @@ void V90Rx::sample(float v)
 		   own, so what it gives there is the line's) */
 		{
 			s16 j = static_cast<s16>(k % 6), i2;
-			double mx = 0;
+			f64 mx = 0;
 			tmag[j] += 0.01 * (fabsf(y) - tmag[j]);
 			for (i2 = 0; i2 < 6; i2++)
 				if (tmag[i2] > mx)
 					mx = tmag[i2];
 			for (i2 = 0; i2 < 6; i2++)
-				tlev[i2] = static_cast<float>(level * tmag[i2] /
+				tlev[i2] = static_cast<f32>(level * tmag[i2] /
 							      mx);
 		}
 		/* once the timing has locked: the equaliser solved again on
@@ -647,7 +655,7 @@ void V90Rx::sample(float v)
 		} else if (!ev_ready && ls2_n == V90RX_LS) {
 			s16 j = static_cast<s16>(k % 6);
 			usum[j] += fabsf(y);
-			usq[j] += static_cast<double>(y) * y;
+			usq[j] += static_cast<f64>(y) * y;
 			un[j]++;
 			if (un[0] >= NOISE_N / 6 && un[5] >= NOISE_N / 6) {
 				ev_ready = 1;
@@ -656,15 +664,14 @@ void V90Rx::sample(float v)
 			}
 		}
 		{
-			float e = a - y;
-			adapt(k, e);
-			timing(k, y, a);
-			err_sum += static_cast<double>(e) * e;
+			f32 e = a - y;
+			train(k, y, a);
+			err_sum += static_cast<f64>(e) * e;
 			err_n++;
 			if (err_n == 512) {
-				mse = static_cast<float>(
+				mse = static_cast<f32>(
 					err_sum / err_n /
-					(static_cast<double>(level) * level));
+					(static_cast<f64>(level) * level));
 				if (t < TRN1D_MIN || !ev_jd)
 					DSP_DBG("v90a: equaliser mse %.4f "
 						"(%.1f dB) at symbol %" PRId32
@@ -706,7 +713,7 @@ s16 V90Mp::parse(const unsigned char *b, s16 len)
 }
 
 /* see v90a.h: Sr 0 only (no spectral shaping) */
-s16 V90Con::init(const V90Cp &cp, s16 D_, const float lv[6][128])
+s16 V90Con::init(const V90Cp &cp, s16 D_, const f32 lv[6][128])
 {
 	s16 i, u;
 
@@ -729,10 +736,10 @@ s16 V90Con::init(const V90Cp &cp, s16 D_, const float lv[6][128])
 
 /* see v90a.h: label j of interval i comes up in n of the 2^K values of
    the modulus encoder's R, with A the product of the M before i */
-double V90Con::power(const s16 *lin) const
+f64 V90Con::power(const s16 *lin) const
 {
 	u64 two_k = UINT64_C(1) << K, A = 1;
-	double sum = 0;
+	f64 sum = 0;
 	s16 i, j;
 
 	for (i = 0; i < 6; i++) {
@@ -742,12 +749,12 @@ double V90Con::power(const s16 *lin) const
 			u64 lo = static_cast<u64>(j) * A, n;
 			n = full * A + (rem > lo ? (rem - lo < A ? rem - lo : A) :
 					0);
-			sum += static_cast<double>(lin[ucode[i][j]]) *
-			       lin[ucode[i][j]] * static_cast<double>(n);
+			sum += static_cast<f64>(lin[ucode[i][j]]) *
+			       lin[ucode[i][j]] * static_cast<f64>(n);
 		}
 		A = am;
 	}
-	return sum / (6.0 * static_cast<double>(two_k));
+	return sum / (6.0 * static_cast<f64>(two_k));
 }
 
 /* a CP's constellations from each interval's Ucodes (pts[i][0..n[i]-1]):
@@ -782,8 +789,8 @@ static void cp_common(V90Cp *cp, s16 alaw)
 }
 
 /* the power of a CP's constellations (Table 15/V.90) at D bits */
-static double cp_power(const V90Cp &cp, s16 D, const s16 *lin,
-		       const float lv[6][128])
+static f64 cp_power(const V90Cp &cp, s16 D, const s16 *lin,
+		       const f32 lv[6][128])
 {
 	V90Con c;
 	if (c.init(cp, D, lv))
@@ -793,9 +800,9 @@ static double cp_power(const V90Cp &cp, s16 D, const s16 *lin,
 
 /* its level in dBm0: 0 dBm0 is 3.17 dB (A-law 3.14) below the sine
    at G.711's overload */
-static double dbm0(s16 alaw, double pw)
+static f64 dbm0(s16 alaw, f64 pw)
 {
-	double rms0 = (alaw ? 32768 : 32636) / M_SQRT2 /
+	f64 rms0 = (alaw ? 32768 : 32636) / M_SQRT2 /
 		pow(10, (alaw ? 3.14 : 3.17) / 20);
 	return 10 * log10(pw / (rms0 * rms0) + 1e-30);
 }
@@ -804,9 +811,9 @@ static double dbm0(s16 alaw, double pw)
    (8 levels with the signs, evenly apart; 21 L^2 the power), L lowered
    until the power is within the limit */
 s16 v90a_design_cpt(V90Cp *cp, s16 alaw, const s16 *lin,
-		    const float lv[6][128], double limit)
+		    const f32 lv[6][128], f64 limit)
 {
-	double L = 0.89 * limit / sqrt(21.0), pw = -1;
+	f64 L = 0.89 * limit / sqrt(21.0), pw = -1;
 	s16 pts[6][128], n[6], i, t, u, tries;
 
 	cp_common(cp, alaw);
@@ -846,10 +853,10 @@ s16 v90a_design_cpt(V90Cp *cp, s16 alaw, const s16 *lin,
    the power is within the limits; K the most the points carry (up to
    36), as Jd allows (bit 0: K 15, 28 000 bit/s) */
 s16 v90a_design_cp(V90Cp *cp, s16 alaw, const s16 *lin,
-		   const float lv[6][128], double noise, double limit,
-		   double cpt_power, u32 jd_rates)
+		   const f32 lv[6][128], f64 noise, f64 limit,
+		   f64 cpt_power, u32 jd_rates)
 {
-	double dmin = 10 * noise, most = limit * limit, pw = -1;
+	f64 dmin = 10 * noise, most = limit * limit, pw = -1;
 	s16 pts[6][128], n[6], i, u, K = 0;
 
 	if (cpt_power * 1.99 < most)
@@ -857,7 +864,7 @@ s16 v90a_design_cp(V90Cp *cp, s16 alaw, const s16 *lin,
 	cp_common(cp, alaw);
 	cp->cp = 1;
 	for (i = 0; i < 6; i++) {
-		float last = 0;
+		f32 last = 0;
 		n[i] = 0;
 		/* (the levels rise with the Ucode) */
 		for (u = 1; u < 128; u++) {
@@ -872,10 +879,10 @@ s16 v90a_design_cp(V90Cp *cp, s16 alaw, const s16 *lin,
 			return -1;
 	}
 	for (;;) {
-		double bits = 0;
+		f64 bits = 0;
 		s16 j;
 		for (i = 0; i < 6; i++)
-			bits += log2(static_cast<double>(n[i]));
+			bits += log2(static_cast<f64>(n[i]));
 		K = static_cast<s16>(floor(bits + 1e-9));
 		if (K > 36)
 			K = 36;
@@ -907,7 +914,7 @@ s16 v90a_design_cp(V90Cp *cp, s16 alaw, const s16 *lin,
 }
 
 /* see v90a.h: after TRN2d, by each interval's gain it found */
-void V90Rx::levels(float lv[6][128]) const
+void V90Rx::levels(f32 lv[6][128]) const
 {
 	s16 j, u;
 	for (j = 0; j < 6; j++)
@@ -917,7 +924,7 @@ void V90Rx::levels(float lv[6][128]) const
 					dil_level[j][u] > 0 ?
 					dil_level[j][u] : 0;
 			else
-				lv[j][u] = static_cast<float>(lin[u]);
+				lv[j][u] = static_cast<f32>(lin[u]);
 			if (ev_trn2)
 				lv[j][u] *= t_gain[j];
 		}
@@ -926,19 +933,19 @@ void V90Rx::levels(float lv[6][128]) const
 /* see v90a.h: UINFO's spread in each frame interval after TRN1d's
    least length (random signs: the data mode's intersymbol
    interference), or the DIL's noise if more */
-float V90Rx::noise() const
+f32 V90Rx::noise() const
 {
-	double v = 0;
-	float nz;
+	f64 v = 0;
+	f32 nz;
 	s16 j;
 	for (j = 0; j < 6; j++) {
-		double mu;
+		f64 mu;
 		if (un[j] < NOISE_N / 6)
 			break;
 		mu = usum[j] / un[j];
 		v += usq[j] / un[j] - mu * mu;
 	}
-	nz = j == 6 ? static_cast<float>(sqrt(v > 0 ? v / 6 : 0)) :
+	nz = j == 6 ? static_cast<f32>(sqrt(v > 0 ? v / 6 : 0)) :
 		      sqrtf(mse) * level;
 	return dil_on && dil_noise > nz ? dil_noise : nz;
 }
@@ -1245,6 +1252,37 @@ void V90Rx::mp_bit(s16 bit)
 	}
 }
 
+/*
+ *    Returns the index of the level in lev[0 .. n - 1] nearest to m (the
+ *    first one of equal distance).  Four independent minima, each with
+ *    the index of its level, and no branches in the loop.
+ */
+static s16 nearest(const f32 *lev, s16 n, f32 m)
+{
+	f32 b[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
+	s32 bi[4] = { 0, 0, 0, 0 };
+	s32 l, k, best = 0;
+
+	for (l = 0; l + 4 <= n; l += 4)
+		for (k = 0; k < 4; k++) {
+			f32 dd = fabsf(lev[l + k] - m);
+			bool lt = dd < b[k];
+			b[k] = lt ? dd : b[k];
+			bi[k] = lt ? l + k : bi[k];
+		}
+	for (; l < n; l++) {
+		f32 dd = fabsf(lev[l] - m);
+		if (dd < b[0] || (dd == b[0] && l < bi[0])) {
+			b[0] = dd;
+			bi[0] = l;
+		}
+	}
+	for (k = 1; k < 4; k++)
+		if (b[k] < b[best] || (b[k] == b[best] && bi[k] < bi[best]))
+			best = k;
+	return static_cast<s16>(bi[best]);
+}
+
 /* a data frame's values fy[] decoded (5.4/V.90, Sr 0): each the
    nearest level, the labels the modulus encoder's R, the signs
    differentially, all D descrambled.  TRN2d's first 340 frames are
@@ -1271,7 +1309,7 @@ void V90Rx::frame()
 	   trains the equaliser, the timing or the levels, or counts in
 	   the error */
 	if (cn == &con_data) {
-		float fp = 0;
+		f32 fp = 0;
 		for (j = 0; j < 6; j++)
 			fp += fy[j] * fy[j];
 		if (fp < 6e-3f * dpow)
@@ -1281,15 +1319,8 @@ void V90Rx::frame()
 	}
 	s16 hold = cn == &con_data && gap_hold > 0;
 	for (j = 0; j < 6; j++) {
-		float m = fabsf(fy[j]), best = 1e30f, tg;
-		s16 l, bl = 0;
-		for (l = 0; l < cn->M[j]; l++) {
-			float dd = fabsf(cn->lev[j][l] - m);
-			if (dd < best) {
-				best = dd;
-				bl = l;
-			}
-		}
+		f32 m = fabsf(fy[j]), tg;
+		s16 bl = nearest(cn->lev[j], cn->M[j], m);
 		s[j] = fy[j] > 0;
 		lab[j] = bl;
 		R += static_cast<u64>(bl) * A;
@@ -1305,14 +1336,13 @@ void V90Rx::frame()
 		/* TRN2d's second half: each interval's gain against the
 		   DIL's levels */
 		if (known && frames >= 170) {
-			t2_yr[j] += static_cast<double>(fy[j]) * tg;
-			t2_rr[j] += static_cast<double>(tg) * tg;
-			t2_yy[j] += static_cast<double>(fy[j]) * fy[j];
+			t2_yr[j] += static_cast<f64>(fy[j]) * tg;
+			t2_rr[j] += static_cast<f64>(tg) * tg;
+			t2_yy[j] += static_cast<f64>(fy[j]) * fy[j];
 			t2_n++;
 		}
 		if (!hold) {
-			adapt(k - 5 + j, tg - fy[j]);
-			timing(k - 5 + j, fy[j], tg);
+			train(k - 5 + j, fy[j], tg);
 		}
 		if (cn == &con_data && hold) {
 			dpow += 0.0002f * (fy[j] * fy[j] - dpow);
@@ -1325,7 +1355,7 @@ void V90Rx::frame()
 			de_mse += 0.0002f * ((tg - fy[j]) * (tg - fy[j]) -
 					     de_mse);
 		}
-		fe_sum += static_cast<double>(tg - fy[j]) * (tg - fy[j]);
+		fe_sum += static_cast<f64>(tg - fy[j]) * (tg - fy[j]);
 		fe_n++;
 	}
 	for (j = 0; j < 6; j++) {
@@ -1408,7 +1438,7 @@ void V90Rx::frame()
 				DSP_DBG("v90a: B1d: %" PRId32 " bit errors in "
 					"48 frames of %d bits, mse %.6f, "
 					"timing %+.1f ppm\n", b1_err, cn->D,
-					fe_n ? fe_sum / fe_n / ((double)level *
+					fe_n ? fe_sum / fe_n / ((f64)level *
 						level) : 0, ppm());
 			}
 		}
@@ -1422,18 +1452,18 @@ void V90Rx::frame()
 		   each time); TRN2d's random symbols show by how much: its
 		   levels, the CP's and the decoder's, by each interval's
 		   gain, the noise what is left about them */
-		double rest = 0;
+		f64 rest = 0;
 		s16 l, u;
 		for (j = 0; j < 6; j++) {
-			double g = t2_rr[j] > 0 ? t2_yr[j] / t2_rr[j] : 1;
+			f64 g = t2_rr[j] > 0 ? t2_yr[j] / t2_rr[j] : 1;
 			rest += t2_yy[j] - t2_yr[j] * g;
-			t_gain[j] = static_cast<float>(g);
+			t_gain[j] = static_cast<f32>(g);
 			for (u = 0; u < 128; u++)
-				lv4[j][u] *= static_cast<float>(g);
+				lv4[j][u] *= static_cast<f32>(g);
 			for (l = 0; l < con_trn.M[j]; l++)
-				con_trn.lev[j][l] *= static_cast<float>(g);
+				con_trn.lev[j][l] *= static_cast<f32>(g);
 		}
-		trn2_noise = static_cast<float>(
+		trn2_noise = static_cast<f32>(
 			sqrt(rest > 0 && t2_n ? rest / t2_n : 0));
 		ev_trn2 = 1;
 		DSP_DBG("v90a: TRN2d: %" PRId32 " of %" PRId32 " symbols wrong, noise %.2f, "
@@ -1445,7 +1475,7 @@ void V90Rx::frame()
 	/* a renegotiation's TRN2d (if any: the decisions, on CPt's
 	   points): the noise from the error over the same frames */
 	if (renegs && cn == &con_trn && frames == 339) {
-		trn2_noise = static_cast<float>(sqrt(fe_n ? fe_sum / fe_n : 0));
+		trn2_noise = static_cast<f32>(sqrt(fe_n ? fe_sum / fe_n : 0));
 		ev_trn2 = 1;
 		DSP_DBG("v90a: renegotiation's TRN2d (or MP): noise %.2f, "
 			"timing %+.1f ppm\n", trn2_noise, ppm());

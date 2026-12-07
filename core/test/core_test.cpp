@@ -31,6 +31,8 @@
 #include <t4.h>
 #include <t38.h>
 
+#include "dm_types.h"
+
 extern "C" int prop_dp_init(void);
 
 using dcore::LinkState;
@@ -131,7 +133,7 @@ struct Line final : public dcore::Host {
 	   the earpiece's samples kept, the voice channel's state */
 	bool dsvd = false, dsvd_on = false;
 	int dsvd_opened = 0;
-	double tone = 440;
+	f64 tone = 440;
 	long mic_sent = 0;
 	std::vector<s16> ear;
 	/* (see dsvd) */
@@ -353,7 +355,7 @@ TEST(Core, EbcdicCommands)
 		  ebc("ATZ\r\r\nOK\r\n", 1047));
 	EXPECT_EQ(cmd(m, l, "AT\r"), "AT\r\r\nOK\r\n");
 	/* &V shows it */
-	EXPECT_NE(cmd(m, l, "AT&V\r").find(" +DEBC=1,0,37\r\n"),
+	EXPECT_NE(cmd(m, l, "AT&V\r").find(" +DEBC=1,0,37 "),
 		  std::string::npos);
 	delete m;
 }
@@ -514,6 +516,151 @@ TEST(Core, Countries)
 	delete m;
 }
 
+/* the national rules (national.h): in the UK, a number whose call
+   was not successful is DELAYED for 5 s (ERROR below ATX4), and
+   BLACKLISTED after 15 unsuccessful calls (AT*B lists it); a new call
+   waits for 1.5 s on hook; in the USA none of it.  Japan keeps S7 at
+   120 s at most, Australia S11 at 70 ms at least. */
+TEST(Core, NationalRules)
+{
+	Line l;
+	l.fail_start = -1;
+	Modem *m = make(l, "uk", "UK");
+	now = 100000;
+	EXPECT_NE(cmd(m, l, "ATE0X4D123\r").find("NO CARRIER"),
+		  std::string::npos);
+	EXPECT_EQ(cmd(m, l, "ATD123\r"), "\r\nDELAYED\r\n");
+	EXPECT_EQ(cmd(m, l, "ATV0D123\r"), "24\r");
+	EXPECT_EQ(cmd(m, l, "ATV1X3D123\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT*D\r"), "\r\n123\r\n\r\nOK\r\n");
+	/* (another number: after 1.5 s on hook) */
+	int starts = l.starts;
+	EXPECT_EQ(cmd(m, l, "ATX4D 456\r"), "");
+	now += 1400;
+	m->poll();
+	EXPECT_EQ(l.starts, starts);
+	now += 100;
+	m->poll();
+	EXPECT_EQ(l.starts, starts + 1);
+	EXPECT_NE(l.out.find("NO CARRIER"), std::string::npos);
+	/* (a character stops the wait) */
+	now += 5000;
+	EXPECT_NE(cmd(m, l, "ATD456\r").find("NO CARRIER"),
+		  std::string::npos);
+	EXPECT_EQ(cmd(m, l, "ATD789\r"), "");
+	EXPECT_EQ(cmd(m, l, "x"), "\r\nNO CARRIER\r\n");
+	l.out.clear();
+	now += 2000;
+	m->poll();
+	EXPECT_EQ(l.out, "");
+	/* 15 unsuccessful calls to 123, 5 s apart */
+	for (int i = 1; i < 15; i++) {
+		now += 5000;
+		EXPECT_NE(cmd(m, l, "ATD123\r").find("NO CARRIER"),
+			  std::string::npos) << i;
+	}
+	now += 5000;
+	EXPECT_EQ(cmd(m, l, "ATD123\r"), "\r\nBLACKLISTED\r\n");
+	EXPECT_EQ(cmd(m, l, "ATV0D123\r"), "32\r");
+	EXPECT_EQ(cmd(m, l, "ATV1*B\r"), "\r\n123\r\n\r\nOK\r\n");
+	/* (a new series after 120 minutes) */
+	now += 120 * 60000;
+	EXPECT_EQ(cmd(m, l, "AT*B\r"), "\r\nOK\r\n");
+	EXPECT_NE(cmd(m, l, "ATD123\r").find("NO CARRIER"),
+		  std::string::npos);
+	delete m;
+
+	m = make(l, "us");
+	for (int i = 0; i < 20; i++)
+		EXPECT_NE(cmd(m, l, "ATE0X4D123\r").find("NO CARRIER"),
+			  std::string::npos) << i;
+	EXPECT_EQ(cmd(m, l, "ATS7=200S11=41\r"), "\r\nOK\r\n");
+	EXPECT_EQ(m->sreg(7), 200);
+	EXPECT_EQ(m->sreg(11), 41);
+	delete m;
+	m = make(l, "jp", "JAPAN");
+	cmd(m, l, "ATS7=200S11=41\r");
+	EXPECT_EQ(m->sreg(7), 120);
+	EXPECT_EQ(m->sreg(11), 41);
+	EXPECT_EQ(cmd(m, l, "ATE0S7?\r"), "ATE0S7?\r\r\n200\r\n\r\nOK\r\n");
+	delete m;
+	m = make(l, "au", "AUSTRALIA");
+	cmd(m, l, "ATS7=200S11=41\r");
+	EXPECT_EQ(m->sreg(7), 200);
+	EXPECT_EQ(m->sreg(11), 70);
+	/* the data transmit level (S91): -10 dBm0 at most */
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATS91=9\r");
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATS91=14\r");
+	EXPECT_EQ(m->sreg(91), 14);
+	delete m;
+	/* the pumps' -9 dBm0 by default, 30 at most */
+	m = make(l, "us");
+	EXPECT_EQ(m->sreg(91), 9);
+	cmd(m, l, "ATE0S91=40\r");
+	EXPECT_EQ(m->sreg(91), 30);
+	delete m;
+	/* France: -10 dBm0 by default, the user changes it; Spain and the
+	   Czech Republic: -10 dBm0, the user does not */
+	m = make(l, "fr", "FRANCE");
+	EXPECT_EQ(m->sreg(91), 10);
+	cmd(m, l, "ATE0S91=9\r");
+	EXPECT_EQ(m->sreg(91), 9);
+	delete m;
+	for (const char *c : { "SPAIN", "CZECH_REPUBLIC" }) {
+		m = make(l, "fixed", c);
+		cmd(m, l, "ATE0S91=15\r");
+		EXPECT_EQ(m->sreg(91), 10) << c;
+		delete m;
+	}
+}
+
+/* AT+CEER (27.007 8.10): the Q.850 cause of the last call's end: the
+   line's (a SIP Reason header, Q.931), else the modem's own */
+TEST(Core, Ceer)
+{
+	Line l;
+	Modem *m = make(l, "ceer");
+	EXPECT_EQ(cmd(m, l, "ATE0+CEER\r"),
+		  "ATE0+CEER\r\r\n+CEER: 0 No cause\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+CEER=?\r"), "\r\nOK\r\n");
+	l.fail_start = -1;
+	cmd(m, l, "ATD1\r");
+	EXPECT_EQ(cmd(m, l, "AT+CEER\r"),
+		  "\r\n+CEER: 31 Normal, unspecified\r\n\r\nOK\r\n");
+	l.fail_start = 0;
+	cmd(m, l, "ATD2\r");
+	EXPECT_EQ(m->line_cause(), 0);
+	m->set_line_cause(dcore::q850::USER_BUSY);
+	m->line_failed(dcore::Result::Busy);
+	m->line_dropped();
+	EXPECT_EQ(cmd(m, l, "AT+CEER\r"),
+		  "\r\n+CEER: 17 User busy\r\n\r\nOK\r\n");
+	delete m;
+}
+
+/* the Q.850 cause of a SIP status (RFC 3398) and of a Reason header
+   (RFC 3326) */
+TEST(Core, Q850)
+{
+	using namespace dcore::q850;
+	EXPECT_EQ(from_sip(486), USER_BUSY);
+	EXPECT_EQ(from_sip(404), UNALLOCATED);
+	EXPECT_EQ(from_sip(480), NO_USER_RESPONDING);
+	EXPECT_EQ(from_sip(503), TEMPORARY_FAILURE);
+	EXPECT_EQ(from_sip(699), INTERWORKING);
+	EXPECT_EQ(from_sip(200), NONE);
+	EXPECT_EQ(from_reason("Q.850;cause=16;text=\"Terminated\""), 16);
+	EXPECT_EQ(from_reason("SIP;cause=200;text=\"a, b\", q.850 ; "
+			      "text=\"x\" ; Cause = 34"), 34);
+	EXPECT_EQ(from_reason("SIP;cause=480"), 0);
+	EXPECT_EQ(from_reason("Q.850;cause=300"), 0);
+	EXPECT_EQ(from_reason("Q.850;cause=1x"), 0);
+	EXPECT_STREQ(text(17), "User busy");
+	EXPECT_STREQ(text(45), "Resource unavailable");
+}
+
 /* a line that cannot start or change the hook */
 TEST(Core, FailingLine)
 {
@@ -542,7 +689,7 @@ TEST(Core, FailingLine)
 
 /* n ms of the line into m: silence, or with f a tone of f Hz (half
    scale) */
-static void line(Modem *m, int ms, double f = 0)
+static void line(Modem *m, int ms, f64 f = 0)
 {
 	static unsigned long t;
 	int16_t in[80], out[80];
@@ -554,6 +701,23 @@ static void line(Modem *m, int ms, double f = 0)
 		now += 10;
 		m->poll();
 	}
+}
+
+/* ZyXEL's secondary channel: AT*S1 asks the pump for V.34's auxiliary
+   channel (MDMPRM_V34_AUX), *S0 and AT&F do not; *S2 is an ERROR */
+TEST(Core, SecondaryChannel)
+{
+	Line l;
+	Modem *m = make(l, "sec");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	EXPECT_EQ(cmd(m, l, "ATE0*S1\r"), "ATE0*S1\r\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 1);
+	EXPECT_EQ(cmd(m, l, "AT*S0\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	EXPECT_EQ(cmd(m, l, "AT*S2\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT*S1&F\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
+	delete m;
 }
 
 /* adaptive answer (+FAA=1): answering, a T.38 offer makes the call a
@@ -749,13 +913,13 @@ TEST(Core, PulseDialling)
 	Modem *m = make(l, "tone");
 	int16_t in[80] = {}, out[80];
 	cmd(m, l, "ATX3DP5\r");
-	float peak = 0;
+	f32 peak = 0;
 	for (int i = 0; i < 100 * 4; i++) {
 		now += 10;
 		if (m->started()) {
 			m->process(in, out, 80);
 			for (int16_t x : out)
-				peak = std::max(peak, (float)abs(x));
+				peak = std::max(peak, (f32)abs(x));
 		}
 		m->poll();
 	}
@@ -979,8 +1143,8 @@ static std::vector<u8> mdmf(std::vector<std::pair<u8, std::string>> ps)
 /* msg as FSK at 1200 bit/s, mark and space Hz: 50 ms of silence, the
    channel seizure (300 bits of 0101...), 180 marks, the octets 8N1, a
    few marks, 50 ms of silence; at 8000 Hz, -13 dBm or so */
-static std::vector<s16> fsk(const std::vector<u8> &msg, float mark,
-			    float space)
+static std::vector<s16> fsk(const std::vector<u8> &msg, f32 mark,
+			    f32 space)
 {
 	std::vector<s16> bits;
 	for (int i = 0; i < 300; i++)
@@ -998,7 +1162,7 @@ static std::vector<s16> fsk(const std::vector<u8> &msg, float mark,
 	size_t at = 0;
 	tx.init(mark, space, 6000, 1200, 8000, 1);
 	for (;;) {
-		float y = tx.sample([&]() -> s16 {
+		f32 y = tx.sample([&]() -> s16 {
 			return at < bits.size() ? bits[at++] : -1;
 		});
 		if (tx.ended)
@@ -1029,8 +1193,8 @@ static std::vector<s16> dtmf(const char *s)
 
 /* caller ID before the first ring, on the samples of an idle line
    (idle_audio()), as +VCID=1 reports it: V.23 FSK (ETSI, the UK), Bell
-   202 FSK, DTMF (a number, a withheld one, one ended by a pause); none
-   with +VCID=0 */
+   202 FSK, DTMF (a number, a withheld one, one ended by a pause, the
+   segments of EN 300 659-1 Annex B); none with +VCID=0 */
 TEST(Core, CallerIdBeforeRing)
 {
 	using namespace cidline;
@@ -1055,6 +1219,12 @@ TEST(Core, CallerIdBeforeRing)
 	EXPECT_EQ(idle(dtmf("A4512345678C")), "\r\nNMBR = 4512345678\r\n");
 	EXPECT_EQ(idle(dtmf("B10C")), "\r\nNMBR = P\r\n");
 	EXPECT_EQ(idle(dtmf("D00#")), "\r\nNMBR = O\r\n");
+	/* EN 300 659-1 Annex B: D starts a number too, 01 is a private
+	   number, and a second number (D, a redirecting one) or a B
+	   segment after the number leaves the first number */
+	EXPECT_EQ(idle(dtmf("D0123456789C")), "\r\nNMBR = 0123456789\r\n");
+	EXPECT_EQ(idle(dtmf("B01C")), "\r\nNMBR = P\r\n");
+	EXPECT_EQ(idle(dtmf("A123D456B00C")), "\r\nNMBR = 123\r\n");
 	std::vector<s16> paused = dtmf("A123");
 	paused.insert(paused.end(), 4800, 0);
 	EXPECT_EQ(idle(paused), "\r\nNMBR = 123\r\n");
@@ -1062,6 +1232,26 @@ TEST(Core, CallerIdBeforeRing)
 	std::vector<u8> bad = msg;
 	bad.back() ^= 1;
 	EXPECT_EQ(idle(fsk(bad, 1300, 2100)), "");
+	/* EN 300 659-3 5.2: a message waiting indicator (0x82, on, off,
+	   a number of messages; GR-30's SDMF 0x06), Advice of Charge
+	   (0x86) and SMS (0x89) in hex */
+	std::vector<u8> mwi = mdmf({ { 0x01, "10301043" },
+				     { 0x0B, std::string(1, '\xFF') } });
+	mwi[0] = 0x82;
+	mwi.back() = static_cast<u8>(mwi.back() - 2);
+	EXPECT_EQ(idle(fsk(mwi, 1300, 2100)),
+		  "\r\nDATE = 1030\r\nTIME = 1043\r\nMWI = ON\r\n");
+	std::vector<u8> three = { 0x82, 3, 0x0B, 1, 3, 0 };
+	three.back() = static_cast<u8>(-(0x82 + 3 + 0x0B + 1 + 3));
+	EXPECT_EQ(idle(fsk(three, 1300, 2100)),
+		  "\r\nMWI = ON\r\nMSGS = 3\r\n");
+	std::vector<u8> off = { 0x06, 3, 0x6F, 0x6F, 0x6F, 0 };
+	off.back() = static_cast<u8>(-(0x06 + 3 + 3 * 0x6F));
+	EXPECT_EQ(idle(fsk(off, 1200, 2200)), "\r\nMWI = OFF\r\n");
+	std::vector<u8> sms = { 0x89, 2, 0x11, 0x00, 0 };
+	sms.back() = static_cast<u8>(-(0x89 + 2 + 0x11));
+	EXPECT_EQ(idle(fsk(sms, 1300, 2100)),
+		  "\r\nMESG = 8902110064\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+VCID=0\r"), "\r\nOK\r\n");
 	EXPECT_EQ(idle(fsk(msg, 1300, 2100)), "");
 	delete m;
@@ -1966,9 +2156,12 @@ TEST(Core, V80)
 	/* 8.3/V.80: +ER: NONE before CONNECT */
 	EXPECT_TRUE(p.got_a.find("+ER: NONE\r\n\r\nCONNECT") !=
 		    std::string::npos) << p.got_a.substr(0, 80);
-	/* transparent at first: the DTE's first underrun reported */
-	size_t c = p.got_a.find("CONNECT");
-	EXPECT_TRUE(p.got_a.find("\x19\xb4", c) != std::string::npos);
+	/* transparent at first: the DTE's first underrun reported (a
+	   moment after CONNECT: the two modems can go online in the same
+	   20 ms) */
+	EXPECT_TRUE(p.run_until([](Pair &q) {
+		return q.got_a.find("\x19\xb4", q.got_a.find("CONNECT")) !=
+			std::string::npos; }, 200));
 	/* both framed; the frames */
 	std::string fa = data('a', 200), fb = data('b', 120);
 	std::vector<std::string> to_b = { "hello", fa, std::string(1, 0x19) },
@@ -2204,13 +2397,56 @@ TEST(Core, Mnp10Climbs)
 	dcore::log_set_hook(nullptr);
 }
 
+/* the log lines of a call, for the tests that look for one */
+static std::string call_log;
+
+/* the O dial modifier (Microcom's cell side call: MNP reliable, )M1,
+   @M18, *H1) on a caller set for V.42 first: the call is MNP, it starts
+   at V.22 (1200 bit/s) and MNP 10 agrees the cellular mode; then a call
+   with no modifier: no cellular mode */
+TEST(Core, Mnp10DialModifiers)
+{
+	const int old_level = dcore::log_level;
+	dcore::log_level = 2;
+	dcore::log_set_hook([](const char *s) { call_log += s; });
+	{
+		call_log.clear();
+		Pair p("+MS=34+ES=3,0,2");
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial("O"), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		EXPECT_EQ(p.a->tx_rate(), 1200u);
+		EXPECT_NE(call_log.find("(*H1)"), std::string::npos);
+		EXPECT_NE(call_log.find(", cellular"), std::string::npos)
+			<< "no cellular mode with O";
+	}
+	{
+		call_log.clear();
+		Pair p("+MS=34+ES=4,0,2*H1");
+		EXPECT_EQ(p.b->answer(), 0);
+		EXPECT_EQ(p.a->dial(""), 0);
+		ASSERT_TRUE(p.run_until([](Pair &q) {
+			return q.a->link_state() == LinkState::Online &&
+				q.b->link_state() == LinkState::Online; },
+			40000));
+		EXPECT_NE(call_log.find("mnp10: agreed"), std::string::npos);
+		EXPECT_EQ(call_log.find(", cellular"), std::string::npos)
+			<< "a cellular mode with no modifier";
+	}
+	dcore::log_set_hook(nullptr);
+	dcore::log_level = old_level;
+}
+
 /* the program's speaker (Options::speaker): the volumes it was told,
    the rate, and the samples it had (what came, what was sent) */
 struct Speaker final : public dcore::SpeakerPath {
 	std::vector<int> levels;
 	s32 rate = 0;
 	long samples = 0;
-	double tx_pow = 0;
+	f64 tx_pow = 0;
 	/* kept */
 	void volume(s16 level, s32 r) override {
 		levels.push_back(level);
@@ -2220,7 +2456,7 @@ struct Speaker final : public dcore::SpeakerPath {
 	void audio(const s16 *, const s16 *tx, s32 n) override {
 		samples += n;
 		for (s32 i = 0; i < n; i++)
-			tx_pow += static_cast<double>(tx[i]) * tx[i];
+			tx_pow += static_cast<f64>(tx[i]) * tx[i];
 	}
 };
 
@@ -3590,11 +3826,11 @@ static std::vector<int> v18_blocks(const std::vector<int16_t> &x)
 				 2225, 697, 1209 };
 	std::vector<int> out;
 	for (size_t at = 0; at + 160 <= x.size(); at += 160) {
-		float best = 100.0f * 100.0f / 2, e = 0, p2100 = 0;
+		f32 best = 100.0f * 100.0f / 2, e = 0, p2100 = 0;
 		int tone = 0;
 		for (int k : f) {
 			dsp::Goertzel g;
-			g.init(static_cast<float>(k), 160, 8000);
+			g.init(static_cast<f32>(k), 160, 8000);
 			for (size_t i = 0; i < 160; i++)
 				g.run(x[at + i]);
 			if (g.power > best) {
@@ -3609,7 +3845,7 @@ static std::vector<int> v18_blocks(const std::vector<int16_t> &x)
 		if (tone == 2225 && p2100 > 0.3f * best)
 			tone = 2100;
 		for (size_t i = 0; i < 160; i++)
-			e += static_cast<float>(x[at + i]) * x[at + i];
+			e += static_cast<f32>(x[at + i]) * x[at + i];
 		/* (a block with energy, but no tone of the list: a mix) */
 		if (!tone && e / 160 > 100.0f * 100.0f / 2)
 			tone = -1;
@@ -3625,7 +3861,7 @@ static std::vector<int> v18_blocks(const std::vector<int16_t> &x)
 /* the 5-bit codes on a line signal x at baud (1400 and 1800 Hz), and
    each one's start, in samples */
 static std::vector<std::pair<int, size_t>> v18_codes(
-	const std::vector<int16_t> &x, float baud)
+	const std::vector<int16_t> &x, f32 baud)
 {
 	dsp::FskDemod d;
 	dsp::Uart u;
@@ -3811,7 +4047,7 @@ TEST(CoreV18, CallingToneProbes)
 	p.step();
 	EXPECT_EQ(p.b->answer(), 0);
 	std::vector<int16_t> in(160), out(160), tap;
-	double ph = 0;
+	f64 ph = 0;
 	for (int t = 0; t < 6000; t += 20) {
 		for (int i = 0; i < 160; i++) {
 			bool on = t >= 2500 && t < 3100;
@@ -4322,15 +4558,15 @@ TEST(Core, DsvdBoth)
 }
 
 /* the share of the samples' energy at f Hz */
-static double tone_share(const std::vector<s16> &x, double f)
+static f64 tone_share(const std::vector<s16> &x, f64 f)
 {
-	double c = 0, sn = 0, all = 0;
+	f64 c = 0, sn = 0, all = 0;
 	for (size_t i = 0; i < x.size(); i++) {
 		c += x[i] * cos(2 * M_PI * f * i / 8000);
 		sn += x[i] * sin(2 * M_PI * f * i / 8000);
-		all += double(x[i]) * x[i];
+		all += f64(x[i]) * x[i];
 	}
-	return all > 0 ? 2 * (c * c + sn * sn) / double(x.size()) / all : 0;
+	return all > 0 ? 2 * (c * c + sn * sn) / f64(x.size()) / all : 0;
 }
 
 /* DSVD with a voice path at both ends (Host::dsvd_voice()): the
@@ -4369,7 +4605,7 @@ TEST(Core, DsvdVoice)
 		sa += p.a->dte_input(da.data() + sa, n);
 		p.step();
 	}
-	const double ha = tone_share(p.la.ear, 700),
+	const f64 ha = tone_share(p.la.ear, 700),
 		hb = tone_share(p.lb.ear, 440);
 	EXPECT_GT(p.la.ear.size(), 14000u);
 	EXPECT_GT(p.lb.ear.size(), 14000u);
@@ -4483,7 +4719,7 @@ TEST(Core, AsvdVoice)
 		sb += p.b->dte_input(db.data() + sb, n);
 		p.step();
 	}
-	const double ha = tone_share(p.la.ear, 700),
+	const f64 ha = tone_share(p.la.ear, 700),
 		hb = tone_share(p.lb.ear, 440);
 	EXPECT_GT(p.la.ear.size(), 28000u);
 	EXPECT_GT(p.lb.ear.size(), 28000u);
@@ -4809,7 +5045,7 @@ TEST(Core, ConfigAuto)
    at a gain of 1 at 1800 Hz, the tilt the same */
 TEST(Core, EtcFilter)
 {
-	auto db = [](double g) { return 20 * log10(g); };
+	auto db = [](f64 g) { return 20 * log10(g); };
 	EXPECT_NEAR(db(dcore::etc_gain(5, 300, 8000)), 5.1, 0.1);
 	EXPECT_NEAR(db(dcore::etc_gain(5, 1800, 8000)), 1.6, 0.1);
 	EXPECT_NEAR(db(dcore::etc_gain(5, 3600, 8000)), -6.0, 0.1);
@@ -4818,7 +5054,7 @@ TEST(Core, EtcFilter)
 		EXPECT_GT(dcore::etc_gain(set, 300, 8000),
 			  dcore::etc_gain(set, 3300, 8000)) << set;
 	/* a sine's level through the filter */
-	auto level = [](int set, double f) {
+	auto level = [](int set, f64 f) {
 		dcore::EtcFilter e;
 		e.start(set, 8000);
 		std::vector<int16_t> s(8000);
@@ -4826,9 +5062,9 @@ TEST(Core, EtcFilter)
 			s[i] = static_cast<int16_t>(
 				lround(8000 * sin(2 * M_PI * f * i / 8000)));
 		e.process(s.data(), static_cast<int>(s.size()));
-		double sq = 0;
+		f64 sq = 0;
 		for (size_t i = 100; i < s.size(); i++)
-			sq += static_cast<double>(s[i]) * s[i];
+			sq += static_cast<f64>(s[i]) * s[i];
 		return 10 * log10(sq / (s.size() - 100) / (8000.0 * 8000 / 2));
 	};
 	EXPECT_NEAR(level(5, 1800), 0, 0.1);
@@ -4918,19 +5154,19 @@ TEST(Core, EtcCall)
    nor 1500 Hz for 30 ms (one block) */
 TEST(Core, EtcToneDetector)
 {
-	auto found = [](double f, double dbm0, int ms, double noise_db) {
+	auto found = [](f64 f, f64 dbm0, int ms, f64 noise_db) {
 		dcore::EtcToneDetector d;
 		d.start(8000);
-		const double a = sqrt(2 * 2.49e8 * pow(10, dbm0 / 10));
-		const double na = noise_db > -100 ?
+		const f64 a = sqrt(2 * 2.49e8 * pow(10, dbm0 / 10));
+		const f64 na = noise_db > -100 ?
 			sqrt(2.49e8 * pow(10, noise_db / 10)) : 0;
 		std::vector<int16_t> s(8000);
 		unsigned x = 1;
 		for (size_t i = 0; i < s.size(); i++) {
 			x = x * 1103515245 + 12345;
-			const double nz = na * (((x >> 16) & 0x7fff) / 16384.0 -
+			const f64 nz = na * (((x >> 16) & 0x7fff) / 16384.0 -
 						1) * sqrt(3);
-			const double t = static_cast<int>(i) < ms * 8 ?
+			const f64 t = static_cast<int>(i) < ms * 8 ?
 				a * sin(2 * M_PI * f * i / 8000) : 0;
 			s[i] = static_cast<int16_t>(lround(t + nz));
 		}

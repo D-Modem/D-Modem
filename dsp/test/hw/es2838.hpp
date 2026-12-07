@@ -40,6 +40,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dm_types.h"
 #include "../modem_half.hpp"
 
 namespace half {
@@ -118,7 +119,7 @@ public:
 	   12..15 (the driver's table for its rates 0 to 6: 6, 5, 4, 3, 2,
 	   1, 11; 11, 8000 Hz, for call progress and V.90; the others the
 	   V.34 symbol rates' three samples (four at 2400)) */
-	double es_rate() const
+	f64 es_rate() const
 	{
 		switch (es_regs[0x15a] >> 12) {
 		case 6: return 7200;

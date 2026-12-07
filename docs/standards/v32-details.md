@@ -187,6 +187,7 @@ An automode modem can also operate with V.22 bis and V.22 modems:
 | TRN | 2048 symbols (853 ms) |
 | Turn-round (step 3, step 4) | 63.5 to 65 symbols on the line (`V32.TurnRoundDelay`) |
 | AC | Starts with A. CA starts after an even number of symbols (after a C). AC starts again after an A. |
+| S of the caller (step 7) | NT plus 256 symbols, with NT increased to the next even number. Thus S ends with B, and S-bar starts after a B. |
 | AA before CA | At least 64 symbols of the 1800 Hz tone |
 | Rate words | V.32: B4 = 0, and B8 for the trellis code. The words of V.32 bis are on [the V.32 bis page](v32bis-details.md). |
 | Rate selection | From the error of the receiver on TRN. Without B8 from the far modem, only 4800 bit/s and 9600 bit/s without the trellis code. |
@@ -213,3 +214,9 @@ receiver trains on S whenever S comes.
 
 The tests `V32.TurnRoundDelay`, `V32.UncodedRate`, `V32.Cleardown` and
 `V32.RateWords` (`dsp/test/pump_test.cpp`) check these corrections.
+
+### Corrections (2026-12)
+
+| Error | Correction |
+|---|---|
+| With an odd NT, the S of the caller before TRN and R2 had an odd number of symbols. S then ended with A, and S-bar started after an A. The Broadcom and PCTel modems found no S-bar. They sent no R3, and the call failed (`broadcom_32_open_calls`, `broadcom_132_open_calls`, `pctel_132_open_calls`). NT comes from the delay of the line, thus about half of the lines had this error. | The caller increases an odd NT by one symbol. |

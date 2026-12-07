@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -58,6 +59,7 @@ PipeModem::PipeModem(const char *name, s32 rate, const char *country,
 		next_sync_ = sync_;
 	}
 	hook_fd_ = dsp::env_int("MODEM_HOOK_FD", hook_fd_);
+	flow_.open();
 	ring_.init(rate);
 	if (pty_.open() < 0)
 		exit(-1);
@@ -118,6 +120,7 @@ s16 PipeModem::lead()
 	lead_ = n / 2;
 	if (write(out_, zeros, n) != n)
 		return -1;
+	line_tx_ += n / 2;
 	return 0;
 }
 
@@ -152,7 +155,10 @@ s16 PipeModem::stop(dcore::Modem &)
 void PipeModem::pace(s16 samples)
 {
 	struct timeval tv;
-	double now, ahead, speed;
+	f64 now, ahead, speed;
+	/* (in step with a driver: it keeps the pace) */
+	if (flow_.on())
+		return;
 	speed = realtime_ || (sync_ && !m_->started()) ? 1 : speed_;
 	if (speed != clock_speed_) {
 		clock_speed_ = speed;
@@ -204,6 +210,8 @@ s16 PipeModem::line(bool rd)
 			ERR("dev read: %s\n", strerror(errno));
 			return -1;
 		}
+		if (count > 0)
+			line_rx_ += count / 2;
 		if (count == 0) {
 			/* the other end is gone: select() would find it
 			   readable for ever */
@@ -233,7 +241,7 @@ s16 PipeModem::line(bool rd)
 	   silence goes round and round */
 	pace(count);
 	off_hook = m_->started();
-	if (off_hook && sync_) {
+	if (off_hook && (sync_ || flow_.on())) {
 		/* a half frame at a time, with the timers in between: they
 		   meet the line at the same samples whatever the reads
 		   bring */
@@ -245,6 +253,8 @@ s16 PipeModem::line(bool rd)
 			else
 				std::fill_n(outbuf + k, len, 0);
 			m_->poll();
+			if (flow_.on())
+				dte_data();
 		}
 	} else if (off_hook)
 		m_->process(in, outbuf, count);
@@ -275,6 +285,8 @@ s16 PipeModem::line(bool rd)
 	}
 	if (count == 0)
 		DBG("dev write = 0\n");
+	if (count > 0)
+		line_tx_ += count / 2;
 	/* a longer line (update_delay(), as the modem ran): silence out */
 	while (pending_delay_ > 0) {
 		static const s16 zeros[MAX_SAMPLES] = {};
@@ -285,6 +297,7 @@ s16 PipeModem::line(bool rd)
 			ERR("dev write: %s\n", strerror(errno));
 			return -1;
 		}
+		line_tx_ += n;
 		delay_ += n;
 		pending_delay_ -= n;
 	}
@@ -306,6 +319,9 @@ void PipeModem::stop()
 bool PipeModem::line_idle() const
 {
 	struct timeval tv;
+	/* (in step with a driver, the line only waits for it) */
+	if (flow_.on())
+		return false;
 	gettimeofday(&tv, nullptr);
 	return tv.tv_sec + tv.tv_usec * 1e-6 - line_at_ > 0.5;
 }
@@ -318,6 +334,59 @@ void PipeModem::dte_input()
 		return;
 	DBG("DTE input at line sample %" PRId64 "\n", samples());
 	pty_.serve(*m_);
+}
+
+/* LINE_FLOW_FD: the DTE's data (carrier up) between two half frames, so
+   that it meets the line at the same sample however the reads of the
+   line fall */
+void PipeModem::dte_data()
+{
+	struct pollfd p = { pty_.fd(), POLLIN, 0 };
+	if (!m_->carrier() || !pty_.want_read(*m_) || poll(&p, 1, 0) <= 0)
+		return;
+	pty_.serve(*m_);
+}
+
+/* see pipe_modem.h */
+u64 PipeModem::dte_seen()
+{
+	int n = 0;
+	if (ioctl(pty_.fd(), FIONREAD, &n) < 0 || n < 0)
+		n = 0;
+	return pty_.taken() + static_cast<u64>(n);
+}
+
+/* see pipe_modem.h */
+bool PipeModem::cts_answer(s32 *wait)
+{
+	const LineFlow::Rts &q = flow_.rts();
+	LineFlow::Cts t = {};
+	u64 seen;
+
+	/* the line first: all of it read, and its whole half frames done */
+	if (line_rx_ < q.line_rx[0] || line_.waiting() >= HALF_FRAME)
+		return false;
+	/* then the DTE's octets: the kernel passes them on a moment after
+	   the driver wrote them */
+	seen = dte_seen();
+	if (seen < q.dte_tx) {
+		*wait = 1;
+		return false;
+	}
+	/* what the modem takes now, it takes before its CTS: commands
+	   at the periods of PIPE_SYNC only, data at once */
+	if (seen > pty_.taken() && (!sync_ || m_->carrier()) &&
+	    pty_.want_read(*m_)) {
+		u64 before = pty_.taken();
+		pty_.serve(*m_);
+		if (pty_.taken() != before)
+			return true;
+	}
+	t.line_tx[0] = line_tx_;
+	t.dte_in = pty_.taken();
+	t.dte_out = pty_.written();
+	flow_.cts(t);
+	return false;
 }
 
 /* select() on the lines and the ptys of the n modems, their timers in
@@ -341,8 +410,24 @@ s16 PipeModem::run(PipeModem **modems, s16 n)
 	while (RunLoop::running()) {
 		s32 next = RunLoop::poll(m.data(), n);
 		int ret;
+		bool again = false;
 
+		/* LINE_FLOW_FD: CTS for the driver's RTS, once the modem
+		   has done with what it names */
+		for (s16 i = 0; i < n; i++) {
+			s32 w = -1;
+			if (!modems[i]->flow_.pending())
+				continue;
+			again |= modems[i]->cts_answer(&w);
+			if (w >= 0 && (next < 0 || next > w))
+				next = w;
+		}
+		if (again)
+			continue;
 		loop.clear();
+		for (s16 i = 0; i < n; i++)
+			if (modems[i]->flow_.on())
+				loop.watch(modems[i]->flow_.fd());
 		for (s16 i = 0; i < n; i++) {
 			PipeModem *p = modems[i];
 			loop.watch(p->in_);
@@ -360,6 +445,11 @@ s16 PipeModem::run(PipeModem **modems, s16 n)
 		}
 		if (ret == 0)
 			continue;
+		for (s16 i = 0; i < n; i++)
+			if (modems[i]->flow_.on() &&
+			    loop.ready(modems[i]->flow_.fd()) &&
+			    !modems[i]->flow_.take())
+				return 0;       /* the driver has gone */
 		for (s16 i = 0; i < n; i++)
 			if (loop.ready(modems[i]->in_) &&
 			    modems[i]->line() < 0)

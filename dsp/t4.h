@@ -82,6 +82,8 @@ struct T4Bits {
 	size_t n = 0, cap = 0;          /* bits */
 
 	void put(u16 code, s16 len);
+	/* count bits of 0 */
+	void put_zeros(size_t count);
 	void release();
 	void put_code(const char *bits);
 	void put_run(s16 run, s16 black);
@@ -192,14 +194,14 @@ struct TiffIn {
 	s16 open(const char *path);
 	void close();
 	u32 tag_value(u64 e, u64 index) const;
-	double tag_rational(u64 e) const;
+	f64 tag_rational(u64 e) const;
 	/* the next page (scaled to T4_WIDTH if narrower or wider); 0 when
 	   there are no more, -1 on an error.  A page of 8 bit grey or RGB
 	   samples (uncompressed) comes in colour (T4Page's comps) at 200
 	   pels an inch */
 	s16 read_page(T4Page *p);
 	s16 read_pix(T4Page *p, u64 so_e, u64 sc_e, u64 nstrips, u64 width, u64 rows, u64 rps, u64 comp,
-		     u64 spp, u64 photo, u64 planar, double xres, double yres);
+		     u64 spp, u64 photo, u64 planar, f64 xres, f64 yres);
 };
 
 } // namespace dsp

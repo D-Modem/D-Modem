@@ -66,6 +66,14 @@ are in [v70-details.md](../specs/v70-details.md). With `+ASVD=1`, the SVD mode
 has V.61. An MS with V.61 starts the start-up of V.61 at the two ends,
 instead of V.8 ([v61-details.md](v61-details.md#v8-bis)).
 
+With V.ARC offered (`+MS=VARC`, `VARCQ`, `VARCP` or `+VARCBIS`), the CL
+has the V.ARC block of BinModem in its non-standard field. If the CL of
+the far station has the block too, the MS of the caller selects V.ARC:
+the data mode with no modulation and the block. V.8 follows the ACK(1),
+and the V.ARC handshake follows V.8. The answerer sends NAK(3) to an MS
+for V.ARC if it does not offer V.ARC. Refer to section 3.4 of
+[the V.ARC technical details](../varc-spec-details.md).
+
 ## Levels
 
 | Signal | Level | Constant |
@@ -244,6 +252,7 @@ makes a caller without V.8 bis wait about 3.5 s more. These values give `ERROR`:
 | Test | What it covers |
 |---|---|
 | `V8bis.K56flexBlock` (`dsp/test/v8bis_test.cpp`, label `quick`) | The K56flex block in the CL of D-Modem, the MS of sm56, the CL of libv90modem and the MS of the real client (with a Par(2) block); refusal of a message of the incorrect type, a block that is not all in the message, an I field without the NS bit, and a block without the K56flex product bit; a K56flex block after a block of a different vendor |
+| `V8bis.VarcBlock` (`dsp/test/v8bis_test.cpp`, label `quick`) | The V.ARC block in a CL and in the MS that selects V.ARC, against the octets of BinModem; a cut block, an I field without the NS bit, and a V.ARC block after a K56flex block |
 | `V8bis.*` (`dsp/test/v8bis_test.cpp`, label `quick`) | The level of MRe (-21 to -25 dBm0); an MS compared with its octets written manually; ACK and NAK; a CL with an H.324 mode (SPar(2) and NPar(3)), parsed past and cut short at all positions; each signal through the detector from its station at the two levels and at the level of MRe less 12 dB, and not through the pair of the other station; ESi with a subsequent CL; CL then MS on each channel; a changed bit that the FCS finds |
 | `Core.A8e`, `Core.V8bis*` (`core/test/core_test.cpp`, label `quick`) | The values and ranges of `+A8E`. Two modems back to back with V.8 bis at the two ends (MRe, CRd, CL, MS, ACK(1), then V.8 and the fastest modulation), at the answerer only (no answer to MRe, then V.8), and at the caller only (no V.8 bis) |
 

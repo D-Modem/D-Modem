@@ -811,7 +811,7 @@ the data is 0.55 rms (77 dB below the signal). The tests:
 | `open_k56flex_ms9` | the client sends the MS of a Rockwell client (`DSP_K56_MS9=1`): the standard TRN2A, and K56flex |
 | `open_k56flex_pad3` | a 3 dB pad: found, J's octet `0x40`, 54000 |
 | `open_k56flex_rbs` | robbed bits (`NET_RBS=0x24`): found as `0x12`, 50000 to 59000 |
-| `open_k56flex_pad6_rbs` | a 6 dB pad and robbed bits: J's octet `0x98`, 46000 |
+| `open_k56flex_pad6_rbs` | a 6 dB pad and robbed bits (`NET_RBS=0x21`): found as a rotation of `0x21` (the alignment of the call sets the rotation), 46000 |
 | `open_k56flex_reneg` | the client renegotiates to 50000, then its watch goes up to 56000 again; 200000 octets each way |
 | `open_k56flex_reneg_dm` | the server renegotiates (its R in the data) |
 | `open_k56flex_noise` | noise from 4 s into the data mode: the error is more than 4 times the limit, the client retrains, and the new training gives 4x000 |

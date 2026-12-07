@@ -8,6 +8,8 @@ give more information:
 - [What the modem does](features.md): all the standards that it implements.
 - [How it works](how-it-works.md): how a softmodem operates on a SIP call.
 - [Source layout](layout.md): what each folder has.
+- [Floating point numbers](floating-point.md): the `f32` and `f64` types
+  and what makes results the same on all systems.
 - [Known issues](known-issues.md): the problems that are not fixed yet.
 
 This folder tells how each part operates.
@@ -138,9 +140,9 @@ measurements, and test lists.
   from the source
 - [ITU-T Recommendations](specs/README.md): the standards that D-Modem
   implements, with a script that downloads them
-- [The ITU-T standards](standards/README.md):
-  our own description of each standard, with a summary page and a page of
-  technical details
+- [The standards](standards/README.md): a description of each standard
+  (ITU-T, ETSI, IETF and national rules), with a summary page and a page
+  of technical details
 - [AT command reference](at_commands.pdf): all commands, result codes and
   S-registers, on A5 pages. The other files are for printing:
   - The [booklet](at_commands-booklet.pdf) has
@@ -169,6 +171,9 @@ measurements, and test lists.
   [The V.cvm proposal](vcvm-spec.md) tells what the standard says in simple words.
   [Its technical details](vcvm-spec-details.md) give a guide to each
   clause.
+- [V.ARC](varc-spec.md): the wideband mode of BinModem, a softmodem of
+  another project. It is not an ITU-T Recommendation. [Its technical
+  details](varc-spec-details.md) give the wire format.
 - [Unimodem diagnostics](specs/umud10.rtf): the specification of Microsoft,
   which `AT#UD` obeys. [UMUD 1.0](proprietary/umud.md) gives it in
   Simplified Technical English

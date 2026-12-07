@@ -76,7 +76,7 @@ void page_received(void *ctx, T4Page *p)
 /* what came of a call */
 struct Result {
 	t30_status tx, rx;
-	double secs;
+	f64 secs;
 };
 
 /* a document of two pages from the caller to the answerer through
@@ -89,7 +89,7 @@ Result send_document(bool v34_caller, bool v34_answerer)
 	Doc tx, rx;
 	struct t30_config c = {};
 	short ab[160] = { 0 }, ba[160] = { 0 }, oa[160], ob[160];
-	double sigma = 3000 / pow(10, 40 / 20.0);
+	f64 sigma = 3000 / pow(10, 40 / 20.0);
 	long n;
 
 	EXPECT_TRUE(write_test_doc(in, false));

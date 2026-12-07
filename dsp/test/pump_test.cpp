@@ -37,9 +37,9 @@ struct Pumps {
 
 /* the answerer's pump dp (the caller's too) on a line of snr dB for
    secs of line time, and the rest of LoopbackConfig as given */
-static LoopbackConfig line(int dp, float snr, float secs, int srate = 9600,
-			   float gain = 0.5f, float ppm = 0, float echo_db = 0,
-			   float far_db = 0, int far_delay = 0)
+static LoopbackConfig line(int dp, f32 snr, f32 secs, int srate = 9600,
+			   f32 gain = 0.5f, f32 ppm = 0, f32 echo_db = 0,
+			   f32 far_db = 0, int far_delay = 0)
 {
 	LoopbackConfig c;
 	c.dp = dp;
@@ -64,7 +64,7 @@ static LoopbackConfig voip(LoopbackConfig c, int to_answerer, int to_caller)
 }
 
 /* the caller's pump, the answerer's, on a line of 30 dB */
-static LoopbackConfig automode(int caller, int answerer, float secs)
+static LoopbackConfig automode(int caller, int answerer, f32 secs)
 {
 	LoopbackConfig c = line(answerer, 30, secs);
 	c.caller_dp = caller;
@@ -72,7 +72,7 @@ static LoopbackConfig automode(int caller, int answerer, float secs)
 }
 
 /* (see automode()) both in automode (S31=1, +MS=PEP's default) */
-static LoopbackConfig pep_auto(int caller, int answerer, float secs)
+static LoopbackConfig pep_auto(int caller, int answerer, f32 secs)
 {
 	LoopbackConfig c = automode(caller, answerer, secs);
 	c.sregs.push_back({ SREG_AUTOMODE, 1 });
@@ -238,7 +238,7 @@ static LoopbackConfig fast(LoopbackConfig c, int s49, int ans10 = 0)
 struct FastCase {
 	const char *name;
 	LoopbackConfig cfg;
-	double within;          /* s from the answerer's start, at most */
+	f64 within;          /* s from the answerer's start, at most */
 };
 
 class FastConnect : public testing::TestWithParam<FastCase> {};
@@ -389,7 +389,7 @@ TEST(Hst, Rates)
 /* V.61 with speech both ways (tones on the two microphones): 4800 bit/s
    of data and each side hearing the other's tone, on a line of snr dB;
    at 2800 symbols/s too */
-static void v61_voice(float snr, int srate, const char *baud)
+static void v61_voice(f32 snr, int srate, const char *baud)
 {
 	if (baud)
 		setenv("DSP_V61_BAUD", baud, 1);
@@ -626,7 +626,7 @@ TEST(Loopback, StalledCallFails)
 	for (const LoopbackSide &s : r.side) {
 		EXPECT_TRUE(s.connected);
 		EXPECT_GT(s.checked, 300);
-		EXPECT_LE((double)s.errors / s.checked, 1e-3);
+		EXPECT_LE((f64)s.errors / s.checked, 1e-3);
 		EXPECT_LT(s.carried, s.expected * 0.9);
 		EXPECT_FALSE(s.ok()) << s.text("side");
 	}
@@ -778,15 +778,15 @@ TEST(V34PreEmphasis, FiltersMatchTheTemplates)
 	for (s16 idx = 1; idx <= V34_PE_MAX; idx++)
 		for (s16 b = 0; b < dsp::V34_NBAUDS; b++)
 			for (s16 high = 0; high < 2; high++) {
-				float h[V34_PE_TAPS];
-				double S = dsp::v34_symbol_rate(b),
+				f32 h[V34_PE_TAPS];
+				f64 S = dsp::v34_symbol_rate(b),
 				       fc = dsp::v34_carrier(b, high),
 				       worst = 0, pw = 0, ref = 0, tref = 0;
 				int n = 0;
 				ASSERT_EQ(dsp::v34_preemph_design(idx, b, high, h),
 					  0);
-				auto db = [&](double f) {
-					double re = 0, im = 0;
+				auto db = [&](f64 f) {
+					f64 re = 0, im = 0;
 					for (int k = 0; k < V34_PE_TAPS; k++) {
 						re += h[k] * cos(2 * M_PI * f * k / 9600);
 						im -= h[k] * sin(2 * M_PI * f * k / 9600);
@@ -796,26 +796,26 @@ TEST(V34PreEmphasis, FiltersMatchTheTemplates)
 				/* (the level where the shapes are compared) */
 				ref = db(fc);
 				tref = dsp::v34_preemph_db(idx, fc / S);
-				for (double v = fc / S - 0.45; v <= fc / S + 0.45;
+				for (f64 v = fc / S - 0.45; v <= fc / S + 0.45;
 				     v += 0.01) {
 					/* (indices 6 to 10: their step from 0 to
 					   beta has no template) */
 					if (idx > 5 && v > 0.65 && v < 0.9)
 						continue;
-					double e = db(v * S) - ref -
+					f64 e = db(v * S) - ref -
 						   (dsp::v34_preemph_db(idx, v) - tref);
 					worst = std::max(worst, fabs(e));
 				}
 				EXPECT_LT(worst, 1.0) << "index " << idx
 					<< " at " << S << " baud, carrier " << fc;
-				for (double f = fc - S / 2; f <= fc + S / 2; f += 10) {
+				for (f64 f = fc - S / 2; f <= fc + S / 2; f += 10) {
 					pw += pow(10, db(f) / 10);
 					n++;
 				}
 				EXPECT_NEAR(pw / n, 1, 0.02) << "index " << idx
 					<< " at " << S << " baud, carrier " << fc;
 			}
-	float h[V34_PE_TAPS];
+	f32 h[V34_PE_TAPS];
 	EXPECT_EQ(dsp::v34_preemph_design(0, 0, 0, h), -1);
 	EXPECT_EQ(dsp::v34_preemph_design(11, 0, 0, h), -1);
 }
@@ -907,8 +907,8 @@ INSTANTIATE_TEST_SUITE_P(Precoding, V34NonLinear,
    to 1e-5 over the whole superconstellation's range */
 TEST(V34NonLinear, InverseUndoesIt)
 {
-	for (float x = -3; x <= 3; x += 0.05f)
-		for (float y = -3; y <= 3; y += 0.25f) {
+	for (f32 x = -3; x <= 3; x += 0.05f)
+		for (f32 y = -3; y <= 3; y += 0.25f) {
 			dsp::cplx s = { x, y };
 			dsp::cplx w = dsp::v34_nonlinear(s, 0.3125f);
 			dsp::cplx b = dsp::v34_nonlinear_inv(w, 0.3125f);
@@ -936,7 +936,7 @@ TEST(V34Aux, PatternsAndFrames)
 				c -= p.P;
 		}
 		EXPECT_EQ(pat, amp[baud]) << baud;
-		float S = dsp::v34_symbol_rate(baud);
+		f32 S = dsp::v34_symbol_rate(baud);
 		for (s16 n = 1; n <= 14; n++) {
 			bool ok = dsp::v34_rates[baud][n - 1].b != 0;
 			EXPECT_EQ(dsp::v34_aux_rates[baud][n - 1].b != 0,
@@ -983,6 +983,40 @@ TEST(V34Aux, DataBothWays)
 		sides++;
 	}
 	EXPECT_EQ(sides, 2) << "the aux channel not on both ways";
+}
+
+/* the count of "aux channel" in the data rate lines of a V.34 call's
+   debug log, run with v34_aux as each side's MDMPRM_V34_AUX (AT*S1) */
+static s16 aux_sides(int caller_aux, int answer_aux, LoopbackResult *r)
+{
+	LoopbackConfig c = line(8, 40, 25);
+	c.v34_aux[0] = caller_aux;
+	c.v34_aux[1] = answer_aux;
+	setenv("DSP_DEBUG", "2", 1);
+	testing::internal::CaptureStderr();
+	*r = loopback_run(c);
+	std::string log = testing::internal::GetCapturedStderr();
+	unsetenv("DSP_DEBUG");
+	dsplibs_debug_level = 0;
+	s16 n = 0;
+	for (size_t at = 0;
+	     (at = log.find(", aux channel\n", at)) != std::string::npos;
+	     at++)
+		n++;
+	return n;
+}
+
+/* the core's AT*S1 (MDMPRM_V34_AUX) asks for the auxiliary channel: on
+   when both sides ask, off when only one does; the data passes */
+TEST(V34Aux, CoreRequest)
+{
+	LoopbackResult r;
+	EXPECT_EQ(aux_sides(1, 1, &r), 2);
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	EXPECT_TRUE(r.side[1].ok()) << r.side[1].text("answerer");
+	EXPECT_EQ(aux_sides(1, 0, &r), 0);
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	EXPECT_TRUE(r.side[1].ok()) << r.side[1].text("answerer");
 }
 
 /* V.34's J (it repeats) and J': TRN's random bits match J's 16 now and
@@ -1135,18 +1169,18 @@ TEST(ZyX, FrameMapper)
 /* the carrier detector of the FSK demodulator (V.21's channel 1, at 8000
    Hz) after 1 s of a mark tone at dbm0; on (true) first for 1 s at -20
    dBm0 if was_on */
-static bool fsk_carrier(double dbm0, bool was_on)
+static bool fsk_carrier(f64 dbm0, bool was_on)
 {
 	dsp::FskDemod d;
 	d.init(980, 1180, 300, 8000);
 	int i = 0;
 	if (was_on)
 		for (; i < 8000; i++)
-			d.run(static_cast<float>(22300 * 0.1 *
+			d.run(static_cast<f32>(22300 * 0.1 *
 				sin(2 * M_PI * 980 * i / 8000.0)));
-	const double a = 22300 * pow(10, dbm0 / 20);
+	const f64 a = 22300 * pow(10, dbm0 / 20);
 	for (int k = 0; k < 8000; k++, i++)
-		d.run(static_cast<float>(a * sin(2 * M_PI * 980 * i / 8000.0)));
+		d.run(static_cast<f32>(a * sin(2 * M_PI * 980 * i / 8000.0)));
 	return d.carrier != 0;
 }
 
@@ -1164,14 +1198,14 @@ TEST(Fsk, CarrierThresholds)
 /* the ms from the end of 1 s of a mark tone at dbm0 (8000 Hz) to the
    carrier detector's OFF, for the channel of mark, space and baud (the
    default: V.21's channel 1); 1000 if it stays ON */
-static double fsk_off_ms(double dbm0, float mark = 980, float space = 1180,
-			 float baud = 300)
+static f64 fsk_off_ms(f64 dbm0, f32 mark = 980, f32 space = 1180,
+			 f32 baud = 300)
 {
 	dsp::FskDemod d;
 	d.init(mark, space, baud, 8000);
-	const double a = 22300 * pow(10, dbm0 / 20);
+	const f64 a = 22300 * pow(10, dbm0 / 20);
 	for (int i = 0; i < 8000; i++)
-		d.run(static_cast<float>(a * sin(2 * M_PI * mark * i / 8000.0)));
+		d.run(static_cast<f32>(a * sin(2 * M_PI * mark * i / 8000.0)));
 	int n = 0;
 	while (d.carrier && n < 8000) {
 		d.run(0);
@@ -1184,7 +1218,7 @@ static double fsk_off_ms(double dbm0, float mark = 980, float space = 1180,
    and from a weak one */
 TEST(Fsk, CarrierOffTime)
 {
-	for (double l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
+	for (f64 l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
 		EXPECT_GE(fsk_off_ms(l), 20.0) << l << " dBm0";
 		EXPECT_LE(fsk_off_ms(l), 80.0) << l << " dBm0";
 	}
@@ -1194,11 +1228,11 @@ TEST(Fsk, CarrierOffTime)
    ms, circuit 122 (the 75 baud channel) in 15 to 80 ms */
 TEST(Fsk, V23CarrierOffTime)
 {
-	for (double l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
-		const double f = fsk_off_ms(l, 1300, 2100, 1200);
+	for (f64 l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
+		const f64 f = fsk_off_ms(l, 1300, 2100, 1200);
 		EXPECT_GE(f, 5.0) << l << " dBm0";
 		EXPECT_LE(f, 15.0) << l << " dBm0";
-		const double b = fsk_off_ms(l, 390, 450, 75);
+		const f64 b = fsk_off_ms(l, 390, 450, 75);
 		EXPECT_GE(b, 15.0) << l << " dBm0";
 		EXPECT_LE(b, 80.0) << l << " dBm0";
 	}
@@ -1207,15 +1241,15 @@ TEST(Fsk, V23CarrierOffTime)
 /* ms from the start of a mark tone at dbm0 (after 1 s of silence) to
    carrier ON, for the FSK channel mark/space at baud, at 8000 Hz; 1000
    if none in 1 s */
-static double fsk_on_ms(double dbm0, float mark, float space, float baud)
+static f64 fsk_on_ms(f64 dbm0, f32 mark, f32 space, f32 baud)
 {
 	dsp::FskDemod d;
 	d.init(mark, space, baud, 8000);
 	for (int i = 0; i < 8000; i++)
 		d.run(0);
-	const double a = 22300 * pow(10, dbm0 / 20);
+	const f64 a = 22300 * pow(10, dbm0 / 20);
 	for (int i = 0; i < 8000; i++) {
-		d.run(static_cast<float>(a * sin(2 * M_PI * mark * i / 8000.0)));
+		d.run(static_cast<f32>(a * sin(2 * M_PI * mark * i / 8000.0)));
 		if (d.carrier)
 			return i / 8.0;
 	}
@@ -1227,8 +1261,8 @@ static double fsk_on_ms(double dbm0, float mark, float space, float baud)
    less than 80 ms, from 3 dB over the ON level (-43 dBm) to 0 dBm0 */
 TEST(Fsk, V23CarrierOnTime)
 {
-	for (double l : { 0.0, -10.0, -20.0, -30.0, -39.5 }) {
-		double fwd = fsk_on_ms(l, 1300, 2100, 1200);
+	for (f64 l : { 0.0, -10.0, -20.0, -30.0, -39.5 }) {
+		f64 fwd = fsk_on_ms(l, 1300, 2100, 1200);
 		EXPECT_GE(fwd, 10) << l;
 		EXPECT_LE(fwd, 20) << l;
 		EXPECT_LT(fsk_on_ms(l, 390, 450, 75), 80) << l;
@@ -1237,14 +1271,14 @@ TEST(Fsk, V23CarrierOnTime)
 
 /* the last time (s) in the samples of file that a 10 ms block goes from
    below to above amplitude 500, before limit_s (at srate); -1 if none */
-static double fsk_onset(const std::string &file, double limit_s, int srate)
+static f64 fsk_onset(const std::string &file, f64 limit_s, int srate)
 {
 	FILE *f = fopen(file.c_str(), "rb");
 	if (!f)
 		return -1;
 	const int blk = srate / 100;
 	std::vector<s16> b(blk);
-	double at = -1;
+	f64 at = -1;
 	bool was = false;
 	for (long n = 0; fread(b.data(), sizeof(s16), blk, f) ==
 		     static_cast<size_t>(blk); n += blk) {
@@ -1254,7 +1288,7 @@ static double fsk_onset(const std::string &file, double limit_s, int srate)
 		for (s16 v : b)
 			on = on || abs(v) > 500;
 		if (on && !was)
-			at = static_cast<double>(n) / srate;
+			at = static_cast<f64>(n) / srate;
 		was = on;
 	}
 	fclose(f);
@@ -1276,8 +1310,8 @@ TEST(Fsk, CallSetupCarrierOnTime)
 		LoopbackResult r = loopback_run(c);
 		ASSERT_TRUE(r.side[0].connected && r.side[1].connected) << dp;
 		for (int k = 0; k < (dp == 21 ? 2 : 1); k++) {
-			double con = r.side[k].connect_s;
-			double on = fsk_onset(dump + (k ? ".a" : ".c"), con,
+			f64 con = r.side[k].connect_s;
+			f64 on = fsk_onset(dump + (k ? ".a" : ".c"), con,
 					      c.srate);
 			ASSERT_GE(on, 0) << dp << " side " << k;
 			EXPECT_GE(con - on, 0.29) << dp << " side " << k;
@@ -1294,16 +1328,16 @@ TEST(Fsk, CallSetupCarrierOnTime)
    Its state at the end (from OFF, or from ON first at -20 dBm0 if
    was_on); *off_ms (if not null): the ms to OFF after the tone stops,
    at rate's OFF time */
-static bool v22_109(double dbm0, bool was_on, double *off_ms = nullptr,
+static bool v22_109(f64 dbm0, bool was_on, f64 *off_ms = nullptr,
 		    int rate = 1200)
 {
 	dsp::Biquad bp;
 	bp.bandpass(1200, 1.0f, 8000);
 	dsp::Circuit109 c;
 	c.init(V22_ON_AMP, V22_OFF_AMP, 8000);
-	auto run = [&](double a, int n, int &i) {
+	auto run = [&](f64 a, int n, int &i) {
 		for (int k = 0; k < n; k++, i++)
-			c.run(bp.run(static_cast<float>(a * sin(2 * M_PI *
+			c.run(bp.run(static_cast<f32>(a * sin(2 * M_PI *
 				1200 * i / 8000.0))), V22_OFF_MS(rate), false,
 			      V22_BACK_MS);
 	};
@@ -1330,8 +1364,8 @@ static bool v22_109(double dbm0, bool was_on, double *off_ms = nullptr,
    silence, the ms to ON again at dbm0 (1000: none in 1 s).  bis: V.26
    bis's (dp_v26bis.cpp: on the band of the forward channel, ON again
    after V26B_BACK_MS) */
-static bool v26_109(double dbm0, double *off_ms = nullptr,
-		    double *on_ms = nullptr, bool bis = false)
+static bool v26_109(f64 dbm0, f64 *off_ms = nullptr,
+		    f64 *on_ms = nullptr, bool bis = false)
 {
 	dsp::Circuit109 c;
 	c.init(V26_ON_AMP, V26_OFF_AMP, 8000, V26_SLOW_TC, V26_FAST_TC);
@@ -1339,17 +1373,17 @@ static bool v26_109(double dbm0, double *off_ms = nullptr,
 	dsp::Biquad bp;
 	bp.bandpass(1800, 0.75f, 8000);
 	int i = 0;
-	auto tone = [&](double a) {
-		return static_cast<float>(a * sin(2 * M_PI * 1800 * i++ /
+	auto tone = [&](f64 a) {
+		return static_cast<f32>(a * sin(2 * M_PI * 1800 * i++ /
 						  8000.0));
 	};
-	auto step = [&](float x) {
+	auto step = [&](f32 x) {
 		if (bis)
 			c.run(bp.run(x), V26_OFF_MS, true, 8);
 		else
 			c.run(x, V26_OFF_MS, true, V26_BACK_MS);
 	};
-	const double a = 22300 * pow(10, dbm0 / 20);
+	const f64 a = 22300 * pow(10, dbm0 / 20);
 	for (int k = 0; k < 8000; k++)
 		step(tone(22300 * 0.1));
 	for (int k = 0; k < 8000; k++)
@@ -1378,12 +1412,12 @@ TEST(V26, Circuit109)
 {
 	EXPECT_TRUE(v26_109(-45.5));
 	EXPECT_FALSE(v26_109(-48.5));
-	double off, on;
+	f64 off, on;
 	v26_109(-42.5, nullptr, &on);
 	EXPECT_LT(on, 1000);
 	v26_109(-44.5, nullptr, &on);
 	EXPECT_EQ(on, 1000);
-	for (double l : { 0.0, -10.0, -20.0, -30.0, -40.0 }) {
+	for (f64 l : { 0.0, -10.0, -20.0, -30.0, -40.0 }) {
 		v26_109(l, &off, &on);
 		EXPECT_GE(off, 5.0) << l << " dBm0";
 		EXPECT_LE(off, 15.0) << l << " dBm0";
@@ -1400,8 +1434,8 @@ TEST(V26bis, Circuit109)
 {
 	EXPECT_TRUE(v26_109(-45.5, nullptr, nullptr, true));
 	EXPECT_FALSE(v26_109(-48.5, nullptr, nullptr, true));
-	for (double l : { 0.0, -10.0, -20.0, -30.0, -40.0 }) {
-		double off, on;
+	for (f64 l : { 0.0, -10.0, -20.0, -30.0, -40.0 }) {
+		f64 off, on;
 		v26_109(l, &off, &on, true);
 		EXPECT_GE(off, 5.0) << l << " dBm0";
 		EXPECT_LE(off, 15.0) << l << " dBm0";
@@ -1413,7 +1447,7 @@ TEST(V26bis, Circuit109)
 	c.dump = dump.c_str();
 	LoopbackResult r = loopback_run(c);
 	ASSERT_TRUE(r.side[0].connected);
-	double on = fsk_onset(dump + ".c", r.side[0].connect_s, c.srate);
+	f64 on = fsk_onset(dump + ".c", r.side[0].connect_s, c.srate);
 	ASSERT_GE(on, 0);
 	EXPECT_GE(r.side[0].connect_s - on, 0.29);
 	EXPECT_LE(r.side[0].connect_s - on, 0.71);
@@ -1430,8 +1464,8 @@ TEST(V22, Circuit109)
 	EXPECT_FALSE(v22_109(-44.5, false));
 	EXPECT_TRUE(v22_109(-45.5, true));
 	EXPECT_FALSE(v22_109(-48.5, true));
-	for (double l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
-		double t;
+	for (f64 l : { 0.0, -10.0, -20.0, -30.0, -42.0 }) {
+		f64 t;
 		v22_109(l, false, &t, 1200);
 		EXPECT_GE(t, 10.0) << l << " dBm0";
 		EXPECT_LE(t, 24.0) << l << " dBm0";
@@ -1447,10 +1481,10 @@ TEST(V22, Circuit109)
    turns over against 16 symbols before, the time that its projection on
    the earlier phasor crosses zero; the steady tone before each at least
    1/8 of the largest */
-static std::vector<double> v32_flips(const std::string &path, double freq,
+static std::vector<f64> v32_flips(const std::string &path, f64 freq,
 				     int srate, int count)
 {
-	std::vector<double> at;
+	std::vector<f64> at;
 	FILE *f = fopen(path.c_str(), "rb");
 	if (!f)
 		return at;
@@ -1460,27 +1494,27 @@ static std::vector<double> v32_flips(const std::string &path, double freq,
 		x.push_back(v);
 	fclose(f);
 	const int w = srate / 400, d = 16 * srate / 2400;
-	std::vector<std::complex<double>> z(x.size(), 0);
-	double peak = 0;
+	std::vector<std::complex<f64>> z(x.size(), 0);
+	f64 peak = 0;
 	for (size_t n = 0; n + w < x.size(); n++) {
-		std::complex<double> s = 0;
+		std::complex<f64> s = 0;
 		for (int k = 0; k < w; k++)
-			s += static_cast<double>(x[n + k]) *
+			s += static_cast<f64>(x[n + k]) *
 				std::polar(1.0, -2 * M_PI * freq * (n + k) /
 					   srate);
 		z[n] = s;
 		peak = std::max(peak, std::abs(s));
 	}
 	for (size_t n = d; n < z.size() && at.size() < (size_t)count; n++) {
-		std::complex<double> a = z[n], b = z[n - d];
+		std::complex<f64> a = z[n], b = z[n - d];
 		if (std::abs(b) < peak / 8 || std::abs(a) < 0.5 * std::abs(b) ||
 		    std::real(a * std::conj(b)) > -0.5 * std::abs(a) *
 		    std::abs(b))
 			continue;
 		/* the zero crossing of the projection on b */
-		double prev = std::abs(b);
+		f64 prev = std::abs(b);
 		for (size_t m = n - d + 1; m <= n; m++) {
-			double p = std::real(z[m] * std::conj(b)) /
+			f64 p = std::real(z[m] * std::conj(b)) /
 				std::abs(b);
 			if (p <= 0) {
 				at.push_back(m - 1 + prev / (prev - p) +
@@ -1508,16 +1542,16 @@ TEST(V32, TurnRoundDelay)
 		std::string dump = testing::TempDir() + "v32_turn";
 		c.dump = dump.c_str();
 		loopback_run(c);
-		std::vector<double> c6 = v32_flips(dump + ".c", 600, srate, 20);
-		std::vector<double> a18 = v32_flips(dump + ".a", 1800, srate,
+		std::vector<f64> c6 = v32_flips(dump + ".c", 600, srate, 20);
+		std::vector<f64> a18 = v32_flips(dump + ".a", 1800, srate,
 						    20);
 		remove((dump + ".a").c_str());
 		remove((dump + ".c").c_str());
 		/* CC: the caller's 1800 Hz turned over within 100 ms after
 		   a reversal of the answerer's; the reversals each side */
-		double ca[2] = { -1, -1 }, cc = -1;
-		for (double a : a18) {
-			for (double v : c6)
+		f64 ca[2] = { -1, -1 }, cc = -1;
+		for (f64 a : a18) {
+			for (f64 v : c6)
 				if (v < a && v > a - srate / 10)
 					ca[0] = v;
 				else if (v > a && ca[1] < 0)
@@ -1530,9 +1564,9 @@ TEST(V32, TurnRoundDelay)
 		}
 		ASSERT_GE(cc, 0) << srate;
 		ASSERT_GE(ca[1], 0) << srate;
-		const double t = srate / 2400.0;
-		double caller = ((cc - 37) - (ca[0] + 48)) / t;
-		double answerer = ((ca[1] - 53) - (cc + 48)) / t;
+		const f64 t = srate / 2400.0;
+		f64 caller = ((cc - 37) - (ca[0] + 48)) / t;
+		f64 answerer = ((ca[1] - 53) - (cc + 48)) / t;
 		EXPECT_NEAR(caller, 64, 2) << srate;
 		EXPECT_NEAR(answerer, 64, 2) << srate;
 	}
@@ -1609,13 +1643,13 @@ TEST(V32, RateWords)
    phase 2 (from 3 s on, after V.8), each after 20 ms of its tone without
    a reversal (not the DPSK of the INFO frames) */
 static void v34_tone_flips(const std::string &dump, int srate,
-			   std::vector<double> *a, std::vector<double> *b)
+			   std::vector<f64> *a, std::vector<f64> *b)
 {
-	const double from = 3.0 * srate, quiet = 0.035 * srate;
+	const f64 from = 3.0 * srate, quiet = 0.035 * srate;
 	for (int k = 0; k < 2; k++) {
-		std::vector<double> f = v32_flips(dump + (k ? ".a" : ".c"),
+		std::vector<f64> f = v32_flips(dump + (k ? ".a" : ".c"),
 						  k ? 1200 : 2400, srate, 400);
-		std::vector<double> *out = k ? b : a;
+		std::vector<f64> *out = k ? b : a;
 		for (size_t i = 1; i < f.size(); i++)
 			if (f[i] >= from && f[i] - f[i - 1] >= quiet)
 				out->push_back(f[i]);
@@ -1637,17 +1671,17 @@ TEST(V34, ToneReversalDelay)
 		std::string dump = testing::TempDir() + "v34_turn";
 		c.dump = dump.c_str();
 		loopback_run(c);
-		std::vector<double> a, b;
+		std::vector<f64> a, b;
 		v34_tone_flips(dump, srate, &a, &b);
 		remove((dump + ".a").c_str());
 		remove((dump + ".c").c_str());
-		const double ms = srate / 1000.0;
+		const f64 ms = srate / 1000.0;
 		/* each B-bar 25 to 75 ms after an A reversal: the caller's
 		   delay; the first A reversal after the first B-bar: the
 		   answerer's */
-		std::vector<double> caller, answerer;
-		for (double bb : b) {
-			for (double aa : a)
+		std::vector<f64> caller, answerer;
+		for (f64 bb : b) {
+			for (f64 aa : a)
 				if (bb - aa > 25 * ms && bb - aa < 75 * ms) {
 					caller.push_back(((bb - 37) - (aa + 48)) /
 							 ms);
@@ -1655,11 +1689,11 @@ TEST(V34, ToneReversalDelay)
 				}
 		}
 		/* (the B-bar of the first pair) */
-		for (double bb : b)
-			for (double aa : a)
+		for (f64 bb : b)
+			for (f64 aa : a)
 				if (answerer.empty() && bb - aa > 25 * ms &&
 				    bb - aa < 75 * ms)
-					for (double a2 : a)
+					for (f64 a2 : a)
 						if (a2 > bb && a2 - bb < 75 * ms) {
 							answerer.push_back(
 								((a2 - 53) -

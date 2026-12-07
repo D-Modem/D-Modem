@@ -44,6 +44,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dm_types.h"
 #include "../modem_half.hpp"
 
 namespace half {
@@ -58,9 +59,9 @@ public:
 	byte *i537_regs() { return (byte *)i537_words; }
 
 	/* the codec's rate (Hz) by 0x37 */
-	double i537_rate() const
+	f64 i537_rate() const
 	{
-		static const double hz[9] = { 7200, 8000, 57600.0 / 7, 8400, 9000,
+		static const f64 hz[9] = { 7200, 8000, 57600.0 / 7, 8400, 9000,
 					      9600, 72000.0 / 7, 16000,
 					      96000.0 / 7 };
 		unsigned c = reg(0x37);

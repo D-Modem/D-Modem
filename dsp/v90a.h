@@ -59,14 +59,14 @@ struct V90Con {
 	s16 D, S, K;
 	s16 M[6];
 	unsigned char ucode[6][128];
-	float lev[6][128];
+	f32 lev[6][128];
 
 	/* from a CP of D bits per data frame and the levels of each
 	   Ucode in each interval: -1 when it can't carry them */
-	s16 init(const V90Cp &cp, s16 D_, const float lv[6][128]);
+	s16 init(const V90Cp &cp, s16 D_, const f32 lv[6][128]);
 	/* the average power (Table 15/V.90, the transmitter's linear
 	   values lin) */
-	double power(const s16 *lin) const;
+	f64 power(const s16 *lin) const;
 };
 
 /* the analogue modem's constellations (8.5.2/V.90) from the levels of
@@ -77,10 +77,10 @@ struct V90Con {
    10 noise apart (a symbol error in 10^6), within the limit and 3 dB
    of CPt's power.  Returns -1 when there is no such set */
 s16  v90a_design_cpt(V90Cp *cp, s16 alaw, const s16 *lin,
-		     const float lv[6][128], double limit);
+		     const f32 lv[6][128], f64 limit);
 s16  v90a_design_cp(V90Cp *cp, s16 alaw, const s16 *lin,
-		    const float lv[6][128], double noise, double limit,
-		    double cpt_power, u32 jd_rates);
+		    const f32 lv[6][128], f64 noise, f64 limit,
+		    f64 cpt_power, u32 jd_rates);
 
 /* the line at 9600 Hz (or 8000) to 16 000 Hz, two samples a PCM symbol,
    for the PCM receiver's T/2 equaliser: a windowed sinc cut at the
@@ -95,19 +95,19 @@ s16  v90a_design_cp(V90Cp *cp, s16 alaw, const s16 *lin,
 #define V90_INTERP_P    256     /* phases tabulated, interpolated
 				   between */
 struct V90Interp {
-	float g[V90_INTERP_P + 1][2 * V90_INTERP_T];
-	float hist[4 * V90_INTERP_T];
+	f32 g[V90_INTERP_P + 1][2 * V90_INTERP_T];
+	f32 hist[4 * V90_INTERP_T];
 	s32 nin;                /* samples in */
-	double t;               /* the next output's time, in input
+	f64 t;               /* the next output's time, in input
 				   samples */
-	double step;            /* input samples an output: 0.6, or 0.5 */
+	f64 step;            /* input samples an output: 0.6, or 0.5 */
 
 	/* the line's rate, 9600 or 8000 */
 	void init(s16 rate);
 	/* one sample of the line in; how many out at 16 000 Hz (0 to 3) */
-	s16 run(float x, float *out);
+	s16 run(f32 x, f32 *out);
 	/* the outputs from now on dt input samples later */
-	void shift(double dt) { t += dt; }
+	void shift(f64 dt) { t += dt; }
 };
 
 #define V90RX_HIST      2048    /* samples kept at 16 000 Hz (a power of
@@ -145,16 +145,16 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	enum Stage stage;
 
 	V90Interp ip;           /* the line at 16 000 Hz */
-	float x[V90RX_HIST];    /* its samples */
+	f32 x[2 * V90RX_HIST];        /* its samples, twice */
 	s32 n;                  /* samples in */
-	float x8[V90RX_HIST8];  /* every other one, for Sd */
+	f32 x8[V90RX_HIST8];  /* every other one, for Sd */
 	s32 n8;
 
 	/* Sd (+ + + - - -): its sums over 24 samples at lag 6 */
 	ReversalSums<6, 24> rev;
 	s16 sd_run;             /* samples Sd has been there */
 	s16 sd_dip;             /* the 24 sample sums say it is reversing */
-	double dip;             /* the reversal: its least rev.r() */
+	f64 dip;             /* the reversal: its least rev.r() */
 	s32 dip_at;
 
 	/* symbol k (0: the first of S-bar d) is around sample b + 2 k */
@@ -162,16 +162,16 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	s32 k;                  /* the next symbol to decide */
 	s16 refined;
 	u32 trn_scr;            /* TRN1d's signs: GPC on ones from zero */
-	float level;            /* lin[uinfo] */
+	f32 level;            /* lin[uinfo] */
 	/* UINFO's level at each symbol position mod 6, as the equaliser
 	   gives it (a robbed bit lowers it in its interval): its targets
 	   in training, from the loudest position's level; the positions'
 	   mean magnitudes of late */
-	float tlev[6];
-	double tmag[6];
-	double err_sum;
+	f32 tlev[6];
+	f64 tmag[6];
+	f64 err_sum;
 	s32 err_n;
-	float mse;              /* of the decisions, to the points' power */
+	f32 mse;              /* of the decisions, to the points' power */
 	/* (the equaliser and the timing loop: PcmEqualizer) */
 	/* the second solution (ls2_n symbols in), then over NOISE_N
 	   symbols (before our S: well before the DIL, whose loud codes
@@ -180,7 +180,7 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	   noise: a robbed bit or the network's gain moves the mean, not
 	   the decisions) */
 	s16 ls2_n;
-	double usum[6], usq[6];
+	f64 usum[6], usq[6];
 	s32 un[6];
 
 	/* Jd: the decisions' signs differentially decoded and
@@ -209,7 +209,7 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	s16 v92;
 	s16 ev_jp;
 	s32 jp_end;
-	double jp_frac;
+	f64 jp_frac;
 	s16 jp_con, jp_con_rn;  /* TRN2u and CPu on 8 points: in training,
 				   in renegotiation */
 
@@ -221,7 +221,7 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	s16 dil_on;
 	s32 dil_start, dil_len;
 	s16 dil_seg, dil_k;
-	double dsum[6][128], dsq[6][128];
+	f64 dsum[6][128], dsq[6][128];
 	s32 dcnt[6][128];
 	/* what it shows (dil_analyse()): each Ucode's level in each frame
 	   interval (the equaliser's scale: UINFO is lin[UINFO]; 0 if not
@@ -234,11 +234,11 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	   frame intervals whose least significant bit is robbed (odd and
 	   even Ucodes alike), and how many levels each interval tells
 	   apart (more than 3 noise apart) */
-	float dil_level[6][128];
+	f32 dil_level[6][128];
 	unsigned char dil_usable[6][128];       /* measured, its noise not
 						   standing out (clipped) */
-	float dil_noise;
-	float dil_pad_db;       /* the network's digital loss: the pad whose
+	f32 dil_noise;
+	f32 dil_pad_db;       /* the network's digital loss: the pad whose
 				   requantized levels fit the DIL's best */
 	s16 dil_robbed;
 	s16 dil_distinct[6];
@@ -258,13 +258,13 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	V90Con con_next;        /* data_cp_next()'s, if have_next */
 	s16 have_next;
 	V90Con *con;
-	float fy[6];
+	f32 fy[6];
 	s32 frames, frames_b1;
 	s16 flast;
 	u32 fscr;
 	V90Enc ref;
 	s16 ref_lin[128];
-	float lv4[6][128];      /* levels(), at phase4() */
+	f32 lv4[6][128];      /* levels(), at phase4() */
 	s16 rs[6];              /* Ri: the frame's signs */
 	s32 trn_sym_err, trn_sym;
 	unsigned char mpb[V90RX_SEQ];
@@ -274,16 +274,16 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	s32 mp_frame;           /* frame the last good MP ended in */
 	s16 ed_zero;            /* zero frames after an MP' */
 	s32 b1_err;
-	double fe_sum;
+	f64 fe_sum;
 	s32 fe_n;
 
 	s16 ev_ri;              /* Ri there */
 	s16 ev_ribar;           /* its reversal: TRN2d follows */
 	s16 ev_trn2;            /* TRN2d's known frames in: trn2_noise, the
 				   rms error on them */
-	float trn2_noise;
-	float t_gain[6];        /* each interval's gain on the DIL's levels */
-	double t2_yr[6], t2_rr[6], t2_yy[6];
+	f32 trn2_noise;
+	f32 t_gain[6];        /* each interval's gain on the DIL's levels */
+	f64 t2_yr[6], t2_rr[6], t2_yy[6];
 	s32 t2_n;
 	s16 ev_mp;              /* MP frames in */
 	s16 ev_mpack;           /* MP' (V.92: SUVd' or CPd') */
@@ -312,7 +312,7 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	   signal's power (lost, it is gone), the decisions' error */
 	unsigned char q[V90RX_Q];
 	s16 qh, qn;
-	float dpow, de_mse;
+	f32 dpow, de_mse;
 	/* data mode frames still to hold the equaliser, the timing, the
 	   levels and de_mse as they are: a gap of silence (a lost SIP
 	   packet) and the frames after it, while the equaliser still has
@@ -328,8 +328,8 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 	   to be used): the DIL's, or without one lin[] (after TRN2d by the
 	   gain it showed in each interval); the noise (rms) on the data
 	   mode decisions */
-	void levels(float lv[6][128]) const;
-	float noise() const;
+	void levels(f32 lv[6][128]) const;
+	f32 noise() const;
 	/* phase 4 on CPt's constellations (TRN2d, MP, Ed): -1 when they
 	   are not usable */
 	s16 phase4(const V90Cp &cpt);
@@ -357,30 +357,37 @@ struct V90Rx : PcmEqualizer<V90Rx, V90RX_TAPS> {
 		have_next = 0;
 	}
 	/* one sample of the line (9600 or 8000 Hz: init()'s rate) */
-	void line(float v);
+	void line(f32 v);
 	/* one sample at 16 000 Hz */
-	void sample(float v);
+	void sample(f32 v);
 	/* data mode: up to n of its bits into b, oldest first (how many) */
 	s16 take(unsigned char *b, s16 n);
 	/* its decisions' mean square error of late (16 bit scale) */
-	float data_mse() const { return de_mse; }
+	f32 data_mse() const { return de_mse; }
 
 private:
 	friend struct PcmEqualizer<V90Rx, V90RX_TAPS>;
 	/* the sample i of the history */
-	float at(s32 i) const { return x[i & (V90RX_HIST - 1)]; }
+	f32 at(s32 i) const { return x[i & (V90RX_HIST - 1)]; }
 	/* the sample i of the 8 kHz history */
-	float at8(s32 i) const { return x8[i & (V90RX_HIST8 - 1)]; }
+	f32 at8(s32 i) const { return x8[i & (V90RX_HIST8 - 1)]; }
 	/* tap i's input for symbol kk, d samples later */
-	float xin(s32 kk, s16 i, s16 d = 0) const
+	f32 xin(s32 kk, s16 i, s16 d = 0) const
 	{
 		return at(b + 2 * kk + V90RX_EQ_D + d - i);
 	}
-	void sd_detect(float v);
+	/* the newest equaliser input for symbol kk, d samples later:
+	   xin(kk, i, d) is xrow(kk, d)[-i] (x holds each sample twice) */
+	const f32 *xrow(s32 kk, s16 d = 0) const
+	{
+		return &x[((b + 2 * kk + V90RX_EQ_D + d) & (V90RX_HIST - 1)) +
+			  V90RX_HIST];
+	}
+	void sd_detect(f32 v);
 	void refine();
-	void decide(float y);
+	void decide(f32 y);
 	void jd_bit(s16 bit);
-	void timing_locked(double loop_ppm) const;
+	void timing_locked(f64 loop_ppm) const;
 	void ri_frame(const s16 *s);
 	void rd_frame(const s16 *s, const s16 *lab);
 	void rf_frame(const s16 *s, const s16 *lab);

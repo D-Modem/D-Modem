@@ -31,6 +31,7 @@
 #include "dm_types.h"
 #include "bits.h"
 #include "v34.h"
+#include "cplx_vec.h"
 #include "x2.h"
 #include "v90.h"
 
@@ -146,11 +147,11 @@ static cplx tx_point(s16 idx)
    point 0, at the average power of the 4 point signals */
 static cplx tx_point16(s16 idx, s16 q)
 {
-	const float s = 0.4472136f;     /* sqrt(2 / 10) */
+	const f32 s = 0.4472136f;     /* sqrt(2 / 10) */
 	cplx z = { v34_quarter[q & 3][0] * s, v34_quarter[q & 3][1] * s };
 	s32 k;
 	for (k = 0; k < ((idx + 2) & 3); k++) {
-		float x = z.re;         /* clockwise */
+		f32 x = z.re;         /* clockwise */
 		z.re = z.im;
 		z.im = -x;
 	}
@@ -334,7 +335,7 @@ void V34Tx::start_data(const V34Params *p, CoreBits link, V34Aux aux)
 }
 
 /* (see v34.h) */
-double v34_preemph_db(s16 index, double v)
+f64 v34_preemph_db(s16 index, f64 v)
 {
 	if (index <= 0 || index > V34_PE_MAX)
 		return 0;
@@ -345,7 +346,7 @@ double v34_preemph_db(s16 index, double v)
 	/* 6 to 10: flat, then from beta (0.5 .. 2.5 dB) at 0.8 up by gamma
 	   (1 .. 5 dB) at 1.2; the step between them is not given (the
 	   template has no limits from 0.7 to 0.8), a line here */
-	double beta = 0.5 * (index - 5), gamma = 2 * beta;
+	f64 beta = 0.5 * (index - 5), gamma = 2 * beta;
 	if (v <= 0.7)
 		return 0;
 	if (v < 0.8)
@@ -358,10 +359,10 @@ double v34_preemph_db(s16 index, double v)
    windowed (Hann), then scaled for the power of a signal flat over the
    band */
 s16 v34_preemph_design(s16 index, s16 baud, s16 high,
-		       float h[V34_PE_TAPS])
+		       f32 h[V34_PE_TAPS])
 {
 	const s16 c = V34_PE_TAPS / 2, grid = 512;
-	double S = v34_symbol_rate(baud), fc = v34_carrier(baud, high),
+	f64 S = v34_symbol_rate(baud), fc = v34_carrier(baud, high),
 	       lo = fc / S - 0.45, hi = fc / S + 0.45, a[V34_PE_TAPS / 2 + 1],
 	       pw = 0;
 	s16 i, k, n = 0;
@@ -369,9 +370,9 @@ s16 v34_preemph_design(s16 index, s16 baud, s16 high,
 	if (index <= 0 || index > V34_PE_MAX)
 		return -1;
 	for (k = 0; k <= c; k++) {
-		double s = 0;
+		f64 s = 0;
 		for (i = 0; i < grid; i++) {
-			double w = M_PI * (i + 0.5) / grid,
+			f64 w = M_PI * (i + 0.5) / grid,
 			       v = w * V34_SRATE / (2 * M_PI) / S;
 			v = v < lo ? lo : v > hi ? hi : v;
 			s += pow(10, v34_preemph_db(index, v) / 20) *
@@ -383,7 +384,7 @@ s16 v34_preemph_design(s16 index, s16 baud, s16 high,
 	}
 	/* the power over the band (where the signal is) */
 	for (i = 0; i < grid; i++) {
-		double f = (i + 0.5) * V34_SRATE / 2 / grid, m = a[0];
+		f64 f = (i + 0.5) * V34_SRATE / 2 / grid, m = a[0];
 		if (fabs(f - fc) > S / 2)
 			continue;
 		for (k = 1; k <= c; k++)
@@ -393,7 +394,7 @@ s16 v34_preemph_design(s16 index, s16 baud, s16 high,
 	}
 	pw = n ? sqrt(pw / n) : 1;
 	for (k = 0; k <= c; k++)
-		h[c + k] = h[c - k] = static_cast<float>(a[k] / pw);
+		h[c + k] = h[c - k] = static_cast<f32>(a[k] / pw);
 	return 0;
 }
 
@@ -411,9 +412,9 @@ void V34Tx::set_preemph(s16 index)
 
 /* the next line sample, at 9600 Hz (through the pre-emphasis filter
    when there is one) */
-float V34Tx::sample()
+f32 V34Tx::sample()
 {
-	float y = qam.sample([this] { return tx_symbol(this); }), r = 0;
+	f32 y = qam.sample([this] { return tx_symbol(this); }), r = 0;
 	s16 k, j;
 
 	if (!preemph)
@@ -474,6 +475,13 @@ void V34Rx::set_stage(enum v34_rxstage s)
 {
 	DSP_DBG("v34 rx: stage %d -> %d at symbol %" PRId32 "\n", stage, s,
 		sym);
+	/* a line's phase jitter is for the predictor, not the loop: from
+	   TRN on, where the decisions are the remote's points (before it,
+	   S and PP repeat, and a predictor follows that and not the line) */
+	const bool was = stage == V34_RX_TRN || stage == V34_RX_DATA;
+	const bool is = s == V34_RX_TRN || s == V34_RX_DATA;
+	if (is != was)
+		qam.jitter(is);
 	stage = s;
 	n = 0;
 	ls_n = 0;
@@ -797,11 +805,11 @@ void V34Rx::diff_decode(cplx z)
 cplx V34Rx::nearest16(cplx z)
 {
 	cplx best = { 0, 0 };
-	float bd = 1e30f;
+	f32 bd = 1e30f;
 	for (s16 i = 0; i < 4; i++)
 		for (s16 q = 0; q < 4; q++) {
 			cplx p = tx_point16(i, q);
-			float e = cplx_pow(cplx_sub(z, p));
+			f32 e = cplx_pow(cplx_sub(z, p));
 			if (e < bd) {
 				bd = e;
 				best = p;
@@ -817,7 +825,7 @@ cplx V34Rx::nearest16(cplx z)
 void V34Rx::pp_align()
 {
 	cplx best = { 0, 0 };
-	float bm = -1;
+	f32 bm = -1;
 	s16 off, k;
 	for (off = hdx ? -8 : -4; off <= (hdx ? 8 : 4); off++) {
 		cplx c = { 0, 0 };
@@ -853,7 +861,7 @@ void V34Rx::ls_collect(cplx d)
 	cplx t = cplx_mulc(d, qam.rot);
 	s16 i, j;
 	for (i = 0; i < n_; i++) {
-		double xr = x[i].re, xi = -x[i].im;     /* conj(x_i) */
+		f64 xr = x[i].re, xi = -x[i].im;     /* conj(x_i) */
 		lscplx *row = ls_r.data() + i * n_;
 		for (j = i; j < n_; j++) {
 			row[j].re += xr * x[j].re - xi * x[j].im;
@@ -871,7 +879,7 @@ s16 V34Rx::ls_solve()
 {
 	const s16 n_ = V34_EQ_LEN;
 	lscplx *a = ls_r.data(), *p = ls_p.data(), w[V34_EQ_LEN];
-	double load = 0;
+	f64 load = 0;
 	s16 i, j, k;
 
 	for (i = 0; i < n_; i++)
@@ -886,7 +894,7 @@ s16 V34Rx::ls_solve()
 	}
 	/* a = L L^H, L in the lower triangle */
 	for (j = 0; j < n_; j++) {
-		double s = a[j * n_ + j].re;
+		f64 s = a[j * n_ + j].re;
 		for (k = 0; k < j; k++)
 			s -= a[j * n_ + k].re * a[j * n_ + k].re +
 			     a[j * n_ + k].im * a[j * n_ + k].im;
@@ -896,7 +904,7 @@ s16 V34Rx::ls_solve()
 		a[j * n_ + j].re = s;
 		a[j * n_ + j].im = 0;
 		for (i = j + 1; i < n_; i++) {
-			double re = a[i * n_ + j].re, im = a[i * n_ + j].im;
+			f64 re = a[i * n_ + j].re, im = a[i * n_ + j].im;
 			for (k = 0; k < j; k++) {
 				/* - L_ik conj(L_jk) */
 				re -= a[i * n_ + k].re * a[j * n_ + k].re +
@@ -910,7 +918,7 @@ s16 V34Rx::ls_solve()
 	}
 	/* L y = p */
 	for (i = 0; i < n_; i++) {
-		double re = p[i].re, im = p[i].im;
+		f64 re = p[i].re, im = p[i].im;
 		for (k = 0; k < i; k++) {
 			re -= a[i * n_ + k].re * w[k].re - a[i * n_ + k].im * w[k].im;
 			im -= a[i * n_ + k].re * w[k].im + a[i * n_ + k].im * w[k].re;
@@ -920,7 +928,7 @@ s16 V34Rx::ls_solve()
 	}
 	/* L^H w = y */
 	for (i = n_ - 1; i >= 0; i--) {
-		double re = w[i].re, im = w[i].im;
+		f64 re = w[i].re, im = w[i].im;
 		for (k = i + 1; k < n_; k++) {
 			/* conj(L_ki) w_k */
 			re -= a[k * n_ + i].re * w[k].re + a[k * n_ + i].im * w[k].im;
@@ -930,8 +938,8 @@ s16 V34Rx::ls_solve()
 		w[i].im = im / a[i * n_ + i].re;
 	}
 	for (i = 0; i < n_; i++)
-		qam.eq[i] = cplx_make(static_cast<float>(w[i].re),
-				      static_cast<float>(w[i].im));
+		qam.eq[i] = cplx_make(static_cast<f32>(w[i].re),
+				      static_cast<f32>(w[i].im));
 	return 0;
 }
 
@@ -951,7 +959,7 @@ void V34Rx::ls_window(cplx d, s32 start)
 	if (ls_n >= start && ls_n < start + LS_LEN)
 		ls_collect(d);
 	if (ls_n == start + LS_LEN) {
-		float before = mse;
+		f32 before = mse;
 		s32 sym_ = static_cast<s32>(qam.symbols - LS_LEN / 2);
 		if (ls_solve())
 			return;
@@ -997,10 +1005,10 @@ void V34Rx::ls_train(cplx d)
 
 /* the delay of the equalizer, in samples: the phase slope of its
    response between -baud/4 and +baud/4 */
-float V34Rx::eq_delay() const
+f32 V34Rx::eq_delay() const
 {
 	cplx hp = { 0, 0 }, hm = { 0, 0 }, c;
-	float w = 2 * static_cast<float>(M_PI) * 0.25f / 2;  /* per T/2 tap */
+	f32 w = 2 * static_cast<f32>(M_PI) * 0.25f / 2;  /* per T/2 tap */
 	s16 i;
 	for (i = 0; i < qam.eq_len; i++) {
 		c = cplx_make(dsp_cosf(w * i), dsp_sinf(w * i));
@@ -1009,7 +1017,7 @@ float V34Rx::eq_delay() const
 	}
 	/* phase(H(f)) - phase(H(-f)) = -2 pi 2f delay */
 	return -dsp_atan2f(cplx_mulc(hp, hm).im, cplx_mulc(hp, hm).re) /
-		(2 * static_cast<float>(M_PI) * 0.5f) * qam.sps;
+		(2 * static_cast<f32>(M_PI) * 0.5f) * qam.sps;
 }
 
 /* trained: from now on the timing follows the equalizer, the
@@ -1027,14 +1035,10 @@ void V34Rx::timing_fix()
 void V34Rx::timing_dd(cplx d)
 {
 	cplx zd = { 0, 0 }, e;
-	float dt, p;
-	s16 i;
+	f32 dt, p;
 	if (!timing_fixed || !have_ls)
 		return;
-	for (i = 1; i < qam.eq_len - 1; i++) {
-		cplx x = cplx_sub(qam.eq_buf[i - 1], qam.eq_buf[i + 1]);
-		zd = cplx_add(zd, cplx_mul(qam.eq[i], x));
-	}
+	zd = cplx_dot_diff(qam.eq + 1, qam.eq_buf + 1, qam.eq_len - 2);
 	/* per sample */
 	zd = cplx_scale(cplx_mul(zd, qam.rot), 1 / qam.sps);
 	p = cplx_pow(zd);
@@ -1055,10 +1059,7 @@ void V34Rx::timing_dd(cplx d)
    LMS steps grow without bounds on a fading signal */
 s16 V34Rx::level_ok()
 {
-	float e = 0;
-	s16 i;
-	for (i = 0; i < qam.eq_len; i++)
-		e += cplx_pow(qam.eq_buf[i]);
+	const f32 e = cplx_pow_sum(qam.eq_buf, qam.eq_len);
 	if (qam.power < 0.5f * ref_power)
 		return 0;
 	if (x_ref == 0)
@@ -1092,7 +1093,7 @@ void V34Rx::err_collect(cplx e)
 void V34Rx::symbol()
 {
 	cplx z = qam.z, d;
-	float p, a, b, e;
+	f32 p, a, b, e;
 
 	sym++;
 	n++;
@@ -1250,7 +1251,7 @@ void V34Rx::symbol()
 		} else
 			s_count = 0;
 		if (data_on) {
-			float g2 = drx.p.g * drx.p.g;
+			f32 g2 = drx.p.g * drx.p.g;
 			/* non-linear encoding: the equalizer gives x'(n),
 			   undone here (and 1 + H(z) after it) */
 			bool nl = drx.p.theta > 0;
@@ -1378,11 +1379,11 @@ cplx V34Rx::precode_start(cplx z)
    a(k) the third order linear predictor of the equalizer's error, so
    that the error through 1 + H(z) is white.  Returns the gain in dB of
    the decisions' SNR (0 when there is too little data to tell). */
-float V34Rx::precoder(s16 h[6]) const
+f32 V34Rx::precoder(s16 h[6]) const
 {
-	typedef struct { double re, im; } dc;
+	typedef struct { f64 re, im; } dc;
 	dc R[4], A[3][4], a[3];
-	double eps, s;
+	f64 eps, s;
 	s16 i, j, k;
 
 	std::fill_n(h, 6, 0);
@@ -1444,7 +1445,7 @@ float V34Rx::precoder(s16 h[6]) const
 			a[k].im *= 4 / s;
 		}
 	for (k = 0; k < 3; k++) {
-		double hr = -a[k].re, hi = -a[k].im;
+		f64 hr = -a[k].re, hi = -a[k].im;
 		hr = hr > 1.99 ? 1.99 : hr < -1.99 ? -1.99 : hr;
 		hi = hi > 1.99 ? 1.99 : hi < -1.99 ? -1.99 : hi;
 		h[2 * k] = static_cast<s16>(lrint(hr * 16384));
@@ -1470,7 +1471,7 @@ float V34Rx::precoder(s16 h[6]) const
 		}
 	if (eps <= 0)
 		return 0;
-	return static_cast<float>(10 * log10(R[0].re / eps));
+	return static_cast<f32>(10 * log10(R[0].re / eps));
 }
 
 /* the data mode parameters, before the end of E (precode_eq() applies
@@ -1531,7 +1532,7 @@ cplx V34Rx::nl_target(cplx d) const
 
 /* a line sample at 9600 Hz: signal detection (its loss in training
    goes back to waiting for S), and a symbol when one is complete */
-void V34Rx::sample(float x)
+void V34Rx::sample(f32 x)
 {
 	s16 on_;
 	/* the timing must not wander on the noise between the signals */

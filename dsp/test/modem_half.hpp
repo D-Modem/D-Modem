@@ -14,7 +14,8 @@
  *    HalfModem is the program: its settings from the environment
  *    (<PREFIX>_DEBUG, _RATE, _SYNC, _SYNC_PHASE), the pty, the modem's
  *    start, then the line a sample at a time, the DTE served every 48
- *    samples.  A harness derives from it: start(), line_sample() (or
+ *    samples (with LINE_FLOW_FD in step with the test's driver:
+ *    line_flow.h).  A harness derives from it: start(), line_sample() (or
  *    line_block()) and dte_poll().  And the pty's buffering (Pty), the
  *    result codes' online state (Results), and the clear of the stack
  *    before a call into a closed module (stack_clear).
@@ -124,6 +125,16 @@ public:
 	   it can of n at p and says how many; what it left waits for the
 	   next call */
 	void read(int room, const std::function<int(const void *p, int n)> &put);
+	/* up to n of the DTE's octets to p, as read() of the pty gives them
+	   (a harness that takes them itself): how many, 0 or less if none */
+	long take(void *p, size_t n);
+	/* (LINE_FLOW_FD: line_flow.h) the DTE's octets taken off the pty so
+	   far, those and the ones that wait in it, and the octets written
+	   to it */
+	unsigned long long taken() const { return taken_; }
+	unsigned long long seen() const;
+	/* (the octets written to it) */
+	unsigned long long written() const { return written_; }
 
 private:
 	int fd_ = -1;
@@ -132,6 +143,7 @@ private:
 	size_t head_ = 0, n_ = 0, size_ = 0;
 	byte in_[256];                  /* the DTE's input the modem left */
 	int in_head_ = 0, in_n_ = 0;
+	unsigned long long taken_ = 0, written_ = 0;
 };
 
 /* the modem's result codes as they go to the DTE: online from CONNECT,

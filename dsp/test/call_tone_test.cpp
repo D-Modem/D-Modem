@@ -28,9 +28,9 @@ namespace {
 /* a tone: its frequencies (Hz), and its cadence of on and off ms in
    turn (empty: steady) */
 struct Tone {
-	std::vector<double> f;
+	std::vector<f64> f;
 	std::vector<int> cadence;
-	double am = 0;          /* modulated at 16 Hz this deep (Japan's) */
+	f64 am = 0;          /* modulated at 16 Hz this deep (Japan's) */
 };
 
 /* what the detector made of a tone: its rings, the ms at which each came
@@ -43,12 +43,12 @@ struct Heard {
 
 /* ms of tone t at dbm0 a frequency (0 dBm0 is 3.14 dB below a full
    scale sine in mu-law), through mu-law if law, at srate */
-Heard listen(const Tone &t, int ms, int srate = 8000, double dbm0 = -19,
+Heard listen(const Tone &t, int ms, int srate = 8000, f64 dbm0 = -19,
 	     bool law = true)
 {
 	CallToneDetect d;
 	Heard h;
-	double a = 32767 * pow(10, (dbm0 - 3.14) / 20);
+	f64 a = 32767 * pow(10, (dbm0 - 3.14) / 20);
 	long period = 0;
 	bool was = false;
 
@@ -68,14 +68,14 @@ Heard listen(const Tone &t, int ms, int srate = 8000, double dbm0 = -19,
 				p -= t.cadence[k];
 			}
 		}
-		double x = 0;
-		for (double f : t.f)
+		f64 x = 0;
+		for (f64 f : t.f)
 			x += on ? a * sin(2 * M_PI * f * i / srate) : 0;
 		if (t.am)
 			x *= 1 + t.am * sin(2 * M_PI * 16 * i / srate);
 		if (law)
 			x = g711::decode(false, g711::encode(false, (int)x));
-		d.sample((float)x);
+		d.sample((f32)x);
 		if (d.ringing && !was)
 			h.on_ms.push_back(at);
 		if (!d.ringing && was)
@@ -132,7 +132,7 @@ TEST(CallTone, RatesAndLevels)
 	for (int srate : { 8000, 9600, 16000 })
 		EXPECT_EQ(listen(na, 7000, srate, -19, false).rings, 2u)
 			<< srate;
-	for (double dbm0 : { -10, -25, -40 })
+	for (f64 dbm0 : { -10, -25, -40 })
 		EXPECT_EQ(listen(na, 7000, 8000, dbm0).rings, 2u) << dbm0;
 	/* below the detector's -50 dBFS */
 	EXPECT_EQ(listen(na, 7000, 8000, -52).rings, 0u);
@@ -175,7 +175,7 @@ TEST(CallTone, NotCallTones)
 	d.init(srate);
 	for (long i = 0; i < 20L * srate; i++) {
 		seed = seed * 1103515245 + 12345;
-		d.sample((float)((int)(seed >> 16 & 0x7fff) - 16384) / 4);
+		d.sample((f32)((int)(seed >> 16 & 0x7fff) - 16384) / 4);
 	}
 	EXPECT_EQ(d.rings, 0u);
 	EXPECT_EQ(d.busy, 0u);
@@ -184,16 +184,16 @@ TEST(CallTone, NotCallTones)
 	   pitch from 100 to 250 Hz and back over 0.8 s, its harmonics to
 	   3.5 kHz falling 6 dB an octave */
 	d.init(srate);
-	double ph = 0;
+	f64 ph = 0;
 	for (long i = 0; i < 20L * srate; i++) {
-		double t = (double)i / srate;
-		double pitch = 175 + 75 * sin(2 * M_PI * t / 0.8);
-		double x = 0;
+		f64 t = (f64)i / srate;
+		f64 pitch = 175 + 75 * sin(2 * M_PI * t / 0.8);
+		f64 x = 0;
 		ph += 2 * M_PI * pitch / srate;
 		if (fmod(t, 1.9) < 1.5)
 			for (int k = 1; k * pitch < 3500; k++)
 				x += 4000.0 / k * sin(k * ph);
-		d.sample((float)x);
+		d.sample((f32)x);
 	}
 	EXPECT_EQ(d.rings, 0u);
 	EXPECT_EQ(d.busy, 0u);
@@ -209,7 +209,7 @@ TEST(CallTone, NotCallTones)
    a tone of 0.2 s, not the ringing or a busy tone */
 TEST(CallTone, AnswerTones)
 {
-	struct { const char *name; double f, am; bool reverse; int ms;
+	struct { const char *name; f64 f, am; bool reverse; int ms;
 		 unsigned a2100, a2225; } cases[] = {
 		{ "ANS", 2100, 0, false, 3300, 1, 0 },
 		{ "/ANS", 2100, 0, true, 3300, 1, 0 },
@@ -221,10 +221,10 @@ TEST(CallTone, AnswerTones)
 	for (const auto &c : cases) {
 		CallToneDetect d;
 		long on_at = -1;
-		double a = 32767 * pow(10, (-12 - 3.14) / 20);
+		f64 a = 32767 * pow(10, (-12 - 3.14) / 20);
 		d.init(8000);
 		for (long i = 0; i < 8L * (c.ms + 500); i++) {
-			double t = i / 8000.0, x = 0;
+			f64 t = i / 8000.0, x = 0;
 			if (i < 8L * c.ms) {
 				int rev = c.reverse ? (int)(t / 0.45) : 0;
 				x = a * sin(2 * M_PI * c.f * t + M_PI * rev) *
@@ -246,7 +246,7 @@ TEST(CallTone, AnswerTones)
 	CallToneDetect d;
 	d.init(8000);
 	for (long i = 0; i < 8000L * 5; i++)
-		d.sample((i / 4000) % 2 ? 0 : (float)(3000 *
+		d.sample((i / 4000) % 2 ? 0 : (f32)(3000 *
 			(sin(2 * M_PI * 480 * i / 8000.0) +
 			 sin(2 * M_PI * 620 * i / 8000.0))));
 	EXPECT_EQ(d.busy, 1u);
@@ -262,7 +262,7 @@ TEST(CallTone, QuietAfterRing)
 	d.init(8000);
 	auto tone = [&](int ms, bool on) {
 		for (long i = 0; i < ms * 8L; i++)
-			d.sample(on ? (float)(3000 * sin(2 * M_PI * 425 * i /
+			d.sample(on ? (f32)(3000 * sin(2 * M_PI * 425 * i /
 							   8000.0)) : 0);
 	};
 	EXPECT_GE(d.quiet_ms(), 0);
@@ -280,20 +280,20 @@ TEST(CallTone, QuietAfterRing)
 /* the CNG bursts (dsp.h's CngDetect) in ms of f Hz on for on_ms of every
    period_ms (period_ms 0: steady), at dbm0, with an answer tone's echo
    (2100 Hz) echo times its amplitude (0: none), at srate */
-static unsigned cng_bursts(double f, int on_ms, int period_ms, int ms,
-		    double dbm0 = -15, double echo = 0, int srate = 8000)
+static unsigned cng_bursts(f64 f, int on_ms, int period_ms, int ms,
+		    f64 dbm0 = -15, f64 echo = 0, int srate = 8000)
 {
 	CngDetect d;
-	double a = 32767 * pow(10, (dbm0 - 3.14) / 20);
+	f64 a = 32767 * pow(10, (dbm0 - 3.14) / 20);
 	d.init(srate);
 	for (long i = 0; i < (long)ms * srate / 1000; i++) {
 		long at = i * 1000 / srate;
 		bool on = !period_ms || at % period_ms < on_ms;
-		double t = (double)i / srate;
-		double x = on ? a * sin(2 * M_PI * f * t) : 0;
+		f64 t = (f64)i / srate;
+		f64 x = on ? a * sin(2 * M_PI * f * t) : 0;
 		if (echo)
 			x += a * echo * sin(2 * M_PI * 2100 * t);
-		d.sample((float)x);
+		d.sample((f32)x);
 	}
 	return d.bursts;
 }
@@ -339,19 +339,19 @@ TEST(CallTone, Cng)
 TEST(CallTone, CallerListen)
 {
 	const int srate = 8000;
-	auto run = [](CallerListen &d, double ms,
-		      double (*x)(double t, long i)) {
+	auto run = [](CallerListen &d, f64 ms,
+		      f64 (*x)(f64 t, long i)) {
 		for (long i = 0; i < (long)(ms * srate / 1000); i++)
-			d.sample((float)x((double)i / srate, i));
+			d.sample((f32)x((f64)i / srate, i));
 	};
 	CallerListen d;
 
 	/* a second of a voice: a pitch moving 100 to 250 Hz, its
 	   harmonics to 3.5 kHz */
 	d.init(srate);
-	run(d, 1000, [](double t, long) {
-		static double ph;
-		double pitch = 175 + 75 * sin(2 * M_PI * t / 0.8), x = 0;
+	run(d, 1000, [](f64 t, long) {
+		static f64 ph;
+		f64 pitch = 175 + 75 * sin(2 * M_PI * t / 0.8), x = 0;
 		ph += 2 * M_PI * pitch / srate;
 		for (int k = 1; k * pitch < 3500; k++)
 			x += 3000.0 / k * sin(k * ph);
@@ -360,25 +360,25 @@ TEST(CallTone, CallerListen)
 	EXPECT_GE(d.speech_ms(), 700);
 	EXPECT_FALSE(d.modem);
 
-	struct { const char *name; double (*x)(double, long); bool modem; }
+	struct { const char *name; f64 (*x)(f64, long); bool modem; }
 	cases[] = {
-		{ "CT", [](double t, long) {
+		{ "CT", [](f64 t, long) {
 			return fmod(t, 2.5) < 0.6 ?
 				6000 * sin(2 * M_PI * 1300 * t) : 0; }, true },
-		{ "CI", [](double t, long i) {
+		{ "CI", [](f64 t, long i) {
 			/* bits of a fixed pattern at 300 bit/s, FSK */
-			static double ph;
+			static f64 ph;
 			int bit = (0x5A3C >> ((i / 27) % 16)) & 1;
 			ph += 2 * M_PI * (bit ? 980 : 1180) / srate;
 			(void)t;
 			return 6000 * sin(ph); }, true },
-		{ "CRe", [](double t, long) {
+		{ "CRe", [](f64 t, long) {
 			return 4000 * (sin(2 * M_PI * 1375 * t) +
 				       sin(2 * M_PI * 2002 * t)); }, true },
-		{ "CNG", [](double t, long) {
+		{ "CNG", [](f64 t, long) {
 			return fmod(t, 3.5) < 0.5 ?
 				6000 * sin(2 * M_PI * 1100 * t) : 0; }, true },
-		{ "quiet", [](double t, long) {
+		{ "quiet", [](f64 t, long) {
 			return 20 * sin(2 * M_PI * 300 * t); }, false },
 	};
 	for (const auto &c : cases) {

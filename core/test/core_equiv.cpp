@@ -23,6 +23,8 @@
 
 #include <gtest/gtest.h>
 
+#include "dm_types.h"
+
 /* what a program prints; its exit status in *status */
 static std::string output(const std::string &cmd, int *status)
 {
@@ -96,7 +98,7 @@ static std::vector<std::string> lines(const std::string &s)
 /* an ATI11 (or AT&V1, AT#UD, or +TMO) line's measurement: its field and value; false if
    line is not one of them */
 static bool measurement(const std::string &line, std::string *field,
-			double *value)
+			f64 *value)
 {
 	static const char *const fields[] = {
 		"Estimated SNR (dB)",
@@ -157,7 +159,7 @@ static bool measurement(const std::string &line, std::string *field,
 			continue;
 		const char *v = line.c_str() + at + 2 + strlen(d.key);
 		char *end;
-		*value = static_cast<double>(strtoul(v, &end, 16));
+		*value = static_cast<f64>(strtoul(v, &end, 16));
 		if (end == v)
 			return false;
 		*field = line.substr(0, at) + d.field;
@@ -198,7 +200,7 @@ static bool close_enough(const std::string &want, const std::string &got)
 		if (w[i] == g[i])
 			continue;
 		std::string wf, gf;
-		double wv, gv;
+		f64 wv, gv;
 		if (!measurement(w[i], &wf, &wv) ||
 		    !measurement(g[i], &gf, &gv) || wf != gf)
 			return false;

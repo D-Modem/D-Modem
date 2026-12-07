@@ -92,6 +92,9 @@ enum S_REGISTER {
 	SREG_FLOW_CONTROL                 = 62,  /* AT&H */
 	SREG_CONNNECT_MSG_FORMAT          = 70,  /* AT&A */
 	SREG_CONNNECT_MSG_SPEED_SRC       = 71,  /* AT&E */
+	SREG_TX_LEVEL                     = 91,  /* the data transmit level,
+						    dB below 0 dBm0 (9 to 30;
+						    0: the country's) */
 	SREG_ANS_DELAY                    = 92,  /* s from ATA to the answering
 						    pump */
 	SREG_EC                           = 103, /* AT\N: error correction */
@@ -278,6 +281,14 @@ enum DP_ID {
 				   Telebit's S50=255 */
 	DP_VWB      = 200,      /* V.wb: wideband DMT on a bare pair, at
 				   48000 Hz or more (dsp/vwb.h) */
+	DP_VARC     = 152,      /* V.ARC, BinModem's wideband mode, after
+				   V.8 (docs/varc-spec.md), set to the
+				   multicarrier modulation: V.ARC/G.711 and
+				   V.ARC/DMT (dp_varc.cpp); not in V.250,
+				   the number is D-Modem's */
+	DP_VARCQ    = 153,      /* V.ARC set to QAM (+MS=VARCQ) */
+	DP_VARCP    = 154,      /* V.ARC set to PCM (+MS=VARCP): on a G.711
+				   call, V.ARC/PCM locked to the codec */
 	DP_RELAY    = 151,      /* the call's data relayed by the host, not
 				   modulated (V.150.1's modem relay over
 				   SIP): dp_relay.cpp, struct dp_relay */
@@ -286,6 +297,11 @@ enum DP_ID {
 	DP_B202     = 202,      /* Bell 202: 1200 bit/s FSK, 4-wire duplex */
 	DP_B208     = 208,      /* Bell 208: 4800 bit/s 8-phase, 4-wire */
 };
+
+/* True for the pump ids of V.ARC (each modulation that it can be set
+   to) */
+#define DP_IS_VARC(id) ((id) == DP_VARC || (id) == DP_VARCQ || \
+			(id) == DP_VARCP)
 
 /*
  *    What a pump's process() returns, numbered as V.250's numeric result
@@ -308,6 +324,10 @@ enum DP_ID {
 #define DPSTAT_FAX              12  /* answering adaptively
 				       (MDMPRM_ADAPTIVE): the caller is a
 				       fax machine; the pump is done */
+#define DPSTAT_SIT              13  /* call progress: a special information
+				       tone (E.180 6, Q.35), the network's
+				       word that the call cannot be
+				       completed; not a V.250 code */
 
 /*
  *    The call's statistics (AT I11), which the pumps fill in through
@@ -335,13 +355,13 @@ struct dp_stats {
 					   again (not the call's end) */
 	unsigned have;                  /* DP_STATS_*: which of the
 					   measures below are valid */
-	float snr;                      /* the receiver's SNR, dB */
-	float nmse;                     /* DP_STATS_NMSE: its mean squared
+	f32 snr;                      /* the receiver's SNR, dB */
+	f32 nmse;                     /* DP_STATS_NMSE: its mean squared
 					   error over the square of the
 					   points' minimum distance */
 	int rtd;                        /* round trip delay, ms */
-	float near_echo;                /* echo levels the canceller */
-	float far_echo;                 /* removed, dBm0 */
+	f32 near_echo;                /* echo levels the canceller */
+	f32 far_echo;                 /* removed, dBm0 */
 	int far_echo_delay;             /* DP_STATS_FAR_DELAY: the far
 					   echo's delay, ms */
 	unsigned info_bits;             /* DP_STATS_INFO: V.34's INFO bits
@@ -352,21 +372,21 @@ struct dp_stats {
 	int v8_cm_n, v8_jm_n;
 	/* DP_STATS_LINE: each direction's symbol rate (symbols/s) and
 	   carrier (Hz); a PCM direction (V.90, V.91, V.92) 8000 and 0 */
-	float sym_tx, sym_rx;
-	float carrier_tx, carrier_rx;
+	f32 sym_tx, sym_rx;
+	f32 carrier_tx, carrier_rx;
 	/* DP_STATS_CODING_TX / _RX: V.34's coding of each direction */
 	struct dp_coding coding_tx, coding_rx;
 	/* DP_STATS_FREQ_OFFSET: the receiver's carrier off its nominal,
 	   Hz; DP_STATS_TIMING_OFFSET: the remote's symbol clock off ours,
 	   ppm */
-	float freq_offset;
-	float timing_offset;
+	f32 freq_offset;
+	f32 timing_offset;
 	/* DP_STATS_PCM: the network's G.711 law (1 A-law); DP_STATS_DIL:
 	   what the V.90 / V.92 analogue modem's DIL showed of it, its
 	   digital loss (dB) and the frame intervals (bit 0: the first of
 	   6) whose least significant bit is robbed */
 	int pcm_alaw;
-	float digital_loss;
+	f32 digital_loss;
 	int robbed_bits;
 	int cleardown;                  /* the remote ended the call with
 					   V.34's cleardown (11.7/V.34) */
@@ -378,7 +398,7 @@ struct dp_stats {
 	int pep_tx_rate, pep_rx_rate;
 	unsigned char pep_tx_bits[DP_STATS_PEP_BINS];
 	unsigned char pep_rx_bits[DP_STATS_PEP_BINS];
-	float pep_noise[DP_STATS_PEP_BINS];
+	f32 pep_noise[DP_STATS_PEP_BINS];
 	unsigned long pep_bad, pep_good;
 	unsigned long pep_micro_tx, pep_micro_rx;   /* micro turns sent, taken */
 	/* DP_STATS_V92: V.92's quick connect (bit 0 on, bit 1 this call
@@ -406,6 +426,28 @@ struct dp_relay {
 	int (*read)(void *ctx, unsigned char *buf, int max);
 	/* n octets to the far end: how many it took (0: no room now) */
 	int (*write)(void *ctx, const unsigned char *buf, int n);
+};
+
+/*
+ *    The compression of a V.ARC call's stream (+VARCZ, +DS, +DS44): what
+ *    MDMPRM_VARCZ gives.  The pump has V.ARC's own LZ; the core gives
+ *    V.42bis and V.44 (link/), with the largest dictionaries.
+ */
+struct dp_varcz {
+	/* the methods that the DTE allows: bit 0 V.42bis, bit 1 V.44, bit 2
+	   LZ */
+	int methods;
+	/* a new coder of V.42bis (method 1) or V.44 (method 2), an encoder
+	   (encode 1) or a decoder (0); NULL if none */
+	void *(*open)(int method, int encode);
+	/* n octets through coder: put(ctx, ...) gets what comes out.  An
+	   encoder flushes at the end, so that the far end can read all of
+	   it.  0, or -1 if a decoder found an error */
+	int (*run)(void *coder, const unsigned char *in, int n,
+		   void (*put)(void *ctx, const unsigned char *p, int n),
+		   void *ctx);
+	/* frees coder */
+	void (*close)(void *coder);
 };
 
 /*

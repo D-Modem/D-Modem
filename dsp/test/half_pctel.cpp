@@ -30,6 +30,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "dm_types.h"
 #include "hw/codec_line.hpp"
 #include "modem_half.hpp"
 
@@ -75,7 +76,7 @@ protected:
 private:
 	u32 hal_time = 0;               /* ms * 64 */
 
-	double codec_hz() const;
+	f64 codec_hz() const;
 	short codec_sample(short adc);
 	void block_done();
 	void dte_out();
@@ -279,7 +280,7 @@ void Pctel::dte_poll()
 	room = vuart_room();
 	if (room <= 0)
 		return;
-	n = (int)::read(pty.fd(), buf, room < (int)sizeof(buf) ? (size_t)room : sizeof(buf));
+	n = (int)pty.take(buf, room < (int)sizeof(buf) ? (size_t)room : sizeof(buf));
 	if (n > 0 && !results.online())
 		LOG("DTE input at line sample %llu\n", line_n);
 	for (i = 0; i < n; i++)
@@ -294,7 +295,7 @@ void Pctel::dte_poll()
    3, 72000 / 7 Hz (the codec's clock locked to the line's, as V.90's
    analogue modem must be: at 10287 Hz, 125 ppm off, the PCTel modem's
    V.90 receiver finds no usable constellation and retrains to V.34) */
-double Pctel::codec_hz() const
+f64 Pctel::codec_hz() const
 {
 	return codec_rate == 10287 ? 72000.0 / 7 : codec_rate;
 }

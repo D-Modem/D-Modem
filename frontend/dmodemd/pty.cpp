@@ -650,8 +650,10 @@ Pty::Read Pty::read(dcore::Modem &m)
 	if (n == 0)
 		DBG("%s: read 0 octets\n", name_.c_str());
 	closed_ = false;
-	if (n > 0)
+	if (n > 0) {
+		taken_ += static_cast<u64>(n);
 		m.dte_input(buf, static_cast<int>(n));
+	}
 	return DATA;
 }
 
@@ -685,6 +687,8 @@ s32 Pty::write(const char *buf, s32 n)
 	if (fd_ < 0 || n <= 0)
 		return 0;
 	done = ::write(fd_, buf, n);
+	if (done > 0)
+		written_ += static_cast<u64>(done);
 	return done > 0 ? static_cast<s32>(done) : 0;
 }
 

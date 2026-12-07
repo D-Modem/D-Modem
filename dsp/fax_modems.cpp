@@ -102,16 +102,16 @@ enum fax_family { FF_NONE, FF_V21, FF_V27, FF_V26, FF_V29, FF_V17 };
 struct FaxModInfo {
 	enum fax_family family;
 	s32 bps;                /* the data rate, bit/s */
-	float rms;              /* the transmit level, rms (16 bit units) */
+	f32 rms;              /* the transmit level, rms (16 bit units) */
 	s16 bits;               /* data bits per symbol (V.17: those into
 				   the trellis encoder, which adds one) */
-	float power;            /* the data constellation's mean power */
-	float data_power;       /* the data symbols': V.17's at 14400 and
+	f32 power;            /* the data constellation's mean power */
+	f32 data_power;       /* the data symbols': V.17's at 14400 and
 				   12000 a little more than its training's
 				   (A, B, C and D, power) */
-	float baud;             /* the symbol rate */
-	float carrier;          /* Hz */
-	float alpha;            /* the raised cosine's roll-off */
+	f32 baud;             /* the symbol rate */
+	f32 carrier;          /* Hz */
+	f32 alpha;            /* the raised cosine's roll-off */
 	const cplx *v17;        /* V.17's constellation (V.32's trellis
 				   coded ones) */
 	s16 v29;                /* where a V.29 rate's points are in
@@ -161,7 +161,7 @@ s32 fax_mod_bps(enum fax_mod mod)
 }
 
 /* the transmit level of a modulation, rms in 16 bit sample units */
-float fax_tx_rms(enum fax_mod mod)
+f32 fax_tx_rms(enum fax_mod mod)
 {
 	return info(mod).rms;
 }
@@ -203,7 +203,7 @@ static s16 trn_len(enum fax_mod m, s16 short_train)
    data still in the modulator and the ones: 5 to 10) and 27 ms of
    silence (segment B, 20; A and B 25 to 30).  (At 1200 baud, 2400
    bit/s, a count of symbols for 1600 baud is a third longer) */
-static s32 v27_syms(enum fax_mod m, float ms)
+static s32 v27_syms(enum fax_mod m, f32 ms)
 {
 	return static_cast<s32>(info(m).baud * ms / 1000 + 0.5f);
 }
@@ -499,12 +499,12 @@ bool FaxTx::in_data() const
 }
 
 /* the next output sample, 16 bit scale; 0 once done */
-float FaxTx::sample()
+f32 FaxTx::sample()
 {
 	if (done)
 		return 0;
 	if (mod == FM_V21) {
-		float y = fsk.sample([this] { return get_bit(ctx); });
+		f32 y = fsk.sample([this] { return get_bit(ctx); });
 		if (fsk.ended)
 			done = 1;
 		return y;
@@ -524,7 +524,7 @@ s16 FaxRx::state_of(cplx z)
 	if (is_v17(mod))
 		return nearest_point(v32_abcd, 4, z);
 	return static_cast<s16>(lrintf(atan2f(z.im, z.re) /
-				       static_cast<float>(M_PI / 4))) &
+				       static_cast<f32>(M_PI / 4))) &
 	       7;
 }
 
@@ -711,7 +711,7 @@ void FaxRx::bits_out(s16 q, s16 n, s16 msb_first)
      symbols). */
 void FaxRx::data_start()
 {
-	float r;
+	f32 r;
 
 	if (!is_v17(mod))
 		return;
@@ -742,9 +742,15 @@ void FaxRx::data_symbol()
 	if (is_v17(mod)) {
 		const cplx *pts = info(mod).v17;
 		s16 q;
-		best = nearest_point(pts, 1 << (n + 1), z);
+		/* (the trellis decoder finds the nearest point on its way) */
+		if (vit.points == pts && vit.npoints == 1 << (n + 1)) {
+			best = vit.nearest(z);
+			q = vit.decode_nearest(nullptr);
+		} else {
+			best = nearest_point(pts, 1 << (n + 1), z);
+			q = vit.decode(z, nullptr);
+		}
 		d = pts[best];
-		q = vit.decode(z, nullptr);
 		data_sym++;
 		if (q >= 0) {
 			/* symbols leave the decoder VITERBI_DEPTH - 1 late */
@@ -799,7 +805,7 @@ void FaxRx::data_symbol()
 	    zpow_slow > mse * info(mod).data_power) {
 		/* the signal's part of the power: less the noise around the
 		   decisions */
-		float f = sqrtf(info(mod).data_power /
+		f32 f = sqrtf(info(mod).data_power /
 				(zpow_slow - mse * info(mod).data_power));
 		/* only a clear error */
 		if (fabsf(f - 1) > 0.06f) {
@@ -871,8 +877,8 @@ s16 FaxRx::window_match(s16 k)
    being received */
 void FaxRx::track_alternations(cplx z)
 {
-	float d1 = cplx_pow(cplx_sub(z, zh[0]));
-	float d2 = cplx_pow(cplx_sub(z, zh[1]));
+	f32 d1 = cplx_pow(cplx_sub(z, zh[0]));
+	f32 d2 = cplx_pow(cplx_sub(z, zh[1]));
 	if (d2 < 0.25f * d1) {
 		alt_run++;
 	} else {
@@ -1002,7 +1008,7 @@ void FaxRx::symbol()
 		if (is_v17(mod) && seg_sym >= trn && !strict_bridge)
 			d = v32_abcd[state_of(z)];
 		{
-			float e = cplx_pow(cplx_sub(z, d)) /
+			f32 e = cplx_pow(cplx_sub(z, d)) /
 				(cplx_pow(d) + 1e-9f);
 			if (is_v17(mod) && seg_sym >= trn) {
 				bridge_err += e;
@@ -1052,7 +1058,7 @@ void FaxRx::symbol()
    the demodulator and the carrier detector, on 6 dB over the noise
    floor, off 12 dB under the signal; carrier_run counts the samples
    since it changed, positive with a carrier, negative without */
-void FaxRx::sample(float x)
+void FaxRx::sample(f32 x)
 {
 	if (mod == FM_V21) {
 		s16 bit = fsk.run(x);
@@ -1123,7 +1129,7 @@ void FaxRx::sample(float x)
 
 /* a leased line's carrier detector: ON over on_amp, OFF under off_amp
    (tone amplitudes) once that has lasted off_ms */
-void FaxRx::set_detector(float on_amp, float off_amp, s32 off_ms)
+void FaxRx::set_detector(f32 on_amp, f32 off_amp, s32 off_ms)
 {
 	det_on_amp = on_amp;
 	det_off_amp = off_amp;

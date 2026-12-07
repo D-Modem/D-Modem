@@ -50,7 +50,7 @@ void K56Rx::init(s16 alaw_, s16 rate)
 	alaw = alaw_;
 	for (s16 i = 0; i < 128; i++)
 		lin[i] = v90_ucode_linear(alaw_, i);
-	level = static_cast<float>(lin[0x4f]);
+	level = static_cast<f32>(lin[0x4f]);
 	ip.init(rate);
 	stage = WAIT_R;
 	dip = 1;
@@ -68,19 +68,19 @@ void K56Rx::init(s16 alaw_, s16 rate)
 }
 
 /* a code's value at our receiver, as the digital modem sends it */
-float K56Rx::value(unsigned char code) const
+f32 K56Rx::value(unsigned char code) const
 {
-	float v = static_cast<float>(lin[code & 0x7f]);
+	f32 v = static_cast<f32>(lin[code & 0x7f]);
 	return code & 0x80 ? v : -v;
 }
 
 /* a code's value at our receiver, as it comes after the pad and the
    robbed bits that TRN1B found (symbol kk) */
-float K56Rx::expect(unsigned char code, s32 kk) const
+f32 K56Rx::expect(unsigned char code, s32 kk) const
 {
 	if (!det)
 		return value(code);
-	float v = rv[code & 0x80 ? 0 : 1][(kk - K_TRN1B) % 24][code & 0x7f];
+	f32 v = rv[code & 0x80 ? 0 : 1][(kk - K_TRN1B) % 24][code & 0x7f];
 	return code & 0x80 ? v : -v;
 }
 
@@ -95,7 +95,7 @@ void K56Rx::rbs_detect()
 	static const unsigned char mag3[6] = {
 		0x40, 0x41, 0x4b, 0x4c, 0x50, 0x51
 	};
-	float t[3][3][4][6];
+	f32 t[3][3][4][6];
 	s16 pd, a, bb, p, j;
 	for (pd = 0; pd < 3; pd++)
 		for (a = 1; a < 3; a++)
@@ -103,21 +103,21 @@ void K56Rx::rbs_detect()
 				for (j = 0; j < 6; j++)
 					t[pd][a][bb][j] = k56_rbs_value(
 						lin, alaw, mag3[j], pd, a, bb);
-	double m[24][6];
+	f64 m[24][6];
 	for (p = 0; p < 24; p++)
 		for (j = 0; j < 6; j++)
 			m[p][j] = rb_n[p][j] ? rb_sum[p][j] / rb_n[p][j] : 0;
 	/* (the models SM56 has: no a = 1 without a pad, nor with b = 0) */
-	auto fit = [&](s16 pp, s16 fa, s16 fb, s16 sym, double *g) {
-		double mt = 0, tt = 0, e = 0;
+	auto fit = [&](s16 pp, s16 fa, s16 fb, s16 sym, f64 *g) {
+		f64 mt = 0, tt = 0, e = 0;
 		for (s16 i = 0; i < 6; i++) {
 			mt += m[sym][i] * t[pp][fa][fb][i];
-			tt += static_cast<double>(t[pp][fa][fb][i]) *
+			tt += static_cast<f64>(t[pp][fa][fb][i]) *
 				t[pp][fa][fb][i];
 		}
 		*g = tt > 0 ? mt / tt : 0;
 		for (s16 i = 0; i < 6; i++) {
-			double d = m[sym][i] - *g * t[pp][fa][fb][i];
+			f64 d = m[sym][i] - *g * t[pp][fa][fb][i];
 			e += d * d;
 		}
 		return e;
@@ -127,14 +127,14 @@ void K56Rx::rbs_detect()
 	};
 	s16 votes[3] = { 0, 0, 0 };
 	for (p = 0; p < 24; p++) {
-		double be = 1e300, g;
+		f64 be = 1e300, g;
 		s16 bp = 0;
 		for (pd = 0; pd < 3; pd++)
 			for (a = 1; a < 3; a++)
 				for (bb = 0; bb < 4; bb++) {
 					if (!allowed(pd, a, bb))
 						continue;
-					double e = fit(pd, a, bb, p, &g);
+					f64 e = fit(pd, a, bb, p, &g);
 					if (e < be) {
 						be = e;
 						bp = pd;
@@ -144,16 +144,16 @@ void K56Rx::rbs_detect()
 	}
 	pad = votes[1] > votes[0] ? (votes[2] > votes[1] ? 2 : 1) :
 		(votes[2] > votes[0] ? 2 : 0);
-	double gs = 0;
+	f64 gs = 0;
 	robbed = 0;
 	for (p = 0; p < 24; p++) {
-		double be = 1e300, g, bg = 1;
+		f64 be = 1e300, g, bg = 1;
 		rb_a[p] = rb_b[p] = 2;
 		for (a = 1; a < 3; a++)
 			for (bb = 0; bb < 4; bb++) {
 				if (!allowed(pad, a, bb))
 					continue;
-				double e = fit(pad, a, bb, p, &g);
+				f64 e = fit(pad, a, bb, p, &g);
 				/* (the clean model the one a tie goes to) */
 				if (e < be * (a == 2 && bb == 2 ? 1.05 : 1)) {
 					be = e;
@@ -166,7 +166,7 @@ void K56Rx::rbs_detect()
 		if (rb_a[p] != 2 || rb_b[p] != 2)
 			robbed = static_cast<unsigned char>(robbed | 1 << (p % 6));
 	}
-	gain = static_cast<float>(gs / 24);
+	gain = static_cast<f32>(gs / 24);
 	j_rbs = static_cast<unsigned char>(pad << 6 | robbed);
 	/* the equaliser's output to the codes' values as they come */
 	if (gain > 0)
@@ -190,25 +190,25 @@ void K56Rx::rbs_detect()
    they are the codes' values at each symbol (rv: the pad and the robbed
    bits), a code and its last bit flipped the same at a robbed symbol
    (the decoder takes them so) */
-double K56Rx::dmin(s16 i) const
+f64 K56Rx::dmin(s16 i) const
 {
-	double u = alaw ? 8 : 4;
+	f64 u = alaw ? 8 : 4;
 	K56Dec d;
 	if (d.init({ 32000 + 2000 * i, static_cast<s16>(det ? pad : 0), alaw,
 		     det ? robbed : static_cast<unsigned char>(0) }))
 		return 0;
-	double dm = 1e30;
+	f64 dm = 1e30;
 	for (s16 ng = 0; ng < (det ? 2 : 1); ng++)
 		for (s16 p = 0; p < (det ? 24 : 1); p++) {
 			bool rob = det && (robbed >> (p % 6)) & 1;
-			float last = -1;
+			f32 last = -1;
 			s16 lm = -1;
 			for (s16 m = 0; m < 128; m++) {
 				if (!d.inv[m])
 					continue;
-				float v = det ? rv[ng][p][m] : lin[m];
+				f32 v = det ? rv[ng][p][m] : lin[m];
 				if (lm >= 0 && !(rob && (lm ^ m) == 1)) {
-					double g = (v - last) / u;
+					f64 g = (v - last) / u;
 					if (g < dm)
 						dm = g;
 				}
@@ -220,22 +220,22 @@ double K56Rx::dmin(s16 i) const
 }
 
 /* see k56flex_rx.h */
-double K56Rx::data_err() const
+f64 K56Rx::data_err() const
 {
-	double u = alaw ? 8 : 4;
-	return static_cast<double>(de_mse) / (u * u);
+	f64 u = alaw ? 8 : 4;
+	return static_cast<f64>(de_mse) / (u * u);
 }
 
 /* see k56flex_rx.h */
 s16 K56Rx::max_rate() const
 {
-	double u = alaw ? 8 : 4;
-	double e = static_cast<double>(mse) * level * level / (u * u);
+	f64 u = alaw ? 8 : 4;
+	f64 e = static_cast<f64>(mse) * level * level / (u * u);
 	for (s16 i = K56_NRATES - 1; i >= 0; i--) {
 		/* (SM56: A-law with a 3 dB pad 36000 at most) */
 		if (alaw && det && pad == 1 && i > 2)
 			continue;
-		double dm = dmin(i);
+		f64 dm = dmin(i);
 		if (91.4 * 0.675 * e < dm * dm && dm >= 2)
 			return static_cast<s16>(i + 1);
 	}
@@ -244,13 +244,13 @@ s16 K56Rx::max_rate() const
 
 /* R's sums with the newest 8 kHz sample v; R there R_MIN_RUN
    samples, then its reversal (as V90Rx's Sd, at a lag of 4) */
-void K56Rx::r_detect(float v)
+void K56Rx::r_detect(f32 v)
 {
 	s32 i = n8 - 1;
 	if (!rev.add(v, i, [this](s32 j) { return at8(j); }))
 		return;
 	bool there = rev.there(R_MIN_RMS);
-	double r = rev.r(), q = rev.q();
+	f64 r = rev.r(), q = rev.q();
 	if (r_run < R_MIN_RUN) {
 		r_run = there ? static_cast<s16>(r_run + 1) : 0;
 		if (r_run == R_MIN_RUN)
@@ -293,7 +293,7 @@ void K56Rx::r_detect(float v)
 }
 
 /* the clock's offset fitted (PcmEqualizer::timing_step()) */
-void K56Rx::timing_locked(double) const
+void K56Rx::timing_locked(f64) const
 {
 	DSP_DBG("k56rx: timing %+.2f ppm\n", ppm());
 }
@@ -302,10 +302,10 @@ void K56Rx::timing_locked(double) const
    first REFINE_N values (either polarity) */
 void K56Rx::refine()
 {
-	double best = -1;
+	f64 best = -1;
 	s16 d, j, bd = 0;
 	for (d = -REFINE_D; d <= REFINE_D; d++) {
-		double cc = 0;
+		f64 cc = 0;
 		for (j = 0; j < REFINE_N; j++)
 			cc += trn0[j] * at(b + 2 * (K_TRN1A + j) + d);
 		if (fabs(cc) > best) {
@@ -354,7 +354,7 @@ void K56Rx::mp_bit(s16 bit)
 			/* the error each rate allows (SM56's rule, as
 			   max_rate) */
 			for (s16 i = 0; i < K56_NRATES; i++) {
-				double dm = dmin(i);
+				f64 dm = dmin(i);
 				lim[i] = dm >= 2 && !(alaw && det && pad == 1 &&
 						      i > 2) ?
 					dm * dm / (91.4 * 0.675) : 0;
@@ -379,7 +379,7 @@ void K56Rx::mp_bit(s16 bit)
 }
 
 /* a data mode symbol: the rate's nearest code */
-void K56Rx::data(float y)
+void K56Rx::data(f32 y)
 {
 	if (!dec_on) {
 		timing_free();
@@ -387,12 +387,12 @@ void K56Rx::data(float y)
 	}
 	/* (the values as they come at this symbol: pad and robbed bits;
 	   they rise with the magnitude) */
-	const float *rl = det ? rv[y > 0 ? 0 : 1][(k - K_TRN1B) % 24] :
+	const f32 *rl = det ? rv[y > 0 ? 0 : 1][(k - K_TRN1B) % 24] :
 		nullptr;
 	auto val = [&](unsigned char mg) {
-		return rl ? rl[mg] : static_cast<float>(lin[mg]);
+		return rl ? rl[mg] : static_cast<f32>(lin[mg]);
 	};
-	float ay = fabsf(y);
+	f32 ay = fabsf(y);
 	s16 lo = 0, hi = static_cast<s16>(nmags - 1);
 	while (hi - lo > 1) {
 		s16 mid = static_cast<s16>((lo + hi) / 2);
@@ -404,12 +404,11 @@ void K56Rx::data(float y)
 	s16 i = fabsf(ay - val(mags[lo])) <= fabsf(ay - val(mags[hi])) ?
 		lo : hi;
 	unsigned char m = mags[i];
-	float a = y > 0 ? val(m) : -val(m);
-	float e = a - y;
+	f32 a = y > 0 ? val(m) : -val(m);
+	f32 e = a - y;
 	/* (a gap of silence: no training on it, no error counted) */
 	if (!gap.step(y, dpow)) {
-		adapt(k, e);
-		timing(k, y, a);
+		train(k, y, a);
 		de_mse += 0.001f * (e * e - de_mse);
 	}
 	dpow += 0.001f * (a * a - dpow);
@@ -424,7 +423,7 @@ void K56Rx::data(float y)
 		s32 s0 = k - 15;
 		s16 j;
 		for (j = 0; j < 16; j++) {
-			float ex = expect(r2c[j], s0 + j);
+			f32 ex = expect(r2c[j], s0 + j);
 			if (fabsf(dy[(s0 + j) & 15] - ex) > 0.25f * fabsf(ex))
 				break;
 		}
@@ -488,18 +487,19 @@ s16 K56Rx::take(unsigned char *bo, s16 nmax)
 }
 
 /* see k56flex_rx.h */
-void K56Rx::line(float v)
+void K56Rx::line(f32 v)
 {
-	float o[3];
+	f32 o[3];
 	s16 m = ip.run(v, o);
 	for (s16 i = 0; i < m; i++)
 		sample(o[i]);
 }
 
 /* one sample at 16 000 Hz: R's detector, then the symbols */
-void K56Rx::sample(float v)
+void K56Rx::sample(f32 v)
 {
-	x[n & (K56RX_HIST - 1)] = v;
+	/* twice, for xrow() */
+	x[n & (K56RX_HIST - 1)] = x[(n & (K56RX_HIST - 1)) + K56RX_HIST] = v;
 	n++;
 	if (stage == WAIT_R) {
 		if (n & 1) {
@@ -510,7 +510,7 @@ void K56Rx::sample(float v)
 		return;
 	}
 	while (b + 2 * k + EQ_D <= n - 1) {
-		float a = 0, y;
+		f32 a = 0, y;
 		unsigned char rc = 0;
 		bool hold = false;
 		if (k < K_JS) {
@@ -530,7 +530,7 @@ void K56Rx::sample(float v)
 					stage = RUN;
 					ev_trained = 1;
 					t_on = 1;
-					t_pow = static_cast<double>(level) * level;
+					t_pow = static_cast<f64>(level) * level;
 					DSP_DBG("k56rx: equaliser solved at "
 						"symbol %" PRId32 "\n", k);
 				}
@@ -653,12 +653,12 @@ void K56Rx::sample(float v)
 			/* (the pad's magnitudes, as they come) */
 			const unsigned char *m2 = k56_trn2b_mag[det ? pad : 0];
 			const unsigned char *m1 = k56_trn2b_mag1[det ? pad : 0];
-			float ay = fabsf(y), be = 1e30f, be1 = 1e30f;
+			f32 ay = fabsf(y), be = 1e30f, be1 = 1e30f;
 			s16 j, mi = 0, mi1 = 0;
 			unsigned char mg = m2[0];
 			for (j = 0; j < 6; j++) {
 				unsigned char c = j < 4 ? m2[j] : m1[j - 4];
-				float d = fabsf(ay - expect(
+				f32 d = fabsf(ay - expect(
 					static_cast<unsigned char>(0x80 | c), k));
 				if (j < 4 && d < be) {
 					be = d;
@@ -694,14 +694,13 @@ void K56Rx::sample(float v)
 		if (hold) {
 			timing(k, y, a);
 		} else {
-			float e = a - y;
-			adapt(k, e);
-			timing(k, y, a);
-			err_sum += static_cast<double>(e) * e;
+			f32 e = a - y;
+			train(k, y, a);
+			err_sum += static_cast<f64>(e) * e;
 			if (++err_n == 4096) {
-				mse = static_cast<float>(
+				mse = static_cast<f32>(
 					err_sum / err_n /
-					(static_cast<double>(level) * level));
+					(static_cast<f64>(level) * level));
 				DSP_DBG("k56rx: equaliser mse %.5f (%.1f dB) at "
 					"symbol %" PRId32 ", timing %+.2f ppm\n",
 					mse, -10 * log10(mse + 1e-12), k, ppm());

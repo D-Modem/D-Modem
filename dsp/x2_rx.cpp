@@ -42,22 +42,22 @@ namespace dsp {
 #define START_ONES      680
 
 /* the pads' factors (none, 3 dB, 6 dB) */
-static const double x2rx_pads[X2_MODES] = { 1, 0.7079457843841379,
+static const f64 x2rx_pads[X2_MODES] = { 1, 0.7079457843841379,
 					    0.5011872336272722 };
 
 /* a positive mu-law octet's value across pad m (as the network's: the
    value times the pad, to the law again) */
-static double pad_value(unsigned char octet, s16 m)
+static f64 pad_value(unsigned char octet, s16 m)
 {
-	double v = fabs(static_cast<double>(g711::ulaw2lin(octet)));
+	f64 v = fabs(static_cast<f64>(g711::ulaw2lin(octet)));
 	if (!m)
 		return v;
-	return fabs(static_cast<double>(g711::ulaw2lin(g711::lin2ulaw(
+	return fabs(static_cast<f64>(g711::ulaw2lin(g711::lin2ulaw(
 		static_cast<s32>(lrint(v * x2rx_pads[m]))))));
 }
 
 /* the equaliser's gain across pad m: TRN's octet at its own value */
-static double pad_gain(s16 m)
+static f64 pad_gain(s16 m)
 {
 	return pad_value(0xb1, 0) / pad_value(0xb1, m);
 }
@@ -66,19 +66,19 @@ static double pad_gain(s16 m)
    levels received in lv; one without (A, B, mode 0's) sends lv */
 void X2Levels::init(const X2Rate *rate, s16 m)
 {
-	double g = pad_gain(m);
+	f64 g = pad_gain(m);
 	r = rate;
 	for (s16 i = 0; i < X2_FRAME; i++)
 		for (s16 d = 0; d < rate->n[i]; d++)
-			mag[i][d] = static_cast<float>(g * (rate->tx[i] ?
+			mag[i][d] = static_cast<f32>(g * (rate->tx[i] ?
 				pad_value(rate->lv[i][d], 0) :
 				pad_value(rate->lv[i][d], m)));
 }
 
 /* see x2_rx.h: the magnitudes fall with the digit */
-s16 X2Levels::decide(s16 i, float y, float *e) const
+s16 X2Levels::decide(s16 i, f32 y, f32 *e) const
 {
-	float ay = fabsf(y);
+	f32 ay = fabsf(y);
 	s16 lo = 0, hi = static_cast<s16>(r->n[i] - 1);
 	while (hi - lo > 1) {
 		s16 mid = static_cast<s16>((lo + hi) / 2);
@@ -88,7 +88,7 @@ s16 X2Levels::decide(s16 i, float y, float *e) const
 			hi = mid;
 	}
 	s16 d = fabsf(ay - mag[i][lo]) <= fabsf(ay - mag[i][hi]) ? lo : hi;
-	float a = y > 0 ? mag[i][d] : -mag[i][d];
+	f32 a = y > 0 ? mag[i][d] : -mag[i][d];
 	*e = (a - y) * (a - y);
 	return d;
 }
@@ -101,7 +101,7 @@ void X2Rx::init(s16 alaw_, s16 rate, const X2Rate *data)
 	/* (the server sends mu-law's values, whatever the law: x2_sample()) */
 	for (s16 i = 0; i < 128; i++)
 		lin[i] = v90_ucode_linear(0, i);
-	level = static_cast<float>(lin[k56_code(0xb1, 0) & 0x7f]);
+	level = static_cast<f32>(lin[k56_code(0xb1, 0) & 0x7f]);
 	ip.init(rate);
 	stage = WAIT_PRE;
 	dip = 1;
@@ -114,23 +114,23 @@ void X2Rx::init(s16 alaw_, s16 rate, const X2Rate *data)
 }
 
 /* a code's value at our receiver, as the server sends it */
-float X2Rx::value(unsigned char c) const
+f32 X2Rx::value(unsigned char c) const
 {
-	float v = static_cast<float>(lin[c & 0x7f]);
+	f32 v = static_cast<f32>(lin[c & 0x7f]);
 	return c & 0x80 ? v : -v;
 }
 
 /* the preamble's sums with the newest 8 kHz sample: there
    P_MIN_RUN samples, then its turn (the lag 22 correlation over 11
    samples at its least) */
-void X2Rx::pre_detect(float)
+void X2Rx::pre_detect(f32)
 {
 	s32 i = n8 - 1, j;
 	if (i < 44 + 22)
 		return;
 	e44 = a44 = e11 = a11 = 0;
 	for (j = 0; j < 44; j++) {
-		double v = at8(i - j), u = at8(i - j - 22);
+		f64 v = at8(i - j), u = at8(i - j - 22);
 		e44 += v * v;
 		a44 += v * u;
 		if (j < 11) {
@@ -142,7 +142,7 @@ void X2Rx::pre_detect(float)
 	if (dsplibs_debug_level >= 9 && i % 400 == 0)
 		DSP_DBG("x2rx: %" PRId32 ": rms %.1f, lag 22 %.2f\n", i,
 			sqrt(e44 / 44), e44 > 0 ? a44 / e44 : 0);
-	double r = e11 > 0 ? a11 / e11 : 0;
+	f64 r = e11 > 0 ? a11 / e11 : 0;
 	if (!p_on) {
 		p_run = there ? static_cast<s16>(p_run + 1) : 0;
 		if (p_run == P_MIN_RUN) {
@@ -187,7 +187,7 @@ void X2Rx::pre_detect(float)
 }
 
 /* the clock's offset fitted (PcmEqualizer::timing_step()) */
-void X2Rx::timing_locked(double) const
+void X2Rx::timing_locked(f64) const
 {
 	DSP_DBG("x2rx: timing %+.2f ppm\n", ppm());
 }
@@ -196,10 +196,10 @@ void X2Rx::timing_locked(double) const
    first REFINE_N values */
 void X2Rx::refine()
 {
-	double best = -1;
+	f64 best = -1;
 	s16 d, j, bd = 0;
 	for (d = -REFINE_D; d <= REFINE_D; d++) {
-		double cc = 0;
+		f64 cc = 0;
 		for (j = 0; j < REFINE_N; j++)
 			cc += trn0[j] * at(b + 2 * (X2RX_K_TRN + j) + d);
 		if (cc > best) {
@@ -214,15 +214,14 @@ void X2Rx::refine()
 
 /* code k's output y against a known (or decided) value a: the equaliser
    and the timing follow it */
-void X2Rx::known(float y, float a)
+void X2Rx::known(f32 y, f32 a)
 {
-	float e = a - y;
-	adapt(k, e);
-	timing(k, y, a);
-	err_sum += static_cast<double>(e) * e;
+	f32 e = a - y;
+	train(k, y, a);
+	err_sum += static_cast<f64>(e) * e;
 	if (++err_n == 4096) {
-		mse = static_cast<float>(err_sum / err_n /
-					 (static_cast<double>(level) * level));
+		mse = static_cast<f32>(err_sum / err_n /
+					 (static_cast<f64>(level) * level));
 		DSP_DBG("x2rx: equaliser mse %.5f (%.1f dB) at code %" PRId32
 			", timing %+.2f ppm\n", mse, -10 * log10(mse + 1e-12),
 			k, ppm());
@@ -233,7 +232,7 @@ void X2Rx::known(float y, float a)
 
 /* TRN's and the J words' signs: GPC's descrambler from TRN on, the J
    words' 12 bits (09B0 99 times, then 099F) */
-void X2Rx::js_sign(float y)
+void X2Rx::js_sign(f32 y)
 {
 	s16 d = descramble(&dscr, SCR_GPC, y < 0);
 	if (k < X2RX_K_JS)
@@ -258,12 +257,12 @@ void X2Rx::js_sign(float y)
 
 /* a frame's decisions y back to its bits (the descrambler s and the
    last sign lst on from it); their squared error into err */
-s16 X2Rx::unmap(const X2Levels &L, const float *y, u32 *s, s16 *lst,
-		unsigned char *bits, float *err) const
+s16 X2Rx::unmap(const X2Levels &L, const f32 *y, u32 *s, s16 *lst,
+		unsigned char *bits, f32 *err) const
 {
 	const X2Rate &r = *L.r;
 	s16 d[X2_FRAME], car[X2_FRAME] = {}, i, j, nb = 0;
-	float e;
+	f32 e;
 	*err = 0;
 	for (i = 0; i < X2_FRAME; i++) {
 		d[i] = L.decide(i, y[i], &e);
@@ -319,7 +318,7 @@ void X2Rx::rec_bit(unsigned char bit)
 void X2Rx::frame()
 {
 	unsigned char bits[X2_MAXBITS], bb[X2_MAXBITS];
-	float err, eb;
+	f32 err, eb;
 	s16 nb, i, ones;
 	u32 s = sh;
 	s16 l = last;
@@ -357,9 +356,9 @@ void X2Rx::frame()
 			}
 			nz_sum += err;
 			for (i = 0; i < X2_FRAME; i++) {
-				float e;
+				f32 e;
 				s16 d = lv_a.decide(i, fy[i], &e);
-				sg_sum += static_cast<double>(fy[i]) * fy[i];
+				sg_sum += static_cast<f64>(fy[i]) * fy[i];
 				pad_sum[d] += fabsf(fy[i]);
 				pad_n[d]++;
 			}
@@ -394,7 +393,7 @@ void X2Rx::frame()
 bool X2Rx::marker_frame(bool turned) const
 {
 	for (s16 i = 0; i < X2_FRAME; i++) {
-		float e;
+		f32 e;
 		if (cur->decide(i, fy[i], &e) != 0 ||
 		    (fy[i] > 0) != ((i < 3) != turned))
 			return false;
@@ -407,7 +406,7 @@ bool X2Rx::marker_frame(bool turned) const
 void X2Rx::data_frame()
 {
 	unsigned char bits[X2_MAXBITS];
-	float err;
+	f32 err;
 	s16 nb, i, ones;
 	switch (rn) {
 	case RN_NONE:
@@ -465,7 +464,7 @@ void X2Rx::data_frame()
 	case RN_RATE: {
 		/* the rate whose levels decode the frame to ones */
 		s16 best = 0, k, n;
-		float be = 1e30f;
+		f32 be = 1e30f;
 		u32 bs = 0;
 		s16 bl = 1;
 		for (k = 0; k <= 15; k++) {
@@ -534,11 +533,11 @@ void X2Rx::data_frame()
 
 /* a code of the sync segment on: its decision (the frame's levels, the
    position's), the equaliser and timing on it */
-void X2Rx::code(float y)
+void X2Rx::code(f32 y)
 {
-	float e;
+	f32 e;
 	s16 d = cur->decide(fpos, y, &e);
-	float a = y > 0 ? cur->mag[fpos][d] : -cur->mag[fpos][d];
+	f32 a = y > 0 ? cur->mag[fpos][d] : -cur->mag[fpos][d];
 	/* (in the data, a gap of silence: no training on it, no error
 	   counted) */
 	bool held = dfr >= 0 && gap.step(y, dpow);
@@ -557,7 +556,7 @@ void X2Rx::code(float y)
 }
 
 /* see x2_rx.h */
-double X2Rx::snr_db() const
+f64 X2Rx::snr_db() const
 {
 	return nz_sum > 0 ? 10 * log10(sg_sum / nz_sum) : 99;
 }
@@ -569,7 +568,7 @@ s16 X2Rx::best_rate() const
 	   the pad's levels by then), else the sync frames' */
 	if (nz_n <= 0 && !ev_data)
 		return 1;
-	double sd = ev_data ? sqrt(static_cast<double>(de_mse)) :
+	f64 sd = ev_data ? sqrt(static_cast<f64>(de_mse)) :
 		sqrt(nz_sum / (nz_n * X2_FRAME));
 	for (s16 n = 15; n > 1; n--) {
 		const X2Rate *r = x2_rate_for(n, mode);
@@ -577,7 +576,7 @@ s16 X2Rx::best_rate() const
 			continue;
 		X2Levels L;
 		L.init(r, mode);
-		float dmin = 1e30f;
+		f32 dmin = 1e30f;
 		for (s16 i = 0; i < X2_FRAME; i++) {
 			s16 m = r->n[i];
 			for (s16 d = 0; d + 1 < m; d++)
@@ -602,16 +601,16 @@ s16 X2Rx::measure_pad()
 	for (m = 0; m < X2_MODES; m++) {
 		X2Levels L;
 		L.init(&x2_rate_a, m);
-		double se = 0, sm = 0, sme = 0, smm = 0;
+		f64 se = 0, sm = 0, sme = 0, smm = 0;
 		for (d = 0; d < 9; d++) {
-			double mv = pad_sum[d] / pad_n[d], e = L.mag[0][d];
+			f64 mv = pad_sum[d] / pad_n[d], e = L.mag[0][d];
 			se += e * e;
 			sme += mv * e;
 			smm += mv * mv;
 		}
-		double a = sme / se;
+		f64 a = sme / se;
 		for (d = 0; d < 9; d++) {
-			double mv = pad_sum[d] / pad_n[d], e = L.mag[0][d];
+			f64 mv = pad_sum[d] / pad_n[d], e = L.mag[0][d];
 			sm += (mv - a * e) * (mv - a * e);
 		}
 		pad_res[m] = sm / smm;
@@ -646,18 +645,19 @@ s16 X2Rx::take(unsigned char *bo, s16 nmax)
 }
 
 /* see x2_rx.h */
-void X2Rx::line(float v)
+void X2Rx::line(f32 v)
 {
-	float o[3];
+	f32 o[3];
 	s16 m = ip.run(v, o);
 	for (s16 i = 0; i < m; i++)
 		sample(o[i]);
 }
 
 /* one sample at 16 000 Hz: the preamble's detector, then the codes */
-void X2Rx::sample(float v)
+void X2Rx::sample(f32 v)
 {
-	x[n & (X2RX_HIST - 1)] = v;
+	/* twice, for xrow() */
+	x[n & (X2RX_HIST - 1)] = x[(n & (X2RX_HIST - 1)) + X2RX_HIST] = v;
 	n++;
 	if (stage == WAIT_PRE) {
 		if (n & 1) {
@@ -668,7 +668,7 @@ void X2Rx::sample(float v)
 		return;
 	}
 	while (b + 2 * k + EQ_D <= n - 1) {
-		float a = 0, y;
+		f32 a = 0, y;
 		if (k < X2RX_K_SYNC) {
 			a = value(ref.next());
 			if (k >= X2RX_K_TRN && k < X2RX_K_TRN + REFINE_N)
@@ -685,7 +685,7 @@ void X2Rx::sample(float v)
 					stage = RUN;
 					ev_trained = 1;
 					t_on = 1;
-					t_pow = static_cast<double>(level) *
+					t_pow = static_cast<f64>(level) *
 						level;
 					DSP_DBG("x2rx: equaliser solved at "
 						"code %" PRId32 "\n", k);

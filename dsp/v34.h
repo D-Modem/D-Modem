@@ -9,6 +9,7 @@
 #ifndef __V34_H__
 #define __V34_H__
 
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -39,13 +40,13 @@ struct v34_baud {
 extern const struct v34_baud v34_bauds[V34_NBAUDS];
 
 /* the symbol rate of V34_BAUD_* b, in symbols/s */
-static inline float v34_symbol_rate(s16 b)
+static inline f32 v34_symbol_rate(s16 b)
 {
 	return 2400.0f * v34_bauds[b].a / v34_bauds[b].c;
 }
 
 /* the carrier of symbol rate b, low (0) or high (1), in Hz */
-static inline float v34_carrier(s16 b, s16 high)
+static inline f32 v34_carrier(s16 b, s16 high)
 {
 	return v34_symbol_rate(b) * v34_bauds[b].d[high] / v34_bauds[b].e[high];
 }
@@ -149,17 +150,17 @@ struct V34Params {
 				   per data frame, high frames among them */
 	s16 aux, W;             /* the auxiliary channel is on: its bits per
 				   data frame */
-	float g;                /* half the point spacing, in units of the
+	f32 g;                /* half the point spacing, in units of the
 				   training points */
 	s16 states;             /* of the trellis code: 16, 32 or 64 */
 	s16 h[6];               /* precoding coefficients, 14 fractional
 				   bits: h(1) re, im, h(2) re, ... */
 	s16 precode, w;         /* h is not zero; c(n) in multiples of
 				   2^w */
-	float theta;            /* non-linear encoder (9.7/V.34): 0 or
+	f32 theta;            /* non-linear encoder (9.7/V.34): 0 or
 				   0.3125 (the receiver undoes it) */
-	float nl_gain;          /* after it: the power without it */
-	double pw_;             /* mean power of the points (integers) */
+	f32 nl_gain;          /* after it: the power without it */
+	f64 pw_;             /* mean power of the points (integers) */
 	u64 g2[V34_G2_LEN], g4[V34_G4_LEN], z8[V34_Z8_LEN];
 	/* V.FC's data mode instead (vfc_data.cpp): b bits in a long
 	   frame, K = 16 + vfc_k of them shell mapped, the short frames'
@@ -170,18 +171,18 @@ struct V34Params {
 	s16 shell_tables();
 	u64 g2p(s16 i) const;
 	u64 g4p(s16 i) const;
-	double frame_power(s16 k, double theta = 0, double e0 = 1) const;
+	f64 frame_power(s16 k, f64 theta = 0, f64 e0 = 1) const;
 	/* the mean power of a frame of k shell mapping bits whose ring m
 	   has the mean power ringp[m] */
-	double shell_power(const double *ringp, s16 k) const;
+	f64 shell_power(const f64 *ringp, s16 k) const;
 	/* V.FC's data mode at symbol rate baud and n * 2400 bit/s (6 to
 	   12), its 8 or 32 state code; -1 when not allowed */
 	s16 vfc_init(s16 baud, s16 n, s16 states_);
 	/* V.FC: the nearest point of each subset to (u, v), in the
 	   constellation's units: its distance squared and index << 3 |
 	   subset (or -1) */
-	void vfc_subsets(float u, float v, float dist[8], s16 pt[8]) const;
-	void set_nonlinear(double theta_);
+	void vfc_subsets(f32 u, f32 v, f32 dist[8], s16 pt[8]) const;
+	void set_nonlinear(f64 theta_);
 	/* n: the primary channel's rate in units of 2400 bit/s, aux: the
 	   auxiliary channel's 200 bit/s on top; returns -1 when not
 	   allowed */
@@ -193,7 +194,7 @@ struct V34Params {
 	s16 pair_index(s16 x, s16 y) const;
 	u32 shell_demap(const s16 m[8]) const;
 	s16 decide(cplx z, s16 *px, s16 *py) const;
-	void subset_points(float u, float v, float dist[8],
+	void subset_points(f32 u, f32 v, f32 dist[8],
 			   s32 pt[8]) const;
 };
 
@@ -239,12 +240,53 @@ struct V34DataTx {
    4D symbol from its two labels, and the next encoder state (16, 32 or 64
    states; its low bit is Y0) */
 s16 v34_subset_label(s16 x, s16 y);
+/* the nearest point of each 2D subset to (u, v) on the grid of odd
+   coordinates up to lim, from the subsets' residues; false when a point
+   it needs is past lim (the caller then searches) */
+bool v34_subset_nearest_grid(f32 u, f32 v, s16 lim, f32 dist[8],
+			     s32 pt[8]);
 s16 v34_conv_in(s16 s0, s16 s1);
 /* the non-linear encoder (9.7/V.34) on a point s in units of the
    training points (their mean energy 2), and its inverse */
-cplx v34_nonlinear(cplx s, float theta);
-cplx v34_nonlinear_inv(cplx w, float theta);
+cplx v34_nonlinear(cplx s, f32 theta);
+cplx v34_nonlinear_inv(cplx w, f32 theta);
 s16 v34_trellis_next(s16 states, s16 st, s16 y);
+/* every next state of the three codes: next[c][state][Y1..Y4], c 0, 1, 2
+   for 16, 32 and 64 states (the 16 and 32 state codes use the first 16
+   and 32 rows); the same as v34_trellis_next(), looked up */
+struct V34TrellisTab {
+	unsigned char next[3][64][16];
+	/* the Viterbi decoder's view (Viterbi4d::step()).  Each code is
+	   four groups of states / 4 states: every state of a group goes
+	   to every state of one group, and to no other.  red[c][y]: the
+	   input y without the bits that do not change the next state
+	   (the 32 state code's Y3; y itself else).  grp_src[c][g]: the
+	   states of group g, lowest first.  grp_dst[c][g][u]: the state
+	   that the first of them goes to with the input of red u.
+	   grp_w[c][g][i]: state i of the group goes to grp_dst[c][g][u]
+	   with the input of red u ^ (grp_w[c][g][i] & 15); bit 4 of
+	   grp_w[c][g][i] is the state's Y0.  pair[n][g]: the pairs of
+	   subset labels l0 * 8 + l1 of each input and Y0 (g: the input,
+	   + ny with Y0 1), lowest first; n 0: the 16 state code (8
+	   inputs with Y0, 8 pairs each), n 1: the others (32, 2 each) */
+	unsigned char red[3][16];
+	unsigned char pair[2][32][8];
+	unsigned char grp_src[3][4][16], grp_dst[3][4][16], grp_w[3][4][16];
+	/* v34_conv_in(l0, l1) by l0 * 8 + l1 */
+	unsigned char conv[64];
+	bool ok;                /* each code has that form */
+};
+extern const V34TrellisTab v34_trellis;
+/* the rows of the code of states (16, 32 or 64) */
+static inline const unsigned char (*v34_trellis_rows(s16 states))[16]
+{
+	return v34_trellis.next[states == 16 ? 0 : states == 32 ? 1 : 2];
+}
+/* the code (0, 1, 2) of states 16, 32 or 64 */
+static inline s16 v34_trellis_code(s16 states)
+{
+	return states == 16 ? 0 : states == 32 ? 1 : 2;
+}
 
 /* the Viterbi decoder of the 4D trellis code (9.6.3/V.34; V.92's PCM
    upstream codes the same way), TB 4D symbols behind: in, each 2D half's
@@ -252,9 +294,12 @@ s16 v34_trellis_next(s16 states, s16 st, s16 y);
    points of the 4D symbol TB - 1 back on the best path */
 template <s16 TB>
 struct Viterbi4d {
-	float metric[V34_STATES];
+	f32 metric[V34_STATES];
 	unsigned char prev[TB][V34_STATES];
-	s32 pa[TB][V34_STATES], pb[TB][V34_STATES];
+	/* the path into each state at each time: the state before, and
+	   which of that time's points (ga, gb) the 4D symbol was */
+	unsigned char sel[TB][V34_STATES];
+	s32 ga[TB][32], gb[TB][32];
 	s16 t;
 	s32 n;                  /* symbols decoded (it grows with the call) */
 
@@ -268,53 +313,141 @@ struct Viterbi4d {
 		t = n = 0;
 	}
 
+	/* add, compare and select for step() on code c (groups of GS
+	   states), a group at a time: each state of the group (lowest
+	   first) to each state it goes to; that state keeps the first
+	   strictly smallest under 1e30.  A state with no path (metric
+	   1e30) gives none.  In: gx and gi of step();
+	   out: the new metrics m2, and the paths at t.  GS is a constant,
+	   thus the compiler opens the loops and keeps a group's best
+	   metrics in registers */
+	template <int GS>
+	void acs(s16 c, s16 v0, const f32 gx[2][4][16],
+		 const unsigned char gi[32], f32 *m2)
+	{
+		const s16 tt = t;
+		v0 &= 1;
+		for (s16 grp = 0; grp < 4; grp++) {
+			const unsigned char *src = v34_trellis.grp_src[c][grp];
+			const unsigned char *dst = v34_trellis.grp_dst[c][grp];
+			const unsigned char *wt = v34_trellis.grp_w[c][grp];
+			f32 bm[GS];
+			s32 bk[GS];
+			for (s32 u = 0; u < GS; u++) {
+				bm[u] = 1e30f;
+				bk[u] = -1;
+			}
+			for (s32 i = 0; i < GS; i++) {
+				const s32 from = src[i];
+				const f32 ms = metric[from];
+				if (ms >= 1e29f)
+					continue;
+				/* U0 = Y0 ^ V0 (no precoding: C0 = 0) */
+				const f32 *row =
+					gx[(wt[i] >> 4) ^ v0][wt[i] & 3];
+				const s32 wh = wt[i] & 12;
+				for (s32 ub = 0; ub < GS; ub += 4) {
+					const f32 *gp = row + (ub ^ wh);
+					for (s32 e = 0; e < 4; e++) {
+						/* (as masks, which vectorise) */
+						const f32 cv = ms + gp[e];
+						const f32 bv = bm[ub + e];
+						const s32 lt =
+							-static_cast<s32>(cv < bv);
+						bm[ub + e] = cv < bv ? cv : bv;
+						bk[ub + e] = (bk[ub + e] & ~lt) |
+							     (i & lt);
+					}
+				}
+			}
+			for (s32 u = 0; u < GS; u++) {
+				const s32 ns = dst[u];
+				m2[ns] = bm[u];
+				if (bk[u] < 0)
+					continue;
+				const s32 from = src[bk[u]];
+				sel[tt][ns] = gi[u ^ wt[bk[u]] ^ v0 << 4];
+				prev[tt][ns] = static_cast<unsigned char>(from);
+			}
+		}
+	}
+
 	/* a 4D symbol on a code of states (16, 32 or 64): its halves'
 	   subset metrics da, db and points ca, cb; v0 inverts Y0 (V.34's
 	   superframe sync, 0 else).  1 with out[] the points of the 4D
 	   symbol TB - 1 back, 0 while the paths fill */
-	s16 step(s16 states, s16 v0, const float da[8],
-		 const s32 ca[8], const float db[8],
+	s16 step(s16 states, s16 v0, const f32 da[8],
+		 const s32 ca[8], const f32 db[8],
 		 const s32 cb[8], s32 out[2])
 	{
-		float gm[32], m2[V34_STATES], best;
-		s32 ga[32], gb[32];
-		s16 l0, l1, g, s, y, bs, k, tt = t;
+		f32 gm[32], m2[V34_STATES], best;
+		s16 g, s, y, bs, k, tt = t;
 		/* the 16 state code only uses Y1 and Y2 */
 		s16 ny = states == 16 ? 4 : 16;
 
 		/* the best pair of subsets for each encoder input (Y1 Y2,
-		   or Y1 to Y4) and Y0 */
-		for (g = 0; g < 2 * ny; g++)
-			gm[g] = 1e30f;
-		for (l0 = 0; l0 < 8; l0++)
-			for (l1 = 0; l1 < 8; l1++) {
-				float m = da[l0] + db[l1];
-				g = (v34_conv_in(l0, l1) & (ny - 1)) +
-				    ((l0 ^ l1) & 1) * ny;
-				if (m < gm[g]) {
-					gm[g] = m;
-					ga[g] = ca[l0];
-					gb[g] = cb[l1];
+		   or Y1 to Y4) and Y0: the first of the smallest */
+		const unsigned char (*pair)[8] = v34_trellis.pair[ny == 16];
+		const s16 np = 32 / ny;
+		for (g = 0; g < 2 * ny; g++) {
+			s32 bp = pair[g][0];
+			f32 m = da[bp >> 3] + db[bp & 7];
+			for (k = 1; k < np; k++) {
+				const s32 q = pair[g][k];
+				const f32 mq = da[q >> 3] + db[q & 7];
+				bp = mq < m ? q : bp;
+				m = mq < m ? mq : m;
+			}
+			gm[g] = m;
+			ga[tt][g] = ca[bp >> 3];
+			gb[tt][g] = cb[bp & 7];
+		}
+		/* the inputs that go to the same state (red): the better of
+		   them, the lower input when they are equal.  gi: its place
+		   in gm, by Y0 * 16 + red */
+		const s16 c = v34_trellis_code(states);
+		f32 gr[2][16];
+		unsigned char gi[32];
+		for (g = 0; g < 2; g++)
+			for (y = 0; y < 16; y++)
+				gr[g][y] = HUGE_VALF;
+		if (c != 1) {
+			for (g = 0; g < 2; g++)
+				for (y = 0; y < ny; y++) {
+					gr[g][y] = gm[g * ny + y];
+					gi[g * 16 + y] = static_cast<
+						unsigned char>(g * ny + y);
+				}
+		} else {
+			const unsigned char *red = v34_trellis.red[c];
+			for (g = 0; g < 2; g++) {
+				for (y = 0; y < ny; y++) {
+					const s16 r = red[y], i = g * ny + y;
+					if (gm[i] < gr[g][r]) {
+						gr[g][r] = gm[i];
+						gi[g * 16 + r] = static_cast<
+							unsigned char>(i);
+					}
 				}
 			}
-		for (s = 0; s < states; s++)
-			m2[s] = 1e30f;
-		for (s = 0; s < states; s++) {
-			/* U0 = Y0 ^ V0 (no precoding: C0 = 0) */
-			s16 y0 = (s ^ v0) & 1;
-			if (metric[s] >= 1e29f)
-				continue;
-			for (y = 0; y < ny; y++) {
-				s16 ns = v34_trellis_next(states, s, y);
-				float m = metric[s] + gm[y + y0 * ny];
-				if (m < m2[ns]) {
-					m2[ns] = m;
-					prev[tt][ns] =
-						static_cast<unsigned char>(s);
-					pa[tt][ns] = ga[y + y0 * ny];
-					pb[tt][ns] = gb[y + y0 * ny];
-				}
-			}
+		}
+		/* gx[y0][x][u] = gr[y0][u ^ x], x 0 to 3: a state's metrics
+		   to the states of its group, in the order of u, are then
+		   in rows of four */
+		f32 gx[2][4][16];
+		for (g = 0; g < 2; g++)
+			for (s16 x = 0; x < 4; x++)
+				for (s16 u = 0; u < 16; u++)
+					gx[g][x][u] = gr[g][u ^ x];
+		switch (c) {
+		case 0:
+			acs<4>(c, v0, gx, gi, m2);
+			break;
+		case 1:
+			acs<8>(c, v0, gx, gi, m2);
+			break;
+		default:
+			acs<16>(c, v0, gx, gi, m2);
 		}
 		best = m2[0];
 		bs = 0;
@@ -333,10 +466,10 @@ struct Viterbi4d {
 		s = bs;
 		for (k = 0; k < TB - 1; k++) {
 			s = prev[tt][s];
-			tt = (tt + TB - 1) % TB;
+			tt = tt ? tt - 1 : TB - 1;
 		}
-		out[0] = pa[tt][s];
-		out[1] = pb[tt][s];
+		out[0] = ga[tt][sel[tt][s]];
+		out[1] = gb[tt][sel[tt][s]];
 		return 1;
 	}
 
@@ -353,8 +486,8 @@ struct Viterbi4d {
 				bs = s;
 		s = bs;
 		for (k = m - 1; k >= 0; k--) {
-			out[k][0] = pa[tt][s];
-			out[k][1] = pb[tt][s];
+			out[k][0] = ga[tt][sel[tt][s]];
+			out[k][1] = gb[tt][sel[tt][s]];
 			s = prev[tt][s];
 			tt = static_cast<s16>((tt + TB - 1) % TB);
 		}
@@ -375,7 +508,7 @@ s16 vfc_next(s16 states, s16 st, s16 z);
    the symbol TB - 1 back on the best path */
 template <s16 TB>
 struct VfcViterbi {
-	float metric[32];
+	f32 metric[32];
 	unsigned char prev[TB][32];
 	s16 got[TB][32];
 	s16 t;
@@ -385,15 +518,15 @@ struct VfcViterbi {
 	   start state's code sequence */
 	void init()
 	{
-		for (float &m : metric)
+		for (f32 &m : metric)
 			m = 0;
 		t = n = 0;
 	}
 
 	/* 1 with *out the symbol TB - 1 back, 0 while the paths fill */
-	s16 step(s16 states, const float d[8], const s16 pt[8], s16 *out)
+	s16 step(s16 states, const f32 d[8], const s16 pt[8], s16 *out)
 	{
-		float m2[32], best;
+		f32 m2[32], best;
 		s16 s, z, bs, k, tt = t;
 
 		for (s = 0; s < 32; s++)
@@ -404,7 +537,7 @@ struct VfcViterbi {
 			for (z = 0; z < 4; z++) {
 				s16 c = vfc_subset(s, z),
 				    ns = vfc_next(states, s, z);
-				float m = metric[s] + d[c];
+				f32 m = metric[s] + d[c];
 				if (pt[c] >= 0 && m < m2[ns]) {
 					m2[ns] = m;
 					prev[tt][ns] =
@@ -447,7 +580,7 @@ struct V34DataRx {
 	Viterbi4d<V34_TB> vit;
 	s16 half, pat, v0;      /* superframe inversions, as the transmitter */
 	s16 half2;              /* the first 2D symbol of a 4D one is in: */
-	float da[8];
+	f32 da[8];
 	s32 ca[8];
 	V34Precoder pc; /* the receiver's copy of the precoder */
 	VfcViterbi<V34_TB> vvit; /* V.FC: its decoder, the short frame */
@@ -492,12 +625,12 @@ enum v34_txseg {
 /* the template's magnitude (dB) of filter index (0 to 10) at the
    normalized frequency v = f / S (Figures 1 and 2, Tables 3 and 4/V.34);
    0 at v = 0 */
-double v34_preemph_db(s16 index, double v);
+f64 v34_preemph_db(s16 index, f64 v);
 /* the taps of filter index at symbol rate baud on its low or high
    carrier, at the signal's power of no pre-emphasis; 0, or -1 when there
    is no filter (index 0, or out of range) */
 s16 v34_preemph_design(s16 index, s16 baud, s16 high,
-		       float h[V34_PE_TAPS]);
+		       f32 h[V34_PE_TAPS]);
 
 struct V34Tx {
 	QamTx qam;
@@ -506,7 +639,7 @@ struct V34Tx {
 	/* pre-emphasis: the remote's index (0: none), the filter's taps
 	   and its last inputs */
 	s16 preemph;
-	float pe_h[V34_PE_TAPS], pe_x[V34_PE_TAPS];
+	f32 pe_h[V34_PE_TAPS], pe_x[V34_PE_TAPS];
 	s16 pe_pos;
 	u32 scr;
 	s16 tap;
@@ -545,7 +678,7 @@ struct V34Tx {
 	void set_preemph(s16 index);
 	void segment(enum v34_txseg seg_);
 	void start_data(const V34Params *p, CoreBits link, V34Aux aux = {});
-	float sample();
+	f32 sample();
 };
 
 /*
@@ -573,7 +706,7 @@ struct V90Dil {
 	s16 build(unsigned char *b) const;
 };
 
-typedef struct { double re, im; } lscplx;
+typedef struct { f64 re, im; } lscplx;
 
 struct V34Rx {
 	QamRx qam;
@@ -588,25 +721,25 @@ struct V34Rx {
 	s32 n;                  /* symbols in this stage */
 	s32 sym;
 	cplx z1, z2;            /* the last symbols, for S detection */
-	float s_score, sbar_score;
+	f32 s_score, sbar_score;
 	s16 s_count;
 	s16 on;                 /* signal present */
-	float mse;
-	float sig;              /* data mode: the points' power, in the
+	f32 mse;
+	f32 sig;              /* data mode: the points' power, in the
 				   units of mse (its SNR: sig / mse) */
-	float ref_power;        /* input power when trained */
+	f32 ref_power;        /* input power when trained */
 	cplx good_eq[QAM_MAX_EQ];       /* the equalizer at its best */
 	cplx pp_buf[48];        /* the first PP symbols, for the alignment */
 	s16 pp_off;
 	s16 have_good;
 	s16 timing_fixed;       /* the timing follows the equalizer */
-	float c0, t_freq;       /* trained equalizer delay, clock offset */
+	f32 c0, t_freq;       /* trained equalizer delay, clock offset */
 	std::vector<lscplx> ls_r, ls_p; /* least squares training */
 	s16 phase4_ls, have_ls;
-	float ls_d;             /* delay of the last solution */
+	f32 ls_d;             /* delay of the last solution */
 	s32 ls_sym;             /* at this symbol */
 	s32 ls_n;               /* TRN symbols */
-	float x_ref;            /* equalizer input energy when trained */
+	f32 x_ref;            /* equalizer input energy when trained */
 	/* differential decoder for J, MP and E */
 	s16 idx;
 	u32 scr;
@@ -652,7 +785,7 @@ struct V34Rx {
 	s32 mp_end;             /* symbol of the end of the last MP frame */
 	V34DataRx drx;     /* data mode, when data_on */
 	cplx last_d[3];         /* the last symbols before data mode */
-	double err_r[8];        /* error autocorrelation, lags 0 to 3 */
+	f64 err_r[8];        /* error autocorrelation, lags 0 to 3 */
 	cplx err_h[3];
 	s32 err_n;
 	s16 data_on;
@@ -663,7 +796,7 @@ struct V34Rx {
 	cplx nl_target(cplx d) const;
 	/* rate renegotiation (11.6/V.34): the remote's S in data mode */
 	s16 ev_reneg;
-	float mse_mid, mse_old; /* data mode mse 64 and 128 symbols ago */
+	f32 mse_mid, mse_old; /* data mode mse 64 and 128 symbols ago */
 
 	s16 init(s16 baud_, s16 high, s16 caller);
 	s16 set_v90();
@@ -677,7 +810,7 @@ struct V34Rx {
 	void diff_decode(cplx z);
 	cplx nearest16(cplx z);
 	void pp_align();
-	float eq_delay() const;
+	f32 eq_delay() const;
 	void timing_fix();
 	void ls_collect(cplx d);
 	s16 ls_solve();
@@ -690,7 +823,7 @@ struct V34Rx {
 	void err_collect(cplx e);
 	cplx precode_start(cplx z);
 	void symbol();
-	float precoder(s16 h[6]) const;
+	f32 precoder(s16 h[6]) const;
 	/* clears the error autocorrelation that precoder() works from */
 	void err_reset()
 	{
@@ -699,7 +832,7 @@ struct V34Rx {
 		err_n = 0;
 	}
 	void start_data(const V34Params *p, CoreBits link, V34Aux aux = {});
-	void sample(float x);
+	void sample(f32 x);
 };
 
 
@@ -725,7 +858,7 @@ enum v34_ccseg {
 struct V34CcTx {
 	QamTx qam;
 	Osc guard;              /* the answerer's 1800 Hz guard tone */
-	float guard_amp;
+	f32 guard_amp;
 	u32 scr;
 	s16 tap;
 	s16 z;                  /* the differential encoder's state */
@@ -745,7 +878,7 @@ struct V34CcTx {
 	/* the next symbol of the segment */
 	cplx symbol();
 	/* the next line sample, at 9600 Hz */
-	float sample();
+	f32 sample();
 };
 
 #define V34CC_HIST      32      /* phase steps kept, for the signals */
@@ -765,11 +898,11 @@ struct V34CcRx {
 	s16 ended;              /* the remote's signal went after E:
 				   nothing taken (the primary channel's
 				   signal is not ours) until resync() */
-	float pin;              /* the power in the band (fast) */
-	float level;            /* and its level when there (slow) */
+	f32 pin;              /* the power in the band (fast) */
+	f32 level;            /* and its level when there (slow) */
 	s16 level_n;            /* the symbols in level (to V34CC_LEVEL_N) */
 	s32 sym;
-	float mse;
+	f32 mse;
 	/* what came: PPh, Sh then S-bar h, AC, an MPh, E */
 	s16 ev_pph, ev_shbar, ev_ac, ev_mp, ev_e;
 	s16 decoding;           /* bits from the symbols (after PPh or Sh) */
@@ -788,7 +921,7 @@ struct V34CcRx {
 	void resync();
 	void bit(s16 b);
 	void symbol();
-	void sample(float x);
+	void sample(f32 x);
 };
 
 /* V.34 half-duplex (clause 12/V.34) for a fax machine (T.30 Annex F):

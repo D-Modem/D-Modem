@@ -85,6 +85,10 @@ dmodem_gtest(vfc_test LABELS quick)
 dmodem_test_exe(v34_b1_test v34_b1_test.cpp test_util.cpp)
 target_link_libraries(v34_b1_test PRIVATE dmodem_dsp)
 dmodem_gtest(v34_b1_test LABELS quick)
+# dsp_util.cpp's tables: atan2 and the oscillators against the C library
+dmodem_test_exe(dsp_math_test dsp_math_test.cpp)
+target_link_libraries(dsp_math_test PRIVATE dmodem GTest::gtest)
+dmodem_gtest(dsp_math_test LABELS quick)
 # bits.h: fields, the V.34 and frame CRCs, the HDLC FCS
 dmodem_test_exe(bits_test bits_test.cpp)
 dmodem_gtest(bits_test LABELS quick)
@@ -115,12 +119,18 @@ dmodem_gtest(ring_tones_test LABELS quick)
 # the emulated hardware's mixins (hw/) on a host of the test's own
 dmodem_test_exe(hw_test hw_test.cpp)
 dmodem_gtest(hw_test LABELS quick)
+# netsim's analogue impairments (line_impair.h) alone
+dmodem_test_exe(line_impair_test line_impair_test.cpp)
+dmodem_gtest(line_impair_test LABELS quick)
 # (netsim: the interop calls' network, on POSIX's pipes and poll)
 set(_amr_users codec_probe)
 if(NOT WIN32)
 	dmodem_test_exe(netsim netsim.cpp codec_sim.cpp test_util.cpp
 		${S}/tones.cpp
 		${S}/dsp_util.cpp ${S}/qam.cpp ${S}/v34_tables.cpp)
+	# (line_flow.h)
+	target_include_directories(netsim PRIVATE
+		${PROJECT_SOURCE_DIR}/frontend/dmodemd)
 	list(APPEND _amr_users netsim)
 endif()
 dmodem_test_exe(codec_probe codec_probe.cpp codec_sim.cpp)
@@ -155,8 +165,23 @@ dmodem_gtest(x2_test LABELS quick)
 dmodem_test_exe(x2_rx_test x2_rx_test.cpp)
 target_link_libraries(x2_rx_test PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_gtest(x2_rx_test LABELS quick)
+
+dmodem_test_exe(x2s_test x2s_test.cpp)
+target_link_libraries(x2s_test PRIVATE dmodem_loopback dmodem_dsp)
+dmodem_gtest(x2s_test LABELS quick)
+
 dmodem_test_exe(rs_test rs_test.cpp ${S}/rs.cpp)
 dmodem_gtest(rs_test LABELS quick)
+# V.ARC: the examples of its specification, the framing and link layers,
+# V.ARC/G.711, V.ARC/DMT and the handshake back to back; the
+# compression, with link/'s V.42bis and V.44
+dmodem_test_exe(varc_test varc_test.cpp ${S}/varc.cpp ${S}/varc_dmt.cpp
+	${S}/varc_locked.cpp ${S}/varc_sc.cpp ${S}/varc_pace.cpp
+	${S}/varc_trellis.cpp ${S}/varc_ldpc.cpp ${S}/varc_hello.cpp ${S}/varc_lz.cpp
+	${S}/varc_squeeze.cpp ${S}/varc_survey.cpp ${S}/varc_echo.cpp ${S}/vwb.cpp ${S}/rs.cpp
+	${DMODEM_LINK_DIR}/v42bis.cpp ${DMODEM_LINK_DIR}/v44.cpp
+	${DMODEM_CORE_NEW_DIR}/varcz.cpp)
+dmodem_gtest(varc_test LABELS quick)
 # jbig.h: T.82's coder test and artificial image (sequential and
 # progressive), its tables, T.85's markers
 dmodem_test_exe(jbig_test jbig_test.cpp ${S}/jbig.cpp ${S}/t4.cpp)
@@ -202,6 +227,12 @@ dmodem_test_exe(vwb_call_test vwb_call_test.cpp vwb_line.cpp)
 target_include_directories(vwb_call_test PRIVATE ${PROJECT_SOURCE_DIR}/frontend/dmodemd)
 target_link_libraries(vwb_call_test PRIVATE dmodem)
 dmodem_gtest(vwb_call_test LABELS quick)
+# V.ARC at wideband rates under libdmodem: AT&L1, no V.8, the handshake
+# at the line's rate, then bulk data both ways
+dmodem_test_exe(varc_wide_test varc_wide_test.cpp)
+target_include_directories(varc_wide_test PRIVATE ${PROJECT_SOURCE_DIR}/frontend/dmodemd)
+target_link_libraries(varc_wide_test PRIVATE dmodem)
+dmodem_gtest(varc_wide_test LABELS quick)
 # leased lines and dry pairs in the voice band: AT&L1 and AT&L2, the
 # 4-wire pumps, V.54's loops, V.13
 dmodem_test_exe(leased_call_test leased_call_test.cpp)
@@ -345,6 +376,19 @@ dmodem_gtest(pos_test LABELS quick)
 dmodem_test_exe(dmodem_fax_test dmodem_fax_test.cpp fax_docs.cpp)
 target_link_libraries(dmodem_fax_test PRIVATE dmodem)
 dmodem_gtest(dmodem_fax_test LABELS quick)
+# the CPU benchmark of libdmodem: data calls back to back (V.92, V.90,
+# V.91, V.34, V.32bis, V.22bis) and fax calls (V.17, V.29) for a fixed
+# line time; the CPU time and a fingerprint of the output of each
+# (docs/benchmark.md).  'cmake --build build --target bench' runs
+# it; not a ctest test
+dmodem_test_exe(dmodem_bench dmodem_bench.cpp fax_docs.cpp)
+target_link_libraries(dmodem_bench PRIVATE dmodem GTest::gtest)
+add_custom_target(bench
+	COMMAND dmodem_bench -r 3
+	DEPENDS dmodem_bench
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+	USES_TERMINAL
+	COMMENT "libdmodem CPU benchmark (fastest of 3 runs of each case)")
 
 # --- spandsp: as Asterisk's SendFAX uses it (libspandsp-dev)
 find_package(PkgConfig QUIET)
@@ -426,6 +470,228 @@ foreach(_n half_open half_open8 half_smartlink)
 	target_link_options(${_n} PRIVATE ${DMODEM_M32} ${_l})
 	target_link_libraries(${_n} PRIVATE ${DMODEM_LIBM} Threads::Threads)
 endforeach()
+
+# V.ARC against BinModem (docs/varc-spec.md): varc_binmodem.py puts
+# half_open8 and binmodem-pipe back to back on a G.711 line, each way and
+# in each law, in V.ARC/G.711, V.ARC/DMT and V.ARC/PCM locked.
+# binmodem-pipe links BinModem (GPL-3.0) and is not part of D-Modem:
+# give its path in DMODEM_BINMODEM_PIPE; without it the tests are
+# skipped.
+set(DMODEM_BINMODEM_PIPE "" CACHE FILEPATH
+	"binmodem-pipe, for the V.ARC interop tests (optional)")
+# V.ARC against BinModem on a sound card at 48000 Hz (varc_wide_test.cpp
+# built with VARC_WIDE_BINMODEM): skipped without binmodem-pipe
+if(NOT WIN32)
+	dmodem_test_exe(varc_wide_binmodem_test varc_wide_test.cpp)
+	target_compile_definitions(varc_wide_binmodem_test PRIVATE
+		VARC_WIDE_BINMODEM)
+	target_include_directories(varc_wide_binmodem_test PRIVATE
+		${PROJECT_SOURCE_DIR}/frontend/dmodemd)
+	target_link_libraries(varc_wide_binmodem_test PRIVATE dmodem)
+	dmodem_gtest(varc_wide_binmodem_test LABELS binmodem TIMEOUT 120
+		ENVIRONMENT "DMODEM_BINMODEM_PIPE=${DMODEM_BINMODEM_PIPE}")
+endif()
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND DMODEM_TESTS_RUN)
+	foreach(_law mu a)
+		foreach(_dir answer call)
+			set(_t varc_binmodem_${_law}law_${_dir})
+			set(_x "")
+			if(_dir STREQUAL "call")
+				set(_x --dmodem-calls)
+			endif()
+			dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+				${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+				--half $<TARGET_FILE:half_open8>
+				"--binmodem=${DMODEM_BINMODEM_PIPE}"
+				--law ${_law} ${_x}
+				--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+			set_tests_properties(${_t} PROPERTIES LABELS binmodem
+				SKIP_RETURN_CODE 77 TIMEOUT 120)
+		endforeach()
+	endforeach()
+	# V.ARC/DMT: a 6 dB pad changes the codewords, so V.ARC/G.711
+	# gives way to V.ARC/DMT (7.5); or BinModem says that its line is
+	# not a G.711 call, so the handshake selects V.ARC/DMT
+	foreach(_case "mu;pad;answer" "a;pad;call" "mu;wave;answer"
+			"a;wave;call")
+		list(GET _case 0 _law)
+		list(GET _case 1 _how)
+		list(GET _case 2 _dir)
+		set(_t varc_binmodem_dmt_${_how}_${_law}law_${_dir})
+		set(_x "")
+		if(_dir STREQUAL "call")
+			set(_x --dmodem-calls)
+		endif()
+		if(_how STREQUAL "pad")
+			list(APPEND _x --pad 6)
+		else()
+			list(APPEND _x --line wave)
+		endif()
+		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+			--half $<TARGET_FILE:half_open8>
+			"--binmodem=${DMODEM_BINMODEM_PIPE}"
+			--law ${_law} ${_x} --seconds 90
+			--expect-mode "V.ARC/DMT loaded"
+			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+		set_tests_properties(${_t} PROPERTIES LABELS binmodem
+			SKIP_RETURN_CODE 77 TIMEOUT 300)
+	endforeach()
+	# V.ARC/QAM (+MS=VARCQ): BinModem measures the probe tones and
+	# asks for a fit; V.ARC/PCM as a waveform: BinModem says that its
+	# line is not a G.711 call, so the handshake does not lock it
+	foreach(_case "q;codeword;mu;answer" "q;codeword;a;call"
+			"p;wave;mu;call" "p;wave;a;answer")
+		list(GET _case 0 _m)
+		list(GET _case 1 _line)
+		list(GET _case 2 _law)
+		list(GET _case 3 _dir)
+		if(_m STREQUAL "q")
+			set(_t varc_binmodem_qam_${_law}law_${_dir})
+			set(_mode "V.ARC/QAM loaded")
+		else()
+			set(_t varc_binmodem_pcmwave_${_law}law_${_dir})
+			set(_mode "V.ARC/PCM loaded")
+		endif()
+		string(TOUPPER "VARC${_m}" _ms)
+		set(_x "")
+		if(_dir STREQUAL "call")
+			set(_x --dmodem-calls)
+		endif()
+		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+			--half $<TARGET_FILE:half_open8>
+			"--binmodem=${DMODEM_BINMODEM_PIPE}"
+			--law ${_law} ${_x} --ms ${_ms} --line ${_line}
+			--seconds 120 --expect-mode "${_mode}"
+			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+		set_tests_properties(${_t} PROPERTIES LABELS binmodem
+			SKIP_RETURN_CODE 77 TIMEOUT 400)
+	endforeach()
+	# the compression of the stream (12): LZ as both ends have it by
+	# default, V.44 and V.42bis when D-Modem allows only those
+	foreach(_case "lz;mu;answer;;LZ" "lz;a;call;;LZ"
+			"v44;mu;call;+VARCZ=1;V.44" "v42bis;a;answer;+VARCZ=1+DS44=0;V.42bis")
+		list(GET _case 0 _z)
+		list(GET _case 1 _law)
+		list(GET _case 2 _dir)
+		list(GET _case 3 _at)
+		list(GET _case 4 _name)
+		set(_t varc_binmodem_${_z}_${_law}law_${_dir})
+		set(_x "")
+		if(_dir STREQUAL "call")
+			set(_x --dmodem-calls)
+		endif()
+		if(_at)
+			list(APPEND _x --dm-at ${_at})
+		endif()
+		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+			--half $<TARGET_FILE:half_open8>
+			"--binmodem=${DMODEM_BINMODEM_PIPE}"
+			--law ${_law} ${_x}
+			--expect-mode "compression ${_name} out, ${_name} in"
+			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+		set_tests_properties(${_t} PROPERTIES LABELS binmodem
+			SKIP_RETURN_CODE 77 TIMEOUT 120)
+	endforeach()
+	# SLOWED and AGAIN (4.7) in V.ARC/QAM: a low-pass filter at 2 kHz
+	# toward BinModem, which asks D-Modem to send slower; one at 1400 Hz
+	# toward D-Modem, which asks BinModem; BinModem asks for a retrain
+	dmodem_add_test(varc_binmodem_slowed_mulaw_call ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
+		--law mu --dmodem-calls --ms VARCQ --seconds 120
+		--lowpass-to-bm 2000
+		--expect-mode "the far end cannot hear this end: SLOWED 1"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_slowed_mulaw_call.log)
+	dmodem_add_test(varc_binmodem_slows_alaw_answer ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
+		--law a --ms VARCQ --seconds 150 --lowpass-to-dm 1400
+		--expect-mode "nothing read of the far end: SLOWED 1"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_slows_alaw_answer.log)
+	dmodem_add_test(varc_binmodem_again_mulaw_answer ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
+		--law mu --ms VARCQ --seconds 120 --after 6
+		--bm-retrain-after 2
+		--expect-mode "trains again (the far end asked)"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_again_mulaw_answer.log)
+	set_tests_properties(varc_binmodem_slowed_mulaw_call
+		varc_binmodem_slows_alaw_answer varc_binmodem_again_mulaw_answer
+		PROPERTIES LABELS binmodem SKIP_RETURN_CODE 77 TIMEOUT 400)
+	# V.8 bis first (+A8E, 3.4): D-Modem calls, BinModem's CL has the
+	# V.ARC block and D-Modem's MS selects V.ARC; BinModem calls with
+	# +VARCBIS and D-Modem has +MS=34 with +VARCBIS, and V.8 agrees on
+	# V.ARC
+	dmodem_add_test(varc_binmodem_v8bis_mulaw_call ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
+		--law mu --dmodem-calls --ms VARCQ
+		--dm-at +A8E=1,1,,1 --bm-at +A8E=1,1,0,1
+		--expect-mode "v8bis: CL: V.ARC at both ends"
+		--expect-mode "V.ARC/QAM loaded"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_v8bis_mulaw_call.log)
+	dmodem_add_test(varc_binmodem_varcbis_alaw_answer ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+		--half $<TARGET_FILE:half_open8>
+		"--binmodem=${DMODEM_BINMODEM_PIPE}"
+		--law a --ms V34 --dm-ms 34
+		--dm-at +A8E=1,1,,1+VARCBIS=2
+		--bm-at +A8E=1,1,0,1 --bm-at +VARCBIS=2
+		# BinModem measures the line for about 18 s here: the call is
+		# loaded at 31 s, near the default end at 40 s
+		--seconds 60
+		--expect-mode "v8bis: MS: data"
+		--expect-mode "V.8 agreed on V.ARC"
+		--expect-mode "V.ARC/QAM loaded"
+		--log ${CMAKE_CURRENT_BINARY_DIR}/logs/varc_binmodem_varcbis_alaw_answer.log)
+	set_tests_properties(varc_binmodem_v8bis_mulaw_call
+		varc_binmodem_varcbis_alaw_answer
+		PROPERTIES LABELS binmodem SKIP_RETURN_CODE 77 TIMEOUT 120)
+	# V.ARC/L16 (7.6): a line of 16-bit linear samples, each direction
+	foreach(_dir answer call)
+		set(_t varc_binmodem_l16_${_dir})
+		set(_x "")
+		if(_dir STREQUAL "call")
+			set(_x --dmodem-calls)
+		endif()
+		dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+			--half $<TARGET_FILE:half_open8>
+			"--binmodem=${DMODEM_BINMODEM_PIPE}"
+			--law l16 ${_x}
+			--expect-mode "V.ARC/L16 loaded"
+			--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+		set_tests_properties(${_t} PROPERTIES LABELS binmodem
+			SKIP_RETURN_CODE 77 TIMEOUT 120)
+	endforeach()
+	# V.ARC/PCM locked to G.711 (+MS=VARCP at both ends)
+	foreach(_law mu a)
+		foreach(_dir answer call)
+			set(_t varc_binmodem_pcm_${_law}law_${_dir})
+			set(_x "")
+			if(_dir STREQUAL "call")
+				set(_x --dmodem-calls)
+			endif()
+			dmodem_add_test(${_t} ${Python3_EXECUTABLE}
+				${CMAKE_CURRENT_SOURCE_DIR}/varc_binmodem.py
+				--half $<TARGET_FILE:half_open8>
+				"--binmodem=${DMODEM_BINMODEM_PIPE}"
+				--law ${_law} ${_x} --ms VARCP
+				--expect-mode "V.ARC/PCM locked loaded"
+				--log ${CMAKE_CURRENT_BINARY_DIR}/logs/${_t}.log)
+			set_tests_properties(${_t} PROPERTIES LABELS binmodem
+				SKIP_RETURN_CODE 77 TIMEOUT 120)
+		endforeach()
+	endforeach()
+endif()
 
 # the open modem on an emulated HD-audio modem codec (half_hda.cpp): an
 # Intel HD Audio controller (hw/hda.hpp) and a Silicon Labs Si3054
@@ -673,12 +939,14 @@ endif()
 # its environment, NET for netsim's G.711 network, STREAM, EXPECT_B, ...).
 # One test program a label; each call writes its modem logs to its
 # test's directory of the run's test logs (test-logs/<run>/<test>/), or
-# run by hand, logs/<test>/.  The calls run as fast as they can (fax: ten times real
-# time), on the line's clock, a little nicer (each takes a processor while
-# it runs, but for the moments on hook in real time).  So ctest -j can be
-# some four times the processors (-j16 on 4).  interop_call makes one by
-# hand.
+# run by hand, logs/<test>/.  The calls run as fast as they can, on the
+# line's time, which the driver carries with flow control (line_flow.h), a
+# little nicer.  The number of jobs of ctest does not change a result.
+# interop_call makes one by hand.
 add_library(interop_driver STATIC interop_call.cpp)
+# (line_flow.h)
+target_include_directories(interop_driver PRIVATE
+	${PROJECT_SOURCE_DIR}/frontend/dmodemd)
 dmodem_flags(interop_driver)
 target_link_libraries(interop_driver PUBLIC Threads::Threads)
 dmodem_test_exe(interop_call interop_call_main.cpp)

@@ -289,18 +289,18 @@ u16 cword(u32 rate)
    the line's); pos (the phase) and last (the sample before in's first)
    kept for the next ones */
 void resample(const s16 *in, size_t n, u32 from, u32 to,
-	      double &pos, s16 &last, std::deque<s16> &out)
+	      f64 &pos, s16 &last, std::deque<s16> &out)
 {
-	double step = static_cast<double>(from) / to;
+	f64 step = static_cast<f64>(from) / to;
 	/* (t: 0 at last, k + 1 at in[k]) */
-	for (; n && pos < static_cast<double>(n); pos += step) {
+	for (; n && pos < static_cast<f64>(n); pos += step) {
 		size_t i = static_cast<size_t>(pos);
-		double f = pos - static_cast<double>(i);
-		double a = i ? in[i - 1] : last, b = in[i];
+		f64 f = pos - static_cast<f64>(i);
+		f64 a = i ? in[i - 1] : last, b = in[i];
 		out.push_back(static_cast<s16>(a + (b - a) * f));
 	}
 	if (n) {
-		pos -= static_cast<double>(n);
+		pos -= static_cast<f64>(n);
 		last = in[n - 1];
 	}
 }
@@ -647,7 +647,7 @@ bool UsbLine::open(const char *dev, u32 rate)
 		/* (its start said once the device is known: find()) */
 		tx_auto_ = true;
 	} else if (g && *g) {
-		double db = std::max(-20.0, std::min(20.0, strtod(g, nullptr)));
+		f64 db = std::max(-20.0, std::min(20.0, strtod(g, nullptr)));
 		tx_gain_ = static_cast<s32>(std::lround(4096.0 * std::pow(10.0, db / 20.0)));
 		DBG("the modem's samples to the line %+.1f dB (DMODEM_USB_TX_GAIN)\n", db);
 	}
@@ -1717,39 +1717,39 @@ void UsbLine::rec_start()
    its min to max; its start until a tone is heard (the answerer's side:
    the last call's tone's) */
 namespace {
-const double TONE_REF = -14.8, GAIN_SLOPE = 0.5;
+const f64 TONE_REF = -14.8, GAIN_SLOPE = 0.5;
 using TxCal = UsbLine::TxCal;
 /* the SmartUSB56 (STLC7550): +12 reached a USR Courier at -6 dBm and
    clipped, a tone at -18 dBFS; about 0 dB for -18 dBm there */
 const TxCal ST7554_CAL = { -2.0, -12.0, 6.0, -2.0 };
 /* the last tone's level (dBFS; NaN: none yet), for the next call */
-double last_tone_db = std::nan("");
+f64 last_tone_db = std::nan("");
 
 /* the gain (dB) for a tone heard at tone_db (dBFS), by c */
-double gain_for(const TxCal &c, double tone_db)
+f64 gain_for(const TxCal &c, f64 tone_db)
 {
 	return std::max(c.min, std::min(c.max, c.ref + GAIN_SLOPE * (TONE_REF - tone_db)));
 }
 
 /* a frame's level, dBFS */
-double level_db(const s16 *x, s16 n)
+f64 level_db(const s16 *x, s16 n)
 {
-	double p = 0;
+	f64 p = 0;
 	for (s16 i = 0; i < n; i++)
-		p += double(x[i]) * x[i];
+		p += f64(x[i]) * x[i];
 	return 10.0 * std::log10(p / n / (32768.0 * 32768.0) + 1e-12);
 }
 
 /* the share of a frame's power at f Hz (1: all of it) */
-double share_at(const s16 *x, s16 n, double f, u32 rate)
+f64 share_at(const s16 *x, s16 n, f64 f, u32 rate)
 {
-	double re = 0, im = 0, p = 0, w = 2.0 * 3.14159265358979323846 * f / rate;
+	f64 re = 0, im = 0, p = 0, w = 2.0 * 3.14159265358979323846 * f / rate;
 	for (s16 i = 0; i < n; i++) {
 		re += x[i] * std::cos(w * i);
 		im -= x[i] * std::sin(w * i);
-		p += double(x[i]) * x[i];
+		p += f64(x[i]) * x[i];
 	}
-	return p > 0 ? (re * re + im * im) / (double(n) * p / 2.0) : 0;
+	return p > 0 ? (re * re + im * im) / (f64(n) * p / 2.0) : 0;
 }
 } // namespace
 
@@ -1765,7 +1765,7 @@ int UsbLine::config(libusb_config_descriptor **cfg)
 }
 
 /* see usb_line.h */
-void UsbLine::tx_gain_db(double db)
+void UsbLine::tx_gain_db(f64 db)
 {
 	tx_auto_db_ = db;
 	tx_gain_ = static_cast<s32>(std::lround(4096.0 * std::pow(10.0, db / 20.0)));
@@ -1788,7 +1788,7 @@ void UsbLine::tx_auto_frame(bool online)
 {
 	const s16 TONE_FRAMES = sizeof(tx_tone_db_) / sizeof(tx_tone_db_[0]);
 	if (!tx_auto_set_ && frame_ > 0) {
-		double rx = level_db(frame_in_.data(), frame_);
+		f64 rx = level_db(frame_in_.data(), frame_);
 		if (rx > -45.0 && level_db(frame_out_.data(), frame_) < -50.0 &&
 		    share_at(frame_in_.data(), frame_, 2100.0, rate_) > 0.6) {
 			tx_tone_db_[tx_tone_n_++] = rx;
@@ -1809,13 +1809,13 @@ void UsbLine::tx_auto_frame(bool online)
 	for (s16 k = 0; k < frame_; k++)
 		tx_clip_peak_ = std::max<s32>(tx_clip_peak_, std::abs(s32(frame_out_[k])));
 	if (++tx_clip_frames_ >= 50) {
-		double lo = chip_->tx_cal().min;
+		f64 lo = chip_->tx_cal().min;
 		u64 clipped = tx_clipped_ - tx_clip_mark_;
 		if (clipped > 8 && tx_auto_db_ > lo && online) {
 			DBG("%" PRIu64 " samples clipped in a second: the gain kept "
 			    "online, %+.1f dB (auto)\n", clipped, tx_auto_db_);
 		} else if (clipped > 8 && tx_auto_db_ > lo) {
-			double peak = 20.0 * std::log10(std::max<s32>(tx_clip_peak_, 1) / 32768.0);
+			f64 peak = 20.0 * std::log10(std::max<s32>(tx_clip_peak_, 1) / 32768.0);
 			tx_gain_db(std::max(lo, std::min(tx_auto_db_ - 1.0, -1.0 - peak)));
 			DBG("%" PRIu64 " samples clipped in a second: the modem's samples to "
 			    "the line %+.1f dB (auto)\n", clipped, tx_auto_db_);

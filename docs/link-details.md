@@ -149,6 +149,10 @@ It is C++, in `namespace dlink`.
 - **MNP 5** (`Mnp5`, `mnp5.cpp`): run-length and adaptive frequency
   coding. It is the compression of MNP (it is not in V.42). We wrote it
   as the code of the peers has it.
+- **MNP 7** (`Mnp7`, `mnp7.cpp`): an adaptive Huffman tree for each
+  previous character, with run-length coding. We wrote it from the
+  firmware of the Microcom QX/12K. Refer to
+  [MNP 7](proprietary/mnp/mnp7.md).
 - **V.42bis** (`V42bis`, `v42bis.cpp`): we offer 2048 codewords and
   strings of 34 characters, or lower values when the remote asks. The
   encoder changes between transparent and compressed mode by the ratio
@@ -266,6 +270,7 @@ are in [x2-upgrade-details.md](proprietary/x2-upgrade-details.md).
 | Detection and async | `DetectHangup`, `AdpCellular`, `Async`, `V14`, `OdpUnanswered`, `LapmCallerAsyncRemote` | a hangup during T400; an originator against a cellular answerer's ADPs, "EM" then "EC" (LAPM) or "EM" alone (async after T400); async; an answerer or caller that uses async after T400; a LAPM answerer with an async caller |
 | MNP | `MnpLr`, `MnpResponder`, `MnpResponderNoLr`, `Mnp`, `MnpIdleStart`, `MnpAfterOdp`, `MnpOctets`, `MnpBitErrors`, `MnpSlowDte`, `MnpRequired`, `MnpN400` | our LR octet for octet as the Agere modem's, FCS and all, three of them unanswered, then async; our responder against the Agere modem's LR, then an LA, an LT, an LN (LNA) and an LD as HDLC frames; against SYN DLE STX with no LR after it (async after its wait, nothing sent); no data for 20 s, then the LR of the caller again on T404 and the data phase continues; MNP first, and after ODPs a V.42 answerer did not answer; framing mode 2 and no optimizations; bit errors in both modes; a slow DTE (no credit); MNP required against a modem without it; N400 with the line cut |
 | MNP 5 | `Mnp5`, `MnpMnp5` | round trips (text, noise, runs, every value, flushes); the Agere modem's MNP 5 octets decoded and coded again; MNP with MNP 5 both ways |
+| MNP 7 | `Mnp7`, `MnpMnp7` | the QX/12K firmware's octets (short vectors, and the length and hash of two long inputs that fill the node pool and rescale the trees); round trips; MNP with MNP 7 both ways, and MNP 5 when one side has only MNP 5 |
 | V.76 and H.245 | `H245Messages`, `H245Extensions`, `V76`, `V76Refused`, `V76Voice`, `V76VoiceResponderOpens`, `V76VoiceHeader`, `V76VoiceSilence` | H.245's messages against an ASN.1 compiler's octets, extension additions passed over, messages cut short; the data channel opened, the data both ways with and without bit errors, the DISC; the channels and frames a responder refuses; the voice channel beside the data (also opened by the responder), each side hears the tone of the other, the audio header's sequence numbers, lost frames concealed, silence sent as SID frames and heard as comfort noise ([v70-details.md](specs/v70-details.md#tests)) |
 | V.80 | `V80Transparent`, `V80Shielding`, `V80Framed`, `V80BadFcs`, `V80Abort`, `V80Underrun`, `V80Commands`, `V80SynHunt`, `V80ReceiveOverrun` | transparent octets both ways with the first underrun reported; all twenty shielding codes, and DC1/DC3 with and without flow control; frames with no FCS, FCS-16 and FCS-32, with flags or marks between them; a bad FCS; the DTE's abort; underruns in a frame (an abort, or a flag and `<EM><resume>`'s count); the commands for the core; `<EM><bnum>` reports; the SYN hunt; a receive overrun (`<EM><rover>`) |
 
@@ -461,6 +466,23 @@ with a flush at the end only (bulk data, where the DTE always has more):
   and decodes at 58 to 275 MB/s. V.44 encodes at 14 to 144 MB/s and
   decodes at 13 to 183 MB/s. V.cvm needs half a kB/s.
 
+**MNP 5 and MNP 7** (on 0.5 to 1 MB of each type, one core of the same
+Xeon, with a flush at the end only):
+
+| | MNP 5 | MNP 7 | V.42bis | V.44 |
+|---|---|---|---|---|
+| docs (Markdown) | 1.46 | 1.94 | 1.97 | 2.20 |
+| C++ source | 1.40 | 2.06 | 2.14 | 2.58 |
+| ELF binary | 1.32 | 1.54 | 1.62 | 1.88 |
+| random | 0.89 | 0.81 | 1.00 | 1.00 |
+
+- MNP 7 is almost as good as V.42bis on text. MNP 5 is not as good.
+- MNP 7 has no transparent mode. Random data becomes 24% larger
+  (MNP 5: 13% larger).
+- **Speed.** MNP 7 encodes at 12 to 17 MB/s and decodes at 12 to
+  15 MB/s. MNP 5 encodes and decodes at 15 to 35 MB/s. A line at 33600
+  bit/s needs 4 kB/s.
+
 **V.cvm calls over G.711 alone** (CONNECT 3500, 32 kB in the two
 directions, with the two directions checked): the data rate on the clock
 of the call, in kbit/s.
@@ -537,7 +559,8 @@ Our LR is the same as the LR of the peers, octet for octet:
 - framing mode 3, k = 8, N401 = 64;
 - the two data phase optimizations: the first (256-octet information
   fields) and the second (fixed-field LT and LA);
-- parameter 9 = 1 (MNP 5) when we want MNP 5.
+- parameter 9 = 3 (MNP 5 and MNP 7) when we want MNP 5. The responder
+  uses MNP 7 if the initiator offers it.
 
 The PCTel modem does not accept an LR with N401 256 (it disconnects the
 call 2 s later). The other peers also offer 64 with the 256-octet
@@ -733,9 +756,12 @@ the firmware is `-K1`.
   times prevent a call that goes up and down. The hold-off is 30 s
   after the start. It doubles up to 1920 s after each failed fall
   forward. It is 10 s after each shift.
-- **Cellular** (`)M1`): the probes carry G and E. The reports of the
-  other end set our transmit level (0 to 25 dB down, from the level of
-  `@M` at the start). The fallbacks occur sooner.
+- **Cellular** (`)M1` to `)M3`, or the `K` or `O` dial modifier): the
+  probes carry G and E. The reports of the other end set our transmit
+  level (0 to 25 dB down, from the level of `@M` at the start). The
+  fallbacks occur sooner. The dial modifiers `K` (`)M1`), `J` (`*H1`)
+  and `O` (MNP reliable, `)M1`, `@M18` and `*H1`) apply to that call
+  only, as on the DeskPorte.
 - `:T19`: at 1200 bit/s, if no frame comes from the other end for 120 s,
   the modem hangs up.
 
@@ -786,7 +812,10 @@ from there.
 
 - The physical layer of MNP 10EC (the tuning of Rockwell for its own
   modulations). D-Modem never sends bit 5 of LR parameter 8, and it
-  ignores this bit from a 10EC modem. In the detection phase, a 10EC
+  ignores this bit from a 10EC modem. The DeskPorte firmware also
+  ignores this bit from the other modem: its EC mode depends only on
+  its own data pump and the cellular mode (refer to
+  [MNP 10EC](proprietary/mnp/mnp10ec.md)). In the detection phase, a 10EC
   answerer sends "EM" five times or more, and then "EC" (Appendix
   VI/V.42). As the originator, D-Modem ignores the "EM" ADPs and accepts
   the "EC" after them (LAPM; `Link.AdpCellular`). As the answerer, it

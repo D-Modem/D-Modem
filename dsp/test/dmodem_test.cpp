@@ -67,7 +67,7 @@ struct PairCase {
 	unsigned rate = 0;              /* online at least this fast */
 	long bulk = 0;                  /* then that many bytes from the
 					   caller to the answerer */
-	double within = 0;              /* > 0: both online this many s
+	f64 within = 0;              /* > 0: both online this many s
 					   after the dial, at most */
 };
 
@@ -255,7 +255,7 @@ static void *run(void *arg)
 				bulk_in += n;
 			}
 			if (bulk_in >= bulk) {
-				double t = (i - bulk_start) / 50.0;
+				f64 t = (i - bulk_start) / 50.0;
 				printf("pair %d: %ld bytes in %.1f s: %.0f bit/s\n",
 				       p->id, bulk_in, t, bulk_in * 8 / t);
 				if (bulk_bad)
@@ -367,7 +367,7 @@ static PairCase v8_to_122(const char *name, int delay)
 /* point of sale fast connect with the AT commands ms (S49 and +MS, with
    \N0, no error correction, as the terminals run it): online within
    within s of the dial */
-static PairCase fast(const char *name, const char *ms, double within)
+static PairCase fast(const char *name, const char *ms, f64 within)
 {
 	PairCase c = pair(name, ms, 1, 20);
 	c.within = within;
@@ -652,20 +652,20 @@ TEST(DmodemCxx, CommandLines)
    the eight frequencies) */
 static char dtmf_key(const short *x)
 {
-	static const double f[8] = { 697, 770, 852, 941,
+	static const f64 f[8] = { 697, 770, 852, 941,
 				     1209, 1336, 1477, 1633 };
 	static const char keys[] = "123A456B789C*0#D";
-	double p[8], e = 0;
+	f64 p[8], e = 0;
 
 	for (int i = 0; i < FRAME; i++)
-		e += (double)x[i] * x[i];
+		e += (f64)x[i] * x[i];
 	if (e / FRAME < 100.0 * 100.0)
 		return ' ';
 	for (int k = 0; k < 8; k++) {
-		double c = 2 * cos(2 * M_PI * f[k] / DMODEM_RATE);
-		double s1 = 0, s2 = 0;
+		f64 c = 2 * cos(2 * M_PI * f[k] / DMODEM_RATE);
+		f64 s1 = 0, s2 = 0;
 		for (int i = 0; i < FRAME; i++) {
-			double s0 = x[i] + c * s1 - s2;
+			f64 s0 = x[i] + c * s1 - s2;
 			s2 = s1;
 			s1 = s0;
 		}
@@ -854,14 +854,14 @@ TEST(DmodemCxx, VoiceHookFlash)
 }
 
 /* n samples of DTMF digit d (0: silence) at dbfs per tone */
-static std::vector<short> dtmf_tone(char d, int ms, double dbfs = -20)
+static std::vector<short> dtmf_tone(char d, int ms, f64 dbfs = -20)
 {
 	static const char keys[] = "123A456B789C*0#D";
-	static const double lo[] = { 697, 770, 852, 941 };
-	static const double hi[] = { 1209, 1336, 1477, 1633 };
+	static const f64 lo[] = { 697, 770, 852, 941 };
+	static const f64 hi[] = { 1209, 1336, 1477, 1633 };
 	std::vector<short> v(ms * DMODEM_RATE / 1000);
 	const char *k = d ? strchr(keys, d) : nullptr;
-	double a = 32767 * pow(10, dbfs / 20);
+	f64 a = 32767 * pow(10, dbfs / 20);
 
 	for (size_t i = 0; k && i < v.size(); i++) {
 		int j = (int)(k - keys);
@@ -960,7 +960,7 @@ TEST(DmodemCxx, VoiceDtmfDetect)
 		chord(DMODEM_RATE);
 	unsigned seed = 7;
 	for (int i = 0; i < DMODEM_RATE; i++) {
-		double t = (double)i / DMODEM_RATE;
+		f64 t = (f64)i / DMODEM_RATE;
 		one[i] = (short)(6000 * sin(2 * M_PI * 1209 * t));
 		seed = seed * 1103515245 + 12345;
 		noise[i] = (short)((int)(seed >> 16 & 0x7fff) - 16384) / 4;
@@ -987,10 +987,11 @@ TEST(DmodemCxx, VoiceDtmfDetect)
 	dle_codes(dte.substr(on + 2, off - on - 2), &during);
 	dle_codes(dte.substr(9, on - 9), &before);
 	EXPECT_EQ(during.find_first_not_of('\x80'), std::string::npos);
-	/* the tone's first 25 ms (200 samples) and more stay in the data */
+	/* the tone's first 20 ms (160 samples) and more stay in the data
+	   (no digit is reported before 20 ms of it: ES 201 235-4 4.2.2) */
 	long loud = std::count_if(before.begin(), before.end(), [](char b) {
 		return abs((int)(unsigned char)b - 128) > 4; });
-	EXPECT_GE(loud, 200);
+	EXPECT_GE(loud, 160);
 	d.write_str("x");
 	feed(dtmf_tone(0, 40));
 	EXPECT_NE(dte.find("\x10\x03"), std::string::npos);
@@ -1181,16 +1182,16 @@ TEST(DmodemCxx, VoiceFormats)
 		EXPECT_EQ(dle_codes(dte, &data), "");
 		dsp::voice::Codec dec;
 		dec.reset(f->coding);
-		std::vector<double> y;
+		std::vector<f64> y;
 		for (char ch : data) {
 			short x[2];
 			int n = dec.decode((unsigned char)ch, x);
 			y.insert(y.end(), x, x + n);
 		}
-		EXPECT_NEAR((double)y.size(), c.vsr, 0.01 * c.vsr);
-		auto power = [](const std::vector<double> &v, size_t from,
-				double fq, double fs) {
-			double re = 0, im = 0, all = 0;
+		EXPECT_NEAR((f64)y.size(), c.vsr, 0.01 * c.vsr);
+		auto power = [](const std::vector<f64> &v, size_t from,
+				f64 fq, f64 fs) {
+			f64 re = 0, im = 0, all = 0;
 			for (size_t i = from; i < v.size(); i++) {
 				re += v[i] * cos(2 * M_PI * fq * i / fs);
 				im += v[i] * sin(2 * M_PI * fq * i / fs);
@@ -1204,7 +1205,7 @@ TEST(DmodemCxx, VoiceFormats)
 		EXPECT_GT(p.first / p.second, 0.8);
 
 		/* to the line: the 500 Hz tone */
-		std::vector<double> z(sent.begin(), sent.end());
+		std::vector<f64> z(sent.begin(), sent.end());
 		size_t k = 0;
 		while (k < z.size() && z[k] == 0)
 			k++;
@@ -1340,4 +1341,68 @@ TEST(DmodemCxx, LawForEachCall)
 	}
 	EXPECT_EQ(alaw, 2) << "the answerer's V.91 starts on A-law";
 	EXPECT_EQ(mulaw, 2) << "the caller's V.91 starts on mu-law";
+}
+
+/* S91, the data transmit level (ETS 300 001 4.4.2.2): the answer tone
+   of an answerer with S91=15 is 6 dB below that with the default S91
+   (9, the level of the pumps) */
+TEST(DmodemCxx, TransmitLevel)
+{
+	dm::init();
+	f64 rms[2];
+	int k = 0;
+	for (const char *init : { "ATE0Q1+MS=22\r", "ATE0Q1+MS=22S91=15\r" }) {
+		Dte d;
+		dm::Modem m = make("level", d, init);
+		std::array<short, FRAME> in{}, out{};
+		d.read_all();
+		d.write_str("ATA\r");
+		f64 sum = 0;
+		long n = 0;
+		/* (the tone after V.25's 2 s of silence: its 4th second) */
+		for (int i = 0; i < 4 * DMODEM_RATE / FRAME; i++) {
+			m.process(in.data(), out.data(), FRAME);
+			m.poll_dte();
+			if (i >= 3 * DMODEM_RATE / FRAME)
+				for (short s : out) {
+					sum += (f64)s * s;
+					n++;
+				}
+		}
+		rms[k++] = sqrt(sum / n);
+		m.hangup();
+	}
+	ASSERT_GT(rms[0], 1000);
+	EXPECT_NEAR(20 * log10(rms[1] / rms[0]), -6, 0.2);
+}
+
+/* ES 201 235-2 4.2.2: on a digital line (this library's), a DTMF digit
+   of +VTS has its low tone at -6 dBm0 and its high tone at -4 dBm0
+   (0 dBm0: an rms of 16024), thus -1.9 dBm0 together */
+TEST(DmodemCxx, DtmfDigitalLevel)
+{
+	dm::init();
+	Dte d;
+	dm::Modem m = make("dtmf_level", d, "ATE0\r");
+	std::array<short, FRAME> in{}, out{};
+	d.read_all();
+	ASSERT_TRUE(m.command("AT+FCLASS=8"));
+	ASSERT_TRUE(m.command("AT+VLS=1"));
+	ASSERT_TRUE(m.command("AT+VTD=20"));
+	d.read_all();
+	ASSERT_TRUE(m.command("AT+VTS=5"));
+	f64 sum = 0;
+	long n = 0;
+	for (int i = 0; i < 20; i++) {
+		m.process(in.data(), out.data(), FRAME);
+		m.poll_dte();
+		/* (the middle of the 200 ms digit) */
+		if (i >= 2 && i < 8)
+			for (short s : out) {
+				sum += (f64)s * s;
+				n++;
+			}
+	}
+	f64 db = 20 * log10(sqrt(sum / n) / 16024);
+	EXPECT_NEAR(db, -1.9, 0.5);
 }

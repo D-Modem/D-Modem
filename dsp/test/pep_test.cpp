@@ -62,33 +62,33 @@ struct Check {
 /* one way of the line: a delay, a band pass (300 Hz to 3400 Hz, two
    biquads), the gain, white noise snr dB below a level of -9 dBm0 */
 struct Line {
-	std::vector<float> d;
+	std::vector<f32> d;
 	size_t at = 0;
-	float hp[4] = {}, lp[4] = {};
-	float b_hp[5], b_lp[5];
-	float gain = 0.5f, sigma = 0;
+	f32 hp[4] = {}, lp[4] = {};
+	f32 b_hp[5], b_lp[5];
+	f32 gain = 0.5f, sigma = 0;
 	std::mt19937 rng{1};
-	std::normal_distribution<float> g{0, 1};
+	std::normal_distribution<f32> g{0, 1};
 	bool drop = false;      /* nothing through */
 
 	/* a biquad's coefficients b0 b1 b2 a1 a2 (RBJ), high or low pass
 	   at f, Q 0.7 */
-	static void biquad(float *c, bool high, float f)
+	static void biquad(f32 *c, bool high, f32 f)
 	{
-		double w = 2 * M_PI * f / 8000, cw = cos(w), al = sin(w) / 1.4;
-		double a0 = 1 + al;
-		double b0 = high ? (1 + cw) / 2 : (1 - cw) / 2;
-		double b1 = high ? -(1 + cw) : 1 - cw;
-		c[0] = static_cast<float>(b0 / a0);
-		c[1] = static_cast<float>(b1 / a0);
-		c[2] = static_cast<float>(b0 / a0);
-		c[3] = static_cast<float>(-2 * cw / a0);
-		c[4] = static_cast<float>((1 - al) / a0);
+		f64 w = 2 * M_PI * f / 8000, cw = cos(w), al = sin(w) / 1.4;
+		f64 a0 = 1 + al;
+		f64 b0 = high ? (1 + cw) / 2 : (1 - cw) / 2;
+		f64 b1 = high ? -(1 + cw) : 1 - cw;
+		c[0] = static_cast<f32>(b0 / a0);
+		c[1] = static_cast<f32>(b1 / a0);
+		c[2] = static_cast<f32>(b0 / a0);
+		c[3] = static_cast<f32>(-2 * cw / a0);
+		c[4] = static_cast<f32>((1 - al) / a0);
 	}
 	/* (see biquad()) one sample of it, its state s */
-	static float run_bq(const float *c, float *s, float x)
+	static f32 run_bq(const f32 *c, f32 *s, f32 x)
 	{
-		float y = c[0] * x + c[1] * s[0] + c[2] * s[1] - c[3] * s[2] -
+		f32 y = c[0] * x + c[1] * s[0] + c[2] * s[1] - c[3] * s[2] -
 			c[4] * s[3];
 		s[1] = s[0];
 		s[0] = x;
@@ -97,7 +97,7 @@ struct Line {
 		return y;
 	}
 	/* delay samples, snr dB */
-	void init(s32 delay, float snr, unsigned seed)
+	void init(s32 delay, f32 snr, unsigned seed)
 	{
 		d.assign(static_cast<size_t>(delay), 0);
 		biquad(b_hp, true, 300);
@@ -106,9 +106,9 @@ struct Line {
 		rng.seed(seed);
 	}
 	/* a sample in, the far end's out */
-	float run(float x)
+	f32 run(f32 x)
 	{
-		float y = d[at];
+		f32 y = d[at];
 		d[at] = x;
 		at = (at + 1) % d.size();
 		y = run_bq(b_lp, lp, run_bq(b_hp, hp, y)) * gain;
@@ -129,7 +129,7 @@ struct Pair {
 	bool debug = std::getenv("PEP_DEBUG") != nullptr;
 
 	/* on a line of snr dB */
-	explicit Pair(float snr)
+	explicit Pair(f32 snr)
 	{
 		for (int k = 0; k < 2; k++) {
 			PepModem::Config c;
@@ -150,7 +150,7 @@ struct Pair {
 		line[1].init(53, snr, 2);
 	}
 	/* secs more */
-	void run(double secs)
+	void run(f64 secs)
 	{
 		s64 end = t + static_cast<s64>(secs * 8000);
 		for (; t < end; t++) {
@@ -187,7 +187,7 @@ struct Pair {
 			       static_cast<long long>(rx[k].octets),
 			       static_cast<long long>(m[k].packets_good()),
 			       static_cast<long long>(m[k].packets_bad()),
-			       static_cast<double>(m[k].snr_db()),
+			       static_cast<f64>(m[k].snr_db()),
 			       m[k].turns_tx());
 		}
 	}
@@ -226,12 +226,12 @@ TEST(Pep, BothWays)
 TEST(Pep, RateFollowsNoise)
 {
 	s32 last = 1 << 30;
-	for (float snr : { 40.0f, 30.0f, 24.0f, 19.0f }) {
+	for (f32 snr : { 40.0f, 30.0f, 24.0f, 19.0f }) {
 		Pair p(snr);
 		p.run(20);
 		p.expect_ok(3000, 3000);
 		s32 r = p.m[1].tx_rate();
-		printf("%.0f dB: %d bit/s\n", static_cast<double>(snr), r);
+		printf("%.0f dB: %d bit/s\n", static_cast<f64>(snr), r);
 		EXPECT_LT(r, last) << snr << " dB";
 		last = r;
 	}

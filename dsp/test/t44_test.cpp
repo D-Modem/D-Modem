@@ -85,11 +85,11 @@ T44Image page(s16 comps, u32 w, u32 h, bool pic, std::vector<unsigned char> *tex
 }
 
 /* the PSNR of two runs of samples, dB */
-double psnr(const Bytes &a, const Bytes &b)
+f64 psnr(const Bytes &a, const Bytes &b)
 {
-	double e = 0;
+	f64 e = 0;
 	for (size_t i = 0; i < a.size(); i++)
-		e += ((double)a[i] - b[i]) * ((double)a[i] - b[i]);
+		e += ((f64)a[i] - b[i]) * ((f64)a[i] - b[i]);
 	return e ? 10 * log10(255.0 * 255 * a.size() / e) : 99;
 }
 
@@ -268,7 +268,7 @@ TEST(T44, RoundTrip)
 				for (s16 c = 0; c < comps; c++)
 					(text[i] ? t : p).push_back(d.pix[i * comps + c]),
 					(text[i] ? ot : op).push_back(img.pix[i * comps + c]);
-			double qt = psnr(ot, t), qp = psnr(op, p);
+			f64 qt = psnr(ot, t), qp = psnr(op, p);
 			size_t js = jpeg_size(img);
 			printf("%s, %s mask: %zu octets (JPEG %zu), text %.1f dB, the rest %.1f dB\n",
 			       comps == 3 ? "colour" : "grey", coder == T44_MASK_JBIG ? "T.85" : "MH",
@@ -1314,7 +1314,7 @@ TEST(T44, Ycc)
 			ASSERT_EQ(t44_decode(by.data(), by.size(), 10000, &dy), 0);
 			ASSERT_EQ(dy.comps, comps);
 			ASSERT_EQ(dy.height, img.height);
-			const double ql = psnr(img.pix, dl.pix), qy = psnr(img.pix, dy.pix);
+			const f64 ql = psnr(img.pix, dl.pix), qy = psnr(img.pix, dy.pix);
 			printf("%d components, mode %d: CIELAB %zu octets %.1f dB, YCC %zu octets %.1f dB\n",
 			       comps, mode, bl.size(), ql, by.size(), qy);
 			EXPECT_GT(qy, 30) << "mode " << mode;
@@ -1592,7 +1592,7 @@ TEST(T44, OtherGamuts)
 			ASSERT_EQ(t44_decode(bd.data(), bd.size(), 10000, &dd), 0);
 			ASSERT_EQ(t44_decode(bo.data(), bo.size(), 10000, &dob), 0);
 			ASSERT_EQ(dob.comps, comps);
-			const double qd = psnr(img.pix, dd.pix), qo = psnr(img.pix, dob.pix);
+			const f64 qd = psnr(img.pix, dd.pix), qo = psnr(img.pix, dob.pix);
 			printf("%s mode %d: default %.1f dB, wide gamut and D65 %.1f dB\n",
 			       comps == 3 ? "colour" : "grey", mode, qd, qo);
 			EXPECT_GT(qo, qd - 2.5) << mode;
@@ -1749,7 +1749,7 @@ TEST(T44, OtherGamutsHandWritten)
 	unsigned char y_green[3], y_full[3];
 	rgb_ycc(green, y_full);
 	for (int i = 0; i < 3; i++) {
-		const double v = (y_full[i] - (i ? 128 : 0)) / 255.0;
+		const f64 v = (y_full[i] - (i ? 128 : 0)) / 255.0;
 		y_green[i] = (unsigned char)lrint(255 / (yq[i] / 1000.0) * v + yp[i]);
 	}
 	Bytes oy = sop(1, T44_MASK_MMR, T44_IMAGE_JPEG_YCC, 200, w);

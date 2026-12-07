@@ -59,7 +59,7 @@ public:
 	enum State { STARTUP, DATA, RENEG, FAILED };
 
 	s16 init(const Config &c, Source src, Sink sink);
-	void process(const float *in, float *out, s32 n);
+	void process(const f32 *in, f32 *out, s32 n);
 
 	/* ask for a renegotiation (with the loading measured in phase 4)
 	   or a retrain, at the next symbol */
@@ -140,9 +140,9 @@ private:
 	bool msgp_ = false;
 	VcvmLoading rxl_{}, txl_{};
 	s16 rtt_ms_ = -1;
-	std::vector<float> txq_;
+	std::vector<f32> txq_;
 	size_t txpos_ = 0;
-	std::vector<float> hist_;
+	std::vector<f32> hist_;
 	s32 hbase_ = 0;
 	s32 t_ = 0;
 	bool tx_data_ = false;          /* the transmitter in phase 4 */

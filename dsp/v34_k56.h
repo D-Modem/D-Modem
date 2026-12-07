@@ -42,10 +42,10 @@ struct V34K56 : HdlcTx<V34K56<P>, 64, HdlcK8>, HdlcRx<V34K56<P>, 64, HdlcK8> {
 	s16 k8_tried;           /* V.8bis done (or given up) this call */
 	/* the V.8bis tones we send (CRe or MRe), and the remote's (CRd) */
 	Osc k8_o1, k8_o2;
-	float k8_a1, k8_a2;
+	f32 k8_a1, k8_a2;
 	/* the gain on our CRe or MRe (a test: DSP_K56_MRE_DB=<dB>, -12
 	   to +12; issue #119) */
-	float k8_mre_gain;
+	f32 k8_mre_gain;
 	/* our initiating signal's segment 2: 400 Hz (CRe, the default)
 	   or 650 Hz (MRe, DSP_K56_MRE=1) */
 	s16 k8_seg2;
@@ -95,7 +95,7 @@ struct V34K56 : HdlcTx<V34K56<P>, 64, HdlcK8>, HdlcRx<V34K56<P>, 64, HdlcK8> {
 	   rate down / below the rate up limits (cnt: up -, down +);
 	   renegotiations down; the rate we went down to (not up again
 	   from it); the most our next MP asks for */
-	double k56_em;
+	f64 k56_em;
 	s32 k56_em_n;
 	s16 k56_rn_bad, k56_rn_cnt, k56_rn_downs, k56_rn_from, k56_rn_cap;
 
@@ -120,8 +120,8 @@ struct V34K56 : HdlcTx<V34K56<P>, 64, HdlcK8>, HdlcRx<V34K56<P>, 64, HdlcK8> {
 	s16 hdlc_tx_next(HdlcK8, unsigned char *buf, s16 max);
 	void hdlc_rx_frame(HdlcK8, const unsigned char *d, s16 len,
 			   bool whole);
-	float k8_tx_sample();
-	void k8_rx_sample(float x);
+	f32 k8_tx_sample();
+	void k8_rx_sample(f32 x);
 	bool k8_ms_k56() const;
 	bool k8_msg_k56(s16 type) const;
 	s16 k8_step(s32 c);
@@ -213,12 +213,12 @@ template <class P>
 void V34K56<P>::k8_mre_start()
 {
 	P &self = static_cast<P &>(*this);
-	double db = env_double("DSP_K56_MRE_DB", 0);
+	f64 db = env_double("DSP_K56_MRE_DB", 0);
 	if (db < -12)
 		db = -12;
 	if (db > 12)
 		db = 12;
-	k8_mre_gain = static_cast<float>(std::pow(10.0, db / 20));
+	k8_mre_gain = static_cast<f32>(std::pow(10.0, db / 20));
 	k8_seg2 = env_int("DSP_K56_MRE", 0) ? 650 : 400;
 	k8_o1.set_freq(1375, self.srate);
 	k8_o2.set_freq(2002, self.srate);
@@ -270,14 +270,14 @@ void V34K56<P>::hdlc_rx_frame(HdlcK8, const unsigned char *d, s16 len,
 
 /* CRe's or MRe's tones (and silence) */
 template <class P>
-float V34K56<P>::k8_tx_sample()
+f32 V34K56<P>::k8_tx_sample()
 {
 	return k8_a1 * k8_o1.next() + k8_a2 * k8_o2.next();
 }
 
 /* a line sample in phase 1's V.8bis */
 template <class P>
-void V34K56<P>::k8_rx_sample(float x)
+void V34K56<P>::k8_rx_sample(f32 x)
 {
 	P &self = static_cast<P &>(*this);
 	s16 bit = k8_rx.run(x);
@@ -289,7 +289,7 @@ void V34K56<P>::k8_rx_sample(float x)
 	k8_g[1].run(x);
 	if (!k8_g[0].run(x))
 		return;
-	float t = tone_power(300);
+	f32 t = tone_power(300);
 	if (self.caller) {
 		/* MRe or CRe: its dual tone, then 650 Hz or 400 Hz; ended
 		   when none */
@@ -1002,17 +1002,17 @@ s16 V34K56<P>::k56c_watch()
 	k56_em += k56rx.data_err();
 	if (++k56_em_n < ms2samples(500, self.srate))
 		return 0;
-	double e = k56_em / k56_em_n;
+	f64 e = k56_em / k56_em_n;
 	k56_em = 0;
 	k56_em_n = 0;
 	s16 r = static_cast<s16>((self.rate_rx - 30000) / 2000);
 	if (r < 1 || r > K56_NRATES)
 		return 0;
-	const double *L = k56rx.lim;
+	const f64 *L = k56rx.lim;
 	s32 dmax = env_int("DSP_K56_MAX", 13);
-	double down = r > 1 ? (L[r - 1] + (L[r - 2] > 0 ? L[r - 2] :
+	f64 down = r > 1 ? (L[r - 1] + (L[r - 2] > 0 ? L[r - 2] :
 					    2 * L[r - 1])) / 2 : 1e30;
-	double up = 0;
+	f64 up = 0;
 	if (r < K56_NRATES && r < dmax && r != k56_rn_from)
 		up = 0.8 * L[r] + 0.2 * L[r + 1 < K56_NRATES ? r + 1 : r];
 	k56_rn_bad = e > 4 * down ? static_cast<s16>(k56_rn_bad + 1) : 0;

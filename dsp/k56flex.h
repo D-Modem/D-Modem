@@ -144,7 +144,7 @@ extern const unsigned char k56_trn2b_mag1[3][2];
    cleared, 2 nothing, 3 the mean of the two codes (a robbed bit
    decoded half way).  neg: the code's sign negative (G.711's encoder,
    the pad's, rounds a negative value its own way) */
-float k56_rbs_value(const s16 *lin, s16 alaw, unsigned char m, s16 pad,
+f32 k56_rbs_value(const s16 *lin, s16 alaw, unsigned char m, s16 pad,
 		    s16 a, s16 b, s16 neg = 0);
 
 struct K56Train {

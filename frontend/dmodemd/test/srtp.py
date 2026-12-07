@@ -74,6 +74,10 @@ class Srtp:
         self.salt = int.from_bytes(derive(2, 14), "big")
         self.tag = tag
         self.roc, self.last = 0, None
+        # SRTCP's own keys (RFC 3711 4.3.2: labels 3, 4 and 5)
+        self.c_aes = Aes128(derive(3, 16))
+        self.c_auth = derive(4, 20)
+        self.c_salt = int.from_bytes(derive(5, 14), "big")
     def _crypt(self, ssrc, index, data):
         iv = (self.salt << 16) ^ (ssrc << 64) ^ (index << 16)
         ks = _keystream(self.aes, iv, len(data))
@@ -105,3 +109,22 @@ class Srtp:
             self.roc, self.last = roc, seq
         ssrc = int.from_bytes(body[8:12], "big")
         return body[:12] + self._crypt(ssrc, roc << 16 | seq, body[12:])
+    # an SRTCP packet received (RFC 3711 3.4: the header and SSRC in
+    # clear, the rest encrypted if its E bit is set, then E and the
+    # index, then the tag): its RTCP packet, None if it fails its tag
+    def unprotect_rtcp(self, pkt):
+        if len(pkt) < 8 + 4 + self.tag:
+            return None
+        body, tag = pkt[:-self.tag], pkt[-self.tag:]
+        mac = hmac.new(self.c_auth, body, hashlib.sha1).digest()[:self.tag]
+        if not hmac.compare_digest(mac, tag):
+            return None
+        e_index = int.from_bytes(body[-4:], "big")
+        data = body[:-4]
+        if not e_index >> 31:
+            return data
+        index = e_index & 0x7FFFFFFF
+        ssrc = int.from_bytes(data[4:8], "big")
+        iv = (self.c_salt << 16) ^ (ssrc << 64) ^ (index << 16)
+        ks = _keystream(self.c_aes, iv, len(data) - 8)
+        return data[:8] + bytes(a ^ b for a, b in zip(data[8:], ks))

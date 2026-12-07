@@ -85,8 +85,8 @@ struct V90Enc {
 	s16 M[6];
 	unsigned char ucode[6][128];    /* label -> Ucode, largest first */
 	const s16 *lin;
-	double a1, a2, b1, b2;          /* the spectral shaping filter */
-	double x1, y1, v1;
+	f64 a1, a2, b1, b2;          /* the spectral shaping filter */
+	f64 x1, y1, v1;
 	s16 Q;                          /* shaper trellis state */
 	s16 t_prev;                     /* signs of the last shaping frame */
 	s16 last;                       /* differential sign coding */
@@ -100,8 +100,8 @@ struct V90Enc {
 	   constellations cannot carry K bits.  Scrambler, sign coding and
 	   shaping filter start from zero. */
 	s16 init(const V90Cp *cp, s16 D, const s16 *lin_);
-	double shape_metric(const s16 *mag, s16 n, s16 signs, double *f) const;
-	double best_path(s16 k, s16 depth, s16 Q_, s16 tprev, const double *f) const;
+	f64 shape_metric(const s16 *mag, s16 n, s16 signs, f64 *f) const;
+	f64 best_path(s16 k, s16 depth, s16 Q_, s16 tprev, const f64 *f) const;
 	void decide_frame(s16 depth);
 	/* the next data frame of D bits (scrambled here); last: no
 	   look-ahead past it (the encoder starts again after it) */

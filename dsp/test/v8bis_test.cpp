@@ -108,7 +108,7 @@ TEST(V8bis, Signals)
 	};
 	const s32 srate = 8000;
 	for (const Case &c : cases) {
-		for (float amp : { AMP_MSG, AMP_E, AMP_E / 4 }) {
+		for (f32 amp : { AMP_MSG, AMP_E, AMP_E / 4 }) {
 			SigTx tx;
 			SigRx rx, other;
 			tx.init(c.sig, c.initiating, amp, srate);
@@ -120,9 +120,9 @@ TEST(V8bis, Signals)
 			unsigned seed = 1;
 			for (s32 i = 0; i < srate; i++) {
 				seed = seed * 1103515245 + 12345;
-				float noise = static_cast<float>(
+				f32 noise = static_cast<f32>(
 					(seed >> 16) % 61) - 30;
-				float x = tx.next() + noise;
+				f32 x = tx.next() + noise;
 				u8 s = rx.run(x);
 				if (s != SIG_NONE)
 					got = s;
@@ -144,24 +144,24 @@ TEST(V8bis, Signals)
 TEST(V8bis, MreLevel)
 {
 	const s32 srate = 8000;
-	const double dbm0 = 2.49e8; /* DP_DBM0_POWER */
+	const f64 dbm0 = 2.49e8; /* DP_DBM0_POWER */
 	SigTx tx;
 	tx.init(SIG_MRE, true, AMP_E, srate);
-	double e1 = 0, e2 = 0;
+	f64 e1 = 0, e2 = 0;
 	s32 n1 = 0, n2 = 0;
 	while (!tx.done()) {
 		bool seg1 = tx.n < tx.seg1;
-		double x = tx.next();
+		f64 x = tx.next();
 		(seg1 ? e1 : e2) += x * x;
 		(seg1 ? n1 : n2)++;
 	}
-	double l1 = 10 * std::log10(e1 / n1 / dbm0);
-	double l2 = 10 * std::log10(e2 / n2 / dbm0);
+	f64 l1 = 10 * std::log10(e1 / n1 / dbm0);
+	f64 l2 = 10 * std::log10(e2 / n2 / dbm0);
 	EXPECT_GE(l1, -25.0);
 	EXPECT_LE(l1, -21.0);
 	EXPECT_GE(l2, -25.0);
 	EXPECT_LE(l2, -21.0);
-	double lm = 10 * std::log10(AMP_MSG * AMP_MSG / 2 / dbm0);
+	f64 lm = 10 * std::log10(AMP_MSG * AMP_MSG / 2 / dbm0);
 	EXPECT_GT(lm, l1 + 6);
 }
 
@@ -181,7 +181,7 @@ TEST(V8bis, EscapeAndMessage)
 	tx.send(cl);
 	u8 got = SIG_NONE;
 	for (s32 i = 0; i < 2 * srate; i++) {
-		float x = !sig.done() ? sig.next() : tx.next();
+		f32 x = !sig.done() ? sig.next() : tx.next();
 		u8 s = srx.run(x);
 		if (s != SIG_NONE)
 			got = s;
@@ -216,7 +216,7 @@ TEST(V8bis, Messages)
 		tx.send(ms);
 		s32 n = 0;
 		for (; n < 3 * srate && !tx.idle(); n++) {
-			float x = tx.next();
+			f32 x = tx.next();
 			rx.run(x);
 			other.run(x);
 		}
@@ -246,7 +246,7 @@ TEST(V8bis, Messages)
 	tx.send(cl);
 	s32 from = (30 + 24 + 1) * srate / 300 + 4;
 	for (s32 n = 0; n < srate && !tx.idle(); n++) {
-		float x = tx.next();
+		f32 x = tx.next();
 		/* a tone at the other frequency for a moment */
 		if (n >= from && n < from + 20)
 			x = 4225 * std::sin(2 * 3.14159265f * 1180 * n /
@@ -302,4 +302,58 @@ TEST(V8bis, K56flexBlock)
 			   0x03, 0x00, 0x01, 0x22,
 			   0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0x61 };
 	EXPECT_EQ(k56flex_block(two, sizeof(two), CL), 9);
+}
+
+/* V.ARC's block (3.4 of docs/varc-spec-details.md): BinModem's CL with
+   the block, octet for octet; it reads back; a block of another provider
+   and a cut block are not V.ARC's */
+TEST(V8bis, VarcBlock)
+{
+	/* BinModem's own test vector: V.8, ACK(1), data with transparent,
+	   V.42 and V.34, V.ARC/QAM on two wires */
+	const u8 bm_cl[] = { 0x22, 0xc9, 0x80, 0x80, 0x81, 0x23, 0xd0,
+			     9, 0xff, 0xff, 4, 'B', 'i', 'n', 'M', 1, 0x05 };
+	Caps c;
+	c.id = ID_V8 | ID_ACK1;
+	c.modes = MODE_DATA;
+	c.data = DATA_TRANSPARENT | DATA_V42 | DATA_V34;
+	Msg m = msg_of(CL, c);
+	add_varc(&m, 0x05);
+	std::vector<u8> enc = msg_encode(m);
+	EXPECT_EQ(enc, std::vector<u8>(std::begin(bm_cl), std::end(bm_cl)));
+	Msg back;
+	ASSERT_TRUE(msg_decode(bm_cl, sizeof(bm_cl), &back));
+	EXPECT_EQ(varc_of(back), 0x05);
+	EXPECT_TRUE(caps_of(back).data & DATA_NS);
+	/* the block cut short: no block */
+	ASSERT_TRUE(msg_decode(bm_cl, sizeof(bm_cl) - 1, &back));
+	EXPECT_EQ(varc_of(back), -1);
+	/* no NS field in the I field: the octets after the trees are not
+	   read */
+	u8 no_ns[sizeof(bm_cl)];
+	std::copy(std::begin(bm_cl), std::end(bm_cl), no_ns);
+	no_ns[1] = 0x89;
+	ASSERT_TRUE(msg_decode(no_ns, sizeof(no_ns), &back));
+	EXPECT_EQ(varc_of(back), -1);
+	/* K56flex's block first, then V.ARC's */
+	Msg two = msg_of(CL, c);
+	const u8 k56[] = { 0x07, 0xb5, 0x02, 0x00, 0x94, 0x81, 0x83, 0xe1 };
+	two.ns.assign(std::begin(k56), std::end(k56));
+	add_varc(&two, 0x02);
+	std::vector<u8> t = msg_encode(two);
+	ASSERT_TRUE(msg_decode(t.data(), t.size(), &back));
+	EXPECT_EQ(varc_of(back), 0x02);
+	EXPECT_GE(k56flex_block(t.data(), t.size(), CL), 0);
+	/* the MS that selects V.ARC (BinModem's select_varc()): ACK(1),
+	   data with transparent and the NS bit, no modulation */
+	Caps s;
+	s.id = ID_ACK1;
+	s.modes = MODE_DATA;
+	s.data = DATA_TRANSPARENT;
+	Msg ms = msg_of(MS, s);
+	add_varc(&ms, 0);
+	const u8 bm_ms[] = { 0x21, 0xc8, 0x80, 0x80, 0x81, 0xe1,
+			     9, 0xff, 0xff, 4, 'B', 'i', 'n', 'M', 1, 0x00 };
+	EXPECT_EQ(msg_encode(ms),
+		  std::vector<u8>(std::begin(bm_ms), std::end(bm_ms)));
 }

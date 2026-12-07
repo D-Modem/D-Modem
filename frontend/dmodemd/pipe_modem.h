@@ -21,6 +21,7 @@
 #include "dm_types.h"
 #include "line_frames.h"
 #include "line_recorder.h"
+#include "line_flow.h"
 #include "pty.h"
 #include "run_loop.h"
 
@@ -44,7 +45,7 @@ public:
 	   line both ways into <prefix>.in and <prefix>.out */
 	void set_realtime(bool on) { realtime_ = on; }
 	/* (MODEM_SPEED) */
-	void set_speed(double x) { speed_ = x; }
+	void set_speed(f64 x) { speed_ = x; }
 	/* (MODEM_REC) */
 	void set_record(const char *prefix) { record_ = prefix; }
 
@@ -104,7 +105,7 @@ private:
 	/* on hook: the line's ring signal (netsim's NET_RING), a pulse
 	   each cycle to the core's ring() */
 	dsp::RingDetect ring_;
-	double speed_ = 0;
+	f64 speed_ = 0;
 	/* PIPE_SYNC=<samples>: the DTE's input only every that many samples
 	   of the line, the timers on the line's clock and the line no
 	   faster than real time on hook, so that a test's commands meet
@@ -113,18 +114,32 @@ private:
 	/* of the line, so far */
 	s64 samples() const { return static_cast<s64>(line_.taken()); }
 	s64 next_sync_ = 0;
-	double line_at_ = 0;    /* when the line last had samples (s) */
+	f64 line_at_ = 0;    /* when the line last had samples (s) */
 	s64 clock_off_ = 0; /* now_ms() - the line's ms while idle */
 	u64 last_ms_ = 0;
 	/* PIPE_SYNC: nothing on the line for 0.5 s */
 	bool line_idle() const;
 	/* PIPE_SYNC: the DTE's input at a sync point */
 	void dte_input();
+	/* LINE_FLOW_FD (line_flow.h): the line under the flow control (RTS
+	   and CTS) of a test's driver.  The line's clock alone keeps the time (no pace, never
+	   idle), and the DTE's data goes in between half frames */
+	LineFlow flow_;
+	u64 line_rx_ = 0, line_tx_ = 0; /* samples read from in_, written to
+					   out_ */
+	/* the octets of the DTE's input there are: taken or waiting */
+	u64 dte_seen();
+	/* CTS sent for the driver's RTS, if the modem has done with all
+	   that it names; else whether the DTE's input was served for it
+	   (the caller looks again), and *wait the ms until the next look */
+	bool cts_answer(s32 *wait);
+	/* the DTE's data taken between half frames */
+	void dte_data();
 	const char *record_ = nullptr;
 	LineRecorder rec_;
 	bool rec_tried_ = false;        /* rec_ opened (or not) */
-	double clock_start_ = 0, clock_done_ = 0;
-	double clock_speed_ = 0;        /* what pace() last went at */
+	f64 clock_start_ = 0, clock_done_ = 0;
+	f64 clock_speed_ = 0;        /* what pace() last went at */
 };
 
 } // namespace dmd

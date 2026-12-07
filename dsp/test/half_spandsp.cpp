@@ -30,6 +30,7 @@
 #include <unistd.h>
 #include <spandsp.h>
 
+#include "dm_types.h"
 #include "modem_half.hpp"
 
 using namespace half;
@@ -82,7 +83,7 @@ private:
 	int rx_carrier = 0;
 	long last_dte = 0;              /* line_n of the DTE's last byte */
 	int plus_n = 0;                 /* +++ seen */
-	float pwr = 0;                  /* the line's power, for the caller's
+	f32 pwr = 0;                  /* the line's power, for the caller's
 					   wait for the answer tone and its
 					   end */
 
@@ -411,7 +412,7 @@ int Spandsp::line_block(const short *in, short *out, int n)
 	int i;
 
 	for (i = 0; i < n; i++)
-		pwr = 0.95f * pwr + 0.05f * (float)in[i] * in[i];
+		pwr = 0.95f * pwr + 0.05f * (f32)in[i] * in[i];
 	memset(out, 0, n * sizeof(*out));
 	if (dbg > 1 && line_n % 800 < (unsigned long long)n)
 		LOG("%ld ms: power %.0f\n", (long)(line_n * 1000 / RATE), pwr);
@@ -627,7 +628,7 @@ void Spandsp::dte_poll()
 		if (!n)
 			return;
 	}
-	n = (int)::read(pty.fd(), buf, (size_t)n);
+	n = (int)pty.take(buf, (size_t)n);
 	for (k = 0; k < n; k++) {
 		unsigned char c = buf[k];
 		if (online) {

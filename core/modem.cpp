@@ -22,12 +22,14 @@
  */
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cinttypes>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include <dsplibs.h>
 #include <link.h>
@@ -143,6 +145,7 @@ static const u32 RING_GAP_MS = 1500, RING_CHECK_MS = 2510;
 static const u32 CADENCE_GAP_MS = 100;
 static const u32 RING_MIN_MS = 150;
 static const u16 RING_PULSES = 4;
+
 static const u32 RING_GONE_MS = 8010, RING_AGAIN_MS = 6000;
 
 /* why a call ended (ATI11), by Modem::Cause */
@@ -152,13 +155,14 @@ static const char *const cause_text[] = {
 	"Training failed", "Protocol failure", "No carrier",
 	/* (ATI11 calls these local hangups too) */
 	"Local hangup", "Local hangup", "Local hangup",
-	"Security check",
+	"Security check", "Special information tone",
 };
 
 /* the result codes in words, by Result */
 static const char *const result_text[] = {
 	"OK", "CONNECT", "RING", "NO CARRIER", "ERROR", "", "NO DIALTONE",
-	"BUSY", "NO ANSWER", "FAX", "DATA", "VCON", "+FCERROR",
+	"BUSY", "NO ANSWER", "FAX", "DATA", "VCON", "+FCERROR", "DELAYED",
+	"BLACKLISTED",
 };
 
 /* CONNECT's number with ATV0 for a rate (Smart Link's ST56 numbers,
@@ -281,7 +285,7 @@ struct LinkOwner final : public dlink::Owner {
 	/* what XID or MNP's LRs agreed */
 	void negotiated(const dlink::Config &c) override {
 		m_.negotiated(c.comp, c.v44, c.zstd, c.dict_size,
-			      c.max_string, c.mnp5, c.adc);
+			      c.max_string, c.mnp5, c.adc, c.mnp7);
 	}
 	/* MNP 10's rate shifts (mnp.h) */
 	u32 mnp10_mods() override { return m_.mnp10_mods(); }
@@ -490,6 +494,39 @@ void Modem::sregs_init()
 		sregs_[d.reg] = d.val;
 	if (wideband())
 		sregs_[SREG_DP] = DP_VWB;
+}
+
+/* see dcore.h */
+const national::Rules &Modem::rules() const
+{
+	return national::rules(homolog_ ? homolog_->name : nullptr);
+}
+
+/* see dcore.h */
+u32 Modem::answer_min_ms() const
+{
+	return rules().answer_min_ms;
+}
+
+/* see dcore.h */
+s16 Modem::sreg(u32 num) const
+{
+	if (num >= sizeof(sregs_))
+		return -1;
+	const national::Rules &r = rules();
+	if (num == SREG_WAIT_CARRIER_AFTER_DIAL && r.wait_max_s &&
+	    sregs_[num] > r.wait_max_s)
+		return static_cast<s16>(r.wait_max_s);
+	if (num == SREG_DTMF_DURATION && sregs_[num] < r.dtmf_min_ms)
+		return static_cast<s16>(r.dtmf_min_ms);
+	if (num == SREG_TX_LEVEL) {
+		/* (the pumps send at -9 dBm0: no level above it) */
+		u8 dflt = r.tx_level ? r.tx_level : 9;
+		u8 v = sregs_[num] && !r.tx_level_fixed ? sregs_[num] : dflt;
+		u8 lo = r.tx_level_min > 9 ? r.tx_level_min : 9;
+		return static_cast<s16>(v < lo ? lo : v > 30 ? 30 : v);
+	}
+	return sregs_[num];
 }
 
 /* the country: the first of the table whose T.35 code is id, or whose
@@ -748,6 +785,7 @@ s16 Modem::start_call(bool keep_line)
 		return -1;
 	have_result_ = false;
 	svd_ = false;
+	line_cause_ = 0;
 	stats_ = CallStats();
 	stats_.call = true;
 	/* V.cvm: +CVM's settings kept, this call's figures cleared */
@@ -804,6 +842,8 @@ s16 Modem::start_call(bool keep_line)
 	shift_ = ShiftPhase::None;
 	shift_cap_ = 0;
 	tx_gain_ = 1;
+	level_gain_ = powf(10, -static_cast<f32>(
+				   sreg(SREG_TX_LEVEL) - 9) / 20);
 	rx_pow_ = 0;
 	/* ETC's transmit filter (S116 bit 5): +EF's set at our rate */
 	etc_tx_ = (sregs_[SREG_ETC] & 0x20) && !wideband();
@@ -834,6 +874,7 @@ s16 Modem::start_call(bool keep_line)
    DTE or the line ended the call */
 s16 Modem::stop_call()
 {
+	const bool was_caller = caller_;
 	/* the DTE in data mode, and the call not ended by it (ATH, DTR,
 	   ATZ, a character while the call came up, V.80's <EM><eot>) */
 	const bool line_ended = data_on_ && !command_ &&
@@ -895,6 +936,26 @@ s16 Modem::stop_call()
 			nullptr;
 		if (stats_.cause == Cause::None)
 			stats_.cause = Cause::NoCarrier;
+		/* the national rules: the time on hook from now; the call
+		   to the number successful, or not (a call that the DTE
+		   stopped is not counted) */
+		onhook_ms_ = host_.now_ms();
+		onhook_after_in_ = !was_caller;
+		last_cause_ = line_cause_ ? line_cause_ :
+			stats_.connected && stats_.cause == Cause::NoCarrier ?
+			static_cast<u8>(q850::NORMAL_UNSPECIFIED) :
+			q850_of(stats_.cause);
+		if (was_caller && !attempt_number_.empty()) {
+			if (stats_.connected)
+				attempts_.succeeded(attempt_number_);
+			else if (stats_.cause != Cause::LocalHangup &&
+				 stats_.cause != Cause::AnyKey &&
+				 stats_.cause != Cause::DteReset &&
+				 stats_.cause != Cause::DtrOff)
+				attempts_.failed(attempt_number_, onhook_ms_,
+						 rules());
+		}
+		attempt_number_.clear();
 		stats_.ended = true;
 		stats_.end = static_cast<u32>(host_.now_ms());
 		stats_.tx1 = tx_rate_;
@@ -1016,7 +1077,10 @@ void Modem::later(Later what, u32 samples)
    pumps may skip V.42's detection phase (qc_lapm) */
 void Modem::setup_config()
 {
-	const u32 *es = kept("+ES");
+	/* (the O dial modifier: Microcom's \N2, MNP reliable, on this
+	   call: our \N5, +ES=4,4,6) */
+	static const u32 es_mnp[3] = { 4, 4, 6 };
+	const u32 *es = caller_ && dial_mods_.reliable ? es_mnp : kept("+ES");
 	u16 comp = sregs_[SREG_COMP];
 	Cfg c = {};
 
@@ -1068,6 +1132,9 @@ void Modem::setup_config()
 	/* V.42bis with LAPM (XID) or with MNP (its LR: docs/proprietary/mnp/mnp5.md) */
 	c.comp = (c.ec || c.mnp) && (comp & 2) ? 3 : 0;
 	c.mnp5 = c.mnp && (comp & 1);
+	/* MNP 7 offered with MNP 5 (parameter 9 0x03, as the QX/12K's
+	   default "ALL": docs/proprietary/mnp/mnp7.md) */
+	c.mnp7 = c.mnp5;
 	c.dict_size = dlink::V42BIS_MAX_CODEWORDS;
 	c.max_string = dlink::V42BIS_MAX_STRING;
 	c.v44 = false;
@@ -1119,6 +1186,7 @@ s16 Modem::link_init()
 	c.required = cfg_.required;
 	c.mnp_info = cfg_.mnp_info;
 	c.mnp5 = cfg_.mnp5;
+	c.mnp7 = cfg_.mnp7;
 	c.mnp_v42_offer = sregs_[SREG_MNP_V42BIS] != 0;
 	c.tx_win = cfg_.tx_win;
 	c.rx_win = cfg_.rx_win;
@@ -1170,8 +1238,11 @@ s16 Modem::link_init()
 	c.mnp10_long = (sregs_[SREG_MNP10] & 4) != 0;
 	c.mnp10_upgrade = sregs_[SREG_MNP10_UPGRADE] != 0;
 	c.mnp10_lowest = static_cast<s16>(sregs_[SREG_MNP10_LOWEST]);
-	c.mnp10_cellular = sregs_[SREG_MNP10_CELLULAR] != 0;
-	c.mnp10_level = static_cast<s16>(sregs_[SREG_MNP10_LEVEL]);
+	c.mnp10_cellular = sregs_[SREG_MNP10_CELLULAR] != 0 ||
+		(caller_ && dial_mods_.cell);
+	c.mnp10_level = caller_ && dial_mods_.level >= 0 ?
+		dial_mods_.level :
+		static_cast<s16>(sregs_[SREG_MNP10_LEVEL]);
 	c.mnp10_t19 = sregs_[SREG_MNP10_T19] != 0;
 	c.mnp10_top = max_rate_ ? static_cast<s32>(max_rate_) : 33600;
 	v110_ = false;
@@ -1328,7 +1399,7 @@ void Modem::mnp10_line(s16 &dbm, s16 &eqm) const
 /* the cellular transmit level: db below the nominal */
 void Modem::mnp10_tx_level(s16 db)
 {
-	tx_gain_ = powf(10, -static_cast<float>(db) / 20);
+	tx_gain_ = powf(10, -static_cast<f32>(db) / 20);
 	logf("MNP 10: transmit level %d dB down\n", db);
 }
 
@@ -1478,7 +1549,7 @@ void Modem::shift_end(bool ok)
 
 /* what XID or MNP's LRs agreed: the call's compression */
 void Modem::negotiated(s16 comp, bool v44, bool zstd, s32 dict_size,
-		       s32 max_string, bool mnp5, bool adc)
+		       s32 max_string, bool mnp5, bool adc, bool mnp7)
 {
 	cfg_.comp = comp;
 	cfg_.adc = adc;
@@ -1487,12 +1558,13 @@ void Modem::negotiated(s16 comp, bool v44, bool zstd, s32 dict_size,
 	cfg_.dict_size = dict_size;
 	cfg_.max_string = max_string;
 	cfg_.mnp5 = mnp5;
+	cfg_.mnp7 = mnp7;
 	logf("negotiated: compression %d%s, %" PRId32 " codewords, strings of %"
 	     PRId32 "%s\n",
 	     comp, adc ? " (ADC)" : zstd ? " (zstd)" : v44 ? " (V.44)" : "",
 	     dict_size,
 	     max_string,
-	     mnp5 ? ", MNP 5" : "");
+	     mnp7 ? ", MNP 7" : mnp5 ? ", MNP 5" : "");
 }
 
 /* the call's modulation (dcore.h): the pump table's name of the
@@ -1537,10 +1609,10 @@ void Modem::snapshot(Snapshot &s) const
 	s.tx_rate = stats_.ended ? stats_.tx1 : tx_rate_;
 	s.rx_rate = stats_.ended ? stats_.rx1 : rx_rate_;
 	if (stats_.samples) {
-		s.rx_level = static_cast<float>(10 * log10(
+		s.rx_level = static_cast<f32>(10 * log10(
 			stats_.rx_pow / stats_.samples / DP_DBM0_POWER +
 			1e-9));
-		s.tx_level = static_cast<float>(10 * log10(
+		s.tx_level = static_cast<f32>(10 * log10(
 			stats_.tx_pow / stats_.samples / DP_DBM0_POWER +
 			1e-9));
 		s.have |= SNAP_LEVELS;
@@ -1671,7 +1743,8 @@ void Modem::connect_reports(s16 m)
 const char *Modem::compression_name() const
 {
 	if (cfg_.mnp_on)
-		return cfg_.comp ? "V42bis" : cfg_.mnp5 ? "MNP5" : "NONE";
+		return cfg_.comp ? "V42bis" : cfg_.mnp7 ? "MNP7" :
+			cfg_.mnp5 ? "MNP5" : "NONE";
 	if (cfg_.ec && cfg_.comp)
 		return cfg_.adc ? "ADC" : cfg_.zstd ? "ZSTD" :
 			cfg_.v44 ? "V44" : "V42bis";
@@ -1708,7 +1781,8 @@ void Modem::update_status(Status s)
 					dp_->id == DP_B103TXT ||
 					dp_->id == DP_CONTACTID ||
 					dp_->id == DP_SMS ||
-					dp_->id == DP_RELAY))) {
+					dp_->id == DP_RELAY ||
+					DP_IS_VARC(dp_->id)))) {
 			cfg_.ec = false;
 			cfg_.mnp = false;
 		}
@@ -1858,6 +1932,7 @@ void Modem::update_status(Status s)
 	case ST_NODIALTONE:
 	case ST_BUSY:
 	case ST_NOANSWER:
+	case ST_SIT:
 		switch (s) {
 		case ST_NODIALTONE:
 			set_cause(Cause::NoDialtone);
@@ -1870,6 +1945,10 @@ void Modem::update_status(Status s)
 		case ST_NOANSWER:
 			set_cause(Cause::NoAnswer);
 			result_ = Result::NoAnswer;
+			break;
+		case ST_SIT:
+			set_cause(Cause::Sit);
+			result_ = Result::NoCarrier;
 			break;
 		default:
 			set_cause(dp_stats_.cleardown ?
@@ -2038,6 +2117,7 @@ s16 Modem::loop3_start(bool self_test)
 		return -1;
 	leased_stop();
 	caller_ = true;
+	dial_mods_ = DialMods();
 	dp_requested_ = 0;
 	loop3_ = true;
 	if (start_call()) {
@@ -2136,6 +2216,15 @@ s32 Modem::dte_input(const char *buf, s32 n)
 		}
 	}
 	fit_idle_ = 0;
+	/* (a character stops a dial that waits on hook, as it stops a
+	   call that comes up) */
+	if (dial_wait_at_ms_ && !command_) {
+		logf("a character from the DTE: the dial stopped\n");
+		dial_wait_at_ms_ = 0;
+		command_ = true;
+		report(Result::NoCarrier);
+		return n + pp_taken;
+	}
 	if ((state_ == DP_ESTAB || state_ == EC_ESTAB) && !command_) {
 		logf("a character from the DTE: hanging up\n");
 		set_cause(Cause::AnyKey);
@@ -2437,9 +2526,10 @@ bool Modem::rate_limit(u32 tx, u32 rx)
 #endif
 
 /* the DTE's retrain (what 1) or rate renegotiation (2) for the pump to
-   start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92, V.61 or
-   the V.32 family (their data modes take it; V.32's renegotiation is a
-   retrain); false (logged) where it cannot be */
+   start (MDMPRM_LINK_REQ), online and with V.34, V.90, V.92, V.61,
+   the V.32 family or V.ARC (their data modes take it; V.32's
+   renegotiation is a retrain, V.ARC has none); false (logged) where it
+   cannot be */
 bool Modem::link_req(s32 what)
 {
 	const char *n = what == 1 ? "retrain" : "rate renegotiation";
@@ -2449,7 +2539,7 @@ bool Modem::link_req(s32 what)
 	    (id != DP_V8 && id != DP_V34 && id != DP_V90 && id != DP_V92 &&
 	     id != DP_K56 && id != DP_X2 && id != DP_V32 &&
 	     id != DP_V32BIS && id != DP_V32TERBO && id != DP_ZYX &&
-	     id != DP_V61)) {
+	     id != DP_V61 && !DP_IS_VARC(id))) {
 		logf("%s asked: not with this modulation\n", n);
 		return false;
 	}
@@ -2665,10 +2755,10 @@ void Modem::process(const s16 *in, s16 *out, s32 n)
 	/* before CONNECT: the highest level of a block, to tell a line
 	   with no signal from a training that failed */
 	if (stats_.call && !stats_.connected && !stats_.ended && n > 0) {
-		double sq = 0;
+		f64 sq = 0;
 		for (s32 i = 0; i < n; i++)
-			sq += static_cast<double>(scratch_[i]) * scratch_[i];
-		const float db = static_cast<float>(10 * log10(
+			sq += static_cast<f64>(scratch_[i]) * scratch_[i];
+		const f32 db = static_cast<f32>(10 * log10(
 			sq / n / DP_DBM0_POWER + 1e-9));
 		if (db > stats_.train_peak)
 			stats_.train_peak = db;
@@ -2678,11 +2768,11 @@ void Modem::process(const s16 *in, s16 *out, s32 n)
 	    (state_ == ONLINE || state_ == COMMAND_ONLINE)) {
 		for (s32 i = 0; i < n; i++) {
 			stats_.rx_pow +=
-				static_cast<double>(scratch_[i]) * scratch_[i];
-			stats_.tx_pow += static_cast<double>(out[i]) * out[i];
+				static_cast<f64>(scratch_[i]) * scratch_[i];
+			stats_.tx_pow += static_cast<f64>(out[i]) * out[i];
 			/* (V.59's initialTxPower: the first second) */
 			if (stats_.samples0 < static_cast<u64>(srate_)) {
-				stats_.tx_pow0 += static_cast<double>(out[i]) *
+				stats_.tx_pow0 += static_cast<f64>(out[i]) *
 					out[i];
 				stats_.samples0++;
 			}
@@ -2759,13 +2849,13 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 		if (link_->mnp10()) {
 			/* MNP 10: the received level, smoothed over about
 			   0.1 s; the cellular transmit level */
-			double sq = 0;
+			f64 sq = 0;
 			for (s32 i = 0; i < n; i++)
-				sq += static_cast<double>(in[i]) * in[i];
-			const float a = std::min(1.0f, static_cast<float>(n) /
+				sq += static_cast<f64>(in[i]) * in[i];
+			const f32 a = std::min(1.0f, static_cast<f32>(n) /
 						 (0.1f * srate_));
 			if (n > 0)
-				rx_pow_ += a * (static_cast<float>(sq / n) -
+				rx_pow_ += a * (static_cast<f32>(sq / n) -
 						rx_pow_);
 		}
 		if (etc_listen_ > 0) {
@@ -2780,10 +2870,16 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 		/* (not on the call progress's tones: the firmware's bit 9) */
 		if (etc_tx_ && !(dp_ && dp_->id == DP_CALLPROG))
 			etc_filter_.process(out, n);
-		if (tx_gain_ != 1)
-			for (s32 i = 0; i < n; i++)
-				out[i] = static_cast<s16>(lroundf(out[i] *
-								  tx_gain_));
+		{
+			/* (S91: the data pumps', not the dialling's) */
+			f32 g = tx_gain_;
+			if (!(dp_ && dp_->id == DP_CALLPROG))
+				g *= level_gain_;
+			if (g != 1)
+				for (s32 i = 0; i < n; i++)
+					out[i] = static_cast<s16>(
+						lroundf(out[i] * g));
+		}
 		break;
 	case Run::CallerId:
 		cid_process(in, out, n);
@@ -2798,6 +2894,42 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 		std::fill_n(out, n, 0);
 		break;
 	}
+}
+
+/* n of the line's samples through a pump at 8000 Hz on a wideband line
+   (narrow_): the mean of each narrow_ samples in, each of its samples
+   out narrow_ times (V.8's tones and its 300 bit/s are far below
+   4000 Hz); the pump's status */
+int Modem::narrow_process(s16 *in, s16 *out, s32 n)
+{
+	narrow_in_.clear();
+	for (s32 i = 0; i < n; i++) {
+		narrow_sum_ += in[i];
+		if (++narrow_count_ == narrow_) {
+			narrow_in_.push_back(static_cast<s16>(narrow_sum_ /
+							      narrow_));
+			narrow_sum_ = narrow_count_ = 0;
+		}
+	}
+	int st = DPSTAT_OK;
+	if (!narrow_in_.empty()) {
+		narrow_out_.assign(narrow_in_.size(), 0);
+		st = dp_->op->process(dp_, narrow_in_.data(),
+				      narrow_out_.data(),
+				      static_cast<int>(narrow_in_.size()));
+		for (s16 y : narrow_out_)
+			narrow_held_.insert(narrow_held_.end(),
+					    static_cast<size_t>(narrow_), y);
+	}
+	for (s32 i = 0; i < n; i++) {
+		if (narrow_held_.empty()) {
+			out[i] = 0;
+			continue;
+		}
+		out[i] = narrow_held_.front();
+		narrow_held_.pop_front();
+	}
+	return st;
 }
 
 /* the samples through the current pump, frag_ at most at a time, each
@@ -2815,7 +2947,8 @@ void Modem::dp_process(s16 *in, s16 *out, s32 n)
 			std::fill_n(out + done, n - done, 0);
 			break;
 		}
-		st = dp_->op->process(dp_, in + done, out + done, len);
+		st = narrow_ > 1 ? narrow_process(in + done, out + done, len) :
+			dp_->op->process(dp_, in + done, out + done, len);
 		done += len;
 		switch (st) {
 		case DPSTAT_OK:
@@ -2879,6 +3012,10 @@ void Modem::dp_process(s16 *in, s16 *out, s32 n)
 			failed = true;
 			update_status(ST_NOANSWER);
 			break;
+		case DPSTAT_SIT:
+			failed = true;
+			update_status(ST_SIT);
+			break;
 		default:
 			failed = true;
 			update_status(ST_ERROR);
@@ -2938,7 +3075,8 @@ void Modem::change_dp()
 		} else if (host_.analog_line(*this) && id == DP_CLEAR)
 			id = DP_V34;
 		drv = id == DP_V34 || id == DP_V90 || id == DP_V91 ||
-				      id == DP_V92 || id == DP_VCVM ?
+				      id == DP_V92 || id == DP_VCVM ||
+				      DP_IS_VARC(id) ?
 			      static_cast<u32>(DP_V8) :
 			      id;
 		/* the answerer's V.8 bis first (+A8E), then this again */
@@ -2950,7 +3088,7 @@ void Modem::change_dp()
 			id = drv = DP_V22BIS;
 		/* *H1, *H2: MNP 10's caller starts low, V.22 or V.32bis at
 		   4800 bit/s, and climbs from there */
-		const u32 h = sregs_[SREG_MNP10_START];
+		const u32 h = static_cast<u32>(mnp10_start_mode());
 		if (caller_ && h && cfg_.mnp && !cfg_.sync &&
 		    (sregs_[SREG_MNP10] & 1) &&
 		    (!dp_ || dp_->id == DP_CALLPROG) &&
@@ -2964,8 +3102,12 @@ void Modem::change_dp()
 	logf("pump %u (driver %u), %s\n", id, drv,
 	     caller_ ? "caller" : "answerer");
 	/* the voice band's pumps at 8000 or 9600 Hz alone, the wideband
-	   one at 48000 Hz and up (it refuses less itself) */
-	if (wideband() && drv != DP_VWB) {
+	   one at 48000 Hz and up (it refuses less itself), and V.ARC at
+	   any rate.  V.ARC's V.8 on a wideband line runs at 8000 Hz on
+	   the line's samples narrow_ at a time, as BinModem does it on a
+	   sound card; then V.ARC at the line's rate */
+	s32 narrow = drv == DP_V8 && DP_IS_VARC(id) ? varc_narrow() : 1;
+	if (wideband() && drv != DP_VWB && !DP_IS_VARC(drv) && narrow == 1) {
 		log_printf(1, "err: %s: pump %u needs 8000 or 9600 Hz, not "
 			   "%" PRId32 " (AT+MS=VWB)\n", name_, id, srate_);
 		hup(true);
@@ -2978,14 +3120,20 @@ void Modem::change_dp()
 	d = dp_driver(drv);
 	if (d && d->op)
 		dp = d->op->create(handle(), static_cast<enum DP_ID>(id),
-				   caller_, srate_, frag_, d->op);
+				   caller_, srate_ / narrow, frag_ / narrow,
+				   d->op);
 	if (!dp) {
 		log_printf(1, "err: %s: cannot create pump %u\n", name_, id);
 		hup(true);
 		return;
 	}
+	if (narrow > 1)
+		logf("V.8 at 8000 Hz on the line's %" PRId32 " Hz\n", srate_);
 	old = dp_;
 	dp_ = dp;
+	narrow_ = narrow;
+	narrow_sum_ = narrow_count_ = 0;
+	narrow_held_.clear();
 	run_ = Run::Dp;
 	if (old)
 		old->op->destroy(old);
@@ -3047,9 +3195,14 @@ s16 Modem::dial_start()
 	   for the answer tone) */
 	if (!host_.analog_line(*this) || leased())
 		dialing_[0] = '\0';
+	/* (V.ARC on a wideband line: at 8000 Hz, varc_narrow()) */
+	const s32 narrow = varc_narrow();
 	if (d && d->op)
-		dp_ = d->op->create(handle(), DP_CALLPROG, 1, srate_, frag_,
-				    d->op);
+		dp_ = d->op->create(handle(), DP_CALLPROG, 1, srate_ / narrow,
+				    frag_ / narrow, d->op);
+	narrow_ = narrow;
+	narrow_sum_ = narrow_count_ = 0;
+	narrow_held_.clear();
 	dialing_[0] = first;
 	if (!dp_) {
 		log_printf(1, "err: %s: cannot create CALLPROG.\n", name_);
@@ -3057,6 +3210,117 @@ s16 Modem::dial_start()
 	}
 	run_ = Run::Dp;
 	return 0;
+}
+
+/* see dcore.h */
+u8 Modem::q850_of(Cause cause)
+{
+	switch (cause) {
+	case Cause::Busy:
+		return q850::USER_BUSY;
+	case Cause::NoAnswer:
+		return q850::NO_ANSWER;
+	case Cause::NoDialtone:
+		return q850::NETWORK_OUT_OF_ORDER;
+	case Cause::TrainingFailed:
+	case Cause::ProtocolFailure:
+		return q850::INCOMPATIBLE_DESTINATION;
+	case Cause::CarrierLost:
+	case Cause::NoCarrier:
+	/* (a special information tone has no cause of its own: the
+	   announcement after it tells why) */
+	case Cause::Sit:
+		return q850::NORMAL_UNSPECIFIED;
+	case Cause::None:
+		return q850::NONE;
+	default:
+		return q850::NORMAL_CLEARING;
+	}
+}
+
+/* see dcore.h */
+s16 Modem::dial_rules(const char *number)
+{
+	attempt_number_.clear();
+	/* (a dial on a call kept after ';' or on a held voice call, and a
+	   leased line or a digital circuit: not a new call on the
+	   telephone network) */
+	if (dialed_ || voice_held_ || sregs_[SREG_LEASED] ||
+	    leased_direct())
+		return 0;
+	const national::Rules &r = rules();
+	const u64 now = host_.now_ms();
+	std::string n = national::CallAttempts::number_of(
+		number ? number : dial_string_);
+	national::CallAttempts::Verdict v = attempts_.check(n, now, r);
+	if (v != national::CallAttempts::Verdict::Ok) {
+		bool black = v == national::CallAttempts::Verdict::Blacklisted;
+		logf("dial: %s is %s (the country's repeated call "
+		     "attempts)\n", n.c_str(),
+		     black ? "blacklisted" : "delayed");
+		report(sregs_[SREG_X_CODE] < 4 ? Result::Error :
+		       black ? Result::Blacklisted : Result::Delayed);
+		return -1;
+	}
+	attempt_number_ = n;
+	const u32 least = onhook_after_in_ ? r.onhook_after_in_ms :
+					     r.onhook_min_ms;
+	if (onhook_ms_ && least && now - onhook_ms_ < least) {
+		const u64 left = least - (now - onhook_ms_);
+		if (number)
+			copy_dial(dial_string_, sizeof(dial_string_), number);
+		dial_wait_at_ms_ = now + left;
+		command_ = false;
+		logf("dial: %" PRIu64 " ms more on hook first\n", left);
+		return 1;
+	}
+	return 0;
+}
+
+/* see dcore.h */
+void Modem::list_attempts(national::CallAttempts::Verdict v)
+{
+	for (const std::string &n :
+	     attempts_.listed(v, host_.now_ms(), rules())) {
+		puts(n);
+		crlf();
+	}
+}
+
+/* the MNP 10 dial modifiers in number, up to a ';' (as the DeskPorte:
+   K sets )M1, J sets *H1, O sets Microcom's \N2)M1@M18*H1, each for
+   this call alone; Microcom's \N2 is MNP reliable, our \N5).  Call progress skips these letters. */
+Modem::DialMods Modem::read_dial_mods(const char *number)
+{
+	DialMods m;
+	for (const char *p = number; *p && *p != ';'; p++) {
+		switch (std::toupper(static_cast<unsigned char>(*p))) {
+		case 'K':
+			m.cell = true;
+			break;
+		case 'J':
+			m.start = 1;
+			break;
+		case 'O':
+			m.cell = m.reliable = true;
+			m.level = 18;
+			m.start = 1;
+			break;
+		default:
+			break;
+		}
+	}
+	return m;
+}
+
+/* *H for this call: 0 none, 1 the start at V.22 (1200 bit/s), 2 at
+   V.32bis 4800 bit/s; a dial modifier (J, O) wins over S-register
+   SREG_MNP10_START on the call we dial */
+s16 Modem::mnp10_start_mode() const
+{
+	if (caller_ && dial_mods_.start >= 0)
+		return dial_mods_.start;
+	return static_cast<s16>(sregs_[SREG_MNP10_START]);
 }
 
 /* ATD<number>, ATDL (number NULL: the last one again): call progress and
@@ -3078,6 +3342,7 @@ s16 Modem::dial(const char *number)
 	if (number)
 		copy_dial(dial_string_, sizeof(dial_string_), number);
 	strcpy(dialing_, dial_string_);
+	dial_mods_ = read_dial_mods(dialing_);
 	logf("dial: %s\n", dialing_);
 	dp_requested_ = 0;
 	/* (on a voice call's held line: call progress there, as after the
@@ -3096,9 +3361,20 @@ s16 Modem::dial(const char *number)
 }
 
 /* see dcore.h */
+s32 Modem::varc_narrow() const
+{
+	if (!wideband() || !DP_IS_VARC(sregs_[SREG_DP]) || srate_ % 8000 ||
+	    frag_ % (srate_ / 8000))
+		return 1;
+	return srate_ / 8000;
+}
+
+/* see dcore.h */
 bool Modem::leased_direct() const
 {
-	if (wideband() || clear_channel())
+	/* (V.ARC on a wideband line: call progress and V.8 at 8000 Hz
+	   first, varc_narrow()) */
+	if ((wideband() && varc_narrow() == 1) || clear_channel())
 		return true;
 	if (!sregs_[SREG_LEASED])
 		return false;
@@ -3161,6 +3437,29 @@ bool Modem::relay_channel() const
 }
 
 /* see dcore.h */
+s32 Modem::varc_offer() const
+{
+	static const s32 mode_dp[] = { 0, DP_VARC, DP_VARCQ, DP_VARCP };
+	const u32 id = sregs_[SREG_DP];
+	if (mode_ != MODEM_MODE_DATA || leased() || relay_channel() ||
+	    clear_channel())
+		return 0;
+	if (DP_IS_VARC(id))
+		return static_cast<s32>(id);
+	const u32 *b = kept("+VARCBIS");
+	return b && b[0] < std::size(mode_dp) ? mode_dp[b[0]] : 0;
+}
+
+/* see dcore.h */
+bool Modem::varc_wires() const
+{
+	if (DP_IS_VARC(sregs_[SREG_DP]))
+		return ms_two_wire_;
+	const u32 *b = kept("+VARCBIS");
+	return b && b[1] == 1;
+}
+
+/* see dcore.h */
 bool Modem::v8bis_call() const
 {
 	Modem &self = const_cast<Modem &>(*this);
@@ -3172,7 +3471,8 @@ bool Modem::v8bis_call() const
 	if (host_.analog_line(self) && id == DP_CLEAR)
 		id = DP_V34;
 	return id == DP_V8 || id == DP_V34 || id == DP_V90 ||
-	       id == DP_V91 || id == DP_V92 || id == DP_VCVM || id == DP_K56 ||
+	       id == DP_V91 || id == DP_V92 || id == DP_VCVM ||
+	       DP_IS_VARC(id) || id == DP_K56 ||
 	       id == DP_X2;
 }
 
@@ -3430,6 +3730,11 @@ s16 Modem::adaptive_param() const
 void Modem::hangup()
 {
 	conf_close();
+	if (dial_wait_at_ms_) {
+		logf("dial: stopped while it waited on hook\n");
+		dial_wait_at_ms_ = 0;
+		command_ = true;
+	}
 	cadence_ = false;
 	leased_stop();
 	if (state_ != IDLE)
@@ -3705,7 +4010,8 @@ void Modem::report(Result r)
 			if (verbose)
 				line = "Compression: " + std::string(c);
 			else
-				line = dec(c == "MNP5" ? 66 : c == "V42bis" ? 67 :
+				line = dec(c == "MNP5" || c == "MNP7" ? 66 :
+					   c == "V42bis" ? 67 :
 					   c == "V44" || c == "ADC" ? 68 :
 					   c == "ZSTD" ? 70 : 69);
 			puts(line);
@@ -3748,7 +4054,9 @@ void Modem::report(Result r)
 		line = "+F4";           /* (T.31 8.4.1) */
 	} else {
 		line = dec(r == Result::Fax ? 88 : r == Result::Data ? 89 :
-			   r == Result::Vcon ? 90 : static_cast<s16>(r));
+			   r == Result::Vcon ? 90 : r == Result::Delayed ? 24 :
+			   r == Result::Blacklisted ? 32 :
+			   static_cast<s16>(r));
 	}
 	puts(line);
 	if (verbose)
@@ -3773,7 +4081,7 @@ void Modem::call_stats()
 	auto number = [&row](const char *label, u64 n) {
 		row(label, dec(n));
 	};
-	auto decibels = [&row](const char *label, double db) {
+	auto decibels = [&row](const char *label, f64 db) {
 		row(label, fixed(db, 1));
 	};
 
@@ -3802,7 +4110,7 @@ void Modem::call_stats()
 		if (d.have & DP_STATS_LINE) {
 			row("Symbol Rate (Tx/Rx)",
 			    dec(lrint(d.sym_tx)) + "/" + dec(lrint(d.sym_rx)));
-			auto carrier = [](float hz) {
+			auto carrier = [](f32 hz) {
 				return hz > 0 ? dec(lrint(hz)) :
 						std::string("PCM");
 			};
@@ -3845,7 +4153,7 @@ void Modem::call_stats()
 		if (d.have & DP_STATS_SNR)
 			decibels("Estimated SNR (dB)", d.snr);
 		if (stats_.samples) {
-			double rx = 10 * log10(stats_.rx_pow / stats_.samples /
+			f64 rx = 10 * log10(stats_.rx_pow / stats_.samples /
 					       DP_DBM0_POWER + 1e-9);
 			/* the noise the SNR implies, as Lucent's modems
 			   give it: the received power less the SNR */
@@ -4029,6 +4337,7 @@ void Modem::rockwell_stats()
 		case Cause::Busy:
 		case Cause::NoAnswer:
 		case Cause::NoCarrier:
+		case Cause::Sit:
 			reason = "NO CONNECT";
 			break;
 		}
@@ -4047,7 +4356,8 @@ void Modem::rockwell_stats()
 	row("HIGHEST RX rate", rate(highest(stats_.rx0, rx, stats_.rx_hist,
 					      stats_.rx_hist_n)));
 	/* Rockwell's words: NONE, MNP, LAPM (CELLULAR for MNP 10, which we
-	   have not); MNP5, V42Bis (V44 as Conexant's later builds) */
+	   have not); MNP5, V42Bis (V44 as Conexant's later builds; MNP7
+	   ours) */
 	row("PROTOCOL", protocol_name());
 	std::string comp = compression_name();
 	row("COMPRESSION", comp == "V42bis" ? "V42Bis" : comp);
@@ -4124,7 +4434,7 @@ void Modem::unimodem_diag()
 			     width, true));
 	};
 	/* a level as -dBm, 0 to most */
-	auto neg_db = [&num](u32 key, double db, s32 most) {
+	auto neg_db = [&num](u32 key, f64 db, s32 most) {
 		long v = lrint(-db);
 		num(key, static_cast<u64>(v < 0 ? 0 : v > most ? most : v), 2);
 	};
@@ -4182,7 +4492,7 @@ void Modem::unimodem_diag()
 		const struct dp_stats &d = dp_stats_;
 		const dlink::Stats &l = link_->stats();
 		const dlink::Config &lc = link_->config();
-		double rx = 0, tx = 0;
+		f64 rx = 0, tx = 0;
 		if (stats_.samples) {
 			rx = 10 * log10(stats_.rx_pow / stats_.samples /
 					DP_DBM0_POWER + 1e-9);
@@ -4255,7 +4565,8 @@ void Modem::unimodem_diag()
 			num(0x43, l.naks > 0xFF ? 0xFF : l.naks, 2);
 		}
 		const std::string_view c = compression_name();
-		num(0x44, c == "V42bis" ? 0x1 : c == "MNP5" ? 0x80 :
+		num(0x44, c == "V42bis" ? 0x1 :
+		    c == "MNP5" || c == "MNP7" ? 0x80 :
 		    c == "V44" ? 0x81 : c == "ZSTD" ? 0x82 : 0x0);
 		/* V.42bis's dictionary (P1) */
 		if (c == "V42bis")
@@ -4299,7 +4610,8 @@ void Modem::unimodem_diag()
 		case Cause::NoAnswer: cleared = 0x2C; break;
 		case Cause::TrainingFailed: cleared = 0x3D; break;
 		case Cause::ProtocolFailure: cleared = 0x5B; break;
-		case Cause::NoCarrier: cleared = 0x2C; break;
+		case Cause::NoCarrier:
+		case Cause::Sit: cleared = 0x2C; break;
 		}
 	}
 	num(0x60, cleared);
@@ -4338,6 +4650,7 @@ void Modem::poll()
 	}
 	leased_poll();
 	zsec_poll();
+	dial_wait_poll();
 	if (pp_state_ || !pp_q_.empty() || !pp_wire_.empty() ||
 	    !pp_text_.empty())
 		pp_pump();
@@ -4354,6 +4667,21 @@ void Modem::poll()
 	ev = event_;
 	event_ = 0;
 	events(ev);
+}
+
+/* a dial that waited for the country's time on hook (dial_rules()):
+   the call when it is due */
+void Modem::dial_wait_poll()
+{
+	if (!dial_wait_at_ms_ ||
+	    static_cast<s64>(host_.now_ms() - dial_wait_at_ms_) < 0)
+		return;
+	dial_wait_at_ms_ = 0;
+	logf("dial: the time on hook is over\n");
+	if (dial(nullptr)) {
+		command_ = true;
+		report(Result::Error);
+	}
 }
 
 /* a leased line's call again (AT&L1), when the modem is idle: the one
@@ -4527,9 +4855,13 @@ void Modem::events(u16 ev)
 			ring_count_ = 0;
 			sregs_[SREG_RING_COUNTER]++;
 			report(Result::Ring);
+			/* (not before the country's least time from the
+			   first ring: a later RING answers) */
 			if (sregs_[SREG_RINGS_TO_AUTO_ANSWER] && !started_ &&
 			    sregs_[SREG_RING_COUNTER] >=
-			    sregs_[SREG_RINGS_TO_AUTO_ANSWER]) {
+			    sregs_[SREG_RINGS_TO_AUTO_ANSWER] &&
+			    static_cast<u32>(host_.now_ms()) - call_ring_ms_ >=
+				    answer_min_ms()) {
 				sregs_[SREG_RING_COUNTER] = 0;
 				answer();
 			} else {
@@ -4588,6 +4920,8 @@ void Modem::ring()
 			return;
 		}
 		ring_first_ = now;
+		if (!sregs_[SREG_RING_COUNTER])
+			call_ring_ms_ = now;
 		schedule_event(EV_RING_CHECK, RING_CHECK_MS);
 		if (!sregs_[SREG_RING_COUNTER] && cid_requested_)
 			cid_start(CID_MS);
@@ -5021,7 +5355,7 @@ static voice_tones heard(void *voice)
    +VRA's once one ended; S7's */
 s32 Modem::voice_dial_left_ms()
 {
-	u32 s7 = sregs_[SREG_WAIT_CARRIER_AFTER_DIAL] * UINT32_C(1000);
+	u32 s7 = sreg(SREG_WAIT_CARRIER_AFTER_DIAL) * UINT32_C(1000);
 	s32 left =
 		static_cast<s32>(voice_dial_since_ + s7 - host_.now_ms());
 	voice_tones t = heard(voice_);
@@ -5069,7 +5403,7 @@ void Modem::voice_dial_check()
 		if (!t.rings &&
 		    gone >= voice_info_.ring_never * UINT32_C(1000) &&
 		    voice_info_.ring_never <=
-		    sregs_[SREG_WAIT_CARRIER_AFTER_DIAL]) {
+		    static_cast<u32>(sreg(SREG_WAIT_CARRIER_AFTER_DIAL))) {
 			logf("voice dial: no ringing tone in +VRN\n");
 			line_answered();
 			return;
@@ -5083,7 +5417,7 @@ void Modem::voice_dial_check()
 			return;
 		}
 	}
-	if (gone >= sregs_[SREG_WAIT_CARRIER_AFTER_DIAL] * UINT32_C(1000)) {
+	if (gone >= sreg(SREG_WAIT_CARRIER_AFTER_DIAL) * UINT32_C(1000)) {
 		logf("voice dial: no answer in S7\n");
 		voice_dial_end(Result::NoAnswer);
 	}

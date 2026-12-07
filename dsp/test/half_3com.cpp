@@ -38,6 +38,7 @@
 #include <string>
 #include <vector>
 
+#include "dm_types.h"
 #include "hw/codec_line.hpp"
 #include "hw/tc110.hpp"
 #include "modem_half.hpp"
@@ -64,9 +65,12 @@ private:
 	FILE *dump_ = nullptr;          /* TC110_DUMP's */
 	bool stop_shown_ = false;
 	bool core_done_ = false;
-	double rx_gain_ = 1.0;          /* TC110_RXGAIN's */
+	f64 rx_gain_ = 1.0;          /* TC110_RXGAIN's */
 	long prof_left_ = 0;            /* codec samples still profiled */        /* TC110_CORE_AT's done */
 	std::string shown_[2];          /* the DTE's lines being logged */
+	std::string cable_;             /* TC110_CABLE: the output until the
+					   cable's message */
+	bool cable_shown_ = false;      /* that message has come */
 
 	/* the DTE's traffic logged a line at a time */
 	void show(const char *dir, const void *p, size_t n);
@@ -256,12 +260,12 @@ int Tc110Peer::start()
    way through the modem */
 short Tc110Peer::line_sample(short in)
 {
-	short out = codec_line_sample(in, (double)line_rate / m.codec_rate,
+	short out = codec_line_sample(in, (f64)line_rate / m.codec_rate,
 				      [this](short adc) {
 		if (rx_gain_ != 1.0) {
 			/* TC110_RXGAIN=<dB>: the receive level changed (a
 			   test) */
-			double v = adc * rx_gain_;
+			f64 v = adc * rx_gain_;
 			adc = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 		}
 		short dac = m.sample(adc);
@@ -341,9 +345,19 @@ void Tc110Peer::dte_poll()
 		show("dte <-", out_.data(), out_.size());
 		pty.write(out_.data(), out_.size());
 		results.scan(out_.data(), out_.size());
+		if (!cable_shown_ && env("CABLE")) {
+			cable_.append(out_.begin(), out_.end());
+			cable_shown_ = cable_.find("Cable") != std::string::npos;
+		}
 		out_.clear();
 	}
 	pty.flush();
+	/* TC110_CABLE: no command before the firmware has read the cable
+	   and shown its name (0.15 s to 0.4 s after the start; 1 s at
+	   most).  An ATZ in that time stops the read, and the card stays
+	   in its landline mode. */
+	if (env("CABLE") && !cable_shown_ && ms() < 1000)
+		return;
 	if (dte_waits() || m.dte_queued() >= 1)
 		return;
 	pty.read(1, [this](const void *p, int n) {

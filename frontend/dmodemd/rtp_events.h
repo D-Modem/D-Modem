@@ -66,14 +66,15 @@ public:
 
 private:
 	struct Osc {
-		double phase = 0, inc = 0;      /* cycles */
-		double next();
+		f64 phase = 0, inc = 0;      /* cycles */
+		f64 next();
 	};
 
 	u32 rate_;
 	bool on_ = false, known_ = false;
 	bool ended_ = false;            /* its end packet came */
 	u32 ts_ = 0;                    /* the played event's timestamp */
+	s16 event_ = -1;                /* the played event */
 	/* the last event not played (its start told once), -1 if none */
 	s16 other_ = -1;
 	u32 other_ts_ = 0;
@@ -81,8 +82,8 @@ private:
 					   packet */
 	s32 hold_ = 0;                  /* left_ again at each packet */
 	Osc o1_, o2_, am_;
-	double a1_ = 0, a2_ = 0;
-	double f1_ = 0;
+	f64 a1_ = 0, a2_ = 0;
+	f64 f1_ = 0;
 	bool mod_ = false;              /* ANSam's 15 Hz */
 	bool rev_ = false;              /* phase reversals every 450 ms */
 	s32 rev_count_ = 0;

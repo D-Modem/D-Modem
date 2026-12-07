@@ -134,7 +134,7 @@ struct ContactIdPump : PumpBase<ContactIdPump, cid_state> {
 	bool in_data() const { return connected; }
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -147,9 +147,9 @@ struct ContactIdPump : PumpBase<ContactIdPump, cid_state> {
 	s32 dte_char();
 	void dte_line();
 	void rx_digit(char key);
-	float rx_sample(float x);
-	float tx_sample(float x);
-	void listen_tones(float x);
+	f32 rx_sample(f32 x);
+	f32 tx_sample(f32 x);
+	void listen_tones(f32 x);
 };
 
 /* the receiver sends its handshake at once; the panel listens for it */
@@ -267,9 +267,9 @@ void ContactIdPump::rx_digit(char key)
 }
 
 /* the receiver's sample: its tones out, digits in */
-float ContactIdPump::rx_sample(float x)
+f32 ContactIdPump::rx_sample(f32 x)
 {
-	float y = 0;
+	f32 y = 0;
 	switch (state) {
 	case CID_HANDSHAKE:
 		if (count < ms(CID_HS_MS)) {
@@ -331,13 +331,13 @@ float ContactIdPump::rx_sample(float x)
 
 /* the panel: the receiver's tones counted in blocks of 10 ms (a tone:
    its power half the block's or more, and above -50 dBFS) */
-void ContactIdPump::listen_tones(float x)
+void ContactIdPump::listen_tones(f32 x)
 {
-	float e = level.run(x);
+	f32 e = level.run(x);
 	bool lo = g_lo.run(x), hi = g_hi.run(x);
 	if (!lo || !hi)
 		return;
-	float floor = 100.0f * 100.0f;
+	f32 floor = 100.0f * 100.0f;
 	bool on_lo = g_lo.power > floor && g_lo.power > 0.5f * e;
 	bool on_hi = g_hi.power > floor && g_hi.power > 0.5f * e;
 	lo_blocks = on_lo ? lo_blocks + 1 : 0;
@@ -345,7 +345,7 @@ void ContactIdPump::listen_tones(float x)
 }
 
 /* the panel's sample: the receiver's tones in, the messages out */
-float ContactIdPump::tx_sample(float x)
+f32 ContactIdPump::tx_sample(f32 x)
 {
 	s32 c;
 	while ((c = dte_char()) >= 0) {
@@ -430,7 +430,7 @@ float ContactIdPump::tx_sample(float x)
 
 /* see pump.h: connected from the handshake (the receiver's sent, the
    panel's heard) */
-s16 ContactIdPump::sample(float x, float *y)
+s16 ContactIdPump::sample(f32 x, f32 *y)
 {
 	carrier_tick(1);
 	if (caller) {
