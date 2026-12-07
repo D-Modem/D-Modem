@@ -3,7 +3,7 @@
 This page gives the technical details for [V.27 ter](v27ter.md). The
 clause numbers are the clause numbers of V.27 ter (11/1988).
 
-## The signal – §2
+## The signal – V.27 ter/1988 § 2
 
 | Item | 4800 bit/s | 2400 bit/s |
 |---|---|---|
@@ -17,7 +17,7 @@ The level is as specified in V.2. With the backward channel, divide the
 power equally between the two channels. The receiver must operate with
 a frequency error of at least ± 7 Hz.
 
-### Line code at 4800 bit/s – §2.3
+### Line code at 4800 bit/s – V.27 ter/1988 § 2.3
 
 Each tribit is a phase change from the previous symbol. The first bit of
 the tribit is the first bit after the scrambler.
@@ -33,7 +33,7 @@ the tribit is the first bit after the scrambler.
 | 100 | 270° |
 | 101 | 315° |
 
-### Line code at 2400 bit/s – §2.4
+### Line code at 2400 bit/s – V.27 ter/1988 § 2.4
 
 | Dibit | Phase change |
 |---|---|
@@ -42,7 +42,7 @@ the tribit is the first bit after the scrambler.
 | 11 | 180° |
 | 10 | 270° |
 
-## The turn-on sequence – §2.5.1
+## The turn-on sequence – V.27 ter/1988 § 2.5.1
 
 The modem sends the turn-on sequence from circuit 105 ON to circuit 106
 ON. It has five segments.
@@ -73,7 +73,7 @@ with 0°, 180°, 180°, 180°, 180°, 180°, 0°. Table 4 gives the start and
 the end of segments 4 and 5 for the two rates. After segment 5, circuit
 106 goes ON and the data starts.
 
-## The turn-off sequence – §2.5.2
+## The turn-off sequence – V.27 ter/1988 § 2.5.2
 
 After circuit 105 goes OFF:
 
@@ -87,13 +87,13 @@ If circuit 105 goes ON again during the turn-off, the modem waits until
 the end of the turn-off. As an option, the modem can start a turn-on
 sequence less than 20 ms after it receives segment A from the far modem.
 
-## Backward channel – §4
+## Backward channel – V.27 ter/1988 § 4
 
 The backward channel is the backward channel of [V.23](v23-details.md):
 75 baud, 390 Hz for ONE and 450 Hz for ZERO. A faster backward channel
 on the same frequencies is permitted.
 
-## Interchange circuits – §5
+## Interchange circuits – V.27 ter/1988 § 5
 
 | Circuit | OFF to ON | ON to OFF |
 |---|---|---|
@@ -115,7 +115,7 @@ circuit 105 goes OFF.
 The modem gives the clocks on circuits 114 and 115. The DTE can give the
 transmit clock on circuit 113.
 
-## Scrambler – §9
+## Scrambler – V.27 ter/1988 § 9
 
 The scrambler is self-synchronizing, with the polynomial 1 +
 x<sup>-6</sup> + x<sup>-7</sup>. It has guards against repeated
@@ -123,7 +123,7 @@ patterns of 1, 2, 3, 4, 6, 8, 9 and 12 bits. This is the scrambler of
 V.27, with one more guard for 8-bit patterns. Appendix I gives an
 example circuit.
 
-## Other items – §6 to §11
+## Other items – V.27 ter/1988 § 6 to 11
 
 - The receiver has an automatic adaptive equalizer.
 - The electrical characteristics are the characteristics of V.28.
@@ -151,14 +151,3 @@ end of a signal when its echo or the noise of the line is still above
 -48 dBm. A signal that drops by 12 dB at once, but stays above -43 dBm,
 turns the detector OFF. V.27 ter does not permit this. On a telephone
 line, the level does not change this quickly while a signal continues.
-
-### Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| The segment lengths were counts of symbols for 1600 baud. At 2400 bit/s (1200 baud), segment 1 was about 267 ms (185 ms to 200 ms required) and segment 2 about 27 ms (20 ms to 25 ms). | The lengths are times, at the rate in use. |
-| The pulse shaping adds about 6 ms to 8 ms to the end of each signal. Thus, segment 1 was about 206 ms on the line at 4800 bit/s, and segment 2 only about 15 ms. | The nominal times include the pulse shaping. The times on the line agree with Table 3. |
-| In the turn-off, segment A was about 14 ms to 16 ms (5 ms to 10 ms required), and segment B about 13 ms to 15 ms (20 ms). | Segment A has 2 ms of ONE bits after the data. Segment B has 27 ms of silence, about 20 ms on the line. |
-
-The test `V27ter.SegmentTimes` (`dsp/test/fax_test.cpp`) measures the
-times on the line at the two rates.

@@ -3,7 +3,7 @@
 This page gives the object classes of V.58 (09/94), and the test
 function object in more detail. For a summary, refer to [V.58](v58.md).
 
-## Compliance – §1.2
+## Compliance – V.58/1994 § 1.2
 
 An implementation of V.58 must:
 
@@ -13,7 +13,7 @@ An implementation of V.58 must:
   that it supports. An attribute or action for a function that the DCE
   does not have makes no change to the DCE.
 
-## The object classes – §3
+## The object classes – V.58/1994 § 3
 
 | Clause | Object class | It holds |
 |---|---|---|
@@ -26,7 +26,7 @@ An implementation of V.58 must:
 | 3.7 | vSeriesSignalConvertor | The modulation, the rates and the line signal quality |
 | 3.8 | vSeriesTestFunction | The loops of V.54 and the error rate test |
 
-## The test function object – §3.8
+## The test function object – V.58/1994 § 3.8
 
 ### Attributes
 
@@ -58,7 +58,7 @@ loop2InvokedByRemoteDce tells the management system that the far DCE
 closed loop 2 here. There is no notification if loop2LocalEnable is
 FALSE.
 
-## The AT commands of V.250 – §6.7
+## The AT commands of V.250 – V.58/1994 § 6.7
 
 | V.58 | V.250 |
 |---|---|
@@ -76,7 +76,7 @@ FALSE.
 
 | Item | D-Modem (`core/v58.cpp`) |
 |---|---|
-| Objects | Only the test function object (§3.8), and the self-test of vSeriesDce, through the `+T` commands. There is no TMN interface. |
+| Objects | Only the test function object (V.58/1994 § 3.8), and the self-test of vSeriesDce, through the `+T` commands. There is no TMN interface. |
 | cct140Enable, cct141Enable, loop2RemoteEnable, loop3Enable | `+TE140`, `+TE141`, `+TEPDL`, `+TEPAL`: 0 only. There are no circuits 140 and 141, and no front panel. |
 | loop2LocalEnable | `+TERDL` (the same as `&T4` and `&T5`) |
 | loop2Local | `+TDLS`: 1, 3 (`+TLDL` or `&T3`), 4 (the far DCE) |

@@ -4,7 +4,7 @@ This page gives the line signals, the frames, the start-up, the retrain
 and the rate renegotiation of V.61 (08/96). For a summary, refer to
 [V.61](v61.md).
 
-## The line signals – §5.1, §5.2
+## The line signals – V.61/1996 § 5.1, 5.2
 
 | Item | Value |
 |---|---|
@@ -14,7 +14,7 @@ and the rate renegotiation of V.61 (08/96). For a summary, refer to
 | Band edges | 4.5 dB ± 2.5 dB below the maximum: 300 Hz and 3300 Hz (3000 symbols/s), 280 Hz and 3080 Hz (2800 symbols/s) |
 | Power | As in V.2 |
 
-## The data-only coding – §5.4
+## The data-only coding – V.61/1996 § 5.4
 
 The first two bits of each symbol (Q1, Q2) go through the differential
 quadrant code of Table 1:
@@ -41,7 +41,7 @@ codes are not trellis codes.
 Each constellation is the one before it with more points around it.
 A turn of 90° changes only Y1 Y2.
 
-## The audio plus data coding – §5.5
+## The audio plus data coding – V.61/1996 § 5.5
 
 At 4800 bit/s with speech, the data point is one of the 4 points of
 Figure 6. The power of these points is 2.5 dB less than the power of
@@ -53,11 +53,11 @@ from the speech in these steps:
 2. A move down by the audio carrier: 1600 Hz at 3000 symbols/s, 1493.3
    Hz at 2800 symbols/s. Then a low pass filter, and one complex sample
    at each symbol.
-3. An adaptive gain for each frame (§5.5.2.3): 32 steps of the fourth
+3. An adaptive gain for each frame (V.61/1996 § 5.5.2.3): 32 steps of the fourth
    root of 2 (about 1.5 dB each). The inphase and quadrature gains are
    in 3 steps of each other.
-4. An inversion of every second symbol (§5.5.2.4).
-5. An asymmetric scale (§5.5.2.5): the negative half goes to 0.7 of the
+4. An inversion of every second symbol (V.61/1996 § 5.5.2.4).
+5. An asymmetric scale (V.61/1996 § 5.5.2.5): the negative half goes to 0.7 of the
    distance to the quadrant boundary. The positive half has a scale two
    times larger.
 6. A turn by the angle of the data point (Table 5: 243.43°, 333.43°,
@@ -67,7 +67,7 @@ The modem adds the audio signal element to the data point. The
 receiver finds the quadrant, then does the steps in the opposite
 order.
 
-## The frames – §5.3
+## The frames – V.61/1996 § 5.3
 
 A frame has 70 symbols. At 3000 symbols/s, symbols 1 to 56 have user
 data and symbols 57 to 70 are the control segment. At 2800 symbols/s,
@@ -77,13 +77,13 @@ segment.
 - A frame with speech is sent at 4800 bit/s plus audio.
 - A data-only frame is sent at the data-only rate of the last start-up,
   retrain or rate renegotiation.
-- Variable rate (§5.3.2, an option): a modem sends data-only frames
+- Variable rate (V.61/1996 § 5.3.2, an option): a modem sends data-only frames
   while its speech is silent. Rate word 3 of the far modem permits it.
-- User control (§5.3.3, an option): the user can ask for data-only
+- User control (V.61/1996 § 5.3.3, an option): the user can ask for data-only
   frames.
 - The receiver accepts the two types of frame at all times.
 
-## The control segment – §5.6
+## The control segment – V.61/1996 § 5.6
 
 The control segment uses the first two bits of each symbol: 28 bits at
 3000 symbols/s, 20 bits at 2800 symbols/s. Bit 2 is first in time, then
@@ -106,23 +106,23 @@ synchronization check. A receiver can use an OR of a bit and the
 inverse of its check bit. This goes towards data only, towards lock,
 and towards more attenuation of the speech.
 
-## The scramblers – §7
+## The scramblers – V.61/1996 § 7
 
 The caller scrambles with 1 + x^-18 + x^-23 and descrambles with
 1 + x^-5 + x^-23. The answerer uses the opposite pair. The control
 segments go through the scrambler with the data.
 
-## The start-up signals – §8
+## The start-up signals – V.61/1996 § 8
 
 | Signal | Description |
 |---|---|
-| S or AA | The symbol rate signal (§8.3), always at 3000 symbols/s, for 256 symbols. S (A B A B ...) asks for 3000 symbols/s, AA (A A ...) asks for 2800 symbols/s. |
-| DCBA | The channel holding signal of the caller (§8.4), at 3000 symbols/s |
-| F, G | The round trip delay tones (§8.5): F 2100 Hz (or 1960 Hz) from the answerer, G 1500 Hz (or 1400 Hz) from the caller. The bar signals are the same tones with a reversal of 180°. |
-| S, S-bar, TRN | The receiver conditioning signal (§8.6): S (A B) for 256 symbols, S-bar (C D) for 16 symbols, then TRN for 1280 to 8192 symbols |
+| S or AA | The symbol rate signal (V.61/1996 § 8.3), always at 3000 symbols/s, for 256 symbols. S (A B A B ...) asks for 3000 symbols/s, AA (A A ...) asks for 2800 symbols/s. |
+| DCBA | The channel holding signal of the caller (V.61/1996 § 8.4), at 3000 symbols/s |
+| F, G | The round trip delay tones (V.61/1996 § 8.5): F 2100 Hz (or 1960 Hz) from the answerer, G 1500 Hz (or 1400 Hz) from the caller. The bar signals are the same tones with a reversal of 180°. |
+| S, S-bar, TRN | The receiver conditioning signal (V.61/1996 § 8.6): S (A B) for 256 symbols, S-bar (C D) for 16 symbols, then TRN for 1280 to 8192 symbols |
 | TRN | Scrambled ones from a scrambler of zeros, without the differential code. The first 256 symbols are A or C (the first bit of each dibit). Then Table 9: 00 A, 01 B, 11 C, 10 D. |
-| R1 to R5 | Rate signals (§8.7): rate words 1, 2 and 3 one after the other, repeated, scrambled, with the differential code |
-| E | One 16-bit word at the end of a rate signal (§8.7.2). It gives the one rate of the B1 that follows. |
+| R1 to R5 | Rate signals (V.61/1996 § 8.7): rate words 1, 2 and 3 one after the other, repeated, scrambled, with the differential code |
+| E | One 16-bit word at the end of a rate signal (V.61/1996 § 8.7.2). It gives the one rate of the B1 that follows. |
 | B1 | Scrambled ones at the data rate, after E |
 
 ## The rate words (Tables 10 to 13)
@@ -140,7 +140,7 @@ B4 and B8 identify the word.
 A receiver detects a rate signal when it receives the same word 1 two
 times, 48 bits apart.
 
-## The start-up – §9
+## The start-up – V.61/1996 § 9
 
 The answerer sends ANS (or the V.8 bis signals). The caller:
 
@@ -179,7 +179,7 @@ calls for a cleardown. The answerer sends this R3 for 64 symbols or
 more, then clears the call. The caller clears the call when R3 calls
 for a cleardown.
 
-## The retrain – §10
+## The retrain – V.61/1996 § 10
 
 A modem retrains when its receiver is not satisfactory. It also
 retrains when it receives the tone of the far modem (G or F) for more
@@ -188,7 +188,7 @@ The caller sends G, and the answerer sends F, at the symbol rate of the
 start-up. Then the start-up continues from the step with G. Circuit 107
 stays on.
 
-## The rate renegotiation – §11
+## The rate renegotiation – V.61/1996 § 11
 
 A modem changes the rate without a retrain. The procedure is mandatory.
 
@@ -208,7 +208,7 @@ A modem changes the rate without a retrain. The procedure is mandatory.
   rate. Then the modem sends E for 64 symbols or more, and clears the
   call.
 
-## The test loops – §12
+## The test loops – V.61/1996 § 12
 
 The modem must have the test loops 2 and 3 of V.54, in the data-only
 mode only.
@@ -227,7 +227,7 @@ mode only.
 | Rate renegotiation | As clause 11, on `ATO3`. A preamble needs 24 symbols in a row on one point (AA), or on two opposite points in turn (AC), at any of the four phases. A retrain if it is not complete in 3 s. |
 | Cleardown | R3 (start-up) or E (renegotiation) for 192 symbols, then the call ends |
 | Test loops | Loops 2 and 3 of V.54 at the bit level (`core/v54.h`) |
-| Not implemented | The auxiliary control channel (AC = 0, C7 to C0 = 01110111), user controlled data-only frames (§5.3.3), and synchronous interfaces |
+| Not implemented | The auxiliary control channel (AC = 0, C7 to C0 = 01110111), user controlled data-only frames (V.61/1996 § 5.3.3), and synchronous interfaces |
 
 ### Deviations
 
@@ -235,21 +235,6 @@ These items do not agree with V.61. They are not corrected.
 
 | Item | D-Modem |
 |---|---|
-| De-emphasis in the receiver (§5.5.2.1.1) | The receiver ignores the pre-emphasis index of the far modem. It operates as if the far modem uses the flat set (index 20). The speech of a far modem with a different set has a wrong frequency response. The data is not changed. |
+| De-emphasis in the receiver (V.61/1996 § 5.5.2.1.1) | The receiver ignores the pre-emphasis index of the far modem. It operates as if the far modem uses the flat set (index 20). The speech of a far modem with a different set has a wrong frequency response. The data is not changed. |
 | Test loops in data-only mode (12) | A loop does not stop the frames with speech. |
-| The wait of MT (§9.2) | The answerer trains its receiver on the S of the caller at once. It does not wait for the time MT. |
-
-## Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| The receiver checked the synchronization bits of the control segment (the bits marked with "*" in Table 6). A far modem with other states in these bits caused a retrain after 1 s. | The receiver checks only the inverted copies: D, L and G4 to G2 (with speech), D and C7 to C4 (data only). |
-| The receiver did not accept a rate word 1 with B13 or B14 set. | The receiver ignores B13 and B14 (Note 1 of Table 10). |
-| The caller accepted only an R3 with one rate. | The caller accepts an R3 with more rates, and uses the fastest. |
-| When R2 had no common rate, the answerer stopped at once. It sent no R3. The caller did not detect a cleardown R3. | The answerer trains again and sends a cleardown R3, then clears the call. The caller clears the call on a cleardown R3. |
-| There was no rate renegotiation (clause 11). | The rate renegotiation of clause 11, from the DTE (`ATO3`) or from the far modem. The DTE can also start a retrain (`ATO1`). |
-
-The tests `V61.ControlDefaultsNotChecked`, `V61.ReservedBitsIgnored`,
-`V61.R3WithSeveralRates`, `V61.Cleardown` and `V61.Renegotiation`
-(`dsp/test/pump_test.cpp`), and `Core.RetrainOnRequestV61`
-(`core/test/core_test.cpp`) check these corrections.
+| The wait of MT (V.61/1996 § 9.2) | The answerer trains its receiver on the S of the caller at once. It does not wait for the time MT. |

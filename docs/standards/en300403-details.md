@@ -5,7 +5,7 @@ European changes) for the user side, and the compliance of D-Modem. For
 a summary, refer to [EN 300 403-1](en300403.md). The clause numbers are
 the clause numbers of Q.931.
 
-## Messages and elements – §3, §4
+## Messages and elements – EN 300 403-1/1999 § 3, 4
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -15,7 +15,7 @@ the clause numbers of Q.931.
 | 4.5.13 | Channel identification | B1, B2 or "any channel" on a basic rate interface. "Exclusive" or "preferred". |
 | 4.5.12 | Cause | Coding standard, location, and a cause value of [Q.850](q850.md) |
 
-## Call set-up and clearing – §5.1 to §5.4
+## Call set-up and clearing – EN 300 403-1/1999 § 5.1 to 5.4
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -24,7 +24,7 @@ the clause numbers of Q.931.
 | 5.3 | Clearing | DISCONNECT and T305, RELEASE and T308 (sent two times), RELEASE COMPLETE. Clear collisions as clause 5.3.5 tells. |
 | 5.5 | Restart | Answer RESTART with RESTART ACKNOWLEDGE on the global call reference. Clear only the calls on the channels that RESTART names. |
 
-## Errors – §5.8
+## Errors – EN 300 403-1/1999 § 5.8
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -34,7 +34,7 @@ the clause numbers of Q.931.
 | 5.8.9 | Layer 2 lost | A call not in the active state is cleared internally. For an active call, start T309 and ask layer 2 to come back. When it comes back, send STATUS (cause 31) or STATUS ENQUIRY. When T309 expires, clear the call with cause 27. |
 | 5.8.10, 5.8.11 | Status | Answer STATUS ENQUIRY with STATUS (cause 30). A STATUS that gives the null state clears the call. |
 
-## Timers of the user side – §9.2
+## Timers of the user side – EN 300 403-1/1999 § 9.2
 
 | Timer | Value | Use |
 |---|---|---|

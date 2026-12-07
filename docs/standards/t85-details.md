@@ -45,12 +45,3 @@ if the two ends agree on it.
 The tests `Jbig.*` (`dsp/test/jbig_test.cpp`) check the coding. The tests
 `Rates/T30Pair.SendsTheDocument/*` (`dsp/test/fax_test.cpp`) send T.85
 pages with ECM between two D-Modem T.30 machines.
-
-## Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| After SDRST, the decoder used the lines of the previous stripe as the lines above the next stripe. | The lines above the next stripe are background (T.82 6.2.5). |
-
-The test `Jbig.StripeReset` checks this correction. The BIH that
-D-Modem sends agrees with Table 1.

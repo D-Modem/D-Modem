@@ -5,9 +5,9 @@ numbers are the clause numbers of V.34 (02/98). The details of the D-Modem
 implementation are on [V.8 and V.34: technical
 details](../dsp/v34-details.md).
 
-## The signal – §5
+## The signal – V.34/1998 § 5
 
-| Symbol rate (§5.2) | Low carrier | High carrier | Required |
+| Symbol rate (V.34/1998 § 5.2) | Low carrier | High carrier | Required |
 |---|---|---|---|
 | 2400 | 1600 Hz | 1800 Hz | Yes |
 | 2743 (8/7 × 2400) | 1646 Hz | 1829 Hz | No |
@@ -22,25 +22,25 @@ details](../dsp/v34-details.md).
 - The data rates are 2400 bit/s to 33600 bit/s in steps of 2400 bit/s.
   The auxiliary channel adds 200 bit/s. Not all the rates are available
   at all the symbol rates.
-- The transmitter can use one of 11 pre-emphasis filters (§5.4). The
+- The transmitter can use one of 11 pre-emphasis filters (V.34/1998 § 5.4). The
   receiver of the far modem selects it.
 
-## The encoder – §9
+## The encoder – V.34/1998 § 9
 
 - A mapping frame has 4 four-dimensional (4D) symbols, that is, 8 2D
-  symbols. Shell mapping (§9.4) puts the bits of a frame on rings of the
+  symbols. Shell mapping (V.34/1998 § 9.4) puts the bits of a frame on rings of the
   superconstellation, so that the low-power points occur more often.
-- The trellis code (§9.6) is four-dimensional, with 16, 32 or 64 states.
+- The trellis code (V.34/1998 § 9.6) is four-dimensional, with 16, 32 or 64 states.
   The receiver asks for the code.
-- Precoding (§9.6.2) removes the effect of the line from the receiver
+- Precoding (V.34/1998 § 9.6.2) removes the effect of the line from the receiver
   equalizer. The receiver sends the three coefficients in MP.
-- Non-linear encoding (§9.7) warps the points to make the signal immune
+- Non-linear encoding (V.34/1998 § 9.7) warps the points to make the signal immune
   to the companding of the network.
 - The scrambler is self-synchronizing. The caller uses 1 +
   x<sup>-18</sup> + x<sup>-23</sup>, and the answerer uses 1 +
   x<sup>-5</sup> + x<sup>-23</sup>.
 
-## The control channel – §10.1
+## The control channel – V.34/1998 § 10.1
 
 The start-up signals of phase 2 use DPSK at 600 bit/s. The caller sends
 on a 1200 Hz carrier, and the answerer sends on a 2400 Hz carrier.
@@ -75,7 +75,7 @@ gives the recovery when an INFO0 or a reversal does not arrive. For
 example, a modem that hears the far tone without the far INFO0 sends its
 INFO0 again.
 
-## Phases 3 and 4 – §11.3, §11.4
+## Phases 3 and 4 – V.34/1998 § 11.3, 11.4
 
 | Signal | Content |
 |---|---|
@@ -94,7 +94,7 @@ modems send TRN again and exchange MP. Each MP gives the rates that the
 modem can receive. The data rate in each direction is the fastest rate
 of the two MPs.
 
-## Retrain and renegotiation – §11.5, §11.6
+## Retrain and renegotiation – V.34/1998 § 11.5, 11.6
 
 - A retrain starts phase 2 again with tone A or tone B.
 - A rate renegotiation changes the rate without a new phase 2. The
@@ -102,9 +102,9 @@ of the two MPs.
   S-bar (16 symbols). Optionally, TRN follows. Then it sends MP and E.
   The far modem answers in the same way. All these signals use 4
   points.
-- A cleardown (§11.7) is a renegotiation where MP asks for no data rates.
+- A cleardown (V.34/1998 § 11.7) is a renegotiation where MP asks for no data rates.
 
-## Half-duplex mode – §12
+## Half-duplex mode – V.34/1998 § 12
 
 The half-duplex mode is for fax (T.30 Annex F). The source modem sends
 the primary channel. The recipient modem receives it. The control
@@ -113,10 +113,10 @@ T.30 signals between the pages.
 
 | Item | Rule |
 |---|---|
-| Phase 2 (§12.2) | INFO0, tones A and B with their reversals (40 ms ± 1 ms), the line probe from the source, and INFOh (51 bits) from the recipient |
-| Phase 3 (§12.3) | S, S-bar, PP and TRN of the primary channel from the source |
-| Control channel start-up (§12.4) | PPh, ALT, MPh (88 or 188 bits) until the far MPh comes, then E |
-| Resynchronization (§12.6) | Sh, S-bar h, ALT and E, for a control channel that stopped for a page |
+| Phase 2 (V.34/1998 § 12.2) | INFO0, tones A and B with their reversals (40 ms ± 1 ms), the line probe from the source, and INFOh (51 bits) from the recipient |
+| Phase 3 (V.34/1998 § 12.3) | S, S-bar, PP and TRN of the primary channel from the source |
+| Control channel start-up (V.34/1998 § 12.4) | PPh, ALT, MPh (88 or 188 bits) until the far MPh comes, then E |
+| Resynchronization (V.34/1998 § 12.6) | Sh, S-bar h, ALT and E, for a control channel that stopped for a page |
 
 ## V.34 in D-Modem
 
@@ -129,18 +129,7 @@ T.30 signals between the pages.
 | Phase 2 answers | 40 ms ± 1 ms on the line, at 9600 Hz and at 8000 Hz (`V34.ToneReversalDelay`) |
 | INFO0 recovery | As in 11.2.2, also with V.90 and V.92 |
 | Half-duplex mode | Source and recipient, with the control channel at 1200 bit/s |
-| Leased lines (§11.8) | Not implemented |
+| Leased lines (V.34/1998 § 11.8) | Not implemented |
 
 The rest of the implementation is on [V.8 and V.34: technical
 details](../dsp/v34-details.md).
-
-### Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| The answers to a tone reversal in phase 2 came 28 ms to 29 ms after the far reversal at 9600 Hz, and 31 ms to 50 ms at 8000 Hz (40 ms ± 1 ms required). The code used a detector delay of 13 ms (the real delay is about one symbol, 1.7 ms) and did not include the 5 ms of each sample rate converter at 8000 Hz. The round-trip estimate was 13 ms short. | `CC_RX_DELAY` is one symbol. At 8000 Hz, `cc_tx_delay()` and `cc_rx_delay()` add `RS_PATH_DELAY`. |
-| In the half-duplex control channel, the receiver took the far level from the first symbol of the signal. When that symbol was much stronger than the rest, the receiver held its timing and its gain for some hundred symbols, and lost MPh. The fax call then used V.17. | The level is the mean of the first 32 symbols (`V34CC_LEVEL_N`). |
-
-The test `V34.ToneReversalDelay` (`dsp/test/pump_test.cpp`) measures the
-three answers of phase 2 on the line. `Core.Fax2PollV34` makes a V.34
-fax call with the half-duplex control channel.

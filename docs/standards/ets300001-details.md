@@ -5,7 +5,7 @@ the software of a modem, and the compliance of D-Modem. For a summary,
 refer to [ETS 300 001](ets300001.md). The clauses for the line
 interface (chapters 2, 3, 4.1 to 4.3, 7 and 8) apply to the hardware.
 
-## Transmit levels – §4.4.2.2
+## Transmit levels – ETS 300 001/1997 § 4.4.2.2
 
 The mean power of data signals, over each 200 ms, into the load of the
 country, must not be more than Pd1 (one direction) or Pd2 (two
@@ -19,7 +19,7 @@ directions). The national notes include:
 | Italy | From -3 dBm to -15 dBm, 300 Hz to 3400 Hz. Steps of 2 dB at most if adjustable. |
 | Spain | -10 dBm at most for a fixed level. If adjustable to more than -10 dBm: -3 dBm at most, -10 dBm and -13 dBm available, and the user cannot change it. A single tone must not be at 2280 ± 25 Hz, 2500 ± 25 Hz or 2600 ± 50 Hz. |
 
-## The calling functions – §5
+## The calling functions – ETS 300 001/1997 § 5
 
 | Clause | Item | Rule |
 |---|---|---|
@@ -58,7 +58,7 @@ Some national notes:
 | Switzerland (CH) 1 | Automatic redial only after an unsuccessful attempt (no dial tone, busy, more than 11 ring cycles, or 100 s without a signal). 5 repeated calls at most after a call to an incompatible destination. |
 | United Kingdom (GB) 1 | 5 s at least between attempts. 15 automatic repeat attempts at most to one number. |
 
-## The answering functions – §6
+## The answering functions – ETS 300 001/1997 § 6
 
 | Clause | Item | Rule |
 |---|---|---|
@@ -68,7 +68,7 @@ Some national notes:
 | 6.4.1 | Time limit without control | A terminal that does not monitor the call goes on hook after t6. Examples: Belgium 300 s, Finland 90 s, France 180 s, Netherlands 120 s. |
 | 6.4.2 | Time limit with control | A terminal that monitors the data, the speech or the remote signals goes on hook when the signals stop |
 
-## Special functions – §9
+## Special functions – ETS 300 001/1997 § 9
 
 | Clause | Item |
 |---|---|

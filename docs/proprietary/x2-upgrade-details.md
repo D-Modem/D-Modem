@@ -104,7 +104,7 @@ Message 4 has one of two forms:
 
 D-Modem keeps the printable octets and changes other octets to `?`.
 
-## 4. The firmware code – §7.1.4
+## 4. The firmware code (7.1.4)
 
 Addresses are offsets in the 512 KiB image. The CPU address is the
 offset plus `80000`.

@@ -5,7 +5,7 @@ numbers are the clause numbers of V.120 (10/96). The details of the
 D-Modem implementation are on [ISDN: technical
 details](../isdn-details.md#atb29-v120).
 
-## The terminal adaption header – §3.1.1
+## The terminal adaption header – V.120/1996 § 3.1.1
 
 | Bit | Name | Function |
 |---|---|---|
@@ -19,7 +19,7 @@ details](../isdn-details.md#atb29-v120).
 A frame that is not segmented has B 1 and F 1. Thus, the usual header
 is `83h`.
 
-## The control state octet – §3.1.2
+## The control state octet – V.120/1996 § 3.1.2
 
 | Bit | Name | Function |
 |---|---|---|
@@ -32,7 +32,7 @@ is `83h`.
 The CS octet is optional. The low layer compatibility of the call tells
 if it is used (octet 5b, bit 7).
 
-## The modes – §3.2.1
+## The modes – V.120/1996 § 3.2.1
 
 | Mode | Function |
 |---|---|
@@ -41,9 +41,9 @@ if it is used (octet 5b, bit 7).
 | Bit transparent | The bits go with no change. This mode is for further study. |
 
 The data field has at most N2120 octets. N2120 is N201 of Q.922 minus
-the length of the header (§3.2.2).
+the length of the header (V.120/1996 § 3.2.2).
 
-## The address – §6.2.2
+## The address – V.120/1996 § 6.2.2
 
 | Octet | Bits 8 to 3 | Bit 2 | Bit 1 |
 |---|---|---|---|
@@ -63,7 +63,7 @@ The C/R bit is the same for the two directions (Table 4). A command
 has C/R 0. A response has C/R 1. Thus, for LLI 256, a command has the
 address `08h 01h`, and a response has `0Ah 01h`.
 
-## The data link – §4, §6.2
+## The data link – V.120/1996 § 4, 6.2
 
 - The link uses the procedures of Q.922 (core and control). On a
   circuit mode B-channel, the address is the two-octet address of
@@ -71,10 +71,10 @@ address `08h 01h`, and a response has `0Ah 01h`.
 - The multiple frame mode starts with SABME and UA. It uses sequence
   numbers modulo 128 in two control octets.
 - The unacknowledged mode uses UI frames. XID can verify the link
-  (§4.2.2).
+  (V.120/1996 § 4.2.2).
 - The timers and counters (T200, N200, N201, k) are as in Q.922.
 
-## Logical links – §6.3
+## Logical links – V.120/1996 § 6.3
 
 - An LLI can be set up when the call is set up, in the SETUP message,
   or later on the active B-channel.
@@ -95,9 +95,3 @@ address `08h 01h`, and a response has `0Ah 01h`.
 | T200, N200 | As T1 and N2 of [X.75](x75-details.md#x75-in-d-modem) |
 | FRMR | Not sent. A frame with an error is discarded. |
 | UI frames, XID, the synchronous and bit transparent modes, the low layer compatibility | Not done |
-
-## Corrections (2026-11)
-
-| Item | Before | Now |
-|---|---|---|
-| The C/R bit (§6.2.2.3, Table 4) | As Q.921: the commands of the caller had C/R 0, and the commands of the answerer had C/R 1 | C/R 0 for each command, and C/R 1 for each response, from the two ends. A D-Modem from before this change and a new one cannot use V.120 together. |

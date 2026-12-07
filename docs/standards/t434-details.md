@@ -44,12 +44,3 @@ The tests `T434.*` (`dsp/test/t434_test.cpp`) check these items:
 - Messages from other coders: indefinite lengths, strings in pieces,
   EXTERNAL.
 - The length of a message that is not complete, and damaged data.
-
-## Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| The decoder found no MIME type when the field had the second [32] of Annex A | The decoder accepts the MIME type with one [32] or two |
-
-The test `T434.MimeTaggedTwice` (`dsp/test/t434_test.cpp`) checks this
-correction.

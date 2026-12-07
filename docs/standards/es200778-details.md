@@ -5,7 +5,7 @@ This page gives the terminal requirements of ES 200 778 part 1 (V1.2.2,
 [ES 200 778](es200778.md). The clause numbers are the clause numbers of
 part 1.
 
-## The physical layer – §4.1
+## The physical layer – ES 200 778/2002 § 4.1
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -15,7 +15,7 @@ part 1.
 | 4.1.5.3 | Levels | -8 dBV to -36 dBV, a twist of 6 dB at most between mark and space |
 | 4.1.5.4 | Other signals | Correct reception with other signals from 300 Hz to 3400 Hz 25 dB below the FSK |
 
-## The timing – §4.1.6, §4.2.4
+## The timing – ES 200 778/2002 § 4.1.6, 4.2.4
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -26,7 +26,7 @@ part 1.
 | 4.1.6.5 | Loss of the signal | Back to the idle state 150 ms after the FSK goes below -50 dBV |
 | 4.1.6.6 | A ring signal | Out of the reception 150 ms after a ring burst |
 
-## The alerting signals – §4.2
+## The alerting signals – ES 200 778/2002 § 4.2
 
 | Clause | Signal | Requirement |
 |---|---|---|
@@ -34,7 +34,7 @@ part 1.
 | 4.2.3.2 | RP-AS | 25 Hz or 50 Hz, 30 V rms to 90 V rms, 200 ms to 300 ms |
 | 4.2.1.2 | First ring pattern | Ring pulses of 350 ms to 1200 ms. Gaps in the pattern of 450 ms at most. |
 
-## The data link layer – §5
+## The data link layer – ES 200 778/2002 § 5
 
 | Clause | Item | Requirement |
 |---|---|---|

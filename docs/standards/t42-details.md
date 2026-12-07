@@ -3,7 +3,7 @@
 This page gives the technical details of T.42. For the summary, refer
 to [T.42](t42.md).
 
-## The basic CIELAB space – §6.2.1
+## The basic CIELAB space – T.42/2003 § 6.2.1
 
 | Item | Value |
 |---|---|
@@ -65,7 +65,7 @@ octets.
 T.42 and T.4 give only the codes. The white points of D75 to F11 are
 from CIE 15 (2 degree observer).
 
-## The ITU-YCC space – §6.2.2
+## The ITU-YCC space – T.42/2003 § 6.2.2
 
 ITU-YCC is sYCC (IEC 61966-2-1 Annex F) for soft copy. The illuminant is
 D65, and other illuminants are not permitted. Y, Cb and Cr come from the
@@ -119,16 +119,3 @@ The tests `Jpeg.*` (`dsp/test/jpeg_test.cpp`) do these checks:
 We also decoded the 12-bit JPEG data of the encoder with libjpeg-turbo
 3.2. The samples were the same within 1. The decoder decoded 12-bit
 JPEG data from libjpeg-turbo.
-
-## Corrections (2026-11)
-
-The audit compared the white point, the gamut, the ranges and the
-offsets with 6.2.1. They agree. The audit found these deviations of
-D-Modem from T.42. Now D-Modem does them:
-
-| Item | Before | Now |
-|---|---|---|
-| 12-bit samples (§6.2.1.3, T.4 E.6.4) | Not implemented. The decoder refused P = 12. | The encoder and the decoder use 12-bit samples in SOF1 frames. |
-| Other gamuts (§6.2.1.3, T.4 E.6.6) | Not implemented. The decoder skipped G3FAX1. | The conversions use any gamut. The encoder writes G3FAX1 and the decoder reads it. |
-| Other illuminants (§6.2.1.2, T.4 E.6.7) | Not implemented. The decoder skipped G3FAX2. | The conversions use the illuminants of E.6.7. The encoder writes G3FAX2 and the decoder reads it. |
-| ITU-YCC (§6.2.2) | Not implemented | The conversions use ITU-YCC in 8 or 12 bits. |

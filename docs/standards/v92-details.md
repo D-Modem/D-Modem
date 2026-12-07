@@ -6,19 +6,19 @@ D-Modem implementation are on [V.92: technical
 details](../dsp/v92-details.md) and [V.90 and V.92 analogue modem:
 technical details](../dsp/v90a-details.md).
 
-## PCM upstream: the analogue modem – §6
+## PCM upstream: the analogue modem – V.92/2000 § 6
 
 | Item | Rule |
 |---|---|
-| Data rates (§6.1) | 24000 bit/s to 48000 bit/s, in steps of 8000/6 bit/s |
-| Symbol rate (§6.2) | 8000 symbols each second, from the clock of the digital network |
-| Transmitter (§6.4) | A modulus encoder, a precoder and a prefilter that the digital modem designs, an inverse map and a convolutional (trellis) encoder |
+| Data rates (V.92/2000 § 6.1) | 24000 bit/s to 48000 bit/s, in steps of 8000/6 bit/s |
+| Symbol rate (V.92/2000 § 6.2) | 8000 symbols each second, from the clock of the digital network |
+| Transmitter (V.92/2000 § 6.4) | A modulus encoder, a precoder and a prefilter that the digital modem designs, an inverse map and a convolutional (trellis) encoder |
 
 The digital modem measures the upstream channel during the training.
 Then it sends the coefficients of the precoder and the prefilter to the
 analogue modem in CPd.
 
-## Short phase 1: quick connect – §8.2, §8.3, §9.2
+## Short phase 1: quick connect – V.92/2000 § 8.2, 8.3, 9.2
 
 | Signal | Content |
 |---|---|
@@ -29,7 +29,7 @@ analogue modem in CPd.
 | ANSpcm | A PCM sequence that makes a tone of about 2100 Hz. It repeats every 301 symbols, with a phase reversal every 3612 symbols. Levels of −9.5, −12, −15 or −18 dBm0. |
 | TONEq | The answer of the analogue modem to ANSpcm: the mark tone of V.21(L), 980 Hz |
 
-The procedure when the digital modem answers (§9.2.4):
+The procedure when the digital modem answers (V.92/2000 § 9.2.4):
 
 1. It sends ANSam. It detects QC1a (or CM).
 2. It sends QCA1d, then silence for 75 ms ± 5 ms, then QTS, QTS-bar and
@@ -39,12 +39,12 @@ The procedure when the digital modem answers (§9.2.4):
 4. If TONEq does not come in 2 s after QCA1d, it sends ANSam and
    continues with V.8.
 
-The analogue modem (§9.2.1) sends TONEq when ANSpcm was there for 1 s, or
+The analogue modem (V.92/2000 § 9.2.1) sends TONEq when ANSpcm was there for 1 s, or
 at once if ANSam was there for 1 s before. It sends TONEq for at least
 50 ms. When ANSpcm stops, it stops TONEq, sends silence for 75 ms ± 5 ms
 and starts phase 2.
 
-## Short phase 2 – §9.4
+## Short phase 2 – V.92/2000 § 9.4
 
 Short phase 2 has no line probe. INFO0d (bit 26) and INFO0a (bit 27)
 ask for it.
@@ -61,7 +61,7 @@ ask for it.
 - If INFO1a does not come in 2500 ms, the digital modem sends tone B and
   uses the full phase 2.
 
-## Phase 3 and phase 4 with PCM upstream – §9.5, §9.6
+## Phase 3 and phase 4 with PCM upstream – V.92/2000 § 9.5, 9.6
 
 | Signal | From | Content |
 |---|---|---|
@@ -80,13 +80,13 @@ ask for it.
 | E2u, Ed | Both | The end of the sequences |
 | B1u, B1d | Both | Data frames of ones at the data rate |
 
-The fast parameter exchange (§9.9) changes the rates and the parameters
+The fast parameter exchange (V.92/2000 § 9.9) changes the rates and the parameters
 with no training. The digital modem starts it with Rf (384T) and Rf-bar
 (24T). The analogue modem starts it with RM (384T) and RM' (24T). Then
 the two modems send SUV and CP sequences with the modulation of the data
 mode, and keep the data frame alignment.
 
-## Modem-on-hold – §8.9, §9.10
+## Modem-on-hold – V.92/2000 § 8.9, 9.10
 
 | Item | Rule |
 |---|---|
@@ -118,11 +118,3 @@ mode, and keep the data frame alignment.
 | Fast parameter exchange | The two ends |
 | Modem-on-hold | MHreq, MHack, MHnack, MHcda and MHfrr, at the two ends. Our RT is 600 ms before MHreq. |
 | Settings | `DSP_V92=0`, `DSP_V92_QC=0`, `DSP_V92_PCMUP=0`, `DSP_V92_MOH` |
-
-### Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| On hold, T1 counted from the start of the hold (the end of RT or silence after MHack). The modem then waited for phase 1 longer than T1, by up to the 30 s of MHack. | T1 counts from the end of the first MHack (`moh_ack_end`). `open.open_v92a_moh_theirs` checks it. |
-| The initiator of MHreq waited 2.5 s for the answer, also on a line with a round-trip delay of more than 500 ms | It waits 2 s plus the measured round-trip delay |
-| The digital modem waited 2 s for TONEq from the start of QTS, that is, 2.075 s after QCA1d | It waits 2 s from the end of QCA1d |

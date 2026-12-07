@@ -3,12 +3,12 @@
 This page gives the structure of the objects of V.59 (11/2000), and the
 objects that D-Modem gives. For a summary, refer to [V.59](v59.md).
 
-## Compliance – §5.1
+## Compliance – V.59/2000 § 5.1
 
 An implementation of V.59 must give all the mandatory objects. An
 object that does not apply to the last connection has the value NULL.
 
-## The high-level objects – §6.3
+## The high-level objects – V.59/2000 § 6.3
 
 | Tag | Object | Tag | Object |
 |---|---|---|---|
@@ -25,7 +25,7 @@ object that does not apply to the last connection has the value NULL.
 | 0Exx | V22Diag | 2Exx | CallProgress |
 | 0Fxx | V23Diag | 2Fxx, 30xx, 31xx | ErrorControl, Compression, DTEDCE |
 
-## The data types – §6.2
+## The data types – V.59/2000 § 6.2
 
 | Type | Value |
 |---|---|
@@ -43,7 +43,7 @@ object that does not apply to the last connection has the value NULL.
 | 46 | txPowerDrop | The power reduction, if the modulation has one | No |
 | 47 | txPower | An estimate of the transmit power | Yes |
 
-## The V.92 objects – §6.8.5
+## The V.92 objects – V.59/2000 § 6.8.5
 
 | Tag | Object | Value |
 |---|---|---|
@@ -80,16 +80,3 @@ object that does not apply to the last connection has the value NULL.
 | lastMOHduration | The time from the grant of the hold (MHack) to its end (the call back, or the CM of the remote), for example `5.0s` |
 | v42featureNegotiation | Bits 2 and 3 always. Bit 4 or 5 from the FCS. Bit 6 if the detection phase is on (`+ES`), else bit 7 if V.92 quick connect was used. Bit 8, 9 or 10 from the `+ES` fallback of the side of the call. NULL without V.42. |
 | Not given | The exchanged sequences that the core does not record: the CI of V.8, the INFO and MP of V.34, the CP of V.90, the QC of V.92, the sequences of V.8 bis, and the rate sequences of V.32 and V.22. v18used (2301). |
-
-## Corrections (2026-11)
-
-| Item | Before | Now |
-|---|---|---|
-| initialTxPower (§6.4, mandatory) | Not given | Given for each modulation, from the first second of data |
-| sP1Enable, lastCallSP1, cWDEnable, lastMOHaction, mOHTimeout, lastMOHduration (§6.8.5, mandatory) | Not given | Given from the V.92 pump and `+PCW` |
-| v42featureNegotiation (§6.12, mandatory) | Not given | Given as the bits of Table 19 |
-| `+TMO 3=?` (the low-level objects) | Only txPower | initialTxPower and txPower |
-
-The transcript `v59` (`core/test/scripts/v59.expect`) checks
-initialTxPower and v42featureNegotiation. The interop test
-`open_v92a_moh_tmo` checks the V.92 objects after a modem-on-hold.

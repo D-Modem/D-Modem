@@ -40,7 +40,7 @@ number such as "2/4.2.2" is clause 4.2.2 of part 2.
 The twist is in the two directions: the high tone can be above or
 below the low tone.
 
-The time rules are the same in parts 3 and 4 (§4.2.2):
+The time rules are the same in parts 3 and 4 (ES 201 235/2000 § 4.2.2):
 
 | Condition | Result |
 |---|---|
@@ -50,7 +50,7 @@ The time rules are the same in parts 3 and 4 (§4.2.2):
 | A break of less than 20 ms in a digit | The receiver must not end the digit |
 | A break of more than 40 ms | The receiver must end the digit |
 
-Speech immunity (§4.3): 46 false digits at most in 100 hours of speech
+Speech immunity (ES 201 235/2000 § 4.3): 46 false digits at most in 100 hours of speech
 at -13 dBV (or -13 dBm0).
 
 ## ES 201 235 in D-Modem

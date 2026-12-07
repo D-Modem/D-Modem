@@ -4,7 +4,7 @@ This page gives the technical details for [V.32 bis](v32bis.md). The
 clause numbers are the clause numbers of V.32 bis (02/91). The items that
 are the same as in V.32 are on [the V.32 page](v32-details.md).
 
-## The signal – §2
+## The signal – V.32 bis/1991 § 2
 
 These items are the same as in V.32: the carrier (1800 Hz ± 1 Hz), the
 symbol rate (2400 baud ± 0.01 %), the spectrum and the scramblers.
@@ -44,7 +44,7 @@ modem that operates with a V.32 modem uses the rules of V.32.
 If B4 or B8 is 0 in a word that a modem sends or receives, the two
 modems use V.32 only. In E, only the rate of the data that follows is 1.
 
-## Start-up and retrain – §5, §6, §7
+## Start-up and retrain – V.32 bis/1991 § 5, 6, 7
 
 The start-up and the retrain are the same as in V.32 (Figures 3 and 4).
 These items are added:
@@ -65,7 +65,7 @@ Either modem can change the rate during the data, without a retrain.
 | Preamble | AA for 56 symbols, then CC for 8 symbols | AC for 56 symbols, then CA for 8 symbols |
 | Rate signal | Starts with a scrambler of zeros. The differential code starts from the last point of the preamble. | The same |
 
-### The initiator – §8.1
+### The initiator – V.32 bis/1991 § 8.1
 
 1. It turns circuit 106 OFF. It sends its preamble, then R4. R4 gives
    the rate that it wants and all the lower rates that it can use.
@@ -78,7 +78,7 @@ Either modem can change the rate during the data, without a retrain.
    sends data.
 5. 24 symbols after the far E, it releases circuit 104.
 
-### The responder – §8.2
+### The responder – V.32 bis/1991 § 8.2
 
 1. A modem in data always looks for a preamble. When one comes, it holds
    circuit 104 at ONE and waits for R4.
@@ -95,7 +95,7 @@ rate in common. If a
 renegotiation fails, the far modem can be a V.32 modem that uses B4 for
 a different function.
 
-## Test loops – §9
+## Test loops – V.32 bis/1991 § 9
 
 The modem must have the test loops 2 and 3 of V.54.
 
@@ -123,16 +123,3 @@ Annex A is the same as Annex A of V.32, but two times are different:
 
 The responder sends data until R4 comes, as clause 8.2 tells. The
 initiator gives the far data to the DTE until the far preamble comes.
-
-### Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| The renegotiation used S (128 symbols), S-bar and a short TRN in place of the preamble, and B1 for 128 symbols. The responder looked for S in the data. R5 contained only the rates of R4. Other modems answered with a retrain. | The preamble of clause 8 (AA and CC, or AC and CA), R4 and R5 from a scrambler of zeros, R4 and R5 for 64 symbols, and 24 symbols of B1. The responder looks for the preamble and sends data until R4 comes. R5 is independent of R4. |
-| The far AA or AC started a retrain after 20 ms (48 symbols), shorter than a preamble. | A retrain needs more than 128 symbols of the tone (§7.1, §7.2). |
-| A word for 4800 bit/s alone had B8 = 0. A V.32 bis modem then uses V.32 only. An E for 4800 bit/s with B8 = 1 was not accepted. | B8 = 1 in all the words. The receiver accepts E with B8. |
-| A cleardown R3 was not detected, and the answerer did not send one. | The two modems detect a cleardown. The answerer sends R3 for 64 symbols, then clears the call. |
-
-The tests `V32bis.Renegotiation`, `V32.RateWords` and `V32.Cleardown`
-(`dsp/test/pump_test.cpp`) check these corrections. In `Core.Mnp10Climbs`,
-MNP 10 renegotiates up from 4800 bit/s.

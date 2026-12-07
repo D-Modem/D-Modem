@@ -3,7 +3,7 @@
 This page gives the technical details for [V.32](v32.md). The clause
 numbers are the clause numbers of V.32 (03/93).
 
-## The signal – §2
+## The signal – V.32/1993 § 2
 
 | Item | Value |
 |---|---|
@@ -49,7 +49,7 @@ states makes a redundant bit Y0 from Y1 and Y2. Y0 Y1 Y2 Q3 Q4 select one
 of 32 points (Figure 3). The trellis code makes the signal immune to a
 phase error of 90°, 180° or 270°.
 
-## Interchange circuits – §3
+## Interchange circuits – V.32/1993 § 3
 
 | Circuit | Rule |
 |---|---|
@@ -58,7 +58,7 @@ phase error of 90°, 180° or 270°.
 | 111, 112 | They select the higher rate (ON) or the lower rate (OFF). |
 | 113, 114, 115 | The clocks. The transmit clock can come from the DTE, or follow the receive clock. |
 
-## Scrambler – §4
+## Scrambler – V.32/1993 § 4
 
 The scrambler is self-synchronizing. Each direction uses a different
 polynomial:
@@ -70,7 +70,7 @@ polynomial:
 
 On a leased circuit, the users select the caller and the answerer.
 
-## The signals of the start-up – §5
+## The signals of the start-up – V.32/1993 § 5
 
 | Signal | Content |
 |---|---|
@@ -84,9 +84,9 @@ On a leased circuit, the users select the caller and the answerer.
 | E | One 16-bit word after the last complete rate word. It gives the rate of the data. |
 | B1 | Scrambled ONE bits at the rate of the data, for 128 symbols |
 
-S, S-bar and TRN are together the receiver conditioning signal (§5.2).
+S, S-bar and TRN are together the receiver conditioning signal (V.32/1993 § 5.2).
 
-### TRN – §5.2.3
+### TRN – V.32/1993 § 5.2.3
 
 The scrambler starts at zero, and its input is ONE. For the first 256
 symbols, the first bit of each dibit selects A (ZERO) or C (ONE). The
@@ -144,7 +144,7 @@ A network echo canceller (G.165) needs 650 ms to learn. The TRN
 can be longer for it. The answerer must not disconnect for 3 s after it
 starts AC, for a manual caller.
 
-## Retrain – §5.5
+## Retrain – V.32/1993 § 5.5
 
 Either modem can start a retrain when its reception is bad:
 
@@ -157,7 +157,7 @@ does a retrain. An answerer that receives AA (1800 Hz) for more than 128
 symbols does a retrain. Circuit 107 stays ON. Circuit 109 stays ON,
 unless AA or the first AC continues for more than 45 s.
 
-## Asynchronous modes – §7
+## Asynchronous modes – V.32/1993 § 7
 
 The modem can convert start-stop characters with V.14. The rates are
 9600 bit/s and 4800 bit/s, with 8 to 11 bits for each character. The
@@ -201,22 +201,3 @@ An automode modem can also operate with V.22 bis and V.22 modems:
 The answerer completes the current word of R1 before it stops for the S
 of the caller (at most 7 symbols). It does not wait for MT, because its
 receiver trains on S whenever S comes.
-
-### Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| The caller sent CC, and the answerer sent AC again, 53 to 54 symbols after the reversal arrived (64 ± 2 required). The code expected 26 symbols of delay in its detector. The delay is about 12 symbols. | `V32_TURN_SYMS` (49 symbols after the detector) puts the transition on the line 63.5 to 65 symbols after the reversal. |
-| AC could start with C. CA could start after an odd number of symbols, and AC again after a C. The answerer sent CA after 48 symbols of AA (64 required). | AC starts with A. The reversals come after C (to CA) and after A (to AC). CA waits for 64 symbols of the tone. |
-| There was no 9600 bit/s without the trellis code. A modem without the trellis code got 4800 bit/s. | The 16 points of Figure 1, with the differential code of Table 1. A far word without B8 selects them. |
-| A rate word without a rate (a cleardown) was not detected. The modems waited until the time limit. | The cleardown is detected. The answerer sends a cleardown R3. |
-| In V.32 (`AT+MS=32`), the rate words had B4 = 1. With B8 = 1, this told the far modem that we have V.32 bis. | B4 = 0 in V.32. |
-
-The tests `V32.TurnRoundDelay`, `V32.UncodedRate`, `V32.Cleardown` and
-`V32.RateWords` (`dsp/test/pump_test.cpp`) check these corrections.
-
-### Corrections (2026-12)
-
-| Error | Correction |
-|---|---|
-| With an odd NT, the S of the caller before TRN and R2 had an odd number of symbols. S then ended with A, and S-bar started after an A. The Broadcom and PCTel modems found no S-bar. They sent no R3, and the call failed (`broadcom_32_open_calls`, `broadcom_132_open_calls`, `pctel_132_open_calls`). NT comes from the delay of the line, thus about half of the lines had this error. | The caller increases an odd NT by one symbol. |

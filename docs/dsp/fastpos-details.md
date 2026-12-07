@@ -84,7 +84,7 @@ The `FastConnect` cases of `dmodem_test` run the full modem (`\N0`,
 0.88 s after the dial (V.22bis 1.46 s). For the normal V.22, this time
 is 5.64 s.
 
-## V.29 FastPOS – §229
+## V.29 FastPOS (229)
 
 ### Start
 

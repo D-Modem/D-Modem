@@ -3,7 +3,7 @@
 This page gives the technical details for [G.711](g711.md). The clause and
 table numbers are the numbers of G.711 (11/88).
 
-## The sampling and the order of the bits – §2, §4
+## The sampling and the order of the bits – G.711/1988 § 2, 4
 
 | Item | Value |
 |---|---|
@@ -35,9 +35,9 @@ the quantized value of segment s and step m is (2m + 33) × 2^s − 33.
   Thus `FFh` is +0 and `7Fh` is −0.
 - The largest value is 8031.
 - A network that must not send the all-zero octet sends `02h` instead
-  of `00h`. The decoder then gives −7519 (§3.2).
+  of `00h`. The decoder then gives −7519 (G.711/1988 § 3.2).
 
-## Encoding – §3.6
+## Encoding – G.711/1988 § 3.6
 
 The decision values are between the quantized values. G.711 does not
 specify the conversion from uniform PCM. G.721 gives one method.
@@ -48,7 +48,7 @@ Table 3 gives the A-law value for each µ-law value. Table 4 gives the
 µ-law value for each A-law value. A µ-A-µ conversion, or an A-µ-A
 conversion, keeps bits 1 to 7.
 
-## The level – §5
+## The level – G.711/1988 § 5
 
 The sequences of Table 5 (A-law) and Table 6 (µ-law) decode to a 1 kHz
 sine wave at 0 dBm0. The load capacity is +3.14 dBm0 for the A-law and

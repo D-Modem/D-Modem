@@ -53,9 +53,9 @@ checks it, where there is one.
 - **`link/lapm.cpp`**: `t401_timeout()` stopped only after N400 + 1
   retransmissions (`> MAX_RTX`; slmodemd had the same problem). An unanswered
   XID, SABME or DISC went out 7 times, and the data phase polled 6
-  times. V.42 (§8.3.2.2, §8.4.8) permits N400, now 5. Test: `LapmN400`.
+  times. V.42/2002 § 8.3.2.2, 8.4.8 permits N400, now 5. Test: `LapmN400`.
 - **`link/lapm.cpp`**: an unsolicited DM with F = 0 while LAPM was idle
-  reported the link up, with neither SABME nor UA. In V.42 (§8.8, Table 9),
+  reported the link up, with neither SABME nor UA. In V.42/2002 § 8.8 (Table 9),
   the DM asks for the link. Now, LAPM sends an SABME, until the link has
   been up in the call. After a release, LAPM ignores the DM. Test:
   `LapmUnsolicitedDm`.

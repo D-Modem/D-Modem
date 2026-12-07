@@ -3,7 +3,7 @@
 This page gives the technical details for [V.17](v17.md). The clause
 numbers are the clause numbers of V.17 (02/91).
 
-## The signal – §2
+## The signal – V.17/1991 § 2
 
 | Item | Value |
 |---|---|
@@ -24,16 +24,16 @@ convolutional encoder of Figure 1 makes the redundant bit Y0 from Y1 and
 Y2. Y0, Y1, Y2 and the uncoded bits select the point (Figures 2 to 5).
 The code and the points are the same as in [V.32 bis](v32bis-details.md).
 
-## Interchange circuits – §3
+## Interchange circuits – V.17/1991 § 3
 
 | Circuit | Rule |
 |---|---|
 | 106 | After the training, it follows circuit 105 in 3.5 ms. |
-| 109, threshold (§3.7) | ON above -43 dBm. OFF below -48 dBm. The ON level is at least 2 dB above the OFF level. The levels apply to scrambled ONE bits. |
-| 109, time (§3.6) | OFF 30 ms to 50 ms after the level falls. After a dropout, ON 40 ms to 205 ms after the level comes back. The first ON is part of the training. |
-| Clamping (§3.8) | While circuit 105 is ON, circuit 104 is ONE and circuit 109 is OFF. Optionally, this continues for 150 ms ± 25 ms after circuit 105 goes OFF. |
+| 109, threshold (V.17/1991 § 3.7) | ON above -43 dBm. OFF below -48 dBm. The ON level is at least 2 dB above the OFF level. The levels apply to scrambled ONE bits. |
+| 109, time (V.17/1991 § 3.6) | OFF 30 ms to 50 ms after the level falls. After a dropout, ON 40 ms to 205 ms after the level comes back. The first ON is part of the training. |
+| Clamping (V.17/1991 § 3.8) | While circuit 105 is ON, circuit 104 is ONE and circuit 109 is OFF. Optionally, this continues for 150 ms ± 25 ms after circuit 105 goes OFF. |
 
-## Scrambler – §4
+## Scrambler – V.17/1991 § 4
 
 The scrambler is self-synchronizing, with the polynomial 1 +
 x<sup>-18</sup> + x<sup>-23</sup>.
@@ -84,7 +84,7 @@ After circuit 105 goes OFF and the last data is sent, the modem sends:
 The total is 80 symbols (33 ms). If circuit 105 goes ON during the
 turn-off sequence, the modem completes the sequence first.
 
-## TEP – §5.3
+## TEP – V.17/1991 § 5.3
 
 The talker echo protection signal is optional. It is an unmodulated
 carrier for 185 ms to 200 ms, then silence for 20 ms to 25 ms, before
@@ -112,21 +112,3 @@ starts the data at a 20 ms frame boundary, and at 14400 bit/s it needs
 up to 200 symbols to converge. It can also lose the last data in its
 last frame. A receiver of V.17 that conforms gets more ONE bits before
 the data and after it. It does not get errors in the data.
-
-### Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| Circuit 109 went OFF 5 ms to 14 ms after the signal stopped (30 ms to 50 ms required). | `V17_OFF_MS` adds 27 ms before OFF. Circuit 109 goes OFF 34 ms to 41 ms after the signal stops. |
-| After a short train, the integrator of the timing loop took part of the phase step as a clock offset. At 3 of 10 sample phases, the first rows of a page from spandsp had errors. | At the start of the data, the integrator gets the clock offset of the long train again. |
-| The transmitter put its symbols at 1/4 of a sample period. At this phase the receiver of spandsp had approximately 3 dB more error. At 14400 bit/s, after a short train, an MR page through mu-law lost 12 bits. | The symbols are at 1/6 of a sample period. The errors are smallest at this phase, at all rates. |
-| After a short train with 48 symbols of segment 4 (as V.17 specifies), the timing loop was too slow at the start of the data. With 3 of 46 start times against spandsp, the first rows of the page were bad. | The timing loop keeps its training gain for the first 100 data symbols (`V17_ST_FAST_SYMS`). All 46 start times now give a correct page. |
-
-The test `V17.Circuit109` (`dsp/test/fax_test.cpp`) measures the levels
-and the OFF time. The tests `Calls/T30Spandsp.SendsTheDocument`
-(`dsp/test/t30_spandsp.cpp`) send pages from spandsp, with the short
-train of V.17. The test `SpandspV17Ours.ShortTrainPageIntoSpandsp`
-(`dsp/test/spandsp_test.cpp`) sends our TCF and an MR page into the
-receiver of spandsp at all four rates. The tests
-`Rates/SpandspV17.IntoOurReceiver/14400_page_min0_tcf_phase0` to
-`_phase9` send a TCF and a page from spandsp at each sample phase.

@@ -39,13 +39,3 @@ The checker synchronises again when:
 | Loss of synchronisation | An error ratio of 0.20 or more in one interval. The interval is the bits of 1 s at the data rate of the call. |
 | Tests | `AT&T7` (loop 2) and `AT&T8` (loop 3). `AT&T0` gives the bit errors, three digits, 255 at most. `+TTER` counts the bit errors and the block errors. |
 | 2047-bit and other patterns | Not done (`+TTER` gives ERROR) |
-
-## Corrections (2026-11)
-
-| Item | Before | Now |
-|---|---|---|
-| The start of the pattern (O.153 2.1) | The output was the feedback bit. The pattern started 9 bits after its 9 ONEs. | The output is the 9th stage. The pattern starts with the first of its 9 ONEs. |
-| Loss of synchronisation (O.153 2.6) | 64 errors in 256 bits (0.25 in 256 bits) | An error ratio of 0.20 or more in 1 s of bits at the data rate. A short burst of errors does not stop the count. |
-
-The tests `V52.PatternStart` and `V52.CheckerLossOfSync`
-(`core/test/core_test.cpp`) check the two corrections.

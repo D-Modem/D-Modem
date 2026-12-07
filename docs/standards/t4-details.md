@@ -3,7 +3,7 @@
 This page gives the dimensions, the line times, the codes and the line
 format of T.4 (07/2003). For a summary, refer to [T.4](t4.md).
 
-## The dimensions – §2
+## The dimensions – T.4/2003 § 2
 
 | Item | Value |
 |---|---|
@@ -12,18 +12,18 @@ format of T.4 (07/2003). For a summary, refer to [T.4](t4.md).
 | Inch-based options (Table 1) | 100 × 100 to 1200 × 1200 pels/25.4 mm. For example, 200 × 200 gives 1728 pels for A4, 2048 for B4 and 2432 for A3. |
 | Scan | Left to right, then the next line below |
 
-## The time of a total coded scan line – §3
+## The time of a total coded scan line – T.4/2003 § 3
 
 A total coded scan line is the data, the fill and the EOL (and the tag
 bit in MR).
 
 | Item | Value |
 |---|---|
-| Minimum time (§3.1) | 20 ms (standard). Options: 0, 5, 10 and 40 ms. With alternative 2, the time at the higher resolution is half the time at the standard resolution. T.30 selects the time in phase B. |
-| Maximum time (§3.2) | Less than 13 s (19 s at 600 pels/25.4 mm, 37 s at 1200 pels/25.4 mm). If a line takes longer, the receiver must disconnect. An older receiver can disconnect after 5 s. |
-| Fill (§4.1.3) | Zeros between the data of a line and the EOL, never in the data. Fill for less than 5 s. |
+| Minimum time (T.4/2003 § 3.1) | 20 ms (standard). Options: 0, 5, 10 and 40 ms. With alternative 2, the time at the higher resolution is half the time at the standard resolution. T.30 selects the time in phase B. |
+| Maximum time (T.4/2003 § 3.2) | Less than 13 s (19 s at 600 pels/25.4 mm, 37 s at 1200 pels/25.4 mm). If a line takes longer, the receiver must disconnect. An older receiver can disconnect after 5 s. |
+| Fill (T.4/2003 § 4.1.3) | Zeros between the data of a line and the EOL, never in the data. Fill for less than 5 s. |
 
-## The one-dimensional code, MH – §4.1
+## The one-dimensional code, MH – T.4/2003 § 4.1
 
 - Each line is a series of runs. White runs and black runs alternate.
 - Each line starts with a white run. A line that starts with black
@@ -42,7 +42,7 @@ bit in MR).
 | EOL | 000000000001, before the first line of the page and after each line |
 | RTC | Six EOLs: the end of the page. Then T.30 sends the post-message commands. |
 
-## The two-dimensional code, MR – §4.2
+## The two-dimensional code, MR – T.4/2003 § 4.2
 
 MR is an option. After each line coded in MH, at most K − 1 lines are
 coded in two dimensions. K is 2 at the standard resolution, 4 at 7.7
@@ -74,7 +74,7 @@ element against the line above it (the reference line):
   first line.
 - RTC in MR is six times EOL + 1.
 
-## The other coding schemes – §4.3, §4.4
+## The other coding schemes – T.4/2003 § 4.3, 4.4
 
 - The T.6 code (MMR) is an option in Group 3, with ECM only.
 - JBIG (T.82, with the rules of T.85) is an option, with ECM only.
@@ -112,20 +112,3 @@ without fill. `SpandspT4.OurEncoderIntoSpandsp` and
 the decoder of spandsp. `T4.MrAndMmrRoundTrip` decodes our MR and MMR
 pages again. The tests `T4Libtiff` (`dsp/test/fax_test.cpp`) decode
 the MH, MR and MMR pages that libtiff codes.
-
-## Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| The receiver did not limit the time of a scan line. A sender that sent fill without an end kept the call in phase C. | A line of more than 13 s ends the call (§3.2). |
-| A call sent pages in MH only. There was no MR encoder (§4.2). | `encode_mr()` codes MR. A call sends MR when the remote accepts it. |
-| Only A4 pages went on the line (§2.2). B4 and A3 pages were scaled to A4. | The DIS offers B4 and A3, and a call sends and receives pages at these widths. |
-| There was no uncompressed mode (Table 5). A line with this mode was a bad line. | The decoders read the uncompressed mode, and the encoders use it when it is shorter. |
-
-The test `T4.LineTimeLimit` (`dsp/test/fax_test.cpp`) checks the line
-time. `T4.MrAndMmrRoundTrip` and the tests `T30Pair.SendsTheDocument`
-check the MR encoder. `T4.UncompressedModeRoundTrip`,
-`T4.UncompressedModeMidRow` and `T30Unc.SendsNoise` check the
-uncompressed mode. `T30Wide.SendsA3AndB4`, `T30Wide.NarrowReceiverGetsA4`
-and the `_wide` cases of `Calls/T30Spandsp.SendsTheDocument` check the
-widths.

@@ -4,7 +4,7 @@ This page gives the technical details for [V.250](v250.md). The clause
 numbers are the clause numbers of V.250 (07/2003). The commands of D-Modem
 are on [the core: technical details](../core-details.md).
 
-## The command line – §5.2
+## The command line – V.250/2003 § 5.2
 
 - A command line starts with `AT` or `at` (`aT` and `At` are also
   correct). It ends with S3, the carriage return.
@@ -16,7 +16,7 @@ are on [the core: technical details](../core-details.md).
 - `A/` runs the last command line again. It has no `AT` and no S3.
 - The modem must accept a line of 40 characters or more.
 
-## The syntax of the commands – §5.3 and §5.4
+## The syntax of the commands – V.250/2003 § 5.3 and 5.4
 
 | Type | Form | Example |
 |---|---|---|
@@ -31,14 +31,14 @@ are on [the core: technical details](../core-details.md).
 - A semicolon is necessary after an extended command, before the next
   command on the same line.
 - The read of an S-parameter gives exactly three digits, with leading
-  zeros (§5.3.2).
-- A value that is not correct gives one of three results (§5.6.2). The
+  zeros (V.250/2003 § 5.3.2).
+- A value that is not correct gives one of three results (V.250/2003 § 5.6.2). The
   results are: ERROR and no change, OK and no change, or OK and the
   nearest correct value. Each command can tell which result it uses.
 - When a command gives ERROR, the modem does not run the remainder of the
   line.
 
-## The result codes – §5.7
+## The result codes – V.250/2003 § 5.7
 
 | Word (`ATV1`) | Number (`ATV0`) | Meaning |
 |---|---|---|
@@ -57,7 +57,7 @@ are on [the core: technical details](../core-details.md).
 - Extended result codes (`+<name>: <values>`) have no number. `ATV0` and
   `ATQ1` have an effect on them, but `ATX` does not.
 
-## The S-parameters – §6.2 and §6.3
+## The S-parameters – V.250/2003 § 6.2 and 6.3
 
 | Register | Function | Range | Default |
 |---|---|---|---|
@@ -70,7 +70,7 @@ are on [the core: technical details](../core-details.md).
 | S8 | The pause for `,` in a dial string, in seconds | 0 to 255 | 2 |
 | S10 | The time from the loss of carrier to the hang-up, in 0.1 s | 1 to 254 | The manufacturer's |
 
-## The dial string – §6.3.1
+## The dial string – V.250/2003 § 6.3.1
 
 | Item | Function |
 |---|---|
@@ -83,7 +83,7 @@ are on [the core: technical details](../core-details.md).
 | `;` | Go back to command state after the dial |
 | `S=<n>` | Dial the stored number n |
 
-## The reports before CONNECT – §6.2.13, §6.4.3, §6.5.5, §6.6.3
+## The reports before CONNECT – V.250/2003 § 6.2.13, 6.4.3, 6.5.5, 6.6.3
 
 If the parameter of a report is 1, the modem sends the report as an
 intermediate result code before CONNECT. The order is the order of the
@@ -100,7 +100,7 @@ table.
 `RD` is compression in the receive direction only. `TD` is compression in
 the transmit direction only.
 
-## +GCAP – §6.1.9
+## +GCAP – V.250/2003 § 6.1.9
 
 `AT+GCAP` gives each group of extended commands that the modem has:
 `+FCLASS` (fax), `+MS` (modulation), `+MV18S` (V.18), `+ES` (error
@@ -121,13 +121,3 @@ control) and `+DS` (compression).
 | `+ILRR:` | Only when `+IPR` has a fixed rate. A pty has no rate of its own |
 | `+GCAP` | `+FCLASS,+MS,+MV18S,+ES,+DS` |
 | Commands that we do not have | `+MA`, `+EB`, `+ESR`, `+ETBM`, `+EWIND`, `+ICLOK`, `+IRTS`, `+ASTO`, `+PQC`, `+PSS`, `+PMHF` (all optional) |
-
-## Corrections (2026-11)
-
-| Item | Before | Now |
-|---|---|---|
-| `+MR`, `+ER`, `+DR`, `+ILRR` (§6.4.3, §6.5.5, §6.6.3, §6.2.13) | Accepted, but no reports | The reports before CONNECT |
-| S-parameter read (§5.3.2) | `13` | `013` |
-| A value more than 255, or more than 127 for S3 to S5 (§5.6.2, §6.2.1 to §6.2.3) | The low 8 bits were kept | ERROR, and no change |
-| `ATS3=?` | S3 was set to 0. Then the modem did not find the end of a command line | ERROR, and no change |
-| `+GCAP` (§6.1.9) | `+FCLASS,+MS` | `+FCLASS,+MS,+MV18S,+ES,+DS` |

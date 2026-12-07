@@ -3,7 +3,7 @@
 This page gives the MMR code of T.6 (11/88). For a summary, refer to
 [T.6](t6.md).
 
-## The basic coding scheme – §2.2
+## The basic coding scheme – T.6/1988 § 2.2
 
 - Each line is coded against the line above it (the reference line).
   After a line is coded, it becomes the reference line.
@@ -28,7 +28,7 @@ This page gives the MMR code of T.6 (11/88). For a summary, refer to
 - If b1 or b2 is not on the reference line, it is at the imaginary
   element after the last pel.
 
-## The control functions – §2.4
+## The control functions – T.6/1988 § 2.4
 
 | Signal | Code |
 |---|---|
@@ -51,12 +51,3 @@ The tests `T4Libtiff` (`dsp/test/fax_test.cpp`) decode MMR pages that
 libtiff codes (the `g4` case). The tests
 `SpandspT4.OurEncoderIntoSpandsp` and `SpandspT4Random` send our MMR
 pages into the decoder of spandsp.
-
-## Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| There was no MMR encoder. A fax call did not offer or send MMR. | `encode_mmr()` codes MMR. With ECM, the DIS sets bit 31, and a call sends and receives MMR. |
-
-The tests `T30Pair.SendsTheDocument` (`dsp/test/fax_test.cpp`, the
-`_ecm` cases with T.85 off) send pages in MMR.

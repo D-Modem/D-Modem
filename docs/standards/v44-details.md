@@ -16,7 +16,7 @@ details](../link-details.md).
 | P3T, P3R (N8) | The size of the history, in characters | 512 or more | 3 × P1 |
 
 - T is the direction of the encoder of the modem that sends the XID. R
-  is the direction of its decoder (§7.4).
+  is the direction of its decoder (V.44/2000 § 7.4).
 - The two modems compare the P2T of one modem with the P2R of the other
   modem, and use the lower value. The same rule applies to P1 and P3.
   Thus, the two directions can have different values.
@@ -61,11 +61,11 @@ Each code has a prefix. The bits go least significant bit first.
 |---|---|
 | 0 ECM | Enter compressed mode. The dictionary starts again. |
 | 1 EID | The escape character is in the data |
-| 2 EPM | Enter parameter mode (§7.4.2) |
+| 2 EPM | Enter parameter mode (V.44/2000 § 7.4.2) |
 
 - The escape character is 0 at the start. In transparent mode, each
   time it occurs in the data, it increases by 51 (modulo 256). In
-  compressed mode, it does not change (§7.14).
+  compressed mode, it does not change (V.44/2000 § 7.14).
 
 ### The string-extension length (Tables 3 and 4)
 
@@ -78,30 +78,30 @@ Each code has a prefix. The bits go least significant bit first.
 
 - The maximum length of an extension is the lower of 253 and N7 − 2.
 
-## The encoder – §6.3
+## The encoder – V.44/2000 § 6.3
 
-1. **String matching – §6.3.1.** The encoder finds the longest string in
+1. **String matching – V.44/2000 § 6.3.1.** The encoder finds the longest string in
    the dictionary that starts with the input. If there is no string, it
    sends the ordinal of the first character.
-2. **String extension – §6.3.2.** After a codeword, the encoder compares
+2. **String extension – V.44/2000 § 6.3.2.** After a codeword, the encoder compares
    the next characters with the characters that followed the string in
    the history. If one or more are the same, it sends their number as a
    string-extension length.
-3. **New strings – §6.3.3.** The unmatched character makes a new string
+3. **New strings – V.44/2000 § 6.3.3.** The unmatched character makes a new string
    from the previous string. A successful extension makes a new string
    from the codeword and the extension. A string is not longer than N7.
 
-## The decoder – §6.4
+## The decoder – V.44/2000 § 6.4
 
 - An ordinal or a codeword less than C1: the decoder writes the
   characters to the output and to the history.
 - A codeword equal to C1: the string of the previous code, then its
   first character.
-- A codeword more than C1: a procedural error (§7.15).
+- A codeword more than C1: a procedural error (V.44/2000 § 7.15).
 - After FLUSH and STEPUP, the next code makes a new string with the code
   before them (Table 2).
 
-## The autonomous adjustments – §7.11
+## The autonomous adjustments – V.44/2000 § 7.11
 
 | Event | Action |
 |---|---|
@@ -112,7 +112,7 @@ Each code has a prefix. The bits go least significant bit first.
 | The data does not compress | ETM, then transparent mode. The test method is not specified. |
 | The data compresses again | The escape character and ECM, then a new dictionary |
 
-The decoder sends C-ERROR (§7.15), and the connection stops, on these
+The decoder sends C-ERROR (V.44/2000 § 7.15), and the connection stops, on these
 errors:
 
 - A STEPUP that makes C2 more than N1.
@@ -133,13 +133,3 @@ errors:
 | FLUSH | When the DTE has no more data for now |
 | EPM | We never send it. When we receive it, it is a procedural error, because our C0 asks for XID negotiation. |
 | Preset dictionary | Only with V.cvm. Not in V.44. |
-
-## Corrections (2026-11)
-
-| Item | Before | Now |
-|---|---|---|
-| Compressibility test (§7.11.5) | The encoder did not have a test. It stayed in compressed mode. Noise became 12 % larger. | The encoder has the test above. Noise is 0.5 % larger. With a FLUSH after each character, the data is half as large as before. |
-| EPM (Table 9) | The decoder ignored EPM, and then sent the parameters to the DTE as data | A procedural error |
-| Parameters for each direction (§7.4) | We used the lowest of all the P1 values for the two directions. With a far modem that has different values for T and R, our decoder and its encoder did not agree. | Each direction has its own values |
-| Defaults (Table 10) | A parameter that the XID did not have had no limit. We used our own value, not the default. | The default |
-| Values less than the minimum (§7.4) | The link continued with no compression | A procedural error. The connection stops. |

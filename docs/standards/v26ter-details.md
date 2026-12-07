@@ -3,7 +3,7 @@
 This page gives the technical details for [V.26 ter](v26ter.md). The
 clause numbers are the clause numbers of V.26 ter (11/1988).
 
-## The signal – §2
+## The signal – V.26 ter/1988 § 2
 
 | Item | Value |
 |---|---|
@@ -15,7 +15,7 @@ clause numbers are the clause numbers of V.26 ter (11/1988).
 | Equalizer | A fixed equalizer in the receiver, or an adaptive equalizer that converges on data at 2400 bit/s without a training sequence. |
 | Level | As specified in V.2. |
 
-### Line code – §2.5.2
+### Line code – V.26 ter/1988 § 2.5.2
 
 At 2400 bit/s, each dibit is a phase change from the previous symbol.
 The first bit of the dibit is the first bit after the scrambler.
@@ -29,14 +29,14 @@ The first bit of the dibit is the first bit after the scrambler.
 
 At 1200 bit/s, each bit is a phase change: 0° for ZERO and 180° for ONE.
 
-### Synchronizing signals – §2.7
+### Synchronizing signals – V.26 ter/1988 § 2.7
 
 | Segment | Content |
 |---|---|
 | Segment 1 | 32 symbols of 180° phase changes |
 | Segment 2 | 64 bits of scrambled ONE bits: 32 symbols at 2400 bit/s, 64 symbols at 1200 bit/s. Table 3 gives the phase changes for each scrambler. |
 
-## Scrambler – §5
+## Scrambler – V.26 ter/1988 § 5
 
 Each direction has its own self-synchronizing scrambler:
 
@@ -49,7 +49,7 @@ Each modem receives with the scrambler of the other modem. Appendix I
 gives the process and the initial contents of the registers for segment
 2.
 
-## Interchange circuits – §3
+## Interchange circuits – V.26 ter/1988 § 3
 
 | Item | Value |
 |---|---|
@@ -65,7 +65,7 @@ gives the process and the initial contents of the registers for segment
 The modem gives the transmit clock (circuit 114) and the receive clock
 (circuit 115). The DTE can give the transmit clock on circuit 113.
 
-## Modes – §4
+## Modes – V.26 ter/1988 § 4
 
 | Mode | Rate |
 |---|---|
@@ -83,7 +83,7 @@ a little faster than the nominal rate:
 | 2400 bit/s | 2400 bit/s to 2424 bit/s | 2400 bit/s to 2455 bit/s |
 | 1200 bit/s | 1200 bit/s to 1212 bit/s | 1200 bit/s to 1227 bit/s |
 
-## Rate patterns – §6.1.3
+## Rate patterns – V.26 ter/1988 § 6.1.3
 
 A rate pattern is one octet, sent 32 times (256 bits), scrambled, at
 1200 bit/s. The modem sends the least significant bit first. A rotation
@@ -100,7 +100,7 @@ of an octet has the same meaning as the octet.
 The Recommendation lists 34 octets that can be rate patterns. Table 7
 gives a meaning to five of them.
 
-## The start-up – §6.3
+## The start-up – V.26 ter/1988 § 6.3
 
 ### Sequence A
 
@@ -153,7 +153,7 @@ Rules for the echo cancellation sequence:
 If the DTE has a time limit between circuit 107 ON and circuit 106 ON,
 this limit must be more than 15 s.
 
-## Half duplex mode – §7
+## Half duplex mode – V.26 ter/1988 § 7
 
 This mode is optional. Segment 1 of the synchronizing signals is 32
 symbols, or 256 symbols with protection against talker echo. The start-up
@@ -169,7 +169,7 @@ Circuit 106 ON to OFF is 2 ms or less. Circuit 109 ON to OFF is 5 ms to
 circuit 109 OFF. It can continue for 150 ms ± 25 ms after circuit 105
 goes OFF.
 
-## Tests – §8
+## Tests – V.26 ter/1988 § 8
 
 The modem must have loops 2 and 3 of V.54, with the remote control of
 loop 2 as specified in V.54.
@@ -197,14 +197,3 @@ of GPA scramble the same ONE bits from the same register. Thus, the 1200
 bit/s row must have the bits of the 2400 bit/s row, one bit a symbol.
 D-Modem agrees with the 2400 bit/s row. We think that the 1200 bit/s row
 of Table 3 has a typographical error.
-
-### Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| In data, circuit 109 used the 20 ms meter of the start-up. It took up to about 220 ms to turn OFF. V.26 ter requires 5 ms to 15 ms (§3.3.2). | In data, `Circuit109` turns OFF after 5 ms below the OFF level on a 0.5 ms meter: 6 ms to 11 ms in all. |
-| After a dropout, circuit 109 came ON again at once. V.26 ter requires 40 ms to 50 ms (§3.3.2). | `Circuit109` turns ON again 40 ms after the level is above the ON level, on a 5 ms meter. |
-| While the carrier was lost in data, the receiver sent noise to the DTE. | No data goes to the DTE while circuit 109 is OFF. |
-
-The test `V26.Circuit109` (`dsp/test/pump_test.cpp`) measures the levels
-and the times on an 1800 Hz tone.

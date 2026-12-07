@@ -3,7 +3,7 @@
 This page gives the technical details for [V.251](v251.md). The clause
 numbers are the clause numbers of V.251 (02/98).
 
-## +A8E – §5.1
+## +A8E – V.251/1998 § 5.1
 
 `AT+A8E=<v8o>,<v8a>,<v8cf>[,<v8b>][,<cfrange>][,<protrange>]`
 
@@ -27,7 +27,7 @@ numbers are the clause numbers of V.251 (02/98).
 - A modem must have one or more of `<v8o>` 2 to 6, `<v8a>` 2 to 5, or
   `<v8b>` 2.
 
-## The hexadecimal octets – §4.1
+## The hexadecimal octets – V.251/1998 § 4.1
 
 Each octet is two hexadecimal characters. Bit 0, the first bit on the
 line, is the least significant bit. Thus, the octet 00011011 in time
@@ -44,7 +44,7 @@ order is `D8`.
 | `+A8J:<value>` | Either | 1: CJ sent or received. 0: no CJ |
 | `+A8R:<signal>,<msg>...` | Either | A V.8 bis signal and its messages |
 
-## The commands of DTE control – §5.2, §5.3
+## The commands of DTE control – V.251/1998 § 5.2, 5.3
 
 | Command | Function |
 |---|---|
@@ -79,9 +79,3 @@ order is `D8`.
 | The time of the indications | All together after V.8, before CONNECT and the reports of V.250 |
 | The indications that we send | The caller: `+A8A:1`, `+A8M:<JM>`, `+A8J:1`. The answerer: `+A8M:<CM>`, `+A8J:1`. None if V.8 did not complete |
 | `+A8I`, `+A8C`, `+A8A` other than 1 | Not sent |
-
-## Corrections (2026-11)
-
-| Item | Before | Now |
-|---|---|---|
-| The values that a modem must have (§5.1) | Only `<v8o>` 1 and `<v8a>` 1 | Also `<v8o>` 6 and `<v8a>` 5, with the `+A8` indications |

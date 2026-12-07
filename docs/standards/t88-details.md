@@ -3,7 +3,7 @@
 This page gives the technical details of T.88 (JBIG2) and of the T.89
 fax profiles. For the summary, refer to [T.88](t88.md).
 
-## The segment header – §7.2
+## The segment header – T.88/2000 § 7.2
 
 All numbers are big-endian.
 
@@ -15,7 +15,7 @@ All numbers are big-endian.
 | Page association | 1 or 4 | The page of the segment. 0 tells that the segment is not of a page (for example, a shared dictionary). |
 | Data length | 4 | The octets of the segment data. 0xFFFFFFFF tells that the length is unknown. Only an immediate generic region can have an unknown length. Its end is then found from its data. |
 
-## The segment types – §7.3
+## The segment types – T.88/2000 § 7.3
 
 | Type | Segment |
 |---|---|
@@ -47,7 +47,7 @@ can then refine it.
   sample software of Annex K does. A segment does not need the marker,
   because its data length is known. (The test sequence of H.2 has the
   marker. `jbig2_mq_encode()` writes it for that test.)
-- **Generic templates (§6.2):** templates 0 to 3, with 16, 13, 10 or 10
+- **Generic templates (T.88/2000 § 6.2):** templates 0 to 3, with 16, 13, 10 or 10
   pels. Adaptive (AT) pels can move. Typical prediction (TPGD) codes a
   row that is the same as the row above it with one decision.
 - **Extended template (Amendment 2, 2003; 2018 edition):** with
@@ -59,13 +59,13 @@ can then refine it.
   Profile 0x00000008 requires it.
 - **Colour extension (Amendment 3, 2011; 2018 edition):** refer to
   "The colour extension" below.
-- **Refinement templates (§6.3):** pels of the reference bitmap and of
+- **Refinement templates (T.88/2000 § 6.3):** pels of the reference bitmap and of
   the new bitmap. Typical prediction (TPGR) is an option.
 - **MMR (T.6):** for generic regions and for the collective bitmap of a
   height class in a Huffman symbol dictionary.
 - **Huffman tables (Annex B):** the standard tables B.1 to B.15, or a
   custom table from a tables segment. A Huffman text region codes its
-  symbol IDs with a table that the region data gives (§7.4.3.1.7).
+  symbol IDs with a table that the region data gives (T.88/2000 § 7.4.3.1.7).
 
 ## The colour extension (Amendment 3)
 
@@ -74,13 +74,13 @@ generic regions. The other region types do not have colour.
 
 | Item | Location | Function |
 |---|---|---|
-| COLEXTFLAG | Bit 3 of the region segment flags (§7.4.1.5) | 1: the region is coloured. Its pels of value 0 are transparent. The external combination operator must be REPLACE. |
-| Page flag, bit 7 | Page segment flags (§7.4.8.5) | 1: the page can have coloured regions. The page background is then transparent. |
+| COLEXTFLAG | Bit 3 of the region segment flags (T.88/2000 § 7.4.1.5) | 1: the region is coloured. Its pels of value 0 are transparent. The external combination operator must be REPLACE. |
+| Page flag, bit 7 | Page segment flags (T.88/2000 § 7.4.8.5) | 1: the page can have coloured regions. The page background is then transparent. |
 | File header, bit 3 | File header flags (D.4.2) | 1: the file has one or more coloured regions. |
-| Colour palette segment | Type 54 (§7.4.16) | Flags (bit 0: one more flags octet follows; bits 1 to 4: RGB, sRGB or Adobe RGB), CPNCOMP (components), CPCOMPLEN (1, 2 or 4 octets), CPNVALS (4 octets), then the colour values. It refers to no segments. |
+| Colour palette segment | Type 54 (T.88/2000 § 7.4.16) | Flags (bit 0: one more flags octet follows; bits 1 to 4: RGB, sRGB or Adobe RGB), CPNCOMP (components), CPCOMPLEN (1, 2 or 4 octets), CPNVALS (4 octets), then the colour values. It refers to no segments. |
 | GBCOLS, SBCOLS | 6.2.7, 6.4.12 | The colours of a region: the 32 default colours (CPDEFCOLS, Table 30), then the colours of the colour palette segments that the region refers to. The index of a colour is its colour palette ID. |
 | GBFGCOLID | The last 4 octets of a coloured generic region | The colour palette ID of all the pels of value 1. |
-| Colour section | The end of a coloured text region (§6.4.12) | T.45 data with the colour palette ID of each symbol instance (NCOMP 1, COMPLEN 1, NVALS = SBNUMINSTANCES), then SBCOLSECTSIZE (4 octets: the size of the section, with this field). |
+| Colour section | The end of a coloured text region (T.88/2000 § 6.4.12) | T.45 data with the colour palette ID of each symbol instance (NCOMP 1, COMPLEN 1, NVALS = SBNUMINSTANCES), then SBCOLSECTSIZE (4 octets: the size of the section, with this field). |
 
 The decoder of D-Modem:
 
@@ -303,7 +303,7 @@ its source code):
 
 - A generic refinement region that refers to no region refines the
   page from its top left corner, and not from the position of the
-  region (§7.4.7.5). The page of T04 is then not correct below row 48.
+  region (T.88/2000 § 7.4.7.5). The page of T04 is then not correct below row 48.
 - An aggregation in a symbol dictionary (SDREFAGG 1) does not get the
   RAT pels of the dictionary (Table 17). jbig2dec stops at T03, because
   the RAT pels that it uses are not in the field.
@@ -403,9 +403,9 @@ The streams come from the sample software of Annex K. That software
 does not follow the Recommendation in these items:
 
 - The arithmetic symbol dictionaries export two runs of 0 only. The
-  runs must add up to all the symbols (§6.5.10). jbig2dec 0.20 reads
+  runs must add up to all the symbols (T.88/2000 § 6.5.10). jbig2dec 0.20 reads
   4294967285 symbols from a dictionary of 3 symbols.
-- The text regions do not refer to their symbol dictionaries (§7.2.5).
+- The text regions do not refer to their symbol dictionaries (T.88/2000 § 7.2.5).
   The refinement dictionary of TT5 does not refer to the dictionary
   that has its reference symbols. The sample decoder uses one list of
   symbols: the new symbols of all the dictionaries, in their order. A
@@ -574,65 +574,3 @@ the expected pages (a check outside the tests, 2026-11). It does not
 decode the other streams correctly, for the causes that "Decoders
 outside D-Modem" gives, and because it does not have the faults of the
 sample software (S01 to S03).
-
-## Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| D-Modem had no JBIG2 coder. A T.44 page in mode 4, which has JBIG2 masks, gave no image. | `dsp/jbig2.cpp` decodes JBIG2 and encodes the T.89 profiles. T.44 mode 4 uses it. |
-
-The tests `Jbig2.AnnexH` and `T44.Mode4HandWritten` check this
-correction.
-
-| Error | Correction |
-|---|---|
-| The encoder was lossless only. It did not merge symbols that are almost the same, and it did not make refinement or halftone regions. | The options `lossy`, `match`, `refine`, `halftone`, `halftone_areas` and `cell` add these items. |
-| T.44 fax pages used only lossless JBIG2 text. | `T44Options::jbig2` and `mrc_jbig2` of `t30_config` (off by default) add symbol matching, refinement and halftone regions to the mode 4 masks |
-
-The tests `Jbig2.LossySymbols`, `Jbig2.Halftone`, `T44.Mode4LossyJbig2`
-and `T30Colour.SendsMrcPages` check these corrections.
-
-| Error | Correction |
-|---|---|
-| The decoder decoded the SLTP decisions of TPGR with context 0x0010 (template 0) or 0x0008 (template 1). Those contexts are not the contexts of Figures 14 and 15. A refinement region with TPGR from a different encoder did not decode correctly. | The decoder uses 0x0100 and 0x0080. The encoder now uses TPGR in the refinement regions of `refine` 2. |
-
-The test `Jbig2.RefinementTpgrContext` checks this correction.
-
-| Error | Correction |
-|---|---|
-| The decoder did not read the extended generic template (EXTTEMPLATE) of Amendment 2. A generic region with it did not decode. | The decoder reads the 12 AT pels and uses the extended template. |
-| The decoder stopped at the streams of the Annex K sample software: export runs that are not valid, and text regions with no referred-to dictionary. | The decoder accepts these two faults. Refer to "The conformance data of Annex K". |
-
-The tests `Jbig2.ExtendedTemplate` and `Jbig2.SampleSoftwareFaults`
-check these corrections.
-
-| Error | Correction |
-|---|---|
-| The encoder wrote the marker octet 0xAC after its arithmetic data. The encoder of the Annex K sample software does not, and 9 of the 10 conformance streams do not have it. | FLUSH ends the data with 0xFF only. Each arithmetic segment is 1 octet shorter. |
-| The generic coder of the encoder did not code TPGD or the skip mask. | It codes them. The recoder uses them. |
-| There was no method to compare the coders of the encoder with the conformance streams. | `jbig2_recode()` codes the decisions of each segment again. All 10 streams recode to the same octets. |
-
-The tests `Jbig2.RecodeAnnexH`, `Jbig2.RecodeEncoderOutput` and
-`Jbig2.ConformanceStreams` check these corrections.
-
-| Error | Correction |
-|---|---|
-| The decoder did not decode the colour extension (Amendment 3). A colour palette segment had no effect, and a coloured region did not decode (its colour data was read as coded data). | The decoder reads colour palette segments, GBFGCOLID and the colour section. It keeps the colour of each pel and of each symbol instance. |
-| The encoder could not make the extended template or coloured pages. | The options `ext_template` and `colour` add these items. |
-
-The tests `Jbig2.ColourRoundTrip`, `Jbig2.ColourPalette`,
-`Jbig2.SampleSoftwareColour` and `Jbig2.EncoderExtendedTemplate` check
-these corrections.
-
-| Error | Correction |
-|---|---|
-| Five of the 10 conformance streams of Annex K (TT1, TT2, TT5, TT6, TT8) did not decode, because the sample software that made them does not follow the Recommendation. | If a segment does not decode as the Recommendation tells, the decoder decodes it as the sample decoder does. All 10 streams decode to their reference bitmaps. Refer to "The conformance data of Annex K". |
-
-The test `Jbig2.SampleSoftwareHuffman` and the check of the conformance
-data outside the tests check this correction.
-
-| Error | Correction |
-|---|---|
-| The Huffman code lengths of the encoder (the symbol ID table) came from a heap with no order for nodes of the same weight. Each C++ library gave a different tree. Thus the encoder gave different octets on Linux, macOS and Windows. | Nodes of the same weight are in the order of their numbers. The encoder gives the same octets on each platform. |
-
-The ctest `jbig2_corpus` checks this correction on each platform of the CI.

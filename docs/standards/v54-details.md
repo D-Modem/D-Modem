@@ -3,7 +3,7 @@
 This page gives the loops and the signals of V.54 (11/88). For a
 summary, refer to [V.54](v54.md).
 
-## The loops – §3
+## The loops – V.54/1988 § 3
 
 | Loop | Location | What it does |
 |---|---|---|
@@ -15,7 +15,7 @@ summary, refer to [V.54](v54.md).
 Only one loop can be closed in a DCE at a time. Circuit 142 tells the
 DTE that a loop is closed.
 
-## The control of the loops – §4
+## The control of the loops – V.54/1988 § 4
 
 - Manual control: a switch on the DCE.
 - Automatic control through the interface: circuit 140 for loop 2 and
@@ -25,18 +25,18 @@ DTE that a loop is closed.
 Do not use manual and automatic control together. A manual release has
 priority.
 
-## The patterns of synchronous DCEs – §5
+## The patterns of synchronous DCEs – V.54/1988 § 5
 
 The patterns are at the data rate, as if they come from circuit 103.
 They are scrambled with 1 + x^-4 + x^-7 (Figure 3).
 
 | Phase | Sent by | Pattern |
 |---|---|---|
-| Preparatory (§5.1) | DCE A | 2048 ± 100 bits of scrambled binary 0 |
-| Address (§5.2.1) | DTE A | An address octet, 16 times or more (multipoint only) |
-| Acknowledgement (§5.2.2) | DCE B | 1948 ± 100 bits of scrambled binary 1 |
-| Test (§5.3) | DTE A | Not specified |
-| Termination (§5.4) | DCE A | 8192 ± 100 bits of scrambled binary 1, then 64 binary 1s |
+| Preparatory (V.54/1988 § 5.1) | DCE A | 2048 ± 100 bits of scrambled binary 0 |
+| Address (V.54/1988 § 5.2.1) | DTE A | An address octet, 16 times or more (multipoint only) |
+| Acknowledgement (V.54/1988 § 5.2.2) | DCE B | 1948 ± 100 bits of scrambled binary 1 |
+| Test (V.54/1988 § 5.3) | DTE A | Not specified |
+| Termination (V.54/1988 § 5.4) | DCE A | 8192 ± 100 bits of scrambled binary 1, then 64 binary 1s |
 
 - DCE A starts the test phase 2148 + 100 bits after it identifies the
   acknowledgement.
@@ -49,18 +49,18 @@ They are scrambled with 1 + x^-4 + x^-7 (Figure 3).
 - A DCE that is not in a test does nothing when it receives the
   acknowledgement or the termination pattern.
 
-## Point-to-point circuits – §6
+## Point-to-point circuits – V.54/1988 § 6
 
 On a point-to-point circuit with one loop 2, there is no address. DCE B
 sends the acknowledgement when it identifies the preparatory pattern.
 
-## Tandem circuits – §7
+## Tandem circuits – V.54/1988 § 7
 
 The four phases also control the loops of the modems at an intermediate
 site. A loop 3 there removes the carrier to DCE B. After 1 s, DCE B
 opens its loop.
 
-## Asynchronous DCEs – §8
+## Asynchronous DCEs – V.54/1988 § 8
 
 Start-stop DCEs use simple signals in place of the scrambled patterns:
 
@@ -73,7 +73,7 @@ Start-stop DCEs use simple signals in place of the scrambled patterns:
 ## Modems with their own signals
 
 V.22 and V.22 bis have their own signals for loop 2. They do not use
-the patterns of V.54. Refer to [V.22](v22-details.md#tests--7).
+the patterns of V.54. Refer to [V.22](v22-details.md#tests--v221988--7).
 
 ## V.54 in D-Modem
 

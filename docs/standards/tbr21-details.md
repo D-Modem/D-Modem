@@ -17,9 +17,9 @@ The clause numbers are the clause numbers of TBR 21.
 
 The test feed is 50 V DC through a resistor. The resistor is from 230 Ω
 to 3200 Ω, as each test specifies. The modem must obey each rule with
-the two polarities of the line (§4.3.1).
+the two polarities of the line (TBR 21/1998 § 4.3.1).
 
-## The on-hook state – §4.4, §4.5
+## The on-hook state – TBR 21/1998 § 4.4, 4.5
 
 | Clause | Item | Limit |
 |---|---|---|
@@ -31,14 +31,14 @@ the two polarities of the line (§4.3.1).
 | 4.4.4 | Resistance to earth | 10 MΩ at least at 100 V DC |
 | 4.5 | Ring detector | Must operate with 30 V rms at 25 Hz and 50 Hz, 1 s ON and 5 s OFF, on 50 V DC |
 
-## The change to off hook – §4.6
+## The change to off hook – TBR 21/1998 § 4.6
 
 | Clause | Item | Limit |
 |---|---|---|
 | 4.6.1 | A break in the loop during the call attempt | After a 400 ms break, the current must be more than 12.8 mA within 20 ms. From 20 ms to 100 ms, the current is below 12.8 mA for 7 ms at most. |
 | 4.6.2 | Loop current | With 3.2 kΩ: more than 13.1 mA within 30 ms. With 230 Ω: more than 49.6 mA within 20 ms. The current then stays above the limit until 1.2 s. |
 
-## The off-hook state – §4.7
+## The off-hook state – TBR 21/1998 § 4.7
 
 These rules apply 1.2 s after off hook, with a feed of 50 V through
 230 Ω to 3200 Ω.
@@ -54,7 +54,7 @@ These rules apply 1.2 s after off hook, with a feed of 50 V through
 | 4.7.4 | Balance about earth (LCL and OSB), if the modem has an earth | 40 dB from 50 Hz to 600 Hz, 46 dB from 600 Hz to 3400 Hz, 40 dB from 3400 Hz to 3800 Hz |
 | 4.7.5 | Resistance to earth | 1 MΩ at least at 100 V DC |
 
-## The call attempt – §4.8
+## The call attempt – TBR 21/1998 § 4.8
 
 | Clause | Item | Limit |
 |---|---|---|
@@ -68,7 +68,7 @@ These rules apply 1.2 s after off hook, with a feed of 50 V through
 | 4.8.2.5 | DTMF pause time | A setting of 65 ms or more must be available |
 | 4.8.3 | Repeated call attempts | 5 s at least from the end of an attempt (on hook) to the next automatic attempt. 15 repeat attempts at most in one sequence. |
 
-## The change to on hook – §4.9
+## The change to on hook – TBR 21/1998 § 4.9
 
 With a feed of 50 V through 2050 Ω, the current goes below 0.5 mA
 within 200 ms. Before an automatic new call, the current stays below
