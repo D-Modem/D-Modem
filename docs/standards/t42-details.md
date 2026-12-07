@@ -95,10 +95,20 @@ T.30 must negotiate SOF1 (T.4 E.6.2).
 | Illuminants (`t42_white`) | The 8 codes of T.4 E.6.7. A colour temperature from 4000 K to 25000 K is on the CIE daylight locus. A colour temperature from 1667 K to 3999 K is on the Planckian locus (the cubic fit of Kim and others). Other codes are refused. |
 | ITU-YCC | sRGB octets to R', G', B' (divided by 255), then the matrix III-7. Back with the inverse of the matrix. |
 | Grey-scale | L* only (the same for each illuminant), or Y only for ITU-YCC |
-| JPEG encoder (T.4 Annex E) | 8 bits: baseline (SOF0) with the T.81 K.3 to K.6 tables. 12 bits: extended (SOF1) with Huffman tables for the image (T.81 K.2), because K.3 to K.6 do not have the larger categories. The quantisation tables are T.81 K.1 and K.2 for the two sizes. The G3FAX APP1 (version 1994, the resolution). G3FAX1 and G3FAX2 for CIELAB when the gamut or the illuminant is not the default (`colour_info` writes them for the default also). No G3FAX1 or G3FAX2 for ITU-YCC. Colour: a* and b* at half the pels in each direction (4:1:1), or with no subsampling. |
+| JPEG encoder (T.4 Annex E) | Refer to the list under the table |
 | JPEG decoder | Baseline frames, and extended Huffman frames of 8 or 12 bits. Restarts and DNL. It reads G3FAX1 and G3FAX2 into `JpegImage::colour`. The JPEG data does not identify ITU-YCC: the caller sets it from T.30. |
 | Fax procedure (`dsp/t30.cpp`) | The DIS offers 12 bits (bit 71), other illuminants (74), other gamuts (75) and sYCC JPEG (127). The receiver decodes the page with the bits, gamut and illuminant of the JPEG data, and in sYCC if the DCS has bit 127. The sender uses CIELAB, D50 and 8 bits, or 12 bits (`jpeg_bits`) or sYCC (`jpeg_ycc`) if the far end offers them. |
 | Not implemented | Other gamuts for ITU-YCC (no segment sends them). Gamut values of 12 bits with more precision than the 8-bit OFFSET of G3FAX1. The colour reproduction information (clause 7). |
+
+**JPEG encoder (T.4 Annex E):**
+
+- 8 bits: baseline (SOF0) with the T.81 K.3 to K.6 tables.
+- 12 bits: extended (SOF1) with Huffman tables for the image (T.81 K.2), because K.3 to K.6 do not have the larger categories.
+- The quantisation tables are T.81 K.1 and K.2 for the two sizes.
+- The G3FAX APP1 (version 1994, the resolution).
+- G3FAX1 and G3FAX2 for CIELAB when the gamut or the illuminant is not the default (`colour_info` writes them for the default also).
+- No G3FAX1 or G3FAX2 for ITU-YCC.
+- Colour: a* and b* at half the pels in each direction (4:1:1), or with no subsampling.
 
 The tests `Jpeg.*` (`dsp/test/jpeg_test.cpp`) do these checks:
 

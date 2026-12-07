@@ -129,8 +129,32 @@ after each stripe.
 
 | Item | D-Modem |
 |---|---|
-| Decoder (`dsp/jbig2.cpp`) | All the segment types of the table above. All the region coders (generic, refinement, text, symbol dictionary with refinement and aggregation, pattern dictionary, halftone), the standard and custom Huffman tables, the export flags of dictionaries, the combination operators, and pages of unknown height in stripes. The three organisations. The extended generic template (Amendment 2) and the colour extension (Amendment 3). Each call to `Jbig2Decoder::decode()` can give more segments, so a shared dictionary can come first. The decoder keeps the symbol instances of the text regions, for T.44 colour tags. Limits: 64 Mpel a bitmap, 1048576 symbols, 4194304 symbol instances. |
-| Encoder | One page. The connected parts of the page are its symbols. Parts that are the same are one symbol. The dictionary is in the sequence of height, then width. Each stripe is a text region, or (`text` 0) a generic region. Huffman (profiles 1 and 2: standard tables, MMR collective bitmaps) or arithmetic (profile 3: generic template 2). Two stripes by default. A file (sequential) or embedded segments. `jbig2_encode_dict()` makes a dictionary of the symbols that are in two or more pages, and `jbig2_encode()` then refers to it. As options: lossy symbol coding, refinement, halftone regions, the extended generic template and coloured pages. Refer to "The encoder options" below. |
+| Decoder (`dsp/jbig2.cpp`) | Refer to the list under the table |
+| Encoder | Refer to the list under the table |
+
+**Decoder (`dsp/jbig2.cpp`):**
+
+- All the segment types of the table above.
+- All the region coders (generic, refinement, text, symbol dictionary with refinement and aggregation, pattern dictionary, halftone), the standard and custom Huffman tables, the export flags of dictionaries, the combination operators, and pages of unknown height in stripes.
+- The three organisations.
+- The extended generic template (Amendment 2) and the colour extension (Amendment 3).
+- Each call to `Jbig2Decoder::decode()` can give more segments, so a shared dictionary can come first.
+- The decoder keeps the symbol instances of the text regions, for T.44 colour tags.
+- Limits: 64 Mpel a bitmap, 1048576 symbols, 4194304 symbol instances.
+
+**Encoder:**
+
+- One page.
+- The connected parts of the page are its symbols.
+- Parts that are the same are one symbol.
+- The dictionary is in the sequence of height, then width.
+- Each stripe is a text region, or (`text` 0) a generic region.
+- Huffman (profiles 1 and 2: standard tables, MMR collective bitmaps) or arithmetic (profile 3: generic template 2).
+- Two stripes by default.
+- A file (sequential) or embedded segments.
+- `jbig2_encode_dict()` makes a dictionary of the symbols that are in two or more pages, and `jbig2_encode()` then refers to it.
+- As options: lossy symbol coding, refinement, halftone regions, the extended generic template and coloured pages.
+- Refer to "The encoder options" below.
 
 ## The encoder options
 

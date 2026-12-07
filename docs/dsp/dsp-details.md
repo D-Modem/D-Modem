@@ -68,8 +68,8 @@ The DTE selects one with `AT+MS=` and the number or a name.
 | `DTMF` (118) | DTMF text telephone (Annex B/V.18) | `dp_text.cpp`. Half duplex: each character is one to four DTMF digits (75 ms on, 55 ms off). The receiver does not listen for 300 ms after it |
 | `V21TXT` (121), `B103TXT` (203), `V23TXT` (123) | The V.21 (Annex F), Bell 103 (Annex D) and V.23 Videotex (Annex E: Minitel, Prestel) text telephones | `dp_text.cpp`. Duplex FSK on a continuous carrier, 7 bits, even parity sent and ignored when received. The calling side sends in the low channel (the 75 bit/s channel of V.23). The answering side sends in the high channel |
 | `CONTACTID` (5) | Contact ID (SIA DC-05) alarm reports | `dp_contactid.cpp`. The answering side is the alarm receiver and the calling side is the panel. DTMF messages of 16 digits with their checksum, the 1400/2300 Hz handshake and 1400 Hz kissoff of the receiver, half duplex. Each message is one line to or from the asynchronous link of the core. Call progress gives control to it immediately when dialling ends |
-| `SMS` (12) | Fixed-line SMS (ETSI ES 201 912, protocol 1) | `dp_sms.cpp`, with the coding of the messages in `sms_pdu.cpp`. The 1200 bit/s channel of V.23 (1300/2100 Hz) in the two directions, half duplex. The answering side receives. It sends SMS_EST, then SMS_ACK for each SMS_DATA. Each message goes to the DTE as `+CMT:` (a delivery) or `+SUBMIT:` (a submission) and its text. The calling side sends. Each line that the DTE types becomes an SMS-SUBMIT, an SMS-DELIVER or a raw TPDU. SMS_REL ends the call when the DTE has no more data for 3 s. The pause between two messages is 100 ms (T11). When no reply comes in 4 s (T12), or when the far end refuses a message two times, the call ends Text is in the 7-bit alphabet of GSM, or in UCS2 when it has a character that this alphabet does not have. Call progress gives control to it immediately when dialling ends |
-| `V18` (18) | V.18 text telephone automoding | `dp_text.cpp`. When it calls, it sends CI and XCI in the cycle of V.18. When it answers, it listens and then probes a silent remote modem. It finds a 5-bit, DTMF, EDT, V.21, V.23 or Bell 103 remote modem and operates that mode. With another V.18 modem, it exchanges the answer tone and TXP and operates the own mode of V.18 (V.21, 8 bits, no parity). It does not use the CM of V.8 or V.8 bis. Call progress gives control to it immediately when dialling ends, because there is no answer tone to wait for |
+| `SMS` (12) | Fixed-line SMS (ETSI ES 201 912, protocol 1) | `dp_sms.cpp`, `sms_pdu.cpp`. Refer to [Fixed-line SMS](#fixed-line-sms) under the table |
+| `V18` (18) | V.18 text telephone automoding | `dp_text.cpp`. Refer to [V.18 automoding](#v18-automoding) under the table |
 | 22 | ITU V.22, 1200 bit/s DPSK | With S49, point of sale fast connect: a short answer tone and handshake (refer to [Point of sale](fastpos-details.md)) |
 | 212 | Bell 212A, 1200 bit/s DPSK | 2225 Hz answer tone, scrambled ones handshake; fast connect as V.22 |
 | 122 | ITU V.22bis, 2400 bit/s 16-QAM | The full S1 handshake; falls back to V.22; fast connect as V.22 |
@@ -94,12 +94,78 @@ The DTE selects one with `AT+MS=` and the number or a name.
 | `DP_V8BIS` (108) | The transactions of V.8 bis at the start of a data call, before V.8 | `dp_v8bis.cpp`, `v8bis.cpp`. You do not select it with `AT+MS`. With `AT+A8E=1,1,,1`, the core operates it first when it answers a call that starts with V.8. Call progress gives control to it when it hears an initiating signal (MRe, CRe ...). It agrees on the data mode (MRe, CRd, CL, MS, ACK(1)) and gives control to V.8 (refer to [V.8bis](v8bis-details.md)) |
 | `CLEAR` (64) | A clear 64 kbit/s digital channel, for example the data call of an ISDN B-channel or a SIP call in CLEARMODE | `dp_clear.cpp`. No modulation: each octet of the line sends 8 bits in each direction, the first bit the most significant. The own start-up of D-Modem exchanges HDLC flags, or V.110 rate adaption (`AT+CBST`, `v110.h`) operates at a user rate of 300 to 56000 bit/s (refer to [ISDN](../isdn.md)) |
 | `VCVM` (150) | V.cvm, data over mobile speech paths, 175 to 3500 bit/s | The proposed Recommendation in [docs/cellular](../cellular/v_cvm.tex). V.8 first (with V.22 and V.21 as the fallback), then probing, then a loaded comb or the parametric mode through AMR, AMR-WB or G.711 (refer to [V.cvm](vcvm.md)) |
-| `VARC` (152), `VARCQ` (153), `VARCP` (154) | V.ARC, the wideband mode of BinModem, 48640 to 60928 bit/s each way on G.711, about 274 000 bit/s at 48000 Hz | `dp_varc.cpp`, `varc.cpp`, `varc_dmt.cpp`, `varc_locked.cpp`, `varc_sc.cpp`, `varc_trellis.cpp`, `varc_ldpc.cpp`, `varc_pace.cpp`, `varc_lz.cpp`, `varc_squeeze.cpp`, `varc_hello.cpp`. The id gives the modulation that the modem asks for: multicarrier, QAM or PCM. V.8 first (after V.8 bis with `+A8E`, and offered beside another modulation with `+VARCBIS`), with the V.ARC block in CM and JM. Then 0.4 s of quiet, the V.ARC handshake (300 bit/s DBPSK) and V.ARC/G.711, where the codewords of a G.711 call are the data, and V.ARC/L16 on an L16 call, where the linear samples are the data. If the path changes the codewords, V.ARC/DMT (multicarrier, about 25000 bit/s) continues the call. With `VARCP` at the two ends, V.ARC/PCM locked to G.711 (one codeword of the codec in each sample, 53312 bit/s). With `VARCQ`, V.ARC/QAM (one carrier, 23000 to 37000 bit/s); V.ARC/PCM as a waveform when the path does not carry the codewords. It moves start-stop characters (8N1) between the link of the core and the link layer of V.ARC, which corrects the errors and compresses the stream (LZ, V.44 or V.42bis, `+VARCZ`). On a G.711 or L16 line at 8000 Hz, and on a wideband line at 48000 Hz or more with `AT&L1`, where call progress and V.8 run at 8000 Hz on the line's samples and V.ARC/DMT, V.ARC/QAM or V.ARC/PCM runs at the line's rate (refer to [V.ARC](varc.md)) |
+| `VARC` (152), `VARCQ` (153), `VARCP` (154) | V.ARC, the wideband mode of BinModem, 48640 to 60928 bit/s each way on G.711, about 274 000 bit/s at 48000 Hz | `dp_varc.cpp` and the `varc*.cpp` files. Refer to [V.ARC](#varc) under the table |
 | 91 | ITU V.91, 28000 to 62667 bit/s both ways | Two digital modems on an 8000 Hz G.711 line. V.8 first, then V.34 if V.91 does not start (refer to [V.91](v91.md#v91-digital-to-digital)). The ids 90 and 92 also offer it |
 | `VWB` (200) | V.wb, D-Modem's wideband mode on a bare pair, up to 148656 bit/s each way | Discrete multitone (DMT) in frequency-division duplex at 48000, 96000 or 192000 Hz. It does not start below 48000 Hz. It is for the WB stick of pico-serial. The line operates as a leased line (no call progress; `AT&L1`). It has its own start-up, bit loading for each tone from the measured SNR, RS(255,239) and a loop-timed answerer (refer to [V.wb](vwb.md)) |
 | 56 | K56flex, 32000 to 56000 bit/s downstream | In the V.34 pump (`dsp/v34_k56.h`). The digital modem on an 8000 Hz line, or the analogue modem on a 9600 Hz line (refer to [K56flex](k56flex-details.md)) |
 | 57 | USRobotics x2, 32000 to 56000 bit/s downstream | In the V.34 pump (`dsp/v34_x2.h`). The server on an 8000 Hz line, or the client on a 9600 Hz line (`AT+MS=X2`; refer to [x2](x2-details.md)) |
 | 8, 34, 90, 92 | V.8 and ITU V.34, 2400 to 33600 bit/s; V.90 as the digital modem | V.8 negotiation, then V.34. When the other end offers no V.34, the pump gives control to the modulation on which V.8 agreed (V.32bis, V.22bis, V.23 or V.21). When the other end does not do V.8, the pump gives control to the V.32bis pump (with its V.22bis and V.22 fallback). With 90 or 92 on an 8000 Hz G.711 line, it is the digital modem of V.90, 28000 to 56000 bit/s downstream (refer to [V.90](v90-details.md)) |
+
+### Fixed-line SMS
+
+`dp_sms.cpp` operates fixed-line SMS. `sms_pdu.cpp` codes the messages.
+
+- The modulation is the 1200 bit/s channel of V.23 (1300/2100 Hz) in the
+  two directions, half duplex.
+- The answering side receives. It sends SMS_EST, then SMS_ACK for each
+  SMS_DATA. Each message goes to the DTE as `+CMT:` (a delivery) or
+  `+SUBMIT:` (a submission), with its text.
+- The calling side sends. Each line that the DTE types becomes an
+  SMS-SUBMIT, an SMS-DELIVER or a raw TPDU. SMS_REL ends the call when
+  the DTE has no more data for 3 s.
+- The pause between two messages is 100 ms (T11).
+- The call ends when no reply comes in 4 s (T12), or when the far end
+  refuses a message two times.
+- The text is in the 7-bit alphabet of GSM. A text with a character
+  that this alphabet does not have is in UCS2.
+- Call progress gives control to the pump immediately when dialling
+  ends.
+
+### V.18 automoding
+
+`dp_text.cpp` operates V.18.
+
+- When it calls, it sends CI and XCI in the cycle of V.18.
+- When it answers, it listens, and then probes a silent remote modem.
+- It finds a 5-bit, DTMF, EDT, V.21, V.23 or Bell 103 remote modem, and
+  operates that mode.
+- With another V.18 modem, it exchanges the answer tone and TXP. Then it
+  operates the own mode of V.18 (V.21, 8 bits, no parity).
+- It does not use the CM of V.8 or V.8 bis.
+- Call progress gives control to it immediately when dialling ends,
+  because there is no answer tone to wait for.
+
+### V.ARC
+
+The files are `dp_varc.cpp`, `varc.cpp`, `varc_dmt.cpp`,
+`varc_locked.cpp`, `varc_sc.cpp`, `varc_trellis.cpp`, `varc_ldpc.cpp`,
+`varc_pace.cpp`, `varc_lz.cpp`, `varc_squeeze.cpp` and `varc_hello.cpp`.
+For the full description, refer to [V.ARC](varc.md).
+
+- **The id:** it gives the modulation that the modem asks for. `VARC` is
+  multicarrier, `VARCQ` is QAM and `VARCP` is PCM.
+- **The start:** V.8 first, with the V.ARC block in CM and JM. With
+  `+A8E`, V.8 bis comes before V.8. With `+VARCBIS`, V.8 offers V.ARC
+  beside another modulation.
+- **The handshake:** 0.4 s of quiet, then the V.ARC handshake (300 bit/s
+  DBPSK).
+- **The data modes:**
+  - V.ARC/G.711: the codewords of a G.711 call are the data.
+  - V.ARC/L16: on an L16 call, the linear samples are the data.
+  - V.ARC/DMT (multicarrier, about 25000 bit/s): it continues the call if
+    the path changes the codewords.
+  - V.ARC/PCM locked to G.711, with `VARCP` at the two ends: one codeword
+    of the codec in each sample, 53312 bit/s.
+  - V.ARC/QAM, with `VARCQ`: one carrier, 23000 to 37000 bit/s.
+  - V.ARC/PCM as a waveform: when the path does not carry the codewords.
+- **The link:** it moves start-stop characters (8N1) between the link of
+  the core and the link layer of V.ARC. That layer corrects the errors
+  and compresses the stream (LZ, V.44 or V.42bis, `+VARCZ`).
+- **The lines:** a G.711 or L16 line at 8000 Hz. Or, with `AT&L1`, a
+  wideband line at 48000 Hz or more. On a wideband line, call progress
+  and V.8 operate at 8000 Hz on the samples of the line, and V.ARC/DMT,
+  V.ARC/QAM or V.ARC/PCM operate at the rate of the line.
+
 
 Two test pumps from slmodemd are also registered, but have no `AT+MS`
 code. You select them through S32, the register that holds the

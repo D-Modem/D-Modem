@@ -262,17 +262,44 @@ are in [x2-upgrade-details.md](proprietary/x2-upgrade-details.md).
 |---|---|---|
 | Compression | `V44`, `V44Preset`, `Zstd`, `ZstdDict`, `V42bis`, `V42bisStepup` | V.42bis, V.44 and zstd round trips (text, noise, escape characters, repeats, small dictionaries, flushes); V.44's transparent mode (the encoder's test and the decoder; EPM an error); V.cvm's preset dictionary and zstd dictionary; two V.42bis STEPUPs taken and a third a C-ERROR |
 | HDLC | `Hdlc`, `HdlcFcs32`, `BitsMasked` | 200 frames through a bit error; CRC-32's check value, frames with an FCS-32 (runs of 1s among them) to receivers that take FCS-32, FCS-16 or both, and one with a bit error dropped; every item to the pump `nbits` wide with nothing above it, in every mode |
-| LAPM | `Lapm`, `LapmDirections`, `LapmZstd`, `LapmFcs32`, `LapmV42bis`, `LapmNoCompression`, `LapmOneDirection`, `LapmV42bisParameters`, `LapmV44Directions`, `LapmV44Defaults`, `LapmXidOutOfRange`, `LapmBreak`, `LapmReestablishCInit` | detection, XID, V.44 both ways; V.42bis when either side has no V.44; `+DS`/`+DS44` directions; zstd when both offer it; the 32-bit FCS (the caller's XID with and without it, the answerer's response, a SABME with each FCS, FCS-16 when either side has it off, and the data with bit errors); no compression; one direction only; each V.42bis parameter the smaller of the two; V.44's parameters for each direction, its defaults, and a parameter less than its minimum (the connection stops); BRK and BRKACK, a destructive break; V.44 new again after a second SABME |
+| LAPM | `Lapm`, `LapmDirections`, `LapmZstd`, `LapmFcs32`, `LapmV42bis`, `LapmNoCompression`, `LapmOneDirection`, `LapmV42bisParameters`, `LapmV44Directions`, `LapmV44Defaults`, `LapmXidOutOfRange`, `LapmBreak`, `LapmReestablishCInit` | Refer to the list under the table |
 | HST | `LapmHst`, `Hst` | a recorded Courier's XID command and response: the answerer's response with HST and its turn on the DM; the caller's DM (FCS-16) and its SABME first after HST is up; the start rate between two Links; without HST, LAPM as before; the HST link against a Courier's first frames, and between two Links, with the turns of the channels |
 | LAPM faults | `LapmBadFrames`, `LapmNrPastVs`, `LapmUnsolicitedDm`, `LapmBitErrors`, `LapmSlowDte`, `LapmCompressedSlowDte`, `LapmN400` | frames LAPM must drop; an N(R) past V(S) ignored; an unsolicited DM (F = 0) while idle, which asks for the link (8.8/V.42: an SABME, not the link up; ignored after a release); REJ and T401 recovery; a slow DTE (RNR); five retransmissions of an unanswered XID and five polls with the line cut, no more |
 | XID not agreed | `LapmSabmeWithoutXid`, `LapmBadXidThenSabme`, `LapmCallerXidNotAgreed`, `LapmXidOutOfRangeThenSabme` | an SABME with no XID, and an XID command with no general format, at the answerer; a DM (F = 0) to the first XID, a DM after the XID was sent again, and an XID response that LAPM cannot read, at the originator; an XID command with a V.44 parameter below its minimum, then an SABME, at the answerer: the defaults of V.42 (no compression, FCS-16) with the data unchanged each way, or the release |
 | XID offers that change | `LapmZstdIgnored`, `LapmXidResponseLate`, `LapmXidOfferChanges` | an answerer that ignores an XID with zstd (with and without V.8): the originator removes zstd and LAPM comes up; XID responses later than T401: the two ends agree on the same compression, and text and noise go through each way; an answerer that agrees V.42bis to the offer with zstd and no compression to the offer without it, with its responses later than T401: the originator has what the answerer agreed to |
 | Detection and async | `DetectHangup`, `AdpCellular`, `Async`, `V14`, `OdpUnanswered`, `LapmCallerAsyncRemote` | a hangup during T400; an originator against a cellular answerer's ADPs, "EM" then "EC" (LAPM) or "EM" alone (async after T400); async; an answerer or caller that uses async after T400; a LAPM answerer with an async caller |
-| MNP | `MnpLr`, `MnpResponder`, `MnpResponderNoLr`, `Mnp`, `MnpIdleStart`, `MnpAfterOdp`, `MnpOctets`, `MnpBitErrors`, `MnpSlowDte`, `MnpRequired`, `MnpN400` | our LR octet for octet as the Agere modem's, FCS and all, three of them unanswered, then async; our responder against the Agere modem's LR, then an LA, an LT, an LN (LNA) and an LD as HDLC frames; against SYN DLE STX with no LR after it (async after its wait, nothing sent); no data for 20 s, then the LR of the caller again on T404 and the data phase continues; MNP first, and after ODPs a V.42 answerer did not answer; framing mode 2 and no optimizations; bit errors in both modes; a slow DTE (no credit); MNP required against a modem without it; N400 with the line cut |
+| MNP | `MnpLr`, `MnpResponder`, `MnpResponderNoLr`, `Mnp`, `MnpIdleStart`, `MnpAfterOdp`, `MnpOctets`, `MnpBitErrors`, `MnpSlowDte`, `MnpRequired`, `MnpN400` | Refer to the list under the table |
 | MNP 5 | `Mnp5`, `MnpMnp5` | round trips (text, noise, runs, every value, flushes); the Agere modem's MNP 5 octets decoded and coded again; MNP with MNP 5 both ways |
 | MNP 7 | `Mnp7`, `MnpMnp7` | the QX/12K firmware's octets (short vectors, and the length and hash of two long inputs that fill the node pool and rescale the trees); round trips; MNP with MNP 7 both ways, and MNP 5 when one side has only MNP 5 |
 | V.76 and H.245 | `H245Messages`, `H245Extensions`, `V76`, `V76Refused`, `V76Voice`, `V76VoiceResponderOpens`, `V76VoiceHeader`, `V76VoiceSilence` | H.245's messages against an ASN.1 compiler's octets, extension additions passed over, messages cut short; the data channel opened, the data both ways with and without bit errors, the DISC; the channels and frames a responder refuses; the voice channel beside the data (also opened by the responder), each side hears the tone of the other, the audio header's sequence numbers, lost frames concealed, silence sent as SID frames and heard as comfort noise ([v70-details.md](specs/v70-details.md#tests)) |
 | V.80 | `V80Transparent`, `V80Shielding`, `V80Framed`, `V80BadFcs`, `V80Abort`, `V80Underrun`, `V80Commands`, `V80SynHunt`, `V80ReceiveOverrun` | transparent octets both ways with the first underrun reported; all twenty shielding codes, and DC1/DC3 with and without flow control; frames with no FCS, FCS-16 and FCS-32, with flags or marks between them; a bad FCS; the DTE's abort; underruns in a frame (an abort, or a flag and `<EM><resume>`'s count); the commands for the core; `<EM><bnum>` reports; the SYN hunt; a receive overrun (`<EM><rover>`) |
+
+**LAPM:**
+
+- Detection, XID, V.44 both ways.
+- V.42bis when either side has no V.44.
+- `+DS`/`+DS44` directions.
+- The zstd compression when both offer it.
+- The 32-bit FCS (the caller's XID with and without it, the answerer's response, a SABME with each FCS, FCS-16 when either side has it off, and the data with bit errors).
+- No compression.
+- One direction only.
+- Each V.42bis parameter the smaller of the two.
+- V.44's parameters for each direction, its defaults, and a parameter less than its minimum (the connection stops).
+- BRK and BRKACK, a destructive break.
+- V.44 new again after a second SABME.
+
+**MNP:**
+
+- Our LR octet for octet as the Agere modem's, FCS and all, three of them unanswered, then async.
+- Our responder against the Agere modem's LR, then an LA, an LT, an LN (LNA) and an LD as HDLC frames.
+- Against SYN DLE STX with no LR after it (async after its wait, nothing sent).
+- No data for 20 s, then the LR of the caller again on T404 and the data phase continues.
+- MNP first, and after ODPs a V.42 answerer did not answer.
+- Framing mode 2 and no optimizations.
+- Bit errors in both modes.
+- A slow DTE (no credit).
+- MNP required against a modem without it.
+- N400 with the line cut.
 
 ## V.44
 

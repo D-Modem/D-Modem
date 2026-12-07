@@ -24,7 +24,7 @@ PARTS = [
      [["how-it-works.md"],
       ["features.md"],
       ["standards/README.md"]]),
-    ("Call progress and start-up",
+    ("Call Progress and Start-Up",
      "Standards that start a call, covering the answer tones, modulation "
      "selection, and carrier control.",
      [["standards/v25.md", "standards/v25-details.md"],
@@ -53,7 +53,7 @@ PARTS = [
       ["standards/v92.md", "standards/v92-details.md"],
       ["standards/v18.md", "standards/v18-details.md"],
       ["standards/v61.md", "standards/v61-details.md"]]),
-    ("Data pumps",
+    ("Data Pumps",
      "How D-Modem implements each modulation in its data pumps, and the "
      "vendor modulations that it also supports.",
      [["dsp/README.md", "dsp/dsp-details.md"],
@@ -82,7 +82,7 @@ PARTS = [
       ["dsp/vwb.md", "dsp/vwb-details.md"],
       ["dsp/varc.md"],
       ["varc-spec.md", "varc-spec-details.md"]]),
-    ("Error correction and data compression",
+    ("Error Correction and Data Compression",
      "Link protocols that correct errors and compress data, and the "
      "D-Modem link layer.",
      [["standards/v42.md", "standards/v42-details.md"],
@@ -90,7 +90,7 @@ PARTS = [
       ["standards/v44.md", "standards/v44-details.md"],
       ["link.md", "link-details.md"],
       ["zmodem-zstd.md"]]),
-    ("Proprietary protocols",
+    ("Proprietary Protocols",
      "Vendor protocols: MNP, the Hayes V-series protocols, the x2 "
      "upgrade, ZyXEL security and encryption, and Unimodem diagnostics.",
      [["proprietary/README.md"],
@@ -130,7 +130,7 @@ PARTS = [
       ["standards/t38.md", "standards/t38-details.md"],
       ["dsp/fax.md", "dsp/fax-details.md"],
       ["proprietary/zyxel-fax.md"]]),
-    ("Voice and multimedia",
+    ("Voice and Multimedia",
      "Speech codecs, voice commands, and standards for voice and data "
      "on one call.",
      [["standards/g711.md", "standards/g711-details.md"],
@@ -153,7 +153,7 @@ PARTS = [
       ["standards/v120.md", "standards/v120-details.md"],
       ["standards/x75.md", "standards/x75-details.md"],
       ["isdn.md", "isdn-details.md"]]),
-    ("Internet protocol",
+    ("Internet Protocol",
      "Standards for modem calls over IP networks, the IETF protocols for "
      "SIP and RTP, and the D-Modem SIP line.",
      [["standards/v150-1.md", "standards/v150-1-details.md"],
@@ -167,7 +167,7 @@ PARTS = [
       ["standards/rfc3711.md", "standards/rfc3711-details.md"],
       ["specs/v150.md", "specs/v150-details.md"],
       ["dsp/sip-client.md", "dsp/sip-client-details.md"]]),
-    ("The interface to the computer",
+    ("The Interface to the Computer",
      "The circuits to the computer, AT commands, flow control, "
      "synchronous access mode, and the modem core that implements them.",
      [["standards/v24.md", "standards/v24-details.md"],
@@ -178,14 +178,14 @@ PARTS = [
       ["standards/v43.md", "standards/v43-details.md"],
       ["core.md", "core-details.md"],
       ["ebcdic.md"]]),
-    ("Tests and management",
+    ("Tests and Management",
      "Test loops, test patterns, and management and diagnostic "
      "objects.",
      [["standards/v54.md", "standards/v54-details.md"],
       ["standards/v52.md", "standards/v52-details.md"],
       ["standards/v58.md", "standards/v58-details.md"],
       ["standards/v59.md", "standards/v59-details.md"]]),
-    ("The telephone network",
+    ("The Telephone Network",
      "The rules for terminals on the analogue telephone network in Europe "
      "and in other countries, the tones and signals of the network, and "
      "caller ID.",
@@ -405,6 +405,22 @@ def table_lines(table):
     return heights
 
 
+def first_rows(heights):
+    """Return the lines that the header and the first rows of a table need.
+
+    The header and the first row always go together. More rows follow,
+    up to three rows, while the total stays at 12 lines or less: a page
+    break cannot occur in a row, and a very high row must not push the
+    table to the next page when it fits on this page.
+    """
+    lines = sum(heights[:2])
+    for h in heights[2:4]:
+        if lines + h > 12:
+            break
+        lines += h
+    return int(min(lines, 40))
+
+
 def keep_table(m):
     """Return a heading and its table, with a need for space before them.
 
@@ -417,15 +433,17 @@ def keep_table(m):
     """
     heights = table_lines(m.group(0).split("\\end{longtable}")[0])
     if sum(heights) <= 8:
-        lines = int(sum(heights)) + 4
+        lines = int(sum(heights)) + 3
     else:
-        lines = int(sum(heights[:4])) + 5
+        lines = first_rows(heights) + 5
     if m.group(1):
         # the paragraphs between the heading and the table: about 95
         # characters on a line, and a space between the paragraphs
         text = m.group(1).strip()
         lines += 2 + text.count("\n\n") + len(re.sub(r"\s+", " ", text)) // 95
-    return f"\\Needspace{{{lines}\\baselineskip}}\n" + m.group(0)
+    # "%kept" tells keep_short_table that this table has its space
+    kept = m.group(0).replace("\\begin{longtable}", "%kept\n\\begin{longtable}", 1)
+    return f"\\Needspace{{{lines}\\baselineskip}}\n" + kept
 
 
 def keep_short_table(m):
@@ -440,7 +458,7 @@ def keep_short_table(m):
     if sum(heights) <= 8:
         lines = int(sum(heights)) + 3
     else:
-        lines = int(sum(heights[:4])) + 3
+        lines = first_rows(heights) + 3
     return f"\\Needspace{{{lines}\\baselineskip}}\n" + m.group(0)
 
 
@@ -465,7 +483,8 @@ def style(tex):
     tex = re.sub(r"(?<!baselineskip\}\n)(\\hypertarget\{[^}\n]*\}\{%\n\\(?:sub)*section\{)",
                  lambda m: "\\Needspace{8\\baselineskip}\n" + m.group(1), tex)
     # a short table after text: not across a page break
-    tex = re.sub(r"\\begin\{longtable\}.*?\\end\{longtable\}",
+    # (not a table after a heading: keep_table gave it its space)
+    tex = re.sub(r"(?<!%kept\n)\\begin\{longtable\}.*?\\end\{longtable\}",
                  keep_short_table, tex, flags=re.S)
     # code blocks: listings, which break the long lines
     tex = tex.replace("\\begin{verbatim}", "\\begin{lstlisting}")

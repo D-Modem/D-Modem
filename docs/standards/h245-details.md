@@ -17,8 +17,10 @@ details](../specs/v70-details.md#h245-in-aligned-per).
 | Component | Content |
 |---|---|
 | forwardLogicalChannelNumber | 1 to 65535 |
-| forwardLogicalChannelParameters | portNumber (optional), dataType, multiplexParameters (v76LogicalChannelParameters) |
+| forwardLogicalChannelParameters | portNumber (optional), dataType, multiplexParameters |
 | reverseLogicalChannelParameters | The parameters of the other direction (optional) |
+
+For V.75, the multiplexParameters are v76LogicalChannelParameters:
 
 | v76LogicalChannelParameters | Content |
 |---|---|

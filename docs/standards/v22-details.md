@@ -125,5 +125,15 @@ remote loop 2:
 | Scrambler | `V22Scrambler` (`dsp/dsp_util.cpp`), with the inversion after 64 ONE bits |
 | Handshake | 155 ms of unscrambled ONE bits, 456 ms, 270 ms, 765 ms |
 | Circuit 109 | `Circuit109` (`dsp/dsp.h`): ON above about -43.4 dBm0, OFF below about -47 dBm0. ON to OFF in 11 ms (12 ms to 21 ms in the tests). After a dropout in data, ON after 110 ms. |
-| Remote loop 2 (V.22/1988 § 7.1) | The pump sends and identifies the signals of 7.1 in data (`loop2_cmd()`, `loop2_symbol()`, `loop2_level()`). Modem B identifies 190 ms of unscrambled ONE bits, and closes the loop 20 ms after they stop. Modem A identifies 270 ms of reversals, then 270 ms of its scrambled ONE bits. It stops after 3 s with no answer. To end the loop, modem A sends no signal for 77 ms. Modem B finds the gap after 17 ms at the output of the matched filter (20 dB below the line signal), and opens the loop 110 ms after the signal comes back. Bell 212A does not have this loop. |
+| Remote loop 2 (V.22/1988 § 7.1) | Refer to the list under the table |
 | Not implemented | 600 bit/s, mode v), controlled carrier |
+
+**Remote loop 2 (V.22/1988 § 7.1):**
+
+- The pump sends and identifies the signals of 7.1 in data (`loop2_cmd()`, `loop2_symbol()`, `loop2_level()`).
+- Modem B identifies 190 ms of unscrambled ONE bits, and closes the loop 20 ms after they stop.
+- Modem A identifies 270 ms of reversals, then 270 ms of its scrambled ONE bits.
+- It stops after 3 s with no answer.
+- To end the loop, modem A sends no signal for 77 ms.
+- Modem B finds the gap after 17 ms at the output of the matched filter (20 dB below the line signal), and opens the loop 110 ms after the signal comes back.
+- Bell 212A does not have this loop.

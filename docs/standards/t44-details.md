@@ -193,12 +193,95 @@ a different row.
 
 ## T.44 in D-Modem
 
-| Item | D-Modem |
-|---|---|
-| Encoder (`dsp/t44.cpp`) | Modes 1 to 4 (`T44Options::mode`). The mask in T.85 (JBIG) or MH. The image layers in JPEG, in CIELAB or, with `T44Options::ycc`, in YCC (Table 2 bit 3). With `T44Options::gamut` and `T44Options::illuminant` (CIELAB only), the JPEG layers have G3FAX1 and G3FAX2, the base colours use the same gamut and illuminant, and the page has an OMSgl and an OMSi after the TN. The encoder writes only the segments that are not the default. The colour tags stay in the default CIELAB. With YCC, the base colours and the colour tags are also in YCC (bit 5, CLIe interpreter 2). In mode 1, a page with no coded image layer is always in CIELAB, because its SOP image coder is 0 and cannot tell YCC. Stripes of 256 lines. A stripe with no text has only the background, at full resolution. A layer of one colour is not coded. In mode 3, text of 2 to 6 flat colours in a stripe has a mask and a base colour for each colour (layers 2 and 3, 4 and 5, and more), and no foreground JPEG. Each mask after the main mask has the size of its text, at an offset. In mode 4, the masks are JBIG2 (T.89 profiles 1 and 2). The symbols that are in two or more stripes go in one SDMc (scope page, ID `T44Options::shared_id`). Each mask uses it with an SDMd, and an SDMd forgets it before the EOP. When each symbol of a stripe is one flat colour, the foreground is a T.45 colour tag for each symbol (CIELAB, 8 bits). Otherwise it is a JPEG. With `T44Options::jbig2`, the masks also use the lossy and other coding of the JBIG2 encoder: `T44_JBIG2_MATCH` (symbol matching, lossy; `T44Options::jbig2_match` is the limit of a match), `T44_JBIG2_REFINE` (symbol matching and refinement of each symbol instance, lossless) and `T44_JBIG2_HALFTONE` (halftone regions for the dithered areas of a stripe). Refer to "Lossy JBIG2 masks" below. MRCbw (`T44Options::bw`, T.4 H.5.5): each stripe has only the mask (layer 2). A pel that is darker than the middle grey is black. The SOP has no image coders. |
-| Decoder | Modes 1 to 4. Masks in MH, MR, MMR, JBIG or JBIG2, at all resolutions that divide that of the main mask. Image layers in JPEG, T.43 or T.45. Offsets, lower layer resolutions and the 4-octet length. Up to 28 layers in a stripe. Mode 4: shared data (a maximum of 16 Mbyte), use and forget, the scope of the SDMc, the JB2e, colour tags, all the colour interpreters of the CLIe and the G3FAX6 palette. JPEG layers with 8 or 12 bits. Image layers in CIELAB or YCC (Table 2 bits 0 to 5), with the conversions of `dsp/jpeg.cpp`. The gamut and the illuminant of each JPEG layer (G3FAX1, G3FAX2), and of the base colours (OMSgl, OMSi, OMSgy). An OMSgl with a span of 0 or less, or an OMSi with an illuminant that `t42_white()` does not know, has no effect. Other optional segments, encoder segments and foreign segments are skipped. With a `T44Shared` (the `doc` of `t44_decode()`), the global shared data stays for the next pages of the document. MRCbw (`bw` of `t44_decode()`): the decoder does not use the image layers. The pels of the masks are black, and the other pels are white. |
-| T.30 (`dsp/t30.cpp`) | The DIS offers mode 4, T.45 (bit 116), SharedDataMemory level 1, T.89 profiles 2 and 3, and YCC image layers (bit 119). The sender uses mode 4 if the far end offers these, else mode 3, 2 or 1 as the far end offers. The mask of modes 1 to 3 is in T.85 when the far end has bit 78, else in MH. The sender uses YCC when `mrc_ycc` is set and the far end has bit 119. The DIS offers MRCbw (bit 115). With `mrcbw`, the sender sends black and white pages as MRCbw. With `mrc_jbig2`, the sender uses lossy and other JBIG2 coding for the mode 4 masks. The receiver keeps the global shared data from one page to the next, and forgets it at EOP or EOM. |
-| Not implemented | The encoder does not write an OMSgy, and it does not write shared data of the scope global. The T.43 layers use the default gamut and illuminant (`dsp/t43.cpp` does not read G3FAX1 and G3FAX2). |
+### The encoder
+
+The encoder is `dsp/t44.cpp`.
+
+- **Modes:** 1 to 4 (`T44Options::mode`).
+- **The mask:** T.85 (JBIG) or MH.
+- **The image layers:** JPEG, in CIELAB or, with `T44Options::ycc`, in
+  YCC (Table 2 bit 3).
+- **Gamut and illuminant:** with `T44Options::gamut` and
+  `T44Options::illuminant` (CIELAB only), the JPEG layers have G3FAX1
+  and G3FAX2. The base colours use the same gamut and illuminant. The
+  page has an OMSgl and an OMSi after the TN. The encoder writes only
+  the segments that are not the default.
+- **Colour space of the tags:** the colour tags stay in the default
+  CIELAB. With YCC, the base colours and the colour tags are also in
+  YCC (bit 5, CLIe interpreter 2). In mode 1, a page with no coded
+  image layer is always in CIELAB, because its SOP image coder is 0 and
+  cannot identify YCC.
+- **Stripes:** 256 lines. A stripe with no text has only the
+  background, at full resolution. A layer of one colour is not coded.
+- **Mode 3:** text of 2 to 6 flat colours in a stripe has a mask and a
+  base colour for each colour (layers 2 and 3, 4 and 5, and more), and
+  no foreground JPEG. Each mask after the main mask has the size of its
+  text, at an offset.
+- **Mode 4:** the masks are JBIG2 (T.89 profiles 1 and 2).
+  - The symbols that are in two or more stripes go in one SDMc (scope
+    page, ID `T44Options::shared_id`). Each mask uses it with an SDMd,
+    and an SDMd forgets it before the EOP.
+  - When each symbol of a stripe is one flat colour, the foreground is a
+    T.45 colour tag for each symbol (CIELAB, 8 bits). If not, the
+    foreground is a JPEG.
+  - With `T44Options::jbig2`, the masks also use the lossy and other
+    coding of the JBIG2 encoder: `T44_JBIG2_MATCH` (symbol matching,
+    lossy; `T44Options::jbig2_match` is the limit of a match),
+    `T44_JBIG2_REFINE` (symbol matching and refinement of each symbol
+    instance, lossless) and `T44_JBIG2_HALFTONE` (halftone regions for
+    the dithered areas of a stripe). Refer to "Lossy JBIG2 masks" below.
+- **MRCbw** (`T44Options::bw`, T.4 H.5.5): each stripe has only the
+  mask (layer 2). A pel that is darker than the middle grey is black.
+  The SOP has no image coders.
+
+### The decoder
+
+- **Modes:** 1 to 4.
+- **Masks:** MH, MR, MMR, JBIG or JBIG2, at all resolutions that divide
+  the resolution of the main mask.
+- **Image layers:** JPEG, T.43 or T.45, with 8 or 12 bits for JPEG.
+  Offsets, lower layer resolutions and the 4-octet length. Up to 28
+  layers in a stripe.
+- **Mode 4:** shared data (a maximum of 16 Mbyte), use and forget, the
+  scope of the SDMc, the JB2e, colour tags, all the colour interpreters
+  of the CLIe and the G3FAX6 palette.
+- **Colour:** image layers in CIELAB or YCC (Table 2 bits 0 to 5), with
+  the conversions of `dsp/jpeg.cpp`. The decoder uses the gamut and the
+  illuminant of each JPEG layer (G3FAX1, G3FAX2) and of the base colours
+  (OMSgl, OMSi, OMSgy). An OMSgl with a span of 0 or less has no
+  effect. An OMSi with an illuminant that `t42_white()` does not know
+  has no effect.
+- **Other segments:** the decoder skips other optional segments, encoder
+  segments and foreign segments.
+- **Shared data of a document:** with a `T44Shared` (the `doc` of
+  `t44_decode()`), the global shared data stays for the next pages of
+  the document.
+- **MRCbw** (`bw` of `t44_decode()`): the decoder does not use the image
+  layers. The pels of the masks are black, and the other pels are white.
+
+### T.30
+
+The T.30 machine is `dsp/t30.cpp`.
+
+- The DIS offers mode 4, T.45 (bit 116), SharedDataMemory level 1, T.89
+  profiles 2 and 3, YCC image layers (bit 119) and MRCbw (bit 115).
+- The sender uses mode 4 if the far end offers these items. If not, it
+  uses mode 3, 2 or 1, as the far end offers.
+- The mask of modes 1 to 3 is in T.85 when the far end has bit 78. If
+  not, it is in MH.
+- The sender uses YCC when `mrc_ycc` is set and the far end has bit 119.
+- With `mrcbw`, the sender sends black and white pages as MRCbw.
+- With `mrc_jbig2`, the sender uses lossy and other JBIG2 coding for the
+  masks of mode 4.
+- The receiver keeps the global shared data from one page to the next,
+  and forgets it at EOP or EOM.
+
+### Not implemented
+
+- The encoder does not write an OMSgy.
+- The encoder does not write shared data of the scope global.
+- The T.43 layers use the default gamut and illuminant (`dsp/t43.cpp`
+  does not read G3FAX1 and G3FAX2).
 
 ### Lossy JBIG2 masks
 

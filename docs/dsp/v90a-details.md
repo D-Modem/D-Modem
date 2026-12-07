@@ -600,7 +600,7 @@ send bulk data (`BULK`).
 
 | Test | What it covers |
 |---|---|
-| `open_v90a_ulaw` | the analogue modem calls. INFO0d gives µ-law; INFO1a asks for V.90 at 3429 baud with UINFO 79. The digital modem has our Ja (DIL N = 128); Sd-bar is found; Jd is decoded (all rates); our S ends Jd; Jd' is found; the DIL shows no pad and no robbed bits; our S and S-bar end it after 2 rounds. The digital modem has our CPt (4 points); TRN2d has no incorrect symbol; MP' and Ed are in; B1d has no bit error at 56000 bit/s. The two modems connect (33600 up, 56000 down), and 200000 octets go in each direction with the downstream error less than 1 rms |
+| `open_v90a_ulaw` | Refer to the list under the table |
 | `open_v90a_alaw` | the same on an A-law network |
 | `open_v90a_answers` | the digital modem calls and the analogue modem answers (and stays the V.34 answer modem) |
 | `open_v90a_nodil` | no DIL (`DSP_V90A_DIL=0`): the constellations on the levels of the law |
@@ -615,6 +615,24 @@ send bulk data (`BULK`).
 | `open_v90a_stats` | the statistics of the call on the two modems in the middle of the data (`ATI11`, `AT&V1`, `AT#UD`): symbol rates and carriers, the trellis code of the upstream, the 100 ppm codec offset seen by each modem, and the pad and robbed bit as the DIL found them |
 | `open_v90a_default` | no settings, the default `AT+MS` (92) on the two modems: V.92 with us as the analogue modem, with PCM upstream |
 | `open_v90a_off` | the same with `DSP_V90A=0`: V.34 |
+
+**`open_v90a_ulaw`:**
+
+- The analogue modem calls.
+- INFO0d gives µ-law.
+- INFO1a asks for V.90 at 3429 baud with UINFO 79.
+- The digital modem has our Ja (DIL N = 128).
+- Sd-bar is found.
+- Jd is decoded (all rates).
+- Our S ends Jd.
+- Jd' is found.
+- The DIL shows no pad and no robbed bits.
+- Our S and S-bar end it after 2 rounds.
+- The digital modem has our CPt (4 points).
+- TRN2d has no incorrect symbol.
+- MP' and Ed are in.
+- B1d has no bit error at 56000 bit/s.
+- The two modems connect (33600 up, 56000 down), and 200000 octets go in each direction with the downstream error less than 1 rms.
 
 ## Data mode (stage E)
 
