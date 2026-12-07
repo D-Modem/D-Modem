@@ -102,7 +102,7 @@ layer is an integral factor of the mask resolution.
 
 ## Modes 2 and 3 (Annex A)
 
-The SOP is the same as in mode 1, but the version is 0 (A.9.2.1) and
+The SOP is the same as in mode 1, but the version is 0 (T.44/2005 § A.9.2.1) and
 the mode is 2 or 3. The SOSt has only the type of stripe (Table 3).
 Then each layer has these marker segments, and its coded data:
 
@@ -123,7 +123,7 @@ background (1), the foreground (3), then layers 4, 5, 6 and more. The
 first SLC after the SOSt is always that of a mask, with or without
 coded data. Its height is the height of the stripe.
 
-### The layers of a stripe (A.6.4, A.7.4)
+### The layers of a stripe – T.44/2005 § A.6.4, A.7.4
 
 - Layer 1 is the background. Layers 2, 4, 6 and more are masks. Layers
   3, 5, 7 and more are images.
@@ -144,11 +144,11 @@ Mode 4 is mode 2 or 3 with more marker segments. The SOP gives mode 4.
 
 | Segment | Octets |
 |---|---|
-| SDMc (B.6.4.1) | APP13, the length (0 and a 4-octet optional length if necessary), "MRC" 3, the ID (4), the scope (1: 0 document, 1 page, 2 stripe, 3 layer), the shared data |
-| SDMd (B.6.4.2) | APP13, the length, "MRC" 4, the disposition (bit 0 use, bit 1 forget), the count (2), the IDs (4 each) |
-| JB2e (B.6.3) | APP13, the length, "MRC" 12, the T88Options: bits 0 to 2 the T.89 profiles 1 to 3, bit 6 colour tags follow, bit 7 extend |
-| CLIe (B.6.5.1) | APP13, the length, "MRC" 13, the colour interpreter (1) |
-| G3FAX6 (B.6.5.4.1) | APP3 (0xFF 0xE3), a 4-octet length, "G3FAX" 6 (or "G4FAX" 6), the table ID (2), the number of entries (4), the entries (3 components each) |
+| SDMc (T.44/2005 § B.6.4.1) | APP13, the length (0 and a 4-octet optional length if necessary), "MRC" 3, the ID (4), the scope (1: 0 document, 1 page, 2 stripe, 3 layer), the shared data |
+| SDMd (T.44/2005 § B.6.4.2) | APP13, the length, "MRC" 4, the disposition (bit 0 use, bit 1 forget), the count (2), the IDs (4 each) |
+| JB2e (T.44/2005 § B.6.3) | APP13, the length, "MRC" 12, the T88Options: bits 0 to 2 the T.89 profiles 1 to 3, bit 6 colour tags follow, bit 7 extend |
+| CLIe (T.44/2005 § B.6.5.1) | APP13, the length, "MRC" 13, the colour interpreter (1) |
+| G3FAX6 (T.44/2005 § B.6.5.4.1) | APP3 (0xFF 0xE3), a 4-octet length, "G3FAX" 6 (or "G4FAX" 6), the table ID (2), the number of entries (4), the entries (3 components each) |
 
 - An SDMc can be between stripes. An SDMd, a JB2e, a CLIe and a G3FAX6
   palette come between the SLC and the EOH of a layer.
@@ -167,7 +167,7 @@ Mode 4 is mode 2 or 3 with more marker segments. The SOP gives mode 4.
 | 16, 17, 18 | One bit for each primary: RGB, CMY, CMYK |
 | 32, 33 | An index into the G3FAX6 palette: CIELAB or YCC entries |
 
-### The scope of shared data (B.4, Table B.2)
+### The scope of shared data – T.44/2005 § B.4, Table B.2
 
 The scope octet of the SDMc tells when the decoder can forget the
 shared data. A forget in an SDMd also forgets it.
@@ -181,7 +181,7 @@ shared data. A forget in an SDMd also forgets it.
 
 The IDs are unique in the document.
 
-### Colour tags (B.5.2)
+### Colour tags – T.44/2005 § B.5.2
 
 When the mask below a T.45 layer is JBIG2 with only text regions, and
 the T.45 layer has one value for each symbol instance, the values are
@@ -294,7 +294,7 @@ coding of the mode 4 masks. The default (0) is lossless symbol coding.
 | `T44_JBIG2_REFINE` (2) | Symbol matching, then each symbol instance is refined to its exact bitmap (`refine` 1 of the JBIG2 encoder) | Lossless |
 | `T44_JBIG2_HALFTONE` (4) | The dithered areas of each stripe are halftone regions | The black pels of each cell stay |
 
-- The colour tags (B.5.2) use only the pels of a symbol instance that
+- The colour tags (T.44/2005 § B.5.2) use only the pels of a symbol instance that
   are also in the mask. Thus, colour tags stay possible with symbol
   matching.
 - A stripe with a halftone region has no colour tags, because B.5

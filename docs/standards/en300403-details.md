@@ -58,13 +58,13 @@ tests it. The status values are the same as on the
 | 4.5.5 Bearer capability | Sends 3.1 kHz audio (A-law) or UDI. Receives speech, 3.1 kHz audio and UDI. | Obeys |
 | 4.5.13 Channel identification | Sends "any channel". Receives B1 or B2. A SETUP with no channel (a waiting call) is ignored. | Obeys |
 | 5.1 Outgoing call | En bloc sending with "sending complete". T303, sent two times. No overlap sending. | Obeys (no overlap sending) |
-| 5.2 Incoming call | Ignores a SETUP for another MSN or bearer. Busy: RELEASE COMPLETE, cause 17. Sends ALERTING, then CONNECT and T313. A second copy of the same SETUP is ignored (added in this audit). | Obeys |
+| 5.2 Incoming call | Ignores a SETUP for another MSN or bearer. Busy: RELEASE COMPLETE, cause 17. Sends ALERTING, then CONNECT and T313. A second copy of the same SETUP is ignored. | Obeys |
 | 5.3 Clearing | T305, T308 (two times), clear collision | Obeys |
-| 5.5 Restart | RESTART ACKNOWLEDGE on the global call reference. Before this audit, it was sent on the dummy call reference (length 0), and each RESTART cleared the call. Now a RESTART for the other B-channel keeps the call. | Obeys |
+| 5.5 Restart | RESTART ACKNOWLEDGE on the global call reference. A RESTART for the other B-channel keeps the call. | Obeys |
 | 5.8.3 Call reference | Clause 5.8.3.2 | Obeys |
-| 5.8.4 Message type | STATUS with cause 97 or 101 (added in this audit). INFORMATION, NOTIFY, FACILITY and USER INFORMATION are accepted and ignored. | Obeys |
+| 5.8.4 Message type | STATUS with cause 97 or 101. INFORMATION, NOTIFY, FACILITY and USER INFORMATION are accepted and ignored. | Obeys |
 | 5.8.6, 5.8.7 Elements | Refer to the list under the table | Obeys |
-| 5.8.9 Layer 2 lost | Added in this audit: a call not active is cleared (cause 41 to the modem). An active call starts T309 (6 s) and asks layer 2 to come back. STATUS (cause 31) when it comes back. Cause 27 when T309 expires. | Obeys |
+| 5.8.9 Layer 2 lost | A call not active is cleared (cause 41 to the modem). An active call starts T309 (6 s) and asks layer 2 to come back. STATUS (cause 31) when it comes back. Cause 27 when T309 expires. | Obeys |
 | 5.8.10, 5.8.11 Status | STATUS ENQUIRY answered. STATUS with the null state clears the call. D-Modem does not send STATUS ENQUIRY. | Obeys |
 | 9.2 T310 | Not used (note 6 permits this) | Obeys |
 | Supplementary services, more calls | Not supported | Not applicable (one modem, one call) |

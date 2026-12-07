@@ -61,7 +61,7 @@ ignore them.
 
 | Item | Rule |
 |---|---|
-| FEC message | The exclusive OR of n IFP packets, each one with zeros at the end to the length of the longest (C.2) |
+| FEC message | The exclusive OR of n IFP packets, each one with zeros at the end to the length of the longest (T.38/2015 § C.2) |
 | The packets of message I (1 to m) | In the packet with sequence number S: S - I, S - I - m, and to S - I - (n - 1) m (C.2.2, Figure C.3) |
 | Repair | If one packet of a message is lost, the exclusive OR of the message and the other packets gives it again |
 | Negotiation | `t38UDPFEC` in SDP. A gateway that receives FEC must also receive redundancy (T.38/2015 § 9.1.3). |
@@ -73,7 +73,7 @@ ignore them.
 | TPKT (RFC 1006) | Before each IFP packet: 3, 0, then the length of the packet with its header in 2 octets. Versions 1 and higher only. |
 | RTP (RFC 3550) | One IFP packet in each RTP packet. A dynamic payload type, mapped to `t38/8000` (MIME type `audio/t38`). The marker bit is 0. The RTP sequence number replaces the UDPTL sequence number. |
 | RTP error recovery | Redundancy of RFC 2198 or FEC of RFC 5109, if both gateways negotiate it |
-| SDP | The transport field of the `m=` line: `udptl`, `TCP` or `RTP/AVP` (D.2.3) |
+| SDP | The transport field of the `m=` line: `udptl`, `TCP` or `RTP/AVP` (T.38/2015 § D.2.3) |
 
 ## V.34 fax – T.38/2015 § 10
 
