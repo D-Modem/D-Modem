@@ -609,7 +609,7 @@ struct E96Pair {
 	E96Line c, a;
 	s32 bps;
 	long collisions = 0, ms = 0;
-	double acc = 0;
+	f64 acc = 0;
 	/* the 1s at the end of each side's line bits, the fewest at the
 	   end of a burst, and the bursts that ended */
 	long ones_c = 0, ones_a = 0, last_c = 0, last_a = 0;

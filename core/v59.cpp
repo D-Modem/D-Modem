@@ -316,7 +316,7 @@ const char *v59_rec(s16 dp)
 }
 
 /* Table 1/V.59's code for a symbol rate, -1 for one it has none for */
-int v59_symbol_code(float rate)
+int v59_symbol_code(f32 rate)
 {
 	static const int rates[] = {
 		8000, 3429, 3000, 3200, 2800, 2743, 2400, 1600, 1200, 600,
@@ -330,7 +330,7 @@ int v59_symbol_code(float rate)
 
 /* Table 2/V.59's code for a carrier frequency, -1 for one it has none
    for (a PCM direction's 0) */
-int v59_carrier_code(float hz)
+int v59_carrier_code(f32 hz)
 {
 	static const int freqs[] = {
 		1200, 1600, 1646, 1680, 1700, 1800, 1829, 1867, 1920, 1959,
@@ -344,7 +344,7 @@ int v59_carrier_code(float hz)
 }
 
 /* a level with its unit, one decimal */
-std::string v59_dbm0(double db)
+std::string v59_dbm0(f64 db)
 {
 	return fixed(db, 1) + "dBm0";
 }
@@ -412,7 +412,7 @@ std::string Modem::v59_value(u16 tag) const
 	auto boolean = [](bool b) { return std::string(b ? "TRUE" : "FALSE"); };
 	auto num = [](u64 v, u64 most) { return dec(std::min(v, most)); };
 	/* the seconds the call was up */
-	auto seconds = [this]() -> double {
+	auto seconds = [this]() -> f64 {
 		u32 end = stats_.ended ? stats_.end :
 			static_cast<u32>(host_.now_ms());
 		return (end - stats_.up) / 1000.0;
@@ -426,7 +426,7 @@ std::string Modem::v59_value(u16 tag) const
 	/* each direction's level while the call was up, dBm0 */
 	auto level = [this](bool rx) {
 		return 10 * log10((rx ? stats_.rx_pow : stats_.tx_pow) /
-				  static_cast<double>(stats_.samples) /
+				  static_cast<f64>(stats_.samples) /
 				  DP_DBM0_POWER + 1e-9);
 	};
 
@@ -453,7 +453,8 @@ std::string Modem::v59_value(u16 tag) const
 			{ DP_V26TER, "V.26ter" }, { DP_V26BIS, "V.26bis" },
 			{ DP_V29FP, "V.29FastPOS" }, { DP_HST, "HST" },
 			{ DP_B103, "Bell103" }, { DP_B212, "Bell212A" },
-			{ DP_VCVM, "V.cvm" }, { DP_VWB, "V.wb" },
+			{ DP_VCVM, "V.cvm" }, { DP_VARC, "V.ARC" },
+			{ DP_VWB, "V.wb" },
 		};
 		std::string s;
 		for (const auto &o : other)
@@ -630,7 +631,7 @@ std::string Modem::v59_value(u16 tag) const
 	case 0x3107: {
 		if (!up || (high == 0x2F && !ec))
 			return V59_NULL;
-		double s = seconds();
+		f64 s = seconds();
 		u32 chars = (tag & 1) ? l.rx_chars : l.tx_chars;
 		if (s <= 0)
 			return V59_NULL;
@@ -766,7 +767,7 @@ std::string Modem::v59_value(u16 tag) const
 	case 0x45:
 		/* (the level the pump started data at: its first second) */
 		return stats_.samples0 ? v59_dbm0(10 * log10(stats_.tx_pow0 /
-			static_cast<double>(stats_.samples0) /
+			static_cast<f64>(stats_.samples0) /
 			DP_DBM0_POWER + 1e-9)) : V59_NULL;
 	case 0x47:
 		return stats_.samples ? v59_dbm0(level(false)) : V59_NULL;

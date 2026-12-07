@@ -21,7 +21,7 @@ namespace dsp {
    prefix in ms (the 20 ms symbol) */
 static const struct {
 	s16 spacing, kmin, kmax;
-	double tu, tg;
+	f64 tu, tg;
 } combs[9] = {
 	{ 200, 2, 17, 15, 5 },  { 300, 1, 11, 10, 10 }, { 400, 1, 8, 15, 5 },
 	{ 200, 2, 34, 15, 5 },  { 300, 1, 23, 10, 10 }, { 400, 1, 17, 15, 5 },
@@ -45,8 +45,8 @@ s16 VcvmComb::init(s16 code_, s32 fs_, bool sym22_)
 	sym22 = sym22_;
 	/* the 22.5 ms symbol (a 200 Hz comb): four cycles of 200 Hz and
 	   2.5 ms */
-	double tu_ms = sym22 ? 20 : combs[code].tu;
-	double tg_ms = sym22 ? 2.5 : combs[code].tg;
+	f64 tu_ms = sym22 ? 20 : combs[code].tu;
+	f64 tg_ms = sym22 ? 2.5 : combs[code].tg;
 	tu = static_cast<s16>(lrint(fs * tu_ms / 1000));
 	tg = static_cast<s16>(lrint(fs * tg_ms / 1000));
 	sps = tu + tg;
@@ -83,34 +83,34 @@ s16 VcvmLoad::bits(s16 n) const
 }
 
 /* the useful part's cosine and sine of each tone */
-static void tone_tables(const VcvmComb &c, std::vector<float> &co,
-			std::vector<float> &si)
+static void tone_tables(const VcvmComb &c, std::vector<f32> &co,
+			std::vector<f32> &si)
 {
 	co.assign(static_cast<size_t>(c.tones) * c.tu, 0);
 	si.assign(static_cast<size_t>(c.tones) * c.tu, 0);
 	for (s16 k = 0; k < c.tones; k++) {
-		double w = 2 * M_PI * c.freq(k) / c.fs;
+		f64 w = 2 * M_PI * c.freq(k) / c.fs;
 		for (s16 t = 0; t < c.tu; t++) {
 			co[static_cast<size_t>(k) * c.tu + t] =
-				static_cast<float>(cos(w * t));
+				static_cast<f32>(cos(w * t));
 			si[static_cast<size_t>(k) * c.tu + t] =
-				static_cast<float>(sin(w * t));
+				static_cast<f32>(sin(w * t));
 		}
 	}
 }
 
 /* the ring's step (dB) for ring bits rb, the number of rings */
-static double ring_db(s16 rb) { return rb == 1 ? 6.0 : 3.0; }
+static f64 ring_db(s16 rb) { return rb == 1 ? 6.0 : 3.0; }
 /* the number of rings for ring bits rb */
 static s16 rings(s16 rb) { return rb == 1 ? 2 : 4; }
 
 /* g_R of 10.11: the rings' mean power that of a tone without */
-static double ring_gain(s16 rb)
+static f64 ring_gain(s16 rb)
 {
 	if (!rb)
 		return 1;
 	s16 R = rings(rb);
-	double s = 0;
+	f64 s = 0;
 	for (s16 r = 0; r < R; r++)
 		s += pow(10, r * ring_db(rb) / 10);
 	return 1 / sqrt(s / R);
@@ -118,7 +118,7 @@ static double ring_gain(s16 rb)
 
 /* the comb at fs, every tone DQPSK at dbfs, the tones from Schroeder's
    phases; 0, or -1 if code and fs don't go together */
-s16 VcvmCombTx::init(s16 code, s32 fs, bool sym22, double dbfs)
+s16 VcvmCombTx::init(s16 code, s32 fs, bool sym22, f64 dbfs)
 {
 	if (c_.init(code, fs, sym22))
 		return -1;
@@ -139,7 +139,7 @@ void VcvmCombTx::set_load(const VcvmLoad &l)
 {
 	load_ = l;
 	s16 n = load_.loaded(c_.tones);
-	double a = n ? rms_ * sqrt(2.0 / n) : 0;
+	f64 a = n ? rms_ * sqrt(2.0 / n) : 0;
 	for (s16 k = 0; k < c_.tones; k++) {
 		ring_[k] = 0;
 		amp_[k] = load_.phase[k] ? a * ring_gain(load_.ring[k]) : 0;
@@ -148,19 +148,19 @@ void VcvmCombTx::set_load(const VcvmLoad &l)
 
 /* the symbol as the tones are now: the prefix (the useful part's end),
    then the useful part */
-void VcvmCombTx::emit(float *out)
+void VcvmCombTx::emit(f32 *out)
 {
 	const s16 tu = c_.tu, tg = c_.tg;
-	std::vector<float> u(tu, 0.0f);
+	std::vector<f32> u(tu, 0.0f);
 	for (s16 k = 0; k < c_.tones; k++) {
 		if (amp_[k] == 0)
 			continue;
-		double a = amp_[k];
+		f64 a = amp_[k];
 		if (load_.ring[k])
 			a *= pow(10, ring_[k] * ring_db(load_.ring[k]) / 20);
-		float ca = static_cast<float>(a * cos(ph_[k])),
-		      sa = static_cast<float>(a * sin(ph_[k]));
-		const float *co = &cos_[static_cast<size_t>(k) * tu],
+		f32 ca = static_cast<f32>(a * cos(ph_[k])),
+		      sa = static_cast<f32>(a * sin(ph_[k]));
+		const f32 *co = &cos_[static_cast<size_t>(k) * tu],
 			    *si = &sin_[static_cast<size_t>(k) * tu];
 		for (s16 t = 0; t < tu; t++)
 			u[t] += ca * co[t] - sa * si[t];
@@ -170,7 +170,7 @@ void VcvmCombTx::emit(float *out)
 }
 
 /* the phase reference: the tones as they are, the rings at 0 */
-void VcvmCombTx::reference(float *out)
+void VcvmCombTx::reference(f32 *out)
 {
 	for (s16 k = 0; k < c_.tones; k++)
 		ring_[k] = 0;
@@ -179,7 +179,7 @@ void VcvmCombTx::reference(float *out)
 
 /* a symbol after per tone phase steps ph8 (eighths of a turn) and ring
    steps rs (optional) on the loaded tones */
-void VcvmCombTx::steps(const u8 *ph8, const u8 *rs, float *out)
+void VcvmCombTx::steps(const u8 *ph8, const u8 *rs, f32 *out)
 {
 	for (s16 k = 0; k < c_.tones; k++) {
 		if (!load_.phase[k])
@@ -202,7 +202,7 @@ static s16 take(const u8 *&b, s16 n)
 
 /* a data symbol from bits() bits, Gray decoded into each loaded tone's
    phase and ring steps */
-void VcvmCombTx::data(const u8 *bits, float *out)
+void VcvmCombTx::data(const u8 *bits, f32 *out)
 {
 	u8 ph8[VCVM_TONES] = {}, rs[VCVM_TONES] = {};
 	const u8 *b = bits;
@@ -254,14 +254,14 @@ void VcvmCombRx::set_load(const VcvmLoad &l)
 }
 
 /* samples from the line (16 bit scale), into the buffer */
-void VcvmCombRx::push(const float *x, s32 n)
+void VcvmCombRx::push(const f32 *x, s32 n)
 {
 	buf_.insert(buf_.end(), x, x + n);
 	trim();
 }
 
 /* received sample i (absolute), 0 if not in the buffer */
-float VcvmCombRx::at(s32 i) const
+f32 VcvmCombRx::at(s32 i) const
 {
 	i -= base_;
 	return i >= 0 && i < static_cast<s32>(buf_.size()) ?
@@ -281,14 +281,14 @@ void VcvmCombRx::trim()
 }
 
 /* the useful part from sample u against tone k */
-std::complex<double> VcvmCombRx::tone(s32 u, s16 k) const
+std::complex<f64> VcvmCombRx::tone(s32 u, s16 k) const
 {
-	const float *co = &cos_[static_cast<size_t>(k) * c_.tu],
+	const f32 *co = &cos_[static_cast<size_t>(k) * c_.tu],
 		    *si = &sin_[static_cast<size_t>(k) * c_.tu];
-	double re = 0, im = 0;
+	f64 re = 0, im = 0;
 	s32 i = u - base_;
 	if (i >= 0 && i + c_.tu <= static_cast<s32>(buf_.size())) {
-		const float *y = &buf_[static_cast<size_t>(i)];
+		const f32 *y = &buf_[static_cast<size_t>(i)];
 		for (s16 t = 0; t < c_.tu; t++) {
 			re += y[t] * co[t];
 			im -= y[t] * si[t];
@@ -299,21 +299,21 @@ std::complex<double> VcvmCombRx::tone(s32 u, s16 k) const
 			im -= at(u + t) * si[t];
 		}
 	}
-	return std::complex<double>(re, im);
+	return std::complex<f64>(re, im);
 }
 
 /* the signal's onset: the first sample from `from` (in 1 ms steps) at
    which 5 ms of it reach dbfs (rms); -1 if none yet */
-s32 VcvmCombRx::onset(s32 from, double dbfs) const
+s32 VcvmCombRx::onset(s32 from, f64 dbfs) const
 {
 	s16 w = c_.fs / 200, step = c_.fs / 1000;
-	double thr = pow(32767 * pow(10, dbfs / 20), 2) * w;
+	f64 thr = pow(32767 * pow(10, dbfs / 20), 2) * w;
 	if (from < base_)
 		from = base_;
 	for (s32 a = from; a + w <= received(); a += step) {
-		double e = 0;
+		f64 e = 0;
 		for (s16 t = 0; t < w; t++)
-			e += static_cast<double>(at(a + t)) * at(a + t);
+			e += static_cast<f64>(at(a + t)) * at(a + t);
 		if (e >= thr)
 			return a;
 	}
@@ -328,14 +328,14 @@ s16 VcvmCombRx::acquire(s32 from, s32 first)
 	if (from < base_ ||
 	    received() < from + static_cast<s32>(S + 1) * sps + tu)
 		return -1;
-	double best = -1e300;
+	f64 best = -1e300;
 	s16 bt = 0;
 	for (s16 th = 0; th < sps; th++) {
-		double m = 0, e1 = 0, e2 = 0;
+		f64 m = 0, e1 = 0, e2 = 0;
 		for (s16 s = 0; s < S; s++) {
 			s32 a = from + th + static_cast<s32>(s) * sps;
 			for (s16 t = 0; t < tg; t++) {
-				double x = at(a + t), y = at(a + t + tu);
+				f64 x = at(a + t), y = at(a + t + tu);
 				m += x * y;
 				e1 += x * x;
 				e2 += y * y;
@@ -368,7 +368,7 @@ void VcvmCombRx::start_at(s32 s0)
 }
 
 /* angle a (radians) wrapped into [-pi, pi) */
-static double wrap(double a)
+static f64 wrap(f64 a)
 {
 	a = fmod(a + M_PI, 2 * M_PI);
 	if (a < 0)
@@ -389,9 +389,9 @@ bool VcvmCombRx::next(VcvmCombSym *s, const u8 *known)
 	   leak in (the shift is in the cyclic part: a constant phase a
 	   tone, which the differences take off) */
 	s32 u = next_ + c_.tg - c_.tg / 8;
-	double tp = tau_ + drift_;              /* this symbol's timing */
-	std::complex<double> r[VCVM_TONES];
-	double lv[VCVM_TONES], w[VCVM_TONES], maxl = 0;
+	f64 tp = tau_ + drift_;              /* this symbol's timing */
+	std::complex<f64> r[VCVM_TONES];
+	f64 lv[VCVM_TONES], w[VCVM_TONES], maxl = 0;
 	for (s16 k = 0; k < K; k++) {
 		w[k] = 2 * M_PI * c_.freq(k) / c_.fs;
 		r[k] = tone(u, k) * std::polar(1.0, w[k] * tp) *
@@ -402,7 +402,7 @@ bool VcvmCombRx::next(VcvmCombSym *s, const u8 *known)
 	zero(*s);
 	s->start = next_;
 	for (s16 k = 0; k < K; k++)
-		s->level[k] = static_cast<float>(lv[k]);
+		s->level[k] = static_cast<f32>(lv[k]);
 	if (!have_prev_) {
 		/* the reference: its tones are the next symbol's */
 		have_prev_ = true;
@@ -413,11 +413,11 @@ bool VcvmCombRx::next(VcvmCombSym *s, const u8 *known)
 		trim();
 		return true;
 	}
-	double se = 0, sw = 0, swx = 0, swxx = 0, swy = 0, swxy = 0;
+	f64 se = 0, sw = 0, swx = 0, swxx = 0, swy = 0, swxy = 0;
 	s16 nb = 0;
 	for (s16 k = 0; k < K; k++) {
-		std::complex<double> z = r[k] * std::conj(prev_[k]);
-		double d = wrap(std::arg(z) - rot_);
+		std::complex<f64> z = r[k] * std::conj(prev_[k]);
+		f64 d = wrap(std::arg(z) - rot_);
 		s16 pb = load_.phase[k], rb = load_.ring[k];
 		s16 q8;
 		if (known)
@@ -429,18 +429,18 @@ bool VcvmCombRx::next(VcvmCombSym *s, const u8 *known)
 		else
 			q8 = (static_cast<s16>(lrint(d / (M_PI / 4))) % 8 + 8) %
 			     8;
-		double e = wrap(d - q8 * M_PI / 4);
-		double rdb = 20 * log10((lv[k] + 1e-9) /
+		f64 e = wrap(d - q8 * M_PI / 4);
+		f64 rdb = 20 * log10((lv[k] + 1e-9) /
 					(std::abs(prev_[k]) + 1e-9));
-		s->dphi[k] = static_cast<float>(d);
-		s->ratio_db[k] = static_cast<float>(rdb);
+		s->dphi[k] = static_cast<f32>(d);
+		s->ratio_db[k] = static_cast<f32>(rdb);
 		s->ph8[k] = static_cast<u8>(q8);
-		s->perr[k] = static_cast<float>(e);
+		s->perr[k] = static_cast<f32>(e);
 		if (pb) {
 			s16 M = pb == 2 ? 4 : 8;
 			s16 q = pb == 2 ? q8 / 2 : q8;
 			s16 g = vcvm_gray(q);
-			float rel = static_cast<float>(
+			f32 rel = static_cast<f32>(
 				std::max(0.0, 1 - fabs(e) / (M_PI / M)));
 			for (s16 i = pb - 1; i >= 0; i--) {
 				s->bits[nb] =
@@ -449,16 +449,16 @@ bool VcvmCombRx::next(VcvmCombSym *s, const u8 *known)
 			}
 			if (rb) {
 				s16 R = rings(rb);
-				double st = ring_db(rb);
+				f64 st = ring_db(rb);
 				s16 dd = static_cast<s16>(lrint(rdb / st));
-				double re = fabs(rdb - dd * st) / (st / 2);
+				f64 re = fabs(rdb - dd * st) / (st / 2);
 				dd = (dd % R + R) % R;
 				s->rs[k] = static_cast<u8>(dd);
 				s16 gg = vcvm_gray(dd);
 				for (s16 i = rb - 1; i >= 0; i--) {
 					s->bits[nb] = static_cast<u8>(
 						(gg >> i) & 1);
-					s->rel[nb++] = static_cast<float>(
+					s->rel[nb++] = static_cast<f32>(
 						std::max(0.0, 1 - re));
 				}
 			}
@@ -468,7 +468,7 @@ bool VcvmCombRx::next(VcvmCombSym *s, const u8 *known)
 		bool use = known ? lv[k] > 0.1 * maxl :
 			pb && fabs(e) < 0.6 * M_PI / (pb == 2 ? 4 : 8);
 		if (use) {
-			double wt = lv[k];
+			f64 wt = lv[k];
 			sw += wt;
 			swx += wt * w[k];
 			swxx += wt * w[k] * w[k];
@@ -480,22 +480,22 @@ bool VcvmCombRx::next(VcvmCombSym *s, const u8 *known)
 	s->nbits = nb;
 	/* e = a + b w: b the timing's change (the window late by -b
 	   samples), a a rotation common to the tones */
-	double det = sw * swxx - swx * swx;
-	double a = 0, b = 0;
+	f64 det = sw * swxx - swx * swx;
+	f64 a = 0, b = 0;
 	if (sw > 0 && det > 1e-12 * sw * sw) {
 		b = (sw * swxy - swx * swy) / det;
 		a = (swy - b * swx) / sw;
 	} else if (sw > 0)
 		a = swy / sw;
-	double eps = -b;                /* the window early by eps */
+	f64 eps = -b;                /* the window early by eps */
 	tau_ = tp + 0.5 * eps;
 	drift_ += 0.05 * eps;
 	rot_ += 0.2 * a;
 	/* the tones as the next symbol's reference, at the timing now */
 	for (s16 k = 0; k < K; k++)
 		prev_[k] = r[k] * std::polar(1.0, w[k] * (tau_ - tp));
-	s->tau = static_cast<float>(tau_);
-	s->drift = static_cast<float>(drift_);
+	s->tau = static_cast<f32>(tau_);
+	s->drift = static_cast<f32>(drift_);
 	next_ += c_.sps;
 	if (tau_ > 0.5) {
 		next_ += 1;
@@ -530,28 +530,28 @@ s16 VcvmParam::init(s32 fs_, bool p10_)
 
 /* the alphabet, the band-pass pulse and each lag's gain for a symbol
    at dbfs; 0, or -1 for another rate */
-s16 VcvmParamTx::init(s32 fs, bool p10, double dbfs)
+s16 VcvmParamTx::init(s32 fs, bool p10, f64 dbfs)
 {
 	if (p_.init(fs, p10))
 		return -1;
 	/* the band-pass pulse: 300 Hz to the band's top under a Hamming
 	   window, 33 taps at 8000 Hz */
 	s16 n = 33 * fs / 8000;
-	double top = fs == 8000 ? 3400 : 7000;
+	f64 top = fs == 8000 ? 3400 : 7000;
 	h_.assign(n, 0);
 	for (s16 i = 0; i < n; i++) {
 		s16 k = i - n / 2;
-		auto sinc = [&](double fc) {
+		auto sinc = [&](f64 fc) {
 			return k == 0 ? 2 * fc / fs :
 				sin(2 * M_PI * fc / fs * k) / (M_PI * k);
 		};
-		h_[i] = static_cast<float>((sinc(top) - sinc(300)) *
+		h_[i] = static_cast<f32>((sinc(top) - sinc(300)) *
 				(0.54 - 0.46 * cos(2 * M_PI * i / (n - 1))));
 	}
 	/* each lag's gain: its symbol at dbfs rms, measured in the steady
 	   state of a train of it */
-	double want = 32767 * pow(10, dbfs / 20);
-	std::vector<float> y(p_.sps);
+	f64 want = 32767 * pow(10, dbfs / 20);
+	std::vector<f32> y(p_.sps);
 	for (s16 i = 0; i < 16; i++) {
 		gain_[i] = 1;
 		fir_.assign(n, 0);
@@ -559,10 +559,10 @@ s16 VcvmParamTx::init(s32 fs, bool p10, double dbfs)
 		tilt_ = 0;
 		for (s16 s = 0; s < 4; s++)
 			symbol(i, y.data());
-		double e = 0;
-		for (float v : y)
-			e += static_cast<double>(v) * v;
-		gain_[i] = static_cast<float>(want / (sqrt(e / p_.sps) + 1e-9));
+		f64 e = 0;
+		for (f32 v : y)
+			e += static_cast<f64>(v) * v;
+		gain_[i] = static_cast<f32>(want / (sqrt(e / p_.sps) + 1e-9));
 	}
 	fir_.assign(n, 0);
 	pos_ = 0;
@@ -571,21 +571,21 @@ s16 VcvmParamTx::init(s32 fs, bool p10, double dbfs)
 }
 
 /* an excitation sample through the tilt and the pulse */
-float VcvmParamTx::step(float e)
+f32 VcvmParamTx::step(f32 e)
 {
 	tilt_ = e + 0.7f * tilt_;
 	s16 n = static_cast<s16>(h_.size());
 	fir_[pos_] = tilt_;
-	double y = 0;
+	f64 y = 0;
 	for (s16 i = 0; i < n; i++)
 		y += h_[i] * fir_[(pos_ - i + n) % n];
 	pos_ = (pos_ + 1) % n;
-	return static_cast<float>(y);
+	return static_cast<f32>(y);
 }
 
 /* a symbol of index i: a pulse every lag[i] samples, through the tilt
    and the band-pass pulse */
-void VcvmParamTx::symbol(s16 i, float *out)
+void VcvmParamTx::symbol(s16 i, f32 *out)
 {
 	s16 L = p_.lag[i & 15];
 	for (s16 m = 0; m < p_.sps; m++)
@@ -594,14 +594,14 @@ void VcvmParamTx::symbol(s16 i, float *out)
 
 /* the symbol of 4 bits (the first the most significant), Gray coded
    onto the index */
-void VcvmParamTx::data(const u8 *bits, float *out)
+void VcvmParamTx::data(const u8 *bits, f32 *out)
 {
 	const u8 *b = bits;
 	symbol(vcvm_ungray(take(b, 4)), out);
 }
 
 /* the preamble: 8 symbols, index 0 and 15 alternately */
-void VcvmParamTx::preamble(float *out)
+void VcvmParamTx::preamble(f32 *out)
 {
 	for (s16 s = 0; s < 8; s++)
 		symbol(s & 1 ? 15 : 0, out + s * p_.sps);
@@ -634,14 +634,14 @@ void VcvmParamRx::restart(s32 base)
 }
 
 /* samples from the line (16 bit scale), into the buffer */
-void VcvmParamRx::push(const float *x, s32 n)
+void VcvmParamRx::push(const f32 *x, s32 n)
 {
 	buf_.insert(buf_.end(), x, x + n);
 	trim();
 }
 
 /* received sample i (absolute), 0 if not in the buffer */
-float VcvmParamRx::at(s32 i) const
+f32 VcvmParamRx::at(s32 i) const
 {
 	i -= base_;
 	return i >= 0 && i < static_cast<s32>(buf_.size()) ?
@@ -664,23 +664,23 @@ void VcvmParamRx::trim()
 }
 
 /* the normalized autocorrelation of [a, b) at lag L (10.6.5) */
-float VcvmParamRx::corr(s32 a, s32 b, s16 L) const
+f32 VcvmParamRx::corr(s32 a, s32 b, s16 L) const
 {
-	double xy = 0, xx = 0, yy = 0;
+	f64 xy = 0, xx = 0, yy = 0;
 	for (s32 m = a; m + L < b; m++) {
-		double x = at(m), y = at(m + L);
+		f64 x = at(m), y = at(m + L);
 		xy += x * y;
 		xx += x * x;
 		yy += y * y;
 	}
-	return static_cast<float>(xy / (sqrt(xx * yy) + 1e-9));
+	return static_cast<f32>(xy / (sqrt(xx * yy) + 1e-9));
 }
 
 /* the symbol from a: the lag of the greatest c, the smallest within
    0.02 of it */
-s16 VcvmParamRx::decide(s32 a, float *c, float *margin, s16 *second) const
+s16 VcvmParamRx::decide(s32 a, f32 *c, f32 *margin, s16 *second) const
 {
-	float cs[16], best = -2;
+	f32 cs[16], best = -2;
 	/* the symbol but its first sixteenth (1.25 ms of P20), where the
 	   codec's predictor goes over to the new lag */
 	s32 a0 = a + p_.sps / 16;
@@ -691,7 +691,7 @@ s16 VcvmParamRx::decide(s32 a, float *c, float *margin, s16 *second) const
 	s16 d = 0;
 	while (d < 15 && cs[d] < best - 0.02f)
 		d++;
-	float other = -2;
+	f32 other = -2;
 	s16 o = d ? 0 : 1;
 	for (s16 i = 0; i < 16; i++)
 		if (i != d && cs[i] > other) {
@@ -721,14 +721,14 @@ bool VcvmParamRx::search()
 	   may be weak (the codec's), not wrong: the first and last are
 	   strong, so that the preamble is not found a symbol early or
 	   late */
-	auto score = [&](s32 e) -> float {
-		float sc = 0;
+	auto score = [&](s32 e) -> f32 {
+		f32 sc = 0;
 		s16 weak = 0;
 		for (s16 w = 7; w >= 0; w--) {
 			s32 a = e - static_cast<s32>(8 - w) * T;
-			float c0 = corr(a, a + T, L0), c1 = corr(a, a + T, L15);
+			f32 c0 = corr(a, a + T, L0), c1 = corr(a, a + T, L15);
 			bool hi = w & 1;
-			float cw = hi ? c1 : c0, co = hi ? c0 : c1;
+			f32 cw = hi ? c1 : c0, co = hi ? c0 : c1;
 			if (cw < co)
 				return -1;
 			if ((cw < 0.5f || cw < co + 0.1f) &&
@@ -745,10 +745,10 @@ bool VcvmParamRx::search()
 		/* the best end within a quarter symbol of the first */
 		if (received() < e + T / 4)
 			return false;
-		float bs = -1;
+		f32 bs = -1;
 		s32 be = e;
 		for (s32 x = e; x <= e + T / 4; x++) {
-			float sc = score(x);
+			f32 sc = score(x);
 			if (sc > bs) {
 				bs = sc;
 				be = x;
@@ -775,19 +775,19 @@ void VcvmParamRx::lock_at(s32 at)
 /* the next symbol: its index, c, margin, level and second best lag;
    c into c-bar's history, the timing moved a sample when 8 symbols'
    fit is better there; true if there was one */
-bool VcvmParamRx::next(s16 *idx, float *c, float *margin, float *rms,
+bool VcvmParamRx::next(s16 *idx, f32 *c, f32 *margin, f32 *rms,
 		       s16 *second)
 {
 	const s16 T = p_.sps;
 	if (!locked_ || received() < next_ + T + 1)
 		return false;
 	if (rms) {
-		double e = 0;
+		f64 e = 0;
 		for (s32 m = next_; m < next_ + T; m++)
-			e += static_cast<double>(at(m)) * at(m);
-		*rms = static_cast<float>(sqrt(e / T));
+			e += static_cast<f64>(at(m)) * at(m);
+		*rms = static_cast<f32>(sqrt(e / T));
 	}
-	float cc, mg;
+	f32 cc, mg;
 	s16 d = decide(next_, &cc, &mg, second);
 	*idx = d;
 	if (c)
@@ -826,14 +826,14 @@ void VcvmParamRx::bits(s16 idx, u8 *b)
 }
 
 /* c-bar: the decided c's mean over the last 2 s (0 before any) */
-float VcvmParamRx::cbar() const
+f32 VcvmParamRx::cbar() const
 {
 	if (!csn_)
 		return 0;
-	double s = 0;
+	f64 s = 0;
 	for (s16 i = 0; i < csn_; i++)
 		s += cs_[static_cast<size_t>(i)];
-	return static_cast<float>(s / csn_);
+	return static_cast<f32>(s / csn_);
 }
 
 } // namespace dsp

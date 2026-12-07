@@ -40,7 +40,7 @@ std::vector<s16> round_trip(Coding c, const std::vector<s16> &x)
 }
 
 /* n samples at 8000 Hz of a tone of f Hz and amplitude a */
-std::vector<s16> tone(double f, int n, double a = 8000)
+std::vector<s16> tone(f64 f, int n, f64 a = 8000)
 {
 	std::vector<s16> x(n);
 	for (int i = 0; i < n; i++)
@@ -135,11 +135,11 @@ TEST(VoiceCodec, ImaAdpcm)
 	std::vector<s16> in = tone(440, 8000), out =
 		round_trip(IMA_ADPCM, in);
 	ASSERT_EQ(out.size(), in.size());
-	double e = 0, p = 0;
+	f64 e = 0, p = 0;
 	for (size_t i = 800; i < in.size(); i++) {
-		double d = out[i] - in[i];
+		f64 d = out[i] - in[i];
 		e += d * d;
-		p += static_cast<double>(in[i]) * in[i];
+		p += static_cast<f64>(in[i]) * in[i];
 	}
 	EXPECT_GT(10 * log10(p / e), 20.0);     /* SNR, dB */
 }
@@ -167,11 +167,11 @@ TEST(VoiceCodec, G726)
 		std::vector<s16> in = tone(f, 8000, 8000), out =
 			round_trip(G726_32, in);
 		ASSERT_EQ(out.size(), in.size());
-		double e = 0, p = 0;
+		f64 e = 0, p = 0;
 		for (size_t i = 800; i < in.size(); i++) {
-			double d = out[i] - in[i];
+			f64 d = out[i] - in[i];
 			e += d * d;
-			p += static_cast<double>(in[i]) * in[i];
+			p += static_cast<f64>(in[i]) * in[i];
 		}
 		EXPECT_GT(10 * log10(p / e), 25.0) << f << " Hz";
 	}
@@ -215,7 +215,7 @@ TEST(VoiceCodec, Zyxel)
 	z.bits = 4;
 	EXPECT_EQ(z.decode(7), ((15 * 5) >> 1) * 4 + 4);
 
-	const double min_snr[3] = { 16.0, 22.0, 27.0 };
+	const f64 min_snr[3] = { 16.0, 22.0, 27.0 };
 	const Coding cs[3] = { ZYXEL2, ZYXEL3, ZYXEL4 };
 	for (int k = 0; k < 3; k++) {
 		std::vector<s16> in(9600);
@@ -224,11 +224,11 @@ TEST(VoiceCodec, Zyxel)
 							     i / 9600.0));
 		std::vector<s16> out = round_trip(cs[k], in);
 		ASSERT_GE(out.size(), in.size() - 4);
-		double e = 0, p = 0;
+		f64 e = 0, p = 0;
 		for (size_t i = 960; i < out.size(); i++) {
-			double d = out[i] - in[i];
+			f64 d = out[i] - in[i];
 			e += d * d;
-			p += static_cast<double>(in[i]) * in[i];
+			p += static_cast<f64>(in[i]) * in[i];
 		}
 		printf("ZyXEL %d bits: %.1f dB\n", k + 2, 10 * log10(p / e));
 		EXPECT_GT(10 * log10(p / e), min_snr[k]) << k + 2 << " bits";

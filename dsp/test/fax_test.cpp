@@ -47,7 +47,7 @@ static void debug_level()
 
 struct Loopback {
 	int code;       /* class 1 modulation code (+FTM) */
-	float snr;      /* dB */
+	f32 snr;      /* dB */
 	long bits;
 	int srate;
 	int page;       /* the bits of a light test page of this seed in MH
@@ -60,7 +60,7 @@ protected:
 	std::vector<u8> txb, rxb;
 	long ntx = 0, nrx = 0, maxbits = 0;
 	Biquad tilt;
-	float noise = 0;
+	f32 noise = 0;
 	T4Bits page = {};
 
 	/* the test page's bits freed */
@@ -103,7 +103,7 @@ testing::AssertionResult FaxModulation::run(enum fax_mod mod, int short_train,
 {
 	FaxTx tx;
 	FaxRx rx;
-	float delay[64] = { 0 };
+	f32 delay[64] = { 0 };
 	long n, best = -1, err, i, off;
 	const char *train = short_train ? " (short train)" : "";
 
@@ -114,8 +114,8 @@ testing::AssertionResult FaxModulation::run(enum fax_mod mod, int short_train,
 		return testing::AssertionFailure() << "receiver init" << train;
 	/* a little silence, the signal, silence */
 	for (n = 0; n < srate * 120L; n++) {
-		float y = n > srate / 10 ? tx.sample() : 0;
-		float x = delay[n & 63];
+		f32 y = n > srate / 10 ? tx.sample() : 0;
+		f32 x = delay[n & 63];
 		delay[n & 63] = y;
 		x = tilt.run(x) * 0.5f + noise * gauss();
 		rx.sample(x);
@@ -227,12 +227,12 @@ static s16 v27_get_bit(void *)
    (segment 2), [2] the signal from the data's end to the last sample
    with energy (segment A of the turn-off, with the pulse shaping's
    tail), [3] from there to the end of the transmitter (segment B) */
-static std::vector<double> v27_times(enum fax_mod mod)
+static std::vector<f64> v27_times(enum fax_mod mod)
 {
 	FaxTx t;
 	v27_bits = 0;
 	t.init(mod, 0, 8000, v27_get_bit, nullptr);
-	std::vector<float> x;
+	std::vector<f32> x;
 	long end_at = -1;
 	while (!t.done && x.size() < 8000 * 10) {
 		x.push_back(t.sample());
@@ -266,7 +266,7 @@ static std::vector<double> v27_times(enum fax_mod mod)
 TEST(V27ter, SegmentTimes)
 {
 	for (enum fax_mod m : { FM_V27_4800, FM_V27_2400 }) {
-		std::vector<double> t = v27_times(m);
+		std::vector<f64> t = v27_times(m);
 		const char *r = m == FM_V27_4800 ? "4800" : "2400";
 		EXPECT_GE(t[0], 185) << r;
 		EXPECT_LE(t[0], 200) << r;
@@ -296,7 +296,7 @@ static void v29_sink(void *, s16)
    V29_OFF_AMP and V29_OFF_MS) at 8000 Hz: after 1 s of silence and 2 s
    of a V.29 9600 bit/s signal at dbm0, ON (true) or OFF; *off_ms: the
    ms to OFF after the signal stops */
-static bool v29_109(double dbm0, double *off_ms)
+static bool v29_109(f64 dbm0, f64 *off_ms)
 {
 	FaxTx t;
 	t.init(FM_V29_9600, 0, 8000, v29_ones, nullptr);
@@ -305,11 +305,11 @@ static bool v29_109(double dbm0, double *off_ms)
 	r.set_detector(V29_ON_AMP, V29_OFF_AMP, V29_OFF_MS);
 	/* the transmitter's rms (3446) to dbm0 (0 dBm0: a sine of rms
 	   15768) */
-	const double g = 15768 * pow(10, dbm0 / 20) / 3446;
+	const f64 g = 15768 * pow(10, dbm0 / 20) / 3446;
 	for (int i = 0; i < 8000; i++)
 		r.sample(0);
 	for (int i = 0; i < 16000; i++)
-		r.sample(static_cast<float>(g * t.sample()));
+		r.sample(static_cast<f32>(g * t.sample()));
 	bool on = r.carrier != 0;
 	int n = 0;
 	for (; r.carrier && n < 8000; n++)
@@ -323,10 +323,10 @@ static bool v29_109(double dbm0, double *off_ms)
    -31 dBm, ON to OFF in 30 +- 9 ms */
 TEST(V29, Circuit109)
 {
-	double off;
+	f64 off;
 	EXPECT_TRUE(v29_109(-25.5, &off));
 	EXPECT_FALSE(v29_109(-31.5, &off));
-	for (double l : { 0.0, -10.0, -20.0, -25.0 }) {
+	for (f64 l : { 0.0, -10.0, -20.0, -25.0 }) {
 		ASSERT_TRUE(v29_109(l, &off)) << l;
 		EXPECT_GE(off, 21) << l << " dBm0";
 		EXPECT_LE(off, 39) << l << " dBm0";
@@ -337,7 +337,7 @@ TEST(V29, Circuit109)
    receiver's, with V33_ON_AMP, V33_OFF_AMP and V33_OFF_MS): after 1 s
    of silence and 2 s of a V.17 14400 bit/s signal (ones) at dbm0, ON
    (true) or OFF; *off_ms: the ms to OFF after the signal stops */
-static bool v17_109(double dbm0, double *off_ms, bool v33 = false)
+static bool v17_109(f64 dbm0, f64 *off_ms, bool v33 = false)
 {
 	FaxTx t;
 	t.init(FM_V17_14400, 0, 8000, v29_ones, nullptr);
@@ -347,11 +347,11 @@ static bool v17_109(double dbm0, double *off_ms, bool v33 = false)
 	if (v33)
 		r.set_detector(V33_ON_AMP, V33_OFF_AMP, V33_OFF_MS);
 	/* the transmitter's rms (3920) to dbm0 */
-	const double g = 15768 * pow(10, dbm0 / 20) / 3920;
+	const f64 g = 15768 * pow(10, dbm0 / 20) / 3920;
 	for (int i = 0; i < 8000; i++)
 		r.sample(0);
 	for (int i = 0; i < 16000; i++)
-		r.sample(static_cast<float>(g * t.sample()));
+		r.sample(static_cast<f32>(g * t.sample()));
 	bool on = r.carrier != 0;
 	int n = 0;
 	for (; r.carrier && n < 8000; n++)
@@ -365,10 +365,10 @@ static bool v17_109(double dbm0, double *off_ms, bool v33 = false)
    ON to OFF 30 to 50 ms after the level falls */
 TEST(V17, Circuit109)
 {
-	double off;
+	f64 off;
 	EXPECT_TRUE(v17_109(-42.5, &off));
 	EXPECT_FALSE(v17_109(-48.5, &off));
-	for (double l : { 0.0, -10.0, -20.0, -30.0, -40.0 }) {
+	for (f64 l : { 0.0, -10.0, -20.0, -30.0, -40.0 }) {
 		ASSERT_TRUE(v17_109(l, &off)) << l;
 		EXPECT_GE(off, 30) << l << " dBm0";
 		EXPECT_LE(off, 50) << l << " dBm0";
@@ -379,10 +379,10 @@ TEST(V17, Circuit109)
    -33 dBm, ON to OFF in 40 +- 10 ms */
 TEST(V33, Circuit109)
 {
-	double off;
+	f64 off;
 	EXPECT_TRUE(v17_109(-25.5, &off, true));
 	EXPECT_FALSE(v17_109(-33.5, &off, true));
-	for (double l : { 0.0, -10.0, -20.0, -25.0 }) {
+	for (f64 l : { 0.0, -10.0, -20.0, -25.0 }) {
 		ASSERT_TRUE(v17_109(l, &off, true)) << l;
 		EXPECT_GE(off, 30) << l << " dBm0";
 		EXPECT_LE(off, 50) << l << " dBm0";
@@ -674,7 +674,7 @@ TEST(T4, TiffIfdCycle)
 struct Session {
 	int bps;        /* the highest rate */
 	bool ecm;       /* both with error correction mode */
-	double snr;     /* dB, 0: no noise */
+	f64 snr;     /* dB, 0: no noise */
 	bool light;     /* the lighter document */
 	bool no_t85;    /* ECM in MH, not T.85 (JBIG) */
 };
@@ -706,7 +706,7 @@ static void send_document(const Session &s, const std::string &in)
 	struct t30_config c = {};
 	struct t30_status sa = {}, sb = {};
 	short ab[160] = { 0 }, ba[160] = { 0 }, oa[160], ob[160];
-	double sigma = s.snr ? 3000 / pow(10, s.snr / 20) : 0;
+	f64 sigma = s.snr ? 3000 / pow(10, s.snr / 20) : 0;
 	long n;
 
 	ASSERT_EQ(tx.in.open(in.c_str()), 0);
@@ -1152,7 +1152,7 @@ TEST(T30Pri, ReceiverAsks)
    ($DSP_T30_RNR) gets the sender's RR each time for 60 s from the first
    RNR, then DCN; the times at which the sender saw the first RNR and
    ended in *first, *end (s) */
-static void rnr_call(double *first, double *end, std::string *log)
+static void rnr_call(f64 *first, f64 *end, std::string *log)
 {
 	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
 	Doc tx, rx;
@@ -1220,7 +1220,7 @@ static void rnr_call(double *first, double *end, std::string *log)
    tolerance of 5 s and the last RR's time */
 TEST(T30, T5EndsTheBusyReceiver)
 {
-	double first, end;
+	f64 first, end;
 	std::string log;
 	rnr_call(&first, &end, &log);
 	ASSERT_GE(first, 0) << "no RR";
@@ -1315,7 +1315,7 @@ static void colour_page(T4Page *p, s16 comps, s32 rows)
 	for (s32 y = 0; y < rows; y++)
 		for (int x = 0; x < T4_WIDTH; x++)
 			for (int c = 0; c < comps; c++) {
-				double v = 128 + 90 * sin((x + 40 * c) / 70.0) * cos((y + 25 * c) / 45.0);
+				f64 v = 128 + 90 * sin((x + 40 * c) / 70.0) * cos((y + 25 * c) / 45.0);
 				if ((x / 150 + y / 100) % 4 == 0)
 					v = c == 0 ? 200 : c == 1 ? 40 : 90;
 				pix[((size_t)y * T4_WIDTH + x) * comps + c] = (unsigned char)v;
@@ -1325,12 +1325,12 @@ static void colour_page(T4Page *p, s16 comps, s32 rows)
 }
 
 /* the PSNR of two pages' samples, dB */
-static double page_psnr(const T4Page &a, const T4Page &b)
+static f64 page_psnr(const T4Page &a, const T4Page &b)
 {
-	double e = 0;
+	f64 e = 0;
 	size_t n = std::min(a.pix.size(), b.pix.size());
 	for (size_t i = 0; i < n; i++)
-		e += ((double)a.pix[i] - b.pix[i]) * ((double)a.pix[i] - b.pix[i]);
+		e += ((f64)a.pix[i] - b.pix[i]) * ((f64)a.pix[i] - b.pix[i]);
 	return n && e ? 10 * log10(255.0 * 255 * n / e) : 99;
 }
 
@@ -1433,7 +1433,7 @@ TEST(T30Colour, SendsColourPages)
 				EXPECT_EQ(pi.bits, po.bits) << "page " << k;
 			} else {
 				EXPECT_EQ(po.comps, pi.comps) << "page " << k;
-				double q = page_psnr(pi, po);
+				f64 q = page_psnr(pi, po);
 				printf("variant %d, page %d: %d components, %.1f dB\n",
 				       variant, k + 1, po.comps, q);
 				EXPECT_GT(q, 28) << "page " << k;
@@ -1564,7 +1564,7 @@ TEST(T30Colour, SendsChartsLossless)
 			int worst = 0;
 			for (size_t i = 0; i < pi.pix.size(); i++)
 				worst = std::max(worst, abs((int)pi.pix[i] - po.pix[i]));
-			double q = page_psnr(pi, po);
+			f64 q = page_psnr(pi, po);
 			printf("T.43 %s: page %d: %.1f dB, worst %d\n", no_t43 ? "off" : "on", k + 1, q, worst);
 			if (!no_t43)
 				EXPECT_LE(worst, 4) << "page " << k;
@@ -1592,7 +1592,7 @@ static void text_page(T4Page *p, s16 comps, s32 rows, std::vector<unsigned char>
 	for (s32 y = 0; y < rows; y++)
 		for (int x = 0; x < T4_WIDTH; x++)
 			for (int c = 0; c < comps; c++) {
-				double v = 205 + 35 * sin((x + 50 * c) / 90.0) * cos((y + 30 * c) / 60.0);
+				f64 v = 205 + 35 * sin((x + 50 * c) / 90.0) * cos((y + 30 * c) / 60.0);
 				pix[((size_t)y * T4_WIDTH + x) * comps + c] = (unsigned char)v;
 			}
 	for (s32 line = 0; (line + 1) * 40 < rows; line++) {
@@ -1706,7 +1706,7 @@ TEST(T30Colour, SendsMrcPages)
 		tx.in.close();
 		t30_free(a);
 		t30_free(b);
-		printf("the call: %.1f s\n", (double)n / 8000);
+		printf("the call: %.1f s\n", (f64)n / 8000);
 		EXPECT_EQ(sa.result, T30_OK) << t30_result_text(sa.result);
 		EXPECT_EQ(sb.result, T30_OK) << t30_result_text(sb.result);
 		ASSERT_EQ(sb.pages, 2);
@@ -1729,7 +1729,7 @@ TEST(T30Colour, SendsMrcPages)
 			/* the text: dark where it was, its edges sharp (the
 			   pels at a stroke's side as they were) */
 			size_t dark = 0, letters = 0, edge = 0;
-			double edge_err = 0;
+			f64 edge_err = 0;
 			const int nc = pi.comps;
 			for (size_t i = 0; i + 1 < text[k].size(); i++) {
 				const unsigned char *o = &po.pix[i * nc];
@@ -1743,8 +1743,8 @@ TEST(T30Colour, SendsMrcPages)
 						for (int ch = 0; ch < nc; ch++)
 							edge_err += abs((int)pi.pix[j * nc + ch] - po.pix[j * nc + ch]);
 			}
-			edge_err /= (double)edge * nc;
-			double q = page_psnr(pi, po);
+			edge_err /= (f64)edge * nc;
+			f64 q = page_psnr(pi, po);
 			printf("%s: page %d: %.1f dB, %zu of %zu text pels dark, %.1f off at its edges\n",
 			       variant == 2 ? "JPEG" : variant == 3 ? "T.44 mode 1 (T.85 mask)" :
 			       variant == 4 ? "T.44 mode 1 (MH mask)" : variant == 5 ? "T.44 mode 3" :
@@ -1846,7 +1846,7 @@ TEST(T30Colour, SendsMrcBwPages)
 		tx.in.close();
 		t30_free(a);
 		t30_free(b);
-		printf("the call: %.1f s\n", (double)n / 8000);
+		printf("the call: %.1f s\n", (f64)n / 8000);
 		EXPECT_EQ(sa.result, T30_OK) << t30_result_text(sa.result);
 		EXPECT_EQ(sb.result, T30_OK) << t30_result_text(sb.result);
 		ASSERT_EQ(sb.pages, 2);

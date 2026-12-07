@@ -284,6 +284,23 @@ const struct Kept {
 	   modem.cpp's ebcdic() reads it */
 	{ "+DEBC", 3, { 1, 0, ebcdic::DEFAULT_PAGE },
 	  "(0-2),(0,1),(37,273,275,277,278,280,284,285,297,500,871,1047)" },
+	/* D-Modem's own, as BinModem's: what a V.ARC call compresses its
+	   stream with, 0 nothing, 1 V.42bis and V.44 as %C, +DS and +DS44
+	   allow them, 2 V.ARC's LZ as well; interface.cpp reads it
+	   (MDMPRM_VARCZ) */
+	{ "+VARCZ", 1, { 2 }, "(0-2)" },
+	/* D-Modem's own, as BinModem's: V.ARC offered in V.8 bis and V.8
+	   when +MS names another modulation, <mode> 0 not, 1 multicarrier,
+	   2 QAM, 3 PCM; <wires> 1 one pair of wires (the bit of the
+	   V.8 block; the agreement does not use it);
+	   interface.cpp reads it (MDMPRM_VARC_OFFER) */
+	{ "+VARCBIS", 2, { 0, 0 }, "(0-3),(0,1)" },
+	/* D-Modem's own, as BinModem's: what a V.ARC/QAM or V.ARC/PCM call
+	   asks the far end to send with, <baud> (the nearest speed that
+	   the mode has), <code> the percentage of each codeword that is
+	   data, <bits> a symbol; 0 leaves each to the modem; interface.cpp
+	   reads it (MDMPRM_VARC_ASK) */
+	{ "+VARC", 3, { 0, 0, 0 }, "(0,250-128000),(0-99),(0-24)" },
 };
 const s16 KEPT_COUNT = static_cast<s16>(std::size(kept_params));
 static_assert(KEPT_COUNT <= Modem::KEPT_PARAMS,
@@ -336,7 +353,12 @@ const struct {
 	{ "V92", DP_V92 }, { "B103", DP_B103 }, { "BELL103", DP_B103 },
 	{ "B212", DP_B212 }, { "BELL212A", DP_B212 }, { "K56", DP_K56 },
 	{ "X2", DP_X2 },
-	{ "VCVM", DP_VCVM }, { "V_CVM", DP_VCVM }, { "VWB", DP_VWB },
+	{ "VCVM", DP_VCVM }, { "V_CVM", DP_VCVM }, { "VARC", DP_VARC },
+	{ "VARCQ", DP_VARCQ }, { "VARCP", DP_VARCP }, { "VWB", DP_VWB },
+	/* BinModem's names of V.ARC on one pair of wires: the same modes,
+	   with the bit of the V.8 block (3.3) */
+	{ "VARC2W", DP_VARC }, { "VARCQ2W", DP_VARCQ },
+	{ "VARCP2W", DP_VARCP },
 	{ "PEP", DP_PEP },
 	{ "V26", DP_V26 }, { "V26T", DP_V26TER }, { "V26TER", DP_V26TER },
 	{ "V26B", DP_V26BIS }, { "V26BIS", DP_V26BIS },
@@ -693,6 +715,8 @@ s16 Modem::at_command(char *cmd)
 			case '%':
 				switch (upper(p[1])) {
 				case 'B':
+					list_attempts(national::CallAttempts::
+						      Verdict::Blacklisted);
 					len = 2;
 					break;
 				case 'C':
@@ -796,10 +820,17 @@ s16 Modem::at_command(char *cmd)
 				}
 				break;
 			case '*':
-				if (upper(p[1]) == 'B')
+				if (upper(p[1]) == 'B') {
+					list_attempts(national::CallAttempts::
+						      Verdict::Blacklisted);
 					len = 2;
-				else
+				} else if (upper(p[1]) == 'D') {
+					list_attempts(national::CallAttempts::
+						      Verdict::Delayed);
+					len = 2;
+				} else {
 					ret = -1;
+				}
 				break;
 			case '\\':
 				switch (upper(p[1])) {
@@ -831,6 +862,10 @@ s16 Modem::at_command(char *cmd)
 					else if ((ret = at_fax(p, &len)) < 0 &&
 						 has_fax2())
 						ret = at_fax2(p, &len);
+					break;
+				case 'C':
+					ret = starts_nocase(p, "+CEER") ?
+						at_CEER(p, &len) : -1;
 					break;
 				case 'G':
 					if (starts_nocase(p, "+GCI")) {
@@ -1097,6 +1132,13 @@ s16 Modem::at_D(char *p, s16 *len)
 	char *s = p + 1, *semi = strchr(s, ';');
 	char number[LINE_CHARS + 1];
 	size_t n;
+	/* a data or fax call to num (null: the last number), after the
+	   country's rules (dial_rules()) */
+	auto go = [this](const char *num) -> s16 {
+		if (dial_rules(num))
+			return 1;
+		return dial(num) ? -1 : 1;
+	};
 
 	*len = static_cast<s16>(strlen(p));
 	/* class 2.0 after +FVO: phase B again, the remote's DIS (T.32
@@ -1116,7 +1158,7 @@ s16 Modem::at_D(char *p, s16 *len)
 				return -1;
 			if (mode_ == MODEM_MODE_VOICE)
 				return voice_dial(stored_[i].c_str());
-			return dial(stored_[i].c_str()) ? -1 : 1;
+			return go(stored_[i].c_str());
 		}
 	}
 	for (char *q = s; *q && q != semi; q++)
@@ -1131,7 +1173,7 @@ s16 Modem::at_D(char *p, s16 *len)
 		}
 		if (mode_ == MODEM_MODE_VOICE)
 			return voice_dial(nullptr);
-		return dial(nullptr) ? -1 : 1;
+		return go(nullptr);
 	}
 	if (upper(*s) == 'T')
 		sregs_[SREG_TONE_OR_PULSE] = 1;
@@ -1152,7 +1194,7 @@ s16 Modem::at_D(char *p, s16 *len)
 	}
 	if (mode_ == MODEM_MODE_VOICE)
 		return voice_dial(number);
-	return dial(number) ? -1 : 1;
+	return go(number);
 }
 
 /* ATD in voice mode (V.253 9.1.1): the line taken as the caller (an
@@ -1205,7 +1247,7 @@ s16 Modem::voice_dial(const char *number)
 std::vector<Modem::VoiceTone> Modem::dtmf_tones(const char *number)
 {
 	std::vector<VoiceTone> tones;
-	u16 d = sregs_[SREG_DTMF_DURATION] / 10;
+	u16 d = static_cast<u16>(sreg(SREG_DTMF_DURATION) / 10);
 
 	for (const char *p = number; *p; p++) {
 		if (!dtmf_digit(*p))
@@ -1520,6 +1562,8 @@ s16 Modem::at_MS(char *p, s16 *len)
 {
 	const char *q = p + 3, *e;
 	u32 mod = sregs_[SREG_DP], automode = sregs_[SREG_AUTOMODE];
+	/* a 2W name; a number or another name: not */
+	bool two_wire = ms_two_wire_;
 	u32 min = min_rate_, max = max_rate_, v;
 
 	if (upper(p[2]) != 'S')
@@ -1555,6 +1599,8 @@ s16 Modem::at_MS(char *p, s16 *len)
 			if (same_nocase(std::string_view(q, n), m.name)) {
 				mod = m.id;
 				found = true;
+				two_wire = n > 2 && DP_IS_VARC(m.id) &&
+					upper(q[n - 1]) == 'W';
 				break;
 			}
 		if (!found)
@@ -1562,8 +1608,10 @@ s16 Modem::at_MS(char *p, s16 *len)
 		q += n;
 	} else {
 		v = number(q, &e);
-		if (e != q)
+		if (e != q) {
 			mod = v;
+			two_wire = false;
+		}
 		q = e;
 	}
 	if (*q == ',') {
@@ -1591,6 +1639,7 @@ s16 Modem::at_MS(char *p, s16 *len)
 		return -1;
 	sregs_[SREG_DP] = static_cast<unsigned char>(mod);
 	sregs_[SREG_AUTOMODE] = static_cast<unsigned char>(automode);
+	ms_two_wire_ = two_wire;
 	min_rate_ = min;
 	max_rate_ = max;
 	max_rx_rate_ = 0;
@@ -1788,6 +1837,20 @@ s16 Modem::at_identity(char *p, s16 *len)
 		puts(text);
 		crlf();
 	}
+	return 0;
+}
+
+/* +CEER (3GPP TS 27.007 8.10): the reason of the last call's end, as
+   "+CEER: <Q.850 cause> <text>"; "=?" gives only OK */
+s16 Modem::at_CEER(char *p, s16 *len)
+{
+	*len = 5;
+	if (p[5] == '=' && p[6] == '?') {
+		*len = 7;
+		return 0;
+	}
+	puts("+CEER: " + dec(last_cause_) + " " + q850::text(last_cause_));
+	crlf();
 	return 0;
 }
 

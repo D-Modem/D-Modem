@@ -23,6 +23,7 @@
 
 #include <math.h>
 
+#include "dm_types.h"
 #include "../modem_half.hpp"
 
 namespace half {
@@ -74,7 +75,7 @@ private:
 	void pll()
 	{
 		const byte *d = si3034_regs;
-		double f = 4000000.0 * (d[8] + 1) / (d[7] + 1) *
+		f64 f = 4000000.0 * (d[8] + 1) / (d[7] + 1) *
 			((d[9] & 15) + 1) / ((d[9] >> 4) + 1) / 5120;
 		unsigned r = (unsigned)lrint(f);
 		if (r >= 4000 && r <= 48000 && r != si3034_rate) {

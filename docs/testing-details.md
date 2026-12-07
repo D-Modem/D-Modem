@@ -78,6 +78,7 @@ Some tests need data that is not in the repository:
 
 | Variable | The test | The data |
 |---|---|---|
+| `DMODEM_BINMODEM_PIPE` | The `varc_binmodem_*` tests and `VarcWideBinModem.*` (label `binmodem`) | The path of `binmodem-pipe`, a small program that runs BinModem 6.3.1 on a G.711 line, an L16 line or a sound card (`--rate`). It links BinModem, which is GPL-3.0, so it is not in the repository. Give it as a CMake variable. CMake gives it to `varc_wide_binmodem_test` in the environment. Without it, the tests are skipped (refer to [V.ARC in D-Modem](dsp/varc.md)). |
 | `DMODEM_T88_CONFORMANCE` | `Jbig2.ConformanceStreams` | The directory of the 10 conformance streams of T.88 Annex K (`*.jb2`). ITU does not permit them in the repository. Each stream must decode, and `jbig2_recode()` must code it again to the same octets (refer to [T.88: technical details](standards/t88-details.md)). Without the variable, the test is skipped. |
 
 ### The flaky tests
@@ -111,6 +112,7 @@ separate test, with the name `<suite>/<Test>.<case>/<parameters>`, for example
 `Line/PumpLoopback.DataBothWays/v34_echoes`. The names of the interop
 calls are `<label>.<call>`, for example `agere.agere_v92_qc`. The other tests are
 scripts and commands added directly to ctest (`doc_check`,
+`float_check`,
 `v44_preset_check`, `compress_bench_check`, the `dmodemd_*` Python
 tests, and other items).
 

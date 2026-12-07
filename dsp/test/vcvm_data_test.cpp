@@ -64,8 +64,8 @@ struct Result {
 
 /* secs of random octets from a transmitter through the line to a
    receiver; then (ctl) the control sequence, or (quiet) silence */
-Result call(const VcvmLoading &l, int fs, double secs, const char *codec,
-	    double ppm, bool ctl = false, double quiet = 0)
+Result call(const VcvmLoading &l, int fs, f64 secs, const char *codec,
+	    f64 ppm, bool ctl = false, f64 quiet = 0)
 {
 	Result r;
 	std::mt19937 rng(11);
@@ -79,7 +79,7 @@ Result call(const VcvmLoading &l, int fs, double secs, const char *codec,
 	EXPECT_EQ(rx.init(l, fs, SCR_GPA, [&](const uint8_t *d, int n) {
 		r.got.insert(r.got.end(), d, d + n);
 	}), 0);
-	std::vector<float> x((size_t)fs / 5, 0.0f);
+	std::vector<f32> x((size_t)fs / 5, 0.0f);
 	tx.start(x);
 	long n = (long)(secs * 1000 / l.sym_ms());
 	for (long i = 0; i < n; i++)
@@ -92,7 +92,7 @@ Result call(const VcvmLoading &l, int fs, double secs, const char *codec,
 	for (size_t i = 0; i < x.size(); i += 160) {
 		int k = (int)std::min<size_t>(160, x.size() - i);
 		p.push(&x[i], k);
-		std::vector<float> y((size_t)k);
+		std::vector<f32> y((size_t)k);
 		p.pull(y.data(), k);
 		rx.push(y.data(), k);
 	}
@@ -228,15 +228,15 @@ TEST(VcvmData, Erasures)
 	rx.init(l, 8000, SCR_GPC, [&](const uint8_t *d, int n) {
 		r.got.insert(r.got.end(), d, d + n);
 	});
-	std::vector<float> x(1600, 0.0f);
+	std::vector<f32> x(1600, 0.0f);
 	tx.start(x);
 	for (int i = 0; i < 500; i++)
 		tx.symbol(x);
 	SpeechCodec c;
 	const char *err = nullptr;
 	ASSERT_EQ(c.init("amr:12.2", 1.0, 5, &err), 0);
-	for (float &v : x)
-		v = (float)c.sample((int)lrint(v * 0.6));
+	for (f32 &v : x)
+		v = (f32)c.sample((int)lrint(v * 0.6));
 	rx.start(0);
 	rx.push(x.data(), (int)x.size());
 	long wrong = 0;
@@ -315,7 +315,7 @@ struct Pair {
 
 /* a call of secs through the line; at (secs) the hook */
 template <class Hook>
-void run(Pair *p, int fs, const char *codec, double secs, double ppm, Hook hook,
+void run(Pair *p, int fs, const char *codec, f64 secs, f64 ppm, Hook hook,
 	 VcvmCaps ca = VcvmCaps(), VcvmCaps cb = VcvmCaps(), bool timers = false,
 	 int delay_ms = 50)
 {
@@ -335,11 +335,11 @@ void run(Pair *p, int fs, const char *codec, double secs, double ppm, Hook hook,
 	Path ab(fs, fs * delay_ms / 1000, 0.5, ppm, codec);
 	Path ba(fs, fs * delay_ms / 1000 + 3, 0.7, -ppm, codec);
 	const int B = fs / 50;
-	std::vector<float> ia(B), oa(B), ib(B), ob(B);
+	std::vector<f32> ia(B), oa(B), ib(B), ob(B);
 	for (long t = 0; t < (long)(secs * fs); t += B) {
 		ba.pull(ia.data(), B);
 		p->a.process(ia.data(), oa.data(), B);
-		bool mute = hook((double)t / fs);
+		bool mute = hook((f64)t / fs);
 		if (mute)
 			std::fill(oa.begin(), oa.end(), 0.0f);
 		ab.push(oa.data(), B);
@@ -366,7 +366,7 @@ std::string logs(const Pair &p)
 TEST(VcvmModem, Clean)
 {
 	Pair p;
-	run(&p, 8000, "", 40, 100, [](double) { return false; });
+	run(&p, 8000, "", 40, 100, [](f64) { return false; });
 	EXPECT_TRUE(p.a.connected()) << logs(p);
 	EXPECT_TRUE(p.b.connected()) << logs(p);
 	/* 4000 bit/s at rate 7/8, 3500 coded, from about 18 s */
@@ -384,7 +384,7 @@ TEST(VcvmModem, Amr122)
 	if (!have_codec())
 		GTEST_SKIP() << "no AMR";
 	Pair p;
-	run(&p, 8000, "amr:12.2", 50, 100, [](double) { return false; });
+	run(&p, 8000, "amr:12.2", 50, 100, [](f64) { return false; });
 	EXPECT_TRUE(p.a.connected()) << logs(p);
 	EXPECT_TRUE(p.b.connected()) << logs(p);
 	long coded = p.b.rx_loading().coded_bps();
@@ -403,7 +403,7 @@ TEST(VcvmModem, Renegotiate)
 	Pair p;
 	bool asked = false;
 	long before = 0;
-	run(&p, 8000, "", 50, 0, [&](double t) {
+	run(&p, 8000, "", 50, 0, [&](f64 t) {
 		if (t >= 25 && !asked) {
 			asked = true;
 			before = p.rb.good;
@@ -425,7 +425,7 @@ TEST(VcvmModem, Retrain)
 {
 	Pair p;
 	bool asked = false;
-	run(&p, 8000, "", 70, 0, [&](double t) {
+	run(&p, 8000, "", 70, 0, [&](f64 t) {
 		if (t >= 25 && !asked) {
 			asked = true;
 			p.b.retrain();
@@ -445,7 +445,7 @@ TEST(VcvmModem, LineCut)
 	/* 3 s of nothing either way: both see codewords fail and
 	   renegotiate (or, the signal lost, retrain), and connect again */
 	Pair p;
-	run(&p, 8000, "", 75, 0, [&](double t) { return t >= 25 && t < 28; });
+	run(&p, 8000, "", 75, 0, [&](f64 t) { return t >= 25 && t < 28; });
 	EXPECT_GE(p.a.renegotiations() + p.a.retrains(), 1) << logs(p);
 	EXPECT_GE(p.b.renegotiations() + p.b.retrains(), 1) << logs(p);
 	EXPECT_TRUE(p.a.connected()) << logs(p);
@@ -464,7 +464,7 @@ TEST(VcvmModem, Parametric)
 	if (!have_codec())
 		GTEST_SKIP() << "no AMR";
 	Pair p;
-	run(&p, 8000, "amr:7.4", 85, 0, [](double) { return false; }, VcvmCaps(),
+	run(&p, 8000, "amr:7.4", 85, 0, [](f64) { return false; }, VcvmCaps(),
 	    VcvmCaps(), true);
 	EXPECT_TRUE(p.a.connected()) << logs(p);
 	EXPECT_TRUE(p.b.connected()) << logs(p);
@@ -487,7 +487,7 @@ TEST(VcvmModem, AmrWbNarrow)
 	   call's line): the comb narrowband, 8-DPSK and rings offered */
 	Pair p;
 	VcvmCaps c = vcvm_caps_for(VCVM_M_ALL, 8000);
-	run(&p, 8000, "amrwb:23.85", 60, 100, [](double) { return false; }, c, c);
+	run(&p, 8000, "amrwb:23.85", 60, 100, [](f64) { return false; }, c, c);
 	EXPECT_TRUE(p.a.connected()) << logs(p);
 	EXPECT_TRUE(p.b.connected()) << logs(p);
 	EXPECT_EQ(p.a.retrains() + p.b.retrains(), 0) << logs(p);
@@ -510,7 +510,7 @@ TEST(VcvmModem, AmrWbRenegotiate)
 			Pair p;
 			bool asked = false;
 			long before = 0;
-			run(&p, 8000, "amrwb:23.85", 70, 100, [&](double t) {
+			run(&p, 8000, "amrwb:23.85", 70, 100, [&](f64 t) {
 				if (t >= 35 && !asked) {
 					asked = true;
 					before = p.rb.good + p.ra_sink.good;

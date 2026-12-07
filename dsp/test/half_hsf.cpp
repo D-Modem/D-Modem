@@ -56,6 +56,7 @@
 #include <utility>
 #include <vector>
 
+#include "dm_types.h"
 #include "hw/ac97_codec.hpp"
 #include "hw/cadmus2.hpp"
 #include "hw/codec_line.hpp"
@@ -1716,7 +1717,7 @@ short Hsf::line_sample(short in)
 {
 	unsigned long long ms0 = ms();
 #if HSF_USB
-	short out = codec_line_sample(in, (double)line_rate / codec_rate,
+	short out = codec_line_sample(in, (f64)line_rate / codec_rate,
 				      [](short adc) {
 		cd2_in.push_back(adc);
 		/* the bridge's own buffer: no older samples than it holds
@@ -1750,7 +1751,7 @@ short Hsf::line_sample(short in)
 	}
 	return out;
 #else
-	short out = codec_line_sample(in, (double)line_rate / codec_rate,
+	short out = codec_line_sample(in, (f64)line_rate / codec_rate,
 				      [this](short adc) {
 		short dac = ich_sample(pcm_out, 0);
 		/* the DAA's loopbacks, which the SmartDAA library measures

@@ -155,7 +155,7 @@ s16 PipeModem::stop(dcore::Modem &)
 void PipeModem::pace(s16 samples)
 {
 	struct timeval tv;
-	double now, ahead, speed;
+	f64 now, ahead, speed;
 	/* (in step with a driver: it keeps the pace) */
 	if (flow_.on())
 		return;

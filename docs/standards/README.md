@@ -1,8 +1,10 @@
-# The ITU-T standards in Simplified Technical English
+# The standards in Simplified Technical English
 
 This folder has a description of each ITU-T (formerly CCITT)
-Recommendation that D-Modem implements. Each page tells what the standard
-does and how it operates, in ASD-STE100 Simplified Technical English.
+Recommendation that D-Modem implements, and of the other standards
+that D-Modem must obey (ETSI and others). Each page tells what the
+standard does and how it operates, in ASD-STE100 Simplified Technical
+English.
 
 The pages are our own descriptions. They are not copies or translations of
 the Recommendations, because ITU-T does not let persons share copies. For
@@ -121,6 +123,75 @@ we have no page for a standard, the name has no link, and only the
 | [T.88](t88.md) ([details](t88-details.md)) | JBIG2 bi-level image coding, and its fax profiles (T.89) |
 | [T.434](t434.md) ([details](t434-details.md)) | Binary file transfer |
 
+## ETSI: terminals on the analogue PSTN
+
+ETSI publishes its standards free of charge. Each page gives the link
+to the PDF on etsi.org. The details page of each standard has a table
+of the compliance of D-Modem with each rule.
+
+| Standard | Subject |
+|---|---|
+| [TBR 21](tbr21.md) ([details](tbr21-details.md)) | Attachment of terminals (not voice telephones) to the analogue PSTN in Europe (CTR 21) |
+| [ES 203 021](es203021.md) ([details](es203021-details.md)) | The update of TBR 21: harmonized attachment requirements, parts 1 to 3 |
+| [ETS 300 001](ets300001.md) ([details](ets300001-details.md)) | The national requirements of each European country before TBR 21 |
+| [ETS 300 114](ets300114.md) ([details](ets300114-details.md)) | Basic requirements and tests for PSTN modems, with the test lines of Annex C |
+| [ES 201 970](es201970.md) ([details](es201970-details.md)) | The network side of the 2-wire analogue interface |
+| [ES 201 187](es201187.md) ([details](es201187-details.md)) | Loop disconnect (pulse) dialling |
+| [ES 201 235](es201235.md) ([details](es201235-details.md)) | DTMF transmitters and receivers, parts 1 to 4 |
+
+## ETSI: caller ID and short messages
+
+| Standard | Subject |
+|---|---|
+| [EN 300 659](en300659.md) ([details](en300659-details.md)) | Caller ID and display services: the network side, parts 1 to 3, with DTMF caller ID in Annex B |
+| [ES 200 778](es200778.md) ([details](es200778-details.md)) | Caller ID and display services: the terminal side, parts 1 to 3 |
+| [ES 201 912](es201912.md) ([details](es201912-details.md)) | Short messages (SMS) on the fixed network |
+
+## ISDN
+
+| Standard | Subject |
+|---|---|
+| [EN 300 403-1](en300403.md) ([details](en300403-details.md)) | Call control on the D-channel (Q.931 for Europe) |
+| [EN 300 402](en300402.md) ([details](en300402-details.md)) | The data link layer of the D-channel (LAPD, Q.921 for Europe) |
+| [Q.850](q850.md) ([details](q850-details.md)) | Cause values |
+| [ETS 300 838](ets300838.md) ([details](ets300838-details.md)) | CAPI 2.0, the programming interface to ISDN |
+| [I.460](i460.md) ([details](i460-details.md)) | Rate adaption to 64 kbit/s |
+
+## ITU-T: the network and the DTE interface
+
+| Recommendation | Subject |
+|---|---|
+| [E.180](e180.md) ([details](e180-details.md)) | The tones of the network: dial, ringing, busy, congestion |
+| [Q.23 and Q.24](q24.md) ([details](q24-details.md)) | DTMF signals and their reception |
+| [G.168](g168.md) ([details](g168-details.md)) | Echo cancellers of the network (with G.164 and G.165), and how a modem disables them |
+| [V.56 bis](v56bis.md) ([details](v56bis-details.md)) | The network model to test modems |
+| [K.21](k21.md) ([details](k21-details.md)) | Overvoltages and overcurrents on the line |
+| [V.24 and V.28](v24.md) ([details](v24-details.md)) | The circuits between the DTE and the modem, and their levels |
+| [V.14](v14.md) ([details](v14-details.md)) | Start-stop characters on a synchronous channel |
+| [V.43](v43.md) ([details](v43-details.md)) | Data flow control |
+
+## National rules outside Europe
+
+| Rules | Subject |
+|---|---|
+| [FCC Part 68 and TIA-968](part68.md) ([details](part68-details.md)) | Terminal equipment on the US network |
+| [CS-03](cs03.md) ([details](cs03-details.md)) | Terminal equipment on the Canadian network |
+| [AS/CA S002](s002.md) ([details](s002-details.md)) | Customer equipment on the Australian analogue network |
+| [PTC 200](ptc200.md) ([details](ptc200-details.md)) | Customer equipment on the New Zealand analogue network (Telepermit) |
+| [Japan](japan.md) ([details](japan-details.md)) | The Japanese technical conditions for terminal equipment |
+
+## IETF: SIP and RTP
+
+| RFC | Subject |
+|---|---|
+| [RFC 3261](rfc3261.md) ([details](rfc3261-details.md)) | SIP, with RFC 3263 (finding the server) and RFC 3323 (privacy) |
+| [RFC 3264](rfc3264.md) ([details](rfc3264-details.md)) | The SDP offer and answer, with RFC 8866 (SDP) |
+| [RFC 3550](rfc3550.md) ([details](rfc3550-details.md)) | RTP and RTCP, with RFC 3551 (the audio profile) |
+| [RFC 4733](rfc4733.md) ([details](rfc4733-details.md)) | Telephone events in RTP, with RFC 4734 (modem and fax tones) |
+| [RFC 4040](rfc4040.md) ([details](rfc4040-details.md)) | CLEARMODE: a 64 kbit/s clear channel in RTP |
+| [RFC 2198](rfc2198.md) ([details](rfc2198-details.md)) | Redundant audio in RTP, and RFC 5109 (FEC) |
+| [RFC 3711](rfc3711.md) ([details](rfc3711-details.md)) | SRTP, with RFC 4568 (the keys in SDP) |
+
 ## Related standards
 
 The pages above refer to these standards. D-Modem does not implement
@@ -131,22 +202,16 @@ the ITU-T website.
 | Recommendation | Subject | Referred to by |
 |---|---|---|
 | [V.2](https://www.itu.int/rec/T-REC-V.2) | The power levels for data transmission on telephone lines | V.21, V.25, V.26 bis, V.26 ter, V.27 ter, V.29, V.32, V.33, V.61 |
-| [V.14](https://www.itu.int/rec/T-REC-V.14) | Asynchronous characters on a synchronous channel | V.22, V.22 bis, V.26 ter, V.32, V.42, V.59, V.61, V.150.1, H.245 |
-| [V.24](https://www.itu.int/rec/T-REC-V.24) | The circuits between the DTE and the DCE | V.13, V.21, V.23, V.26 bis, V.58, V.61, V.110, V.120 |
 | [V.25 bis](https://www.itu.int/rec/T-REC-V.25bis) | Dialling with a synchronous or asynchronous DTE | V.25 |
 | [V.26](https://www.itu.int/rec/T-REC-V.26) | 2400 bit/s on 4-wire leased circuits | V.26 bis, V.27 ter, V.29 |
 | [V.27](https://www.itu.int/rec/T-REC-V.27) | 4800 bit/s on leased circuits | V.27 ter, V.29 |
-| [V.28](https://www.itu.int/rec/T-REC-V.28) | The electrical characteristics of the V.24 circuits | V.21, V.23, V.26 bis, V.27 ter, V.29, V.61 |
-| [G.164](https://www.itu.int/rec/T-REC-G.164), [G.165](https://www.itu.int/rec/T-REC-G.165), [G.168](https://www.itu.int/rec/T-REC-G.168) | Echo suppressors and echo cancellers | V.25, V.26 ter, V.32, V.61, V.152 |
 | [G.191](https://www.itu.int/rec/T-REC-G.191) | Software tools for speech and audio coding | G.711 |
 | [G.721](https://www.itu.int/rec/T-REC-G.721), [G.726](https://www.itu.int/rec/T-REC-G.726) | ADPCM speech coding | G.711, V.253 |
 | [H.223](https://www.itu.int/rec/T-REC-H.223), [H.324](https://www.itu.int/rec/T-REC-H.324) | Multimedia terminals on the telephone line | V.8, V.8 bis, V.80, V.251, H.245 |
 | [H.248](https://www.itu.int/rec/T-REC-H.248), [H.323](https://www.itu.int/rec/T-REC-H.323) | Media gateway control and multimedia over IP | V.152, H.245 |
-| [I.460](https://www.itu.int/rec/T-REC-I.460) | Rate adaption to 64 kbit/s | V.110 |
 | [M.1020](https://www.itu.int/rec/T-REC-M.1020), [M.1025](https://www.itu.int/rec/T-REC-M.1025) | The quality of leased circuits | V.26 ter, V.29 |
 | [M.3100](https://www.itu.int/rec/T-REC-M.3100), [X.722](https://www.itu.int/rec/T-REC-X.722) | The generic network information model, and GDMO | V.58 |
-| [Q.921](https://www.itu.int/rec/T-REC-Q.921), [Q.922](https://www.itu.int/rec/T-REC-Q.922) | LAPD and the frame relay data link | V.120 |
-| [Q.931](https://www.itu.int/rec/T-REC-Q.931) | ISDN call control | V.120 |
+| [Q.922](https://www.itu.int/rec/T-REC-Q.922) | The frame relay data link (Q.921 is on the [EN 300 402](en300402.md) page) | V.120 |
 | [T.35](https://www.itu.int/rec/T-REC-T.35) | Country codes and manufacturer codes | V.8 |
 | [T.66](https://www.itu.int/rec/T-REC-T.66), [T.101](https://www.itu.int/rec/T-REC-T.101) | Codes for the V.8 call functions: Videotex and others | V.8, V.8 bis |
 | [T.90](https://www.itu.int/rec/T-REC-T.90) | ISDN terminals for telematic services | X.75 |

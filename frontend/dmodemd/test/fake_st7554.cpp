@@ -56,6 +56,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dm_types.h"
 #include "fake_net.h"
 
 #include <chrono>
@@ -168,7 +169,7 @@ bool voice_streaming()
 /* the microphone's next sample, in mu-law */
 uint8_t mic_sample()
 {
-	double t = (double)fake.mic_n++ * MIC_HZ / 8000.0;
+	f64 t = (f64)fake.mic_n++ * MIC_HZ / 8000.0;
 	return dsp::g711::lin2ulaw((int)(MIC_LEVEL * sin(2 * M_PI * t)));
 }
 

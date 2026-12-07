@@ -74,7 +74,8 @@ struct dp_runtime {
 				   back to it */
 	s16 v8_tried;
 	s16 law;                /* the G.711 network: 1 mu-law, 2 A-law, 0
-				   unknown (then $DSP_G711) */
+				   unknown (then $DSP_G711); 4 a line of
+				   16-bit linear samples (L16) */
 	s16 pcm;                /* V.91: the received codes as they are
 				   (no DC removal) */
 	s16 analog;             /* an analogue line (dp_runtime_set_analog) */
@@ -116,11 +117,11 @@ enum {
  */
 
 typedef struct {
-	float re, im;
+	f32 re, im;
 } cplx;
 
 /* the complex number re + j im */
-static inline cplx cplx_make(float re, float im) { cplx c = { re, im }; return c; }
+static inline cplx cplx_make(f32 re, f32 im) { cplx c = { re, im }; return c; }
 /* a + b */
 static inline cplx cplx_add(cplx a, cplx b) { return cplx_make(a.re + b.re, a.im + b.im); }
 /* a - b */
@@ -136,9 +137,9 @@ static inline cplx cplx_mulc(cplx a, cplx b) /* a * conj(b) */
 	return cplx_make(a.re * b.re + a.im * b.im, a.im * b.re - a.re * b.im);
 }
 /* a times the real s */
-static inline cplx cplx_scale(cplx a, float s) { return cplx_make(a.re * s, a.im * s); }
+static inline cplx cplx_scale(cplx a, f32 s) { return cplx_make(a.re * s, a.im * s); }
 /* the power |a|^2 */
-static inline float cplx_pow(cplx a) { return a.re * a.re + a.im * a.im; }
+static inline f32 cplx_pow(cplx a) { return a.re * a.re + a.im * a.im; }
 
 /*
  *    The building blocks below are classes with plain data: an object of
@@ -148,38 +149,38 @@ static inline float cplx_pow(cplx a) { return a.re * a.re + a.im * a.im; }
 
 /* sine oscillator with phase continuity across frequency changes */
 struct Osc {
-	double phase;   /* cycles, 0..1 */
-	double inc;     /* cycles per sample */
+	f64 phase;   /* cycles, 0..1 */
+	f64 inc;     /* cycles per sample */
 
 	/* freq in Hz (negative: the other way round), srate in samples/s;
 	   the phase goes on from where it is */
-	void  set_freq(float freq, s32 srate);
-	float next();           /* sin(), then advance */
+	void  set_freq(f32 freq, s32 srate);
+	f32 next();           /* sin(), then advance */
 	cplx  next_cplx();      /* exp(j phase), then advance */
 };
 
 /* second order IIR section */
 struct Biquad {
-	float b0, b1, b2, a1, a2;
-	float z1, z2;
+	f32 b0, b1, b2, a1, a2;
+	f32 z1, z2;
 
 	/* design for a centre or corner freq (Hz) and q at srate, and
 	   clear the state */
-	void bandpass(float freq, float q, s32 srate);
-	void lowpass(float freq, float q, s32 srate);
-	void highpass(float freq, float q, s32 srate);
+	void bandpass(f32 freq, f32 q, s32 srate);
+	void lowpass(f32 freq, f32 q, s32 srate);
+	void highpass(f32 freq, f32 q, s32 srate);
 	/* one sample through the section (transposed direct form II) */
-	float run(float x)
+	f32 run(f32 x)
 	{
-		float y = b0 * x + z1;
+		f32 y = b0 * x + z1;
 		z1 = b1 * x - a1 * y + z2;
 		z2 = b2 * x - a2 * y;
 		return y;
 	}
 private:
 	/* coefficients normalized by a0, state cleared */
-	void set(double b0, double b1, double b2, double a0, double a1,
-		 double a2);
+	void set(f64 b0, f64 b1, f64 b2, f64 a0, f64 a1,
+		 f64 a2);
 };
 
 /* a forced V.21 caller's first block: after a 2100 Hz answer tone, once
@@ -188,25 +189,25 @@ s16 dp_v8_first(struct modem *m, enum DP_ID id);
 
 /* block Goertzel tone power estimator */
 struct Goertzel {
-	float coef;
-	float s1, s2;
+	f32 coef;
+	f32 s1, s2;
 	s16 n, len;
-	float power;    /* last complete block: mean square of the tone */
+	f32 power;    /* last complete block: mean square of the tone */
 
 	/* tone freq (Hz), block of len samples at srate */
-	void init(float freq, s16 len, s32 srate);
-	s16  run(float x);      /* 1 when a block is complete */
+	void init(f32 freq, s16 len, s32 srate);
+	s16  run(f32 x);      /* 1 when a block is complete */
 };
 
 /* single pole power tracker */
 struct PowerMeter {
-	float alpha;
-	float power;
+	f32 alpha;
+	f32 power;
 
 	/* time constant in seconds at srate; power back to 0 */
-	void init(float time_const_sec, s32 srate);
+	void init(f32 time_const_sec, s32 srate);
 	/* one sample in, the running mean of x^2 out */
-	float run(float x)
+	f32 run(f32 x)
 	{
 		power += alpha * (x * x - power);
 		return power;
@@ -225,15 +226,15 @@ struct V22Scrambler {
 };
 
 /* root raised cosine impulse response, t in symbol periods */
-float rrc_pulse(float t, float alpha);
+f32 rrc_pulse(f32 t, f32 alpha);
 
 /* rational sample rate converter L/M (polyphase FIR, 70 dB stop band,
    cut off at 3870 Hz: 0.484 of 8000 Hz) */
 #define RESAMPLER_MAX_TAPS 160
 struct Resampler {
 	s16 L, M, taps, t;
-	const float *h;         /* L * taps, phase major */
-	float hist[2 * RESAMPLER_MAX_TAPS];
+	const f32 *h;         /* L * taps, phase major */
+	f32 hist[2 * RESAMPLER_MAX_TAPS];
 	s16 pos;
 	s16 zeros;              /* inputs in a row that were 0 (to taps) */
 
@@ -241,34 +242,34 @@ struct Resampler {
 	   (5, 3) or (3, 5) */
 	s16 init(s16 L, s16 M);
 	/* one input sample in; returns the number of outputs (0 to 2) */
-	s16 run(float x, float out[2]);
+	s16 run(f32 x, f32 out[2]);
 };
 
 /* sin, cos and atan2 of floats, calculated in double and rounded once:
    the same on every C library (their float functions can differ in the
    last bit, and an adaptive receiver then goes another way).  For the
    receivers' carrier and clock loops. */
-static inline float dsp_sinf(float x)
+static inline f32 dsp_sinf(f32 x)
 {
-	return static_cast<float>(sin(static_cast<double>(x)));
+	return static_cast<f32>(sin(static_cast<f64>(x)));
 }
 /* (see dsp_sinf()) */
-static inline float dsp_cosf(float x)
+static inline f32 dsp_cosf(f32 x)
 {
-	return static_cast<float>(cos(static_cast<double>(x)));
+	return static_cast<f32>(cos(static_cast<f64>(x)));
 }
 /* atan2(y, x) in double from a table and a short series, without the C
    library: the same on every platform (see dsp_util.cpp) */
-double dsp_atan2(double y, double x);
+f64 dsp_atan2(f64 y, f64 x);
 /* (see dsp_sinf()) */
-static inline float dsp_atan2f(float y, float x)
+static inline f32 dsp_atan2f(f32 y, f32 x)
 {
-	return static_cast<float>(dsp_atan2(static_cast<double>(y),
-					    static_cast<double>(x)));
+	return static_cast<f32>(dsp_atan2(static_cast<f64>(y),
+					    static_cast<f64>(x)));
 }
 
 /* dB helper: power of a sine of amplitude 'a' */
-static inline float tone_power(float a) { return a * a / 2; }
+static inline f32 tone_power(f32 a) { return a * a / 2; }
 
 /* timing helpers: ms milliseconds as a number of samples at srate */
 static inline s32 ms2samples(s32 ms, s32 srate)
@@ -281,20 +282,20 @@ static inline s32 ms2samples(s32 ms, s32 srate)
  */
 struct FskMod {
 	Osc osc;
-	float mark, space;
-	float amp;
+	f32 mark, space;
+	f32 amp;
 	s32 srate;
 
 	/* mark and space in Hz, amp the peak sample value */
-	void  init(float mark, float space, float amp, s32 srate);
+	void  init(f32 mark, f32 space, f32 amp, s32 srate);
 	/* the next sample of the tone for bit (1 mark, 0 space) */
-	float next(s16 bit);
+	f32 next(s16 bit);
 };
 
 struct FskDemod {
 	s32 srate;
-	float sign;             /* +1 if mark is above space */
-	float half_shift;
+	f32 sign;             /* +1 if mark is above space */
+	f32 half_shift;
 	Biquad pre;             /* channel band pass */
 	Osc lo;                 /* down converter */
 	Biquad lp_re[2], lp_im[2];
@@ -307,18 +308,18 @@ struct FskDemod {
 	s32 on_n, on_min;       /* samples of fast over on_level; 0, or
 				   the samples for ON from fast alone (12
 				   ms at 600 baud and more) */
-	float dev_avg;          /* average |frequency deviation| */
-	float dev_alpha;
-	float on_level, off_level;
+	f32 dev_avg;          /* average |frequency deviation| */
+	f32 dev_alpha;
+	f32 on_level, off_level;
 	s16 carrier;
 	/* bit clock recovery */
-	float bit_phase, bit_inc, bit_gain;
+	f32 bit_phase, bit_inc, bit_gain;
 	s16 last_dec;
 
 	/* mark and space in Hz, baud in bit/s */
-	void init(float mark, float space, float baud, s32 srate);
+	void init(f32 mark, f32 space, f32 baud, s32 srate);
 	/* returns the recovered bit (0/1) at the bit center, or -1 */
-	s16  run(float x);
+	s16  run(f32 x);
 };
 
 /* an FSK transmitter on its own bit clock: at each bit boundary the
@@ -326,15 +327,15 @@ struct FskDemod {
    which ends the signal) */
 struct FskBitTx {
 	FskMod mod;
-	float phase, inc;       /* the bit clock: a bit due at 1 */
+	f32 phase, inc;       /* the bit clock: a bit due at 1 */
 	s16 bit;                /* the one going out */
 	s16 ended;              /* the source had no more */
 
 	/* mark and space (Hz), peak amplitude amp, baud bit/s at srate;
 	   the clock from phase_ (1: the first bit at once), a mark until
 	   then */
-	void init(float mark, float space, float amp, float baud, s32 srate,
-		  float phase_ = 0)
+	void init(f32 mark, f32 space, f32 amp, f32 baud, s32 srate,
+		  f32 phase_ = 0)
 	{
 		mod.init(mark, space, amp, srate);
 		phase = phase_;
@@ -345,7 +346,7 @@ struct FskBitTx {
 	/* the next sample begins a bit */
 	bool edge() const { return phase + inc >= 1; }
 	/* the next sample; 0 once ended */
-	template <class Next> float sample(Next next)
+	template <class Next> f32 sample(Next next)
 	{
 		phase += inc;
 		if (phase >= 1) {
@@ -365,17 +366,17 @@ struct FskBitTx {
 /* an asynchronous character receiver on a demodulator's decisions
    (the text telephones', fixed-line SMS's) */
 struct Uart {
-	float bit_len;          /* samples a bit */
+	f32 bit_len;          /* samples a bit */
 	s16 nbits;              /* data bits a character (parity among
 				   them) */
 	s16 busy;               /* in a character */
 	s16 n;                  /* the bit due next, -1 the start */
 	s16 prev;               /* the last decision */
-	float pos;              /* samples into the character */
+	f32 pos;              /* samples into the character */
 	u16 bits;
 
 	/* baud bit/s, nbits_ data bits, at srate; idle */
-	void init(float baud, s16 nbits_, s32 srate)
+	void init(f32 baud, s16 nbits_, s32 srate)
 	{
 		*this = Uart();
 		bit_len = srate / baud;
@@ -435,18 +436,18 @@ struct Uart {
 /* a carrier detector with hysteresis on a power: on above one level,
    off below another */
 struct CarrierDetect {
-	float on_level, off_level;
+	f32 on_level, off_level;
 	s16 on;
 
 	/* the levels as the amplitudes of tones */
-	void init(float on_amp, float off_amp)
+	void init(f32 on_amp, f32 off_amp)
 	{
 		on_level = tone_power(on_amp);
 		off_level = tone_power(off_amp);
 		on = 0;
 	}
 	/* the power now: 1 as the carrier comes, -1 as it goes, else 0 */
-	s16 run(float power)
+	s16 run(f32 power)
 	{
 		if (!on && power > on_level) {
 			on = 1;
@@ -485,8 +486,8 @@ struct Circuit109 {
 
 	/* the levels as the amplitudes of tones (CarrierDetect's), at
 	   rate; slow_tc, fast_tc: the meters' time constants (s) */
-	void init(float on_amp, float off_amp, s32 rate, float slow_tc = 0.03f,
-		  float fast_tc = 0.0012f)
+	void init(f32 on_amp, f32 off_amp, s32 rate, f32 slow_tc = 0.03f,
+		  f32 fast_tc = 0.0012f)
 	{
 		slow.init(slow_tc, rate);
 		fast.init(fast_tc, rate);
@@ -495,11 +496,11 @@ struct Circuit109 {
 		end_n = back_n = 0;
 	}
 	/* one sample x: 1 as 109 turns ON, -1 as it turns OFF, else 0 */
-	s16 run(float x, s32 off_ms, bool hold_on, s32 back_ms)
+	s16 run(f32 x, s32 off_ms, bool hold_on, s32 back_ms)
 	{
 		slow.run(x);
 		end_n = fast.run(x) < cd.off_level ? end_n + 1 : 0;
-		float p = slow.power;
+		f32 p = slow.power;
 		/* ON to OFF on the fast meter alone */
 		if (cd.on)
 			p = end_n >= off_ms * srate / 1000 ? 0 :
@@ -534,7 +535,7 @@ struct Circuit109 {
    band) with most of the power in them, in blocks of 20 ms */
 struct Bell103Detect {
 	Goertzel g1270, g1070;
-	float energy;           /* of the block so far */
+	f32 energy;           /* of the block so far */
 	s32 blocks;             /* in a row with the tones */
 
 	/* at srate, nothing found yet */
@@ -546,12 +547,12 @@ struct Bell103Detect {
 		blocks = 0;
 	}
 	/* a sample in: a block's end counted if it had the tones */
-	void run(float x)
+	void run(f32 x)
 	{
 		energy += x * x;
 		g1070.run(x);
 		if (g1270.run(x)) {
-			float mean = energy / g1270.len;
+			f32 mean = energy / g1270.len;
 			blocks = g1270.power + g1070.power > 0.6f * mean &&
 				mean > tone_power(150) ? blocks + 1 : 0;
 			energy = 0;
@@ -630,6 +631,8 @@ s16  dp_v34_init(void);
 void dp_v34_exit(void);
 s16  dp_vcvm_init(void);
 void dp_vcvm_exit(void);
+s16  dp_varc_init(void);
+void dp_varc_exit(void);
 s16  dp_vwb_init(void);
 void dp_vwb_exit(void);
 s16  dp_pep_init(void);
@@ -639,43 +642,54 @@ void dp_clear_exit(void);
 s16  dp_4wire_init(void);
 void dp_4wire_exit(void);
 
+/* whether modem m is on a digital line (MDMPRM_ANALOG 0: SIP, ISDN),
+   not an analogue one */
+bool digital_line(struct modem *m);
+
 /* DTMF generator used by the call progress pump and the voice object */
 struct DtmfGen {
 	Osc lo, hi;
-	float amp_lo, amp_hi;
+	f32 amp_lo, amp_hi;
 
-	/* 0-9, *, #, A-D (or a-d); -1 for anything else */
-	s16   set(char digit, s32 srate);
+	/* 0-9, *, #, A-D (or a-d); -1 for anything else.  digital: the
+	   levels of a digital line (ES 201 235-2 4.2.2: -6 dBm0 and
+	   -4 dBm0), else -11.5 dBm0 and -9.5 dBm0 */
+	s16   set(char digit, s32 srate, bool digital = false);
 	/* the next sample of the dual tone */
-	float next();
+	f32 next();
 };
 
 /* DTMF detector (the voice object, and Contact ID's receiver with
    blocks of 16 ms): Goertzel filters at the eight frequencies over
-   blocks of 25.6 ms; a digit is on after two blocks of it in a row
-   (51 ms, Q.24's 40 ms tones and V.253's 25 ms minimum), off after a
-   block without it or at a quarter of its level */
+   blocks of 25.6 ms, two sets of them half a block apart, thus a block
+   ends each 12.8 ms.  A digit is on after two blocks of it in a row
+   (ES 201 235-4 4.2.2: a signal of 40 ms operates it, one of less than
+   20 ms does not).  It is off after two blocks in a row that do not
+   hold it (a break of 40 ms ends it, one of less than 20 ms does not),
+   or at a quarter of its level. */
 struct DtmfDetect {
 	enum Event { NONE, ON, OFF };
 
 	s16 n_block;            /* samples a block */
-	float coef[8];          /* 2 cos(2 pi f / srate) */
-	float s1[8], s2[8];
-	float energy;
-	s16 n;
+	f32 coef[8];          /* 2 cos(2 pi f / srate) */
+	f32 s1[2][8], s2[2][8];       /* each set's filters */
+	f32 energy[2];
+	s16 n[2];               /* each set's samples (< 0: not started) */
 	char last;              /* the last block's digit, 0 if none */
 	char digit;             /* the digit on, 0 if none */
-	float ref;              /* its first block's energy */
+	f32 ref;              /* its first block's energy */
+	s16 misses;             /* blocks in a row that do not hold it */
 
 	/* at srate, blocks of block8k samples at 8000 Hz (as many ms at
 	   srate; 205 by default), nothing on */
 	void init(s32 srate, s16 block8k = 205);
 	/* one sample: ON when a digit comes on (digit has it), OFF when it
 	   goes, else NONE */
-	Event sample(float x);
+	Event sample(f32 x);
 	/* the digit of a block of energy e and Goertzel powers p, 0 if it
-	   has none */
-	char classify(float e, const float *p) const;
+	   has none; hold: the looser test of a digit already on (its two
+	   tones 30 per cent of the energy, no least level) */
+	char classify(f32 e, const f32 *p, bool hold = false) const;
 };
 
 /* call progress tones (E.180) after dialling (the voice object, V.253
@@ -691,7 +705,7 @@ struct CallToneDetect {
 	Goertzel ans[2];        /* 2100, 2225 Hz */
 	s32 ans_run[2], ans_drop[2];
 	Biquad band;            /* the busy tones' band, around 480 Hz */
-	float energy, band_energy;
+	f32 energy, band_energy;
 	s16 n, len;
 	/* the ringing tone: blocks of the segment that goes on (gaps of 40
 	   ms at most), off since its last block, of segments of 0.3 s or
@@ -709,7 +723,7 @@ struct CallToneDetect {
 	/* at srate, nothing heard */
 	void init(s32 srate);
 	/* one sample of the line */
-	void sample(float x);
+	void sample(f32 x);
 	/* ms since a ring sounded last (since the start if none did) */
 	s32 quiet_ms() const { return since_ring * 20; }
 	/* one block's verdicts */
@@ -731,7 +745,7 @@ struct CallToneDetect {
    that stops its tone on hearing the answer tone. */
 struct CngDetect {
 	Goertzel tone[3], ans;  /* freq - 25, freq, freq + 25; 2100 Hz */
-	float energy;
+	f32 energy;
 	s16 n, len;
 	s32 run, drop;          /* blocks on in the run, off since */
 	u16 bursts;             /* bursts heard */
@@ -740,7 +754,7 @@ struct CngDetect {
 	/* at srate, the tone at freq Hz, nothing heard */
 	void init(s32 srate, s16 freq = 1100);
 	/* one sample of the line */
-	void sample(float x);
+	void sample(f32 x);
 	/* ms of the tone in the run going on (0 when off) */
 	s32 run_ms() const { return drop ? 0 : run * 20; }
 	/* one block's verdict */
@@ -760,7 +774,7 @@ struct CngDetect {
 struct CallerListen {
 	enum { NTONES = 17 };
 	Goertzel g[NTONES];
-	float energy;
+	f32 energy;
 	s16 n, len;
 	s32 speech_blocks;      /* blocks of speech heard */
 	s16 run_ct, run_ci, run_cre;  /* blocks on end of each */
@@ -769,7 +783,7 @@ struct CallerListen {
 	/* at srate, nothing heard */
 	void init(s32 srate);
 	/* one sample of the line */
-	void sample(float x);
+	void sample(f32 x);
 	/* ms of speech heard so far */
 	s32 speech_ms() const { return speech_blocks * 20; }
 	/* one block's verdict */
@@ -787,7 +801,7 @@ struct CallerListen {
    (dcore::Modem::ring()). */
 struct RingDetect {
 	Biquad lp[2];
-	float env, decay;
+	f32 env, decay;
 	bool on;                /* a burst */
 	s32 on_samples, off_samples;
 	s16 sign;               /* the wave's last (1 up, -1 down, 0 none) */
@@ -796,12 +810,12 @@ struct RingDetect {
 	/* at srate, no burst */
 	void init(s32 srate);
 	/* one sample: true at a pulse */
-	bool sample(float x);
+	bool sample(f32 x);
 };
 
 /* sample format helpers: the modem core always uses S16_LE */
 /* x saturated to the s16 range (and truncated toward 0) */
-static inline s16 dsp_clip16(float x)
+static inline s16 dsp_clip16(f32 x)
 {
 	if (x > 32767.0f)
 		return 32767;

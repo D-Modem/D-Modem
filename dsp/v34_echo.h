@@ -37,7 +37,7 @@ namespace dsp {
 #define EC_HILB_DELAY   (EC_HILB / 2)
 
 struct V34Echo {
-	float hist[EC_HIST], wn[EC_NEAR_LEN], wf[EC_FAR_LEN];
+	f32 hist[EC_HIST], wn[EC_NEAR_LEN], wf[EC_FAR_LEN];
 	/* the far echo's phase roll.  The far echo crosses the network
 	   two times; when the network has carrier systems whose carriers
 	   differ (a frequency offset), the echo's spectrum is moved, and
@@ -50,12 +50,12 @@ struct V34Echo {
 	   sample) follows the phase from the error and the estimate's
 	   quadrature.  roll_hold: it does not roll, the taps alone
 	   have it (roll_n: the loop's samples so far). */
-	float hq[EC_HIST], hilb[EC_HILB];
-	float roll_th, roll_dth;
+	f32 hq[EC_HIST], hilb[EC_HILB];
+	f32 roll_th, roll_dth;
 	s16 roll_hold;
 	s32 roll_n;
-	float rxh[EC_SEARCH];   /* received samples, for the delay search */
-	float corr[EC_HIST], win[EC_HIST];      /* scratch of the search */
+	f32 rxh[EC_SEARCH];   /* received samples, for the delay search */
+	f32 corr[EC_HIST], win[EC_HIST];      /* scratch of the search */
 	/* the log's name for its modem (0: "v34"); set after init() */
 	const char *who;
 	s16 pos, rpos;
@@ -64,18 +64,18 @@ struct V34Echo {
 	/* the caller: the training held for the remote's J */
 	s16 waited;
 	s32 n, since, filled, far_since;
-	float mu, dbg_rx, dbg_err, dbg_tx, dbg_est;
-	float pw_rx, pw_err;    /* in and out while training */
-	float es;               /* the error's short term power */
-	float pw_est;           /* the echo taken away */
-	float pw_near, pw_far;  /* that of the near, the far part */
+	f32 mu, dbg_rx, dbg_err, dbg_tx, dbg_est;
+	f32 pw_rx, pw_err;    /* in and out while training */
+	f32 es;               /* the error's short term power */
+	f32 pw_est;           /* the echo taken away */
+	f32 pw_near, pw_far;  /* that of the near, the far part */
 	s32 dt;                 /* samples frozen for the remote's signal */
 	/* ls: the near part solved by least squares at the end of the
 	   training (V.90's analogue modem: its PCM receiver wants more of
 	   the echo away than NLMS takes in the time) on what it stored of
 	   it: our samples (EC_NEAR_LEN - 1 before its first too), the line */
 	s16 ls;
-	std::vector<float> ls_tx, ls_rx;
+	std::vector<f32> ls_tx, ls_rx;
 	s32 ls_n;
 
 	void init();
@@ -87,12 +87,12 @@ struct V34Echo {
 	void train_step(s32 srate);
 	/* the end of the training: the roll that the loop found counts,
 	   or not (roll_hold); returns it in Hz at srate */
-	float roll_decide(s32 srate);
+	f32 roll_decide(s32 srate);
 	void search();
-	float run(float tx, float rx);
+	f32 run(f32 tx, f32 rx);
 	/* the least squares solution in place of NLMS's when it leaves
 	   less: the dB it takes away, or 0 (none stored, or a far part) */
-	float ls_solve();
+	f32 ls_solve();
 	void ls_free();         /* what was stored */
 };
 

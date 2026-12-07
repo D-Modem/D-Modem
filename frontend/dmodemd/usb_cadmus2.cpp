@@ -585,7 +585,7 @@ struct UsbLine::Cadmus2 final : UsbLine::Chip {
 		if (t->status == LIBUSB_TRANSFER_COMPLETED) {
 			n = static_cast<s16>(t->actual_length / 2);
 			for (s16 k = 0; k < n; k++) {
-				float y[2];
+				f32 y[2];
 				s16 m = down.run(static_cast<s16>(
 					t->buffer[2 * k] | u16{t->buffer[2 * k + 1]} << 8), y);
 				for (s16 j = 0; j < m; j++)
@@ -605,7 +605,7 @@ struct UsbLine::Cadmus2 final : UsbLine::Chip {
 	}
 
 	/* y within 16 bits */
-	static s16 sample(float y)
+	static s16 sample(f32 y)
 	{
 		return static_cast<s16>(y > 32767.f ? 32767 : y < -32768.f ? -32768 :
 					std::lround(y));
@@ -621,7 +621,7 @@ struct UsbLine::Cadmus2 final : UsbLine::Chip {
 				x = l.iso_.out_buf.front();
 				l.iso_.out_buf.pop_front();
 			}
-			float y[2];
+			f32 y[2];
 			s16 m = up.run(x, y);
 			for (s16 j = 0; j < m; j++)
 				up_q.push_back(sample(y[j]));

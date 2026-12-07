@@ -21,10 +21,10 @@ namespace dsp {
    major, n by n), with rel * trace(R) / n + abs added to its diagonal;
    L (n by n) is the work, its lower triangle R's Cholesky factor after.
    A pivot below 1e-12 is taken as 1e-12, so there is always an answer */
-inline void lsq_solve(const double *R, const double *p, s16 n, double rel,
-		      double abs, double *L, double *w)
+inline void lsq_solve(const f64 *R, const f64 *p, s16 n, f64 rel,
+		      f64 abs, f64 *L, f64 *w)
 {
-	double tr = 0, lam;
+	f64 tr = 0, lam;
 	s16 i, j, m;
 
 	for (i = 0; i < n; i++)
@@ -32,7 +32,7 @@ inline void lsq_solve(const double *R, const double *p, s16 n, double rel,
 	lam = rel * tr / n + abs;
 	for (i = 0; i < n; i++)
 		for (j = 0; j <= i; j++) {
-			double s = j < i ? R[j * n + i] : R[i * n + i] + lam;
+			f64 s = j < i ? R[j * n + i] : R[i * n + i] + lam;
 			for (m = 0; m < j; m++)
 				s -= L[i * n + m] * L[j * n + m];
 			if (i == j)
@@ -42,13 +42,13 @@ inline void lsq_solve(const double *R, const double *p, s16 n, double rel,
 		}
 	/* L z = p, then L^T w = z (in place) */
 	for (i = 0; i < n; i++) {
-		double s = p[i];
+		f64 s = p[i];
 		for (m = 0; m < i; m++)
 			s -= L[i * n + m] * w[m];
 		w[i] = s / L[i * n + i];
 	}
 	for (i = n - 1; i >= 0; i--) {
-		double s = w[i];
+		f64 s = w[i];
 		for (m = i + 1; m < n; m++)
 			s -= L[m * n + i] * w[m];
 		w[i] = s / L[i * n + i];
@@ -57,9 +57,9 @@ inline void lsq_solve(const double *R, const double *p, s16 n, double rel,
 
 /* (see above) the same on fixed size arrays */
 template <s16 N>
-inline void lsq_solve(const double (&R)[N][N], const double (&p)[N],
-		      double rel, double abs, double (&L)[N][N],
-		      double (&w)[N])
+inline void lsq_solve(const f64 (&R)[N][N], const f64 (&p)[N],
+		      f64 rel, f64 abs, f64 (&L)[N][N],
+		      f64 (&w)[N])
 {
 	lsq_solve(&R[0][0], p, N, rel, abs, &L[0][0], w);
 }

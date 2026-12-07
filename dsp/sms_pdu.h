@@ -45,6 +45,13 @@ bool deliver(std::vector<u8> *pdu, const std::string &number,
 /* the time now (UTC) as a time stamp */
 Scts now();
 
+/* the positive report for a received TPDU (n octets) into pdu (3GPP TS
+   23.040 9.2.2.1a, 9.2.2.2a): an SMS-SUBMIT-REPORT stamped t for an
+   SMS-SUBMIT (the service centre's answer), else an SMS-DELIVER-REPORT
+   (the telephone's answer) */
+void report(std::vector<u8> *pdu, const u8 *received, s32 n,
+	    const Scts &t);
+
 /* the DTE's lines for a received TPDU: +CMT: "<oa>",,"<scts>" and the
    text for an SMS-DELIVER, +SUBMIT: "<da>" and the text for an
    SMS-SUBMIT (8-bit data in hex), +PDU: <hex> for anything else; each

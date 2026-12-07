@@ -26,8 +26,8 @@ namespace dsp {
 
 /* pulse table and carrier; scale so that the symbols' rms rms_symbol
    gives a pass band rms of amplitude / sqrt(2) */
-void QamTx::init(s32 srate_, float carrier_, float baud,
-		 float alpha, s16 span_, float rms_symbol, float amplitude)
+void QamTx::init(s32 srate_, f32 carrier_, f32 baud,
+		 f32 alpha, s16 span_, f32 rms_symbol, f32 amplitude)
 {
 	s32 r, k;
 
@@ -40,7 +40,7 @@ void QamTx::init(s32 srate_, float carrier_, float baud,
 	for (r = 0; r <= QAM_PULSE_RES; r++)
 		for (k = 0; k < 2 * span; k++)
 			pulse[r * 2 * QAM_MAX_SPAN + k] = rrc_pulse(
-				static_cast<float>(r + k * QAM_PULSE_RES) /
+				static_cast<f32>(r + k * QAM_PULSE_RES) /
 				QAM_PULSE_RES - span, alpha);
 	/* unit energy pulses: the pass band rms is amplitude / sqrt(2) */
 	scale = amplitude / rms_symbol;
@@ -58,9 +58,9 @@ void QamTx::flush()
    (symbol k went out k periods ago, delayed by span), up converted (real
    part).  The pulse is interpolated between two rows of the table; the
    sum uses four partial sums (vec4.h) */
-float QamTx::out()
+f32 QamTx::out()
 {
-	float p = t * QAM_PULSE_RES, fr;
+	f32 p = t * QAM_PULSE_RES, fr;
 	s32 r;
 	cplx c;
 
@@ -71,8 +71,8 @@ float QamTx::out()
 		r = QAM_PULSE_RES - 1;
 	fr = p - r;
 	{
-		const float *a = &pulse[r * 2 * QAM_MAX_SPAN];
-		const float *b = a + 2 * QAM_MAX_SPAN;
+		const f32 *a = &pulse[r * 2 * QAM_MAX_SPAN];
+		const f32 *b = a + 2 * QAM_MAX_SPAN;
 		const vec4 fv = vec4_splat(fr);
 		vec4 re = vec4_splat(0), im = vec4_splat(0);
 		const s32 nt = taps;
@@ -95,11 +95,11 @@ float QamTx::out()
 /* allocates the matched filter table (QAM_MF_RES points per sample, unit
    energy) and its delay line; sets the loop gains and the AGC target
    (target_power less the roll off's share); 0, or -1 when out of memory */
-s16 QamRx::init(s32 srate_, float carrier, float baud_,
-		float alpha, s16 span, s16 eq_len_, float target_power)
+s16 QamRx::init(s32 srate_, f32 carrier, f32 baud_,
+		f32 alpha, s16 span, s16 eq_len_, f32 target_power)
 {
 	s32 i;
-	float sum;
+	f32 sum;
 
 	reinit(*this);
 	srate = srate_;
@@ -119,7 +119,7 @@ s16 QamRx::init(s32 srate_, float carrier, float baud_,
 		return -1;
 	}
 	for (i = 0, sum = 0; i < mf_len; i++) {
-		float h = rrc_pulse((i - mf_len / 2) / sps, alpha);
+		f32 h = rrc_pulse((i - mf_len / 2) / sps, alpha);
 		sum += h * h;
 	}
 	/* point n of the pulse (QAM_MF_RES points per sample) goes to
@@ -128,7 +128,7 @@ s16 QamRx::init(s32 srate_, float carrier, float baud_,
 		s32 ph = i / mf_len, tap = i % mf_len;
 		s32 n = ph + tap * QAM_MF_RES;
 		mf[ph * mf_stride + tap] =
-			rrc_pulse((static_cast<float>(n) / QAM_MF_RES - 1 -
+			rrc_pulse((static_cast<f32>(n) / QAM_MF_RES - 1 -
 				   mf_len / 2) / sps, alpha) / sqrtf(sum);
 	}
 	power_alpha = 1.0f / (0.02f * srate_);
@@ -173,10 +173,10 @@ void QamRx::reset()
  *    that the compiler can use vector instructions on all targets that
  *    have them (and plain code on the others).
  */
-cplx QamRx::mf_dot(const float *a, float f, s32 pos)
+cplx QamRx::mf_dot(const f32 *a, f32 f, s32 pos)
 {
-	const float *b = a + mf_stride;
-	const float *xr = mf_re.data() + pos, *xi = mf_im.data() + pos;
+	const f32 *b = a + mf_stride;
+	const f32 *xr = mf_re.data() + pos, *xi = mf_im.data() + pos;
 	const vec4 fv = vec4_splat(f);
 	vec4 re = vec4_splat(0), im = vec4_splat(0);
 	const s32 n = mf_stride;
@@ -199,7 +199,7 @@ cplx QamRx::mf_dot(const float *a, float f, s32 pos)
    delay line; every second instant the Gardner timing update, the
    equalizer output and its rotation by the carrier phase (y, eq_out, z,
    rot).  Returns 1 when a new symbol is in z. */
-s16 QamRx::sample(float x)
+s16 QamRx::sample(f32 x)
 {
 	cplx b;
 	s16 ret = 0;
@@ -219,7 +219,7 @@ s16 QamRx::sample(float x)
 		/* the matched filter output at t_next (<= 0) samples before
 		   the previous sample (the latency the handshake timings
 		   were tuned with) */
-		float p = (1 + t_next) * QAM_MF_RES, f;
+		f32 p = (1 + t_next) * QAM_MF_RES, f;
 		s32 k;
 		cplx s;
 		if (p < 0)
@@ -244,7 +244,7 @@ s16 QamRx::sample(float x)
 			cplx out = { 0, 0 };
 			if (!timing_hold && !timing_freeze) {
 				/* Gardner timing error detector */
-				float e = (mid.re * (prev_sym.re - s.re) +
+				f32 e = (mid.re * (prev_sym.re - s.re) +
 					   mid.im * (prev_sym.im - s.im)) /
 					(agc_target + 1e-3f);
 				if (e > 1)
@@ -273,7 +273,7 @@ s16 QamRx::sample(float x)
 				rot = cplx_make(dsp_cosf(theta), -dsp_sinf(theta));
 			z = cplx_mul(out, rot);
 			theta += dtheta;
-			theta = remainderf(theta, 2 * static_cast<float>(M_PI));
+			theta = remainderf(theta, 2 * static_cast<f32>(M_PI));
 			symbols++;
 			ret = 1;
 		} else
@@ -287,9 +287,9 @@ s16 QamRx::sample(float x)
    (k2, clamped to +-0.05 rad per symbol) from the phase error of z, and
    normalized LMS on the equalizer (mu) with the error rotated back to
    the equalizer output */
-void QamRx::adapt(cplx d, float mu, float k1, float k2)
+void QamRx::adapt(cplx d, f32 mu, f32 k1, f32 k2)
 {
-	float p = cplx_pow(d), perr;
+	f32 p = cplx_pow(d), perr;
 
 	if (p > 0 && (k1 > 0 || k2 > 0)) {
 		perr = (z.im * d.re - z.re * d.im) / p;
@@ -308,7 +308,7 @@ void QamRx::adapt(cplx d, float mu, float k1, float k2)
 	}
 	if (mu > 0) {
 		cplx e = cplx_mulc(cplx_sub(d, z), rot);
-		const float norm = 1e-3f + cplx_pow_sum(eq_buf, eq_len);
+		const f32 norm = 1e-3f + cplx_pow_sum(eq_buf, eq_len);
 		mu /= norm;
 		cplx_lms(eq, eq_buf, e, mu, eq_len);
 	}
@@ -335,25 +335,25 @@ void QamRx::jitter(bool on)
    turned): the phase the predictor had to give (perr and what was
    turned), its weights toward it, the powers with and without it, and
    its phase for the next symbol */
-void QamRx::jitter_step(float perr)
+void QamRx::jitter_step(f32 perr)
 {
 	/* the phase the line gave this symbol, less what is slow (below some
 	   15 Hz: a high pass of one pole): the carrier's own phase and its
 	   wander are the loop's, and a predictor that held them too worked
 	   against the loop */
-	const float raw = perr + jit_turned;
-	const float a = 1 - 2 * static_cast<float>(M_PI) * 15 / baud;
-	const float phase = a * (jit_hp + raw - jit_raw);
+	const f32 raw = perr + jit_turned;
+	const f32 a = 1 - 2 * static_cast<f32>(M_PI) * 15 / baud;
+	const f32 phase = a * (jit_hp + raw - jit_raw);
 	jit_hp = phase;
 	jit_raw = raw;
-	const float res = phase - jit_psi;
-	const float *h = &jit_hist[jit_pos];
-	float norm = 1e-6f, psi = 0;
+	const f32 res = phase - jit_psi;
+	const f32 *h = &jit_hist[jit_pos];
+	f32 norm = 1e-6f, psi = 0;
 	s16 i;
 
 	for (i = 0; i < QAM_JIT_LEN; i++)
 		norm += h[i] * h[i];
-	const float g = 0.02f * res / norm;
+	const f32 g = 0.02f * res / norm;
 	for (i = 0; i < QAM_JIT_LEN; i++)
 		jit_w[i] += g * h[i];
 	jit_p_in += 0.002f * (phase * phase - jit_p_in);
@@ -375,8 +375,8 @@ void QamRx::jitter_step(float perr)
 /* turns theta so that the last output z points the way d does */
 void QamRx::align_phase(cplx d)
 {
-	float a = dsp_atan2f(z.im, z.re) - dsp_atan2f(d.im, d.re);
-	theta = remainderf(theta + a, 2 * static_cast<float>(M_PI));
+	f32 a = dsp_atan2f(z.im, z.re) - dsp_atan2f(d.im, d.re);
+	theta = remainderf(theta + a, 2 * static_cast<f32>(M_PI));
 }
 
 
@@ -445,20 +445,20 @@ s16 Viterbi::nearest(cplx z)
 	const s16 n8 = static_cast<s16>(((npoints >> 3) + 3) & ~3);
 	s16 k, best = 0;
 	for (k = 0; k < 8; k++) {
-		const float *pr = sub_re[k], *pi = sub_im[k];
-		float bd4[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
+		const f32 *pr = sub_re[k], *pi = sub_im[k];
+		f32 bd4[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
 		s32 bj4[4] = { 0, 1, 2, 3 };
 		for (s32 j = 0; j < n8; j += 4)
 			for (s32 e = 0; e < 4; e++) {
-				const float dr = z.re - pr[j + e];
-				const float di = z.im - pi[j + e];
-				const float d = dr * dr + di * di;
-				const float bv = bd4[e];
+				const f32 dr = z.re - pr[j + e];
+				const f32 di = z.im - pi[j + e];
+				const f32 d = dr * dr + di * di;
+				const f32 bv = bd4[e];
 				const s32 lt = -static_cast<s32>(d < bv);
 				bd4[e] = d < bv ? d : bv;
 				bj4[e] = (bj4[e] & ~lt) | ((j + e) & lt);
 			}
-		float bd = bd4[0];
+		f32 bd = bd4[0];
 		s32 bj = bj4[0];
 		for (s32 e = 1; e < 4; e++)
 			if (bd4[e] < bd || (bd4[e] == bd && bj4[e] < bj)) {
@@ -479,11 +479,11 @@ s16 Viterbi::nearest(cplx z)
    compare and select, then the trace back. */
 s16 Viterbi::decode_nearest(cplx *decided)
 {
-	const float *best_d = near_d;
+	const f32 *best_d = near_d;
 	const s16 *best_i = near_i;
-	float m[8];
+	f32 m[8];
 	s16 i, s, k, pos_, ret = -1;
-	float bm;
+	f32 bm;
 
 	pos_ = pos;
 	for (s = 0; s < 8; s++)
@@ -492,7 +492,7 @@ s16 Viterbi::decode_nearest(cplx *decided)
 		for (k = 0; k < 4; k++) {
 			s16 ns = conv_next[s][k];
 			s16 sub = (k << 1) | ((ns >> 2) & 1);
-			float metric_ = metric[s] + best_d[sub];
+			f32 metric_ = metric[s] + best_d[sub];
 			if (metric_ < m[ns]) {
 				m[ns] = metric_;
 				prev[pos_][ns] = s;
@@ -558,9 +558,9 @@ void EchoCanceller::release()
    rx less the echo estimate (rx itself while off); with mu > 0 it starts
    or goes on with a training (NLMS normalized by the tx power) and
    measures the power before and after for judge() */
-float EchoCanceller::run(float tx, float rx, float mu)
+f32 EchoCanceller::run(f32 tx, f32 rx, f32 mu)
 {
-	float est = 0, err, *h;
+	f32 est = 0, err, *h;
 	s16 i;
 
 	if (mu > 0 && !training) {
@@ -584,7 +584,7 @@ float EchoCanceller::run(float tx, float rx, float mu)
 		pw_err += 0.001f * (err * err - pw_err);
 	}
 	if (mu > 0 &&tx_power > 1) {
-		float g = mu * err / (len * tx_power);
+		f32 g = mu * err / (len * tx_power);
 		for (i = 0; i < len; i++)
 			w[i] += g * h[i];
 	}
@@ -593,9 +593,9 @@ float EchoCanceller::run(float tx, float rx, float mu)
 
 /* the training is over: the echo return loss enhancement in dB; below
    6 dB the taps are cleared and the canceller turned off */
-float EchoCanceller::judge()
+f32 EchoCanceller::judge()
 {
-	float erle = 10 * log10f((pw_rx + 1) / (pw_err + 1));
+	f32 erle = 10 * log10f((pw_rx + 1) / (pw_err + 1));
 	training = 0;
 	if (erle < 6) {
 		off = 1;
@@ -619,7 +619,7 @@ void QamRx::recompute()
 
 /* tracks a tone at freq Hz: two pole low pass of 1.5 ms after the down
    conversion, phase compared with 10 ms ago */
-void ToneTrk::init(float freq, s32 srate)
+void ToneTrk::init(f32 freq, s32 srate)
 {
 	reinit(*this);
 	lo.set_freq(-freq, srate);
@@ -627,7 +627,7 @@ void ToneTrk::init(float freq, s32 srate)
 	   gcd(freq, srate) samples: the oscillator's values of one
 	   period in a table, then run() does not calculate them */
 	const s32 hz = static_cast<s32>(freq);
-	if (hz > 0 && static_cast<float>(hz) == freq && srate > 0) {
+	if (hz > 0 && static_cast<f32>(hz) == freq && srate > 0) {
 		s32 g = hz, r = srate;
 		while (r) {
 			const s32 t = g % r;
@@ -648,7 +648,7 @@ void ToneTrk::init(float freq, s32 srate)
 
 /* returns 1 on a phase reversal; the tone has to carry a fair part of
    the total input power (in_power), noise alone does not turn it on */
-s16 ToneTrk::run(float x, float in_power, s32 srate)
+s16 ToneTrk::run(f32 x, f32 in_power, s32 srate)
 {
 	cplx v, old;
 	if (lo_n) {
@@ -657,7 +657,7 @@ s16 ToneTrk::run(float x, float in_power, s32 srate)
 			lo_i = 0;
 	} else
 		v = cplx_scale(lo.next_cplx(), x);
-	float p, po;
+	f32 p, po;
 	s16 rev = 0;
 
 	lp1.re += a * (v.re - lp1.re);
@@ -685,7 +685,7 @@ s16 ToneTrk::run(float x, float in_power, s32 srate)
 		/* turned over against 10 ms ago, steady the 10 ms before:
 		   a tone a little off freq turns too, but all the while */
 		cplx c = cplx_mulc(lp2, old), c2 = cplx_mulc(old, older);
-		float pe = cplx_pow(older);
+		f32 pe = cplx_pow(older);
 		if (c.re < -0.7f * sqrtf(p * po) &&
 		    c2.re > 0.7f * sqrtf(po * pe)) {
 			rev = 1;

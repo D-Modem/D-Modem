@@ -31,6 +31,7 @@ extern "C" {
 #include <bcg729/encoder.h>
 }
 
+#include "dm_types.h"
 #include "g729a.h"
 
 using namespace dlink;
@@ -41,13 +42,13 @@ using namespace dlink;
 static std::vector<int16_t> voice(int seconds)
 {
 	std::vector<int16_t> out;
-	double phase = 0, r1 = 0, r1p = 0, r2 = 0, r2p = 0;
+	f64 phase = 0, r1 = 0, r1p = 0, r2 = 0, r2p = 0;
 	unsigned seed = 12345;
 	for (int n = 0; n < 8000 * seconds; n++) {
-		const double t = n / 8000.0;
-		const double f0 = 110 + 60 * sin(2 * M_PI * 0.7 * t);
+		const f64 t = n / 8000.0;
+		const f64 f0 = 110 + 60 * sin(2 * M_PI * 0.7 * t);
 		phase += f0 / 8000;
-		double x = 0;
+		f64 x = 0;
 		if (phase >= 1) {
 			phase -= 1;
 			x = 1;
@@ -55,19 +56,19 @@ static std::vector<int16_t> voice(int seconds)
 		seed = seed * 1103515245 + 12345;
 		x += ((seed >> 16 & 0x7fff) / 32768.0 - 0.5) * 0.05;
 		/* two resonators, their frequencies moving */
-		const double fa = 700 + 300 * sin(2 * M_PI * 0.9 * t);
-		const double fb = 1800 + 600 * sin(2 * M_PI * 0.5 * t);
-		const double ra = 0.97, rb = 0.95;
-		const double y1 = x + 2 * ra * cos(2 * M_PI * fa / 8000) * r1 -
+		const f64 fa = 700 + 300 * sin(2 * M_PI * 0.9 * t);
+		const f64 fb = 1800 + 600 * sin(2 * M_PI * 0.5 * t);
+		const f64 ra = 0.97, rb = 0.95;
+		const f64 y1 = x + 2 * ra * cos(2 * M_PI * fa / 8000) * r1 -
 			ra * ra * r1p;
 		r1p = r1;
 		r1 = y1;
-		const double y2 = y1 + 2 * rb * cos(2 * M_PI * fb / 8000) * r2 -
+		const f64 y2 = y1 + 2 * rb * cos(2 * M_PI * fb / 8000) * r2 -
 			rb * rb * r2p;
 		r2p = r2;
 		r2 = y2;
 		/* syllables of about 0.3 s, a pause every second */
-		const double env = fmod(t, 1.0) > 0.8 ? 0 :
+		const f64 env = fmod(t, 1.0) > 0.8 ? 0 :
 			0.5 - 0.5 * cos(2 * M_PI * t / 0.3);
 		out.push_back(static_cast<int16_t>(
 			std::max(-32000.0, std::min(32000.0, 120 * y2 * env))));
@@ -92,12 +93,12 @@ static std::vector<int16_t> input()
 }
 
 /* a and b's signal to difference ratio in dB (a the reference) */
-static double sdr(const std::vector<int16_t> &a, const std::vector<int16_t> &b)
+static f64 sdr(const std::vector<int16_t> &a, const std::vector<int16_t> &b)
 {
-	double s = 0, d = 0;
+	f64 s = 0, d = 0;
 	for (size_t i = 0; i < a.size() && i < b.size(); i++) {
-		s += double(a[i]) * a[i];
-		d += (double(a[i]) - b[i]) * (double(a[i]) - b[i]);
+		s += f64(a[i]) * a[i];
+		d += (f64(a[i]) - b[i]) * (f64(a[i]) - b[i]);
 	}
 	return d == 0 ? 999 : 10 * log10(s / d);
 }
@@ -153,7 +154,7 @@ TEST(G729aBcg729, BothWays)
 	   searches differently, its decoder is not Annex A's), so the
 	   bits differ and so do the decoders' samples; what has to hold is
 	   that each decodes the other's frames as well as its own */
-	const double d_ours = sdr(oo, ot), d_theirs = sdr(tt, to);
+	const f64 d_ours = sdr(oo, ot), d_theirs = sdr(tt, to);
 	printf("%zu frames, %zu with the same bits; on the same frames the two "
 	       "decoders agree to %.1f dB (our frames), %.1f dB (theirs)\n",
 	       frames, same_bits, d_ours, d_theirs);
@@ -166,7 +167,7 @@ TEST(G729aBcg729, BothWays)
 		std::vector<int16_t> o(out.begin() + 40, out.end());
 		return sdr(ref, o);
 	};
-	const double s_oo = against_in(oo), s_ot = against_in(ot),
+	const f64 s_oo = against_in(oo), s_ot = against_in(ot),
 		s_to = against_in(to), s_tt = against_in(tt);
 	printf("speech in against out: ours alone %.1f dB, theirs alone %.1f, "
 	       "ours to theirs %.1f, theirs to ours %.1f\n", s_oo, s_tt, s_ot,

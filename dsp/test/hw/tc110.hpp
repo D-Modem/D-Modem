@@ -56,6 +56,7 @@
 #include <string>
 #include <vector>
 
+#include "dm_types.h"
 #include "tms320c5x.hpp"
 
 namespace half {
@@ -204,8 +205,8 @@ public:
 	C5x dsp;
 	std::vector<w16> flash;         /* 8 pages of 32 K words */
 	int page = 0;                   /* port 0x806f's */
-	double ips = 40e6;              /* the DSP's instructions a second */
-	double codec_rate = 7200;
+	f64 ips = 40e6;              /* the DSP's instructions a second */
+	f64 codec_rate = 7200;
 	bool line_ok = true;            /* port 0x8059 bit 0 */
 	std::function<void(w16)> on_dxr; /* (a test's: each DAC word) */
 	bool negmu = getenv("TC110_NEGMU") != nullptr; /* (a test) */
@@ -344,7 +345,7 @@ private:
 	w16 p58_ = 0, p5f_ = 0;
 	I2cEeprom ee_;
 	short dac_ = 0;
-	double due_ = 0;
+	f64 due_ = 0;
 	int psc_ = 0;                   /* the timer's prescaler */
 	int wait_ = 0;                  /* 0x0cb0's blocks still to wait */
 	int sec_ = 0;                   /* the codec's secondary frame: 1
@@ -1123,7 +1124,7 @@ private:
 			dsp.ROM[0x0a74 + 2 * n] = (w16)at;
 			dsp.ROM[0x0a75 + 2 * n] = (w16)(2 * per);
 			for (int j = 0; j < per; j++) {
-				double th = -carrier_sign * 2 * M_PI * car[n][0] *
+				f64 th = -carrier_sign * 2 * M_PI * car[n][0] *
 					    j / per;
 				dsp.ROM[at++] = (w16)lrint(16384 * cos(th));
 				dsp.ROM[at++] = (w16)lrint(16384 * sin(th));
@@ -1304,7 +1305,7 @@ private:
 	{
 		if (!creg_[1] || !creg_[2])
 			return;
-		double hz = 25.92e6 / ((p65_ & 0xff) + 1) / (creg_[1] * creg_[2]);
+		f64 hz = 25.92e6 / ((p65_ & 0xff) + 1) / (creg_[1] * creg_[2]);
 		if (hz != codec_rate && log && dbg) {
 			char s[64];
 			snprintf(s, sizeof(s), "codec at %.2f Hz", hz);

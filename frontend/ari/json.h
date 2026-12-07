@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "dm_types.h"
+
 namespace ari {
 
 struct Json {
@@ -24,7 +26,7 @@ struct Json {
 
 	Type type = NUL;
 	bool b = false;
-	double n = 0;
+	f64 n = 0;
 	std::string s;
 	std::vector<Json> a;
 	std::vector<std::pair<std::string, Json>> o;

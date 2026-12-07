@@ -747,7 +747,7 @@ struct Dte : Owner {
 struct Pair {
 	Dte dc{"caller"}, da{"answerer"};
 	Link lc, la;
-	double ber = 0;
+	f64 ber = 0;
 	long errors = 0;
 
 	/* a call, each side with its configuration */
@@ -1575,7 +1575,7 @@ TEST(Link, Hst)
 		exchange(l, {}, 8);
 		CHECK(d.hst_turns == 2, "turned back: %d turns", d.hst_turns);
 	}
-	for (double ber : { 0.0, 1e-4 }) {
+	for (f64 ber : { 0.0, 1e-4 }) {
 		rnd_state = 12345;
 		Config cc = lapm_config(0), ca = lapm_config(0);
 		cc.hst = ca.hst = 0x1c;
@@ -3921,7 +3921,7 @@ struct M10Dte : Dte {
 struct M10Pair {
 	M10Dte dc{"caller"}, da{"answerer"};
 	Link lc, la;
-	double ber = 0;
+	f64 ber = 0;
 	long errors = 0;
 	int32_t v34_top = 33600;
 	/* the caller with cc, the answerer with ca */
@@ -5167,7 +5167,7 @@ TEST(Link, V76Refused)
 /* a DTE with a voice path: a tone of freq Hz for its speech, the far
    end's kept, at a V.34 rate */
 struct VoiceDte : Dte {
-	double freq;
+	f64 freq;
 	long sent = 0;
 	long talk = -1;         /* samples of tone, then quiet (-1: always) */
 	u32 rnd = 1;
@@ -5176,7 +5176,7 @@ struct VoiceDte : Dte {
 	int opened = 0, closed = 0;
 	std::vector<s16> heard;
 	/* the DTE called n, its tone */
-	VoiceDte(const char *n, double f) : Dte(n), freq(f) {}
+	VoiceDte(const char *n, f64 f) : Dte(n), freq(f) {}
 	/* a voice channel's rate */
 	int32_t tx_rate() override { return 28800; }
 	/* (it has a voice path) */
@@ -5203,11 +5203,11 @@ struct VoiceDte : Dte {
 		return n;
 	}
 	/* the energy of what was heard from sample a to b, a mean square */
-	double power(size_t a, size_t b) const {
-		double e = 0;
+	f64 power(size_t a, size_t b) const {
+		f64 e = 0;
 		for (size_t i = a; i < b && i < heard.size(); i++)
-			e += double(heard[i]) * heard[i];
-		return b > a ? e / double(b - a) : 0;
+			e += f64(heard[i]) * heard[i];
+		return b > a ? e / f64(b - a) : 0;
 	}
 	/* the far end's */
 	void voice_out(const s16 *pcm, s16 n) override {
@@ -5215,14 +5215,14 @@ struct VoiceDte : Dte {
 	}
 	/* the share of what was heard (after the first 100 ms) at f Hz,
 	   by its energy */
-	double tone_share(double f) const {
-		double c = 0, s = 0, all = 0;
+	f64 tone_share(f64 f) const {
+		f64 c = 0, s = 0, all = 0;
 		for (size_t i = 800; i < heard.size(); i++) {
 			c += heard[i] * cos(2 * M_PI * f * i / 8000);
 			s += heard[i] * sin(2 * M_PI * f * i / 8000);
-			all += double(heard[i]) * heard[i];
+			all += f64(heard[i]) * heard[i];
 		}
-		const double n = double(heard.size() - 800);
+		const f64 n = f64(heard.size() - 800);
 		return all > 0 ? 2 * (c * c + s * s) / n / all : 0;
 	}
 };
@@ -5285,7 +5285,7 @@ TEST(Link, V76Voice)
 	      "the caller heard %zu samples in 2 s", p.dc.heard.size());
 	CHECK(p.da.heard.size() >= 15000 && p.da.heard.size() <= 16100,
 	      "the answerer heard %zu samples in 2 s", p.da.heard.size());
-	const double c = p.dc.tone_share(700), a = p.da.tone_share(440);
+	const f64 c = p.dc.tone_share(700), a = p.da.tone_share(440);
 	printf("  voice: the far end's tone %.0f %% (caller), %.0f %% "
 	       "(answerer)\n", 100 * c, 100 * a);
 	CHECK(c > 0.8, "the caller hears 700 Hz (%.2f)", c);
@@ -5317,7 +5317,7 @@ TEST(Link, V76VoiceResponderOpens)
 	p.dc.heard.clear();
 	p.da.heard.clear();
 	p.run(28800 * 2);
-	const double c = p.dc.tone_share(700), a = p.da.tone_share(440);
+	const f64 c = p.dc.tone_share(700), a = p.da.tone_share(440);
 	printf("  voice: caller heard %zu samples (700 Hz %.0f %%), answerer "
 	       "%zu (440 Hz %.0f %%)\n", p.dc.heard.size(), 100 * c,
 	       p.da.heard.size(), 100 * a);
@@ -5359,7 +5359,7 @@ TEST(Link, V76VoiceSilence)
 	CHECK(a.heard.size() >= 15000 && a.heard.size() <= 16100,
 	      "comfort noise all along (%zu samples in 2 s)", a.heard.size());
 	/* the room's noise: uniform in -64..63, a mean square of ~1365 */
-	const double e = a.power(800, a.heard.size());
+	const f64 e = a.power(800, a.heard.size());
 	printf("  silence: comfort noise's mean square %.0f (the room's "
 	       "1365)\n", e);
 	CHECK(e > 1365 / 10.0 && e < 1365 * 10.0,

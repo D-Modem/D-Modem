@@ -44,8 +44,8 @@ static const unsigned char EM_ERR = 0xB2;
 struct PosCase {
 	const char *name;
 	const char *at;         /* both modems' (after ATE0Q1X3) */
-	double within;          /* s from the dial to the last frame */
-	float snr = 0;          /* > 0: white noise this far below the
+	f64 within;          /* s from the dial to the last frame */
+	f32 snr = 0;          /* > 0: white noise this far below the
 				   signal (dB) */
 	bool async = false;     /* plain characters (VISA II's exchange),
 				   not SDLC frames through V.80 */
@@ -182,9 +182,9 @@ static void run(const PosCase &pc, std::vector<std::string> &failures)
 	char init[160];
 	FrameRx rx[2];          /* the terminal's DTE, the host's */
 	std::mt19937 rng(3);
-	std::normal_distribution<float> noise(0, 1);
-	float npow = 0;
-	double done_at = 0;
+	std::normal_distribution<f32> noise(0, 1);
+	f32 npow = 0;
+	f64 done_at = 0;
 	/* what each DTE is to get: the host's at the terminal, the
 	   terminal's at the host */
 	std::vector<std::string> want[2];
@@ -225,10 +225,10 @@ static void run(const PosCase &pc, std::vector<std::string> &failures)
 		dmodem_process(host, th, oh, FRAME);
 		for (int k = 0; k < FRAME; k++) {
 			/* the noise from the signal's power while it lasts */
-			float p = 0.5f * (ot[k] * ot[k] + oh[k] * oh[k]);
+			f32 p = 0.5f * (ot[k] * ot[k] + oh[k] * oh[k]);
 			if (p > 1e4f)
 				npow += 0.001f * (p - npow);
-			float sd = pc.snr > 0 ?
+			f32 sd = pc.snr > 0 ?
 				sqrtf(npow * powf(10, -pc.snr / 10)) : 0;
 			th[k] = (short)(ot[k] * 0.5f + sd * noise(rng));
 			ht[k] = (short)(oh[k] * 0.5f + sd * noise(rng));

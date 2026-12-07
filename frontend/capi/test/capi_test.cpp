@@ -302,7 +302,7 @@ struct Bench : Controller::Out {
 		b.take();
 	}
 	/* secs of the line, or until stop() */
-	void run(double secs, const std::function<bool()> &stop = nullptr)
+	void run(f64 secs, const std::function<bool()> &stop = nullptr)
 	{
 		long end = t + static_cast<long>(secs * 8000);
 		while (t < end) {
@@ -313,7 +313,7 @@ struct Bench : Controller::Out {
 	}
 	/* the next message cmd/sub to appl (any: 0) within secs, taken
 	   from those got; an empty one (cmd 0) if none came */
-	Msg expect(u8 cmd, u8 sub, double secs, u16 appl = 0)
+	Msg expect(u8 cmd, u8 sub, f64 secs, u16 appl = 0)
 	{
 		Msg found;
 		auto look = [&] {
@@ -392,7 +392,7 @@ std::string bulk(size_t n, unsigned side)
 
 /* data the application sends in blocks of up to len, at most 7
    unconfirmed, until B has it all or secs pass; and B's to it */
-bool exchange(Bench &t, size_t n, double secs, size_t len = 512)
+bool exchange(Bench &t, size_t n, f64 secs, size_t len = 512)
 {
 	std::string to_b = bulk(n, 1), to_a = bulk(n, 2);
 	t.b.data.clear();
@@ -423,7 +423,7 @@ bool exchange(Bench &t, size_t n, double secs, size_t len = 512)
 
 /* a call out from the application with bp, answered by B: up to
    CONNECT_B3_ACTIVE_IND */
-void call_out(Bench &t, const std::vector<u8> &bp, double secs = 3)
+void call_out(Bench &t, const std::vector<u8> &bp, f64 secs = 3)
 {
 	ASSERT_TRUE(t.ready());
 	t.send(CONNECT, REQ, connect_req(CIP_UDI, "5551000", bp));
@@ -754,8 +754,9 @@ TEST(Capi, ModemCall)
 	hang_up(t);
 }
 
-/* nobody answers a clear call (S7=3): DISCONNECT_IND, the controller
-   free again; a B protocol it has not: CONNECT_CONF's info */
+/* nobody answers a clear call (S7=3): DISCONNECT_IND with the cause
+   that AT+CEER gives (88: no modem answered), the controller free
+   again; a B protocol it has not: CONNECT_CONF's info */
 TEST(Capi, Failures)
 {
 	debug();
@@ -773,7 +774,8 @@ TEST(Capi, Failures)
 		  OUT_OF_PLCI);
 	Msg d = t.expect(DISCONNECT, IND, 10);
 	ASSERT_EQ(d.cmd, DISCONNECT);
-	EXPECT_NE(ident_info(d).second, 0);
+	/* (AT+CEER's Q.850 cause as the reason: 0x3480 | cause) */
+	EXPECT_EQ(ident_info(d).second, 0x34D8);
 	EXPECT_FALSE(t.ctrl.busy());
 	t.send(FACILITY, REQ, { 1, 0, 0, 0, 1, 0, 0 });
 	Msg f = t.expect(FACILITY, CONF, 0);

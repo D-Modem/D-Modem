@@ -43,6 +43,14 @@
  *    V.61's own start-up (DP_V61, its answer tone first), the caller as
  *    soon as the ACK(1) comes or the answer tone is heard.
  *
+ *    With V.ARC offered (+MS=VARC, VARCQ, VARCP or +VARCBIS) the CL has
+ *    BinModem's V.ARC block in its non-standard field (3.4 of
+ *    docs/varc-spec-details.md).  When the CL from the far end has it
+ *    too, the caller's MS selects V.ARC: the data mode, transparent, the
+ *    block and no modulation.  V.8 follows the ACK(1) as for data; both
+ *    V.8 menus have the V.ARC block, and the V.ARC handshake follows V.8.
+ *    The answerer refuses (NAK(3)) an MS for V.ARC when it has none.
+ *
  */
 
 #include <algorithm>
@@ -76,13 +84,13 @@ public:
 	const char *tag() const { return "v8bis"; }
 
 	/* the messages' level (V.8's); MRe's and CRe's is AMP_E (v8bis.h) */
-	static constexpr float AMP = AMP_MSG;
+	static constexpr f32 AMP = AMP_MSG;
 
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
 	s16 process(void *in, void *out, s32 cnt) override;
 	/* one sample in, one out (pump_loop()) */
-	int sample(float x, float *y);
+	int sample(f32 x, f32 *y);
 	/* never in data */
 	bool in_data() const { return false; }
 
@@ -118,20 +126,37 @@ private:
 		}
 		return c;
 	}
+	/* our CL: ours(), and the V.ARC block when V.ARC is offered */
+	Msg our_cl() const
+	{
+		Msg m = msg_of(CL, ours());
+		if (varc_)
+			add_varc(&m, varc_flags());
+		return m;
+	}
+	/* the flags of our V.ARC block: the modulation of the mode
+	   offered */
+	u8 varc_flags() const
+	{
+		return static_cast<u8>((varc_ == DP_VARCQ ? 1 :
+					varc_ == DP_VARCP ? 2 : 0) |
+				       (varc_wires_ ? 0x04 : 0));
+	}
 	/* the mode chosen, to the core (MDMPRM_V8BIS: 1 data, 2 DSVD, 3
 	   ASVD) */
 	enum Mode { DATA = 1, DSVD = 2, ASVD = 3 };
 	void chosen(Mode mode);
 	int to_v61();
-	void signal(u8 s, bool initiating, float amp);
+	void signal(u8 s, bool initiating, f32 amp);
 	void send(u8 type, const Caps &c = Caps());
-	float tx();
+	void send(const Msg &m);
+	f32 tx();
 	int message(const Msg &m);
-	int answer_ms(const Caps &c);
-	int caller_cl(const Caps &c);
+	int answer_ms(const Msg &m);
+	int caller_cl(const Msg &m);
 	int finish(Then t, const char *why);
 	int to_v8(s16 tone);
-	int answer_tone(float x);
+	int answer_tone(f32 x);
 
 	SigTx sigtx_;
 	bool sig_on_ = false;
@@ -142,12 +167,16 @@ private:
 	u8 heard_ = SIG_NONE;           /* the caller's: call progress's */
 	/* the answer tone (caller): 10 ms blocks of 2100 and 2225 Hz */
 	Goertzel g2100_, g2225_;
-	float blk_e_ = 0;
+	f32 blk_e_ = 0;
 	s16 run2100_ = 0, run2225_ = 0;
 	bool acked_ = false;            /* the answerer's ACK(1) came */
 	bool dsvd_ = false;             /* DSVD offered (+DSVD) */
 	bool asvd_ = false;             /* ASVD offered (+ASVD) */
 	bool v61_ = false;              /* the caller's MS asked for ASVD */
+	s32 varc_ = 0;                  /* the V.ARC mode offered (DP_VARC,
+					   DP_VARCQ, DP_VARCP) or 0 */
+	bool varc_wires_ = false;       /* its block tells one pair of
+					   wires */
 };
 
 /* the answerer's MRe after its silence, or the caller's answer to the
@@ -168,6 +197,9 @@ s16 V8bisPump::start(struct modem *m, enum DP_ID, s16 caller_, s32 srate_,
 		long v = modem_get_param(m, MDMPRM_V8BIS);
 		dsvd_ = v > 0 && (v & 2);
 		asvd_ = v > 0 && (v & 4);
+		intptr_t o = modem_get_param(m, MDMPRM_VARC_OFFER);
+		varc_ = DP_IS_VARC(o) ? static_cast<s32>(o) : 0;
+		varc_wires_ = modem_get_param(m, MDMPRM_VARC_WIRES) == 1;
 	}
 	if (caller_ && rt) {
 		heard_ = static_cast<u8>(rt->v8bis_sig);
@@ -187,7 +219,7 @@ s16 V8bisPump::process(void *in, void *out, s32 cnt)
 }
 
 /* signal s out (the initiating pair or the responding one) at amp */
-void V8bisPump::signal(u8 s, bool initiating, float amp)
+void V8bisPump::signal(u8 s, bool initiating, f32 amp)
 {
 	DSP_DBG("v8bis: %s out\n", sig_name(s));
 	sigtx_.init(s, initiating, amp, srate);
@@ -197,13 +229,19 @@ void V8bisPump::signal(u8 s, bool initiating, float amp)
 /* a message of type with c out (after what is going out) */
 void V8bisPump::send(u8 type, const Caps &c)
 {
-	Msg m = msg_of(type, c);
-	DSP_DBG("v8bis: %s out\n", type_name(type));
+	send(msg_of(type, c));
+}
+
+/* the message m out (after what is going out) */
+void V8bisPump::send(const Msg &m)
+{
+	DSP_DBG("v8bis: %s out%s\n", type_name(m.type),
+		varc_of(m) >= 0 ? " (with V.ARC)" : "");
 	msgtx_.send(msg_encode(m));
 }
 
 /* our next sample: the signal, then the messages */
-float V8bisPump::tx()
+f32 V8bisPump::tx()
 {
 	if (sig_on_) {
 		if (!sigtx_.done())
@@ -252,10 +290,23 @@ void V8bisPump::chosen(Mode mode)
 	modem_set_param(modem, MDMPRM_V8BIS, mode);
 }
 
-/* the answerer: the caller's MS (c): DSVD when we offered it and it has
-   what DSVD needs, ASVD likewise, else data with a modulation we have */
-int V8bisPump::answer_ms(const Caps &c)
+/* the answerer: the caller's MS (m): V.ARC when it has the block and we
+   offered V.ARC, DSVD when we offered it and it has what DSVD needs, ASVD
+   likewise, else data with a modulation we have */
+int V8bisPump::answer_ms(const Msg &m)
 {
+	const Caps c = caps_of(m);
+	if (varc_of(m) >= 0 && !(c.data & DATA_MODS)) {
+		if (!varc_ || !(c.modes & MODE_DATA)) {
+			send(NAK3);
+			return finish(Then::FALLBACK,
+				      "MS: a V.ARC we have not got");
+		}
+		if (c.id & ID_ACK1)
+			send(ACK1);
+		chosen(DATA);
+		return finish(Then::V8, "MS: V.ARC, V.8 next");
+	}
 	if ((c.modes & MODE_SVD) && !(c.svd & SVD_V70) &&
 	    (c.svd & ASVD_NEED)) {
 		if (!asvd_ || (c.modes & MODE_DATA) || (c.id & ID_SHORT_V8)) {
@@ -293,15 +344,30 @@ int V8bisPump::answer_ms(const Caps &c)
 	return finish(Then::V8, "MS: data");
 }
 
-/* the caller: the answerer's CL (c), our MS: DSVD when both offer it
+/* the caller: the answerer's CL (cl), our MS: V.ARC when both offer it,
+   else DSVD when both offer it
    (V.70, V.76, the faster modulation both have, V.14 if both have it),
    else ASVD when both offer that (V.61, V.42 and V.14 where both have
    them), else data */
-int V8bisPump::caller_cl(const Caps &c)
+int V8bisPump::caller_cl(const Msg &cl)
 {
 	static const u32 best[] = { DATA_V34, DATA_V32BIS, DATA_V32,
 				    DATA_V22BIS, DATA_V22, DATA_V21 };
+	const Caps c = caps_of(cl);
 	Caps o = ours(), ms;
+	/* V.ARC at both ends: an MS with the block and no modulation */
+	if (varc_ && varc_of(cl) >= 0 && (c.modes & MODE_DATA)) {
+		ms.id = ID_ACK1;
+		ms.modes = MODE_DATA;
+		ms.data = DATA_TRANSPARENT;
+		Msg m = msg_of(MS, ms);
+		add_varc(&m, varc_flags());
+		send(m);
+		DSP_DBG("v8bis: CL: V.ARC at both ends, V.8 next\n");
+		chosen(DATA);
+		set_state(Vb::WAIT_ACK);
+		return DPSTAT_OK;
+	}
 	u32 both = c.data & o.data;
 	const u32 svd = c.svd & o.svd;
 	if (dsvd_ && (c.modes & MODE_SVD) &&
@@ -355,19 +421,20 @@ int V8bisPump::caller_cl(const Caps &c)
 int V8bisPump::message(const Msg &m)
 {
 	Caps c = caps_of(m);
-	DSP_DBG("v8bis: %s in (revision %u, I %02x, modes %02x, data %06x)\n",
-		type_name(m.type), m.rev, c.id, c.modes,
-		static_cast<unsigned>(c.data));
+	DSP_DBG("v8bis: %s in (revision %u, I %02x, modes %02x, data %06x"
+		"%s)\n", type_name(m.type), m.rev, c.id, c.modes,
+		static_cast<unsigned>(c.data),
+		varc_of(m) >= 0 ? ", V.ARC" : "");
 	switch (state) {
 	case Vb::MR:
 	case Vb::CL:
 		if (m.type == MS)
-			return answer_ms(c);
+			return answer_ms(m);
 		return finish(Then::FALLBACK, "a message out of turn");
 	case Vb::ESI:
 	case Vb::WAIT_CL:
 		if (m.type == CL)
-			return caller_cl(c);
+			return caller_cl(m);
 		/* (MS, CLR: the answering modem would be V.8's caller) */
 		DSP_DBG("v8bis: %s: not done here\n", type_name(m.type));
 		set_state(Vb::ANSWER);
@@ -396,13 +463,13 @@ int V8bisPump::message(const Msg &m)
 
 /* the caller's answer tone detector on x: 1 (2100 Hz) or 2 (2225 Hz)
    when one has been on for 100 ms (after our MS) or 300 ms, else 0 */
-int V8bisPump::answer_tone(float x)
+int V8bisPump::answer_tone(f32 x)
 {
 	blk_e_ += x * x;
 	g2225_.run(x);
 	if (!g2100_.run(x))
 		return 0;
-	float bp = blk_e_ / g2100_.len, min = tone_power(150);
+	f32 bp = blk_e_ / g2100_.len, min = tone_power(150);
 	blk_e_ = 0;
 	run2100_ = g2100_.power > 0.6f * bp && bp > min ?
 		static_cast<s16>(run2100_ + 1) : 0;
@@ -414,7 +481,7 @@ int V8bisPump::answer_tone(float x)
 
 /* a sample x in, ours in *y: the receivers, then the transaction's
    step */
-int V8bisPump::sample(float x, float *y)
+int V8bisPump::sample(f32 x, f32 *y)
 {
 	u8 sig = sigrx_.run(x);
 	int tone = caller ? answer_tone(x) : 0;
@@ -475,7 +542,7 @@ int V8bisPump::sample(float x, float *y)
 	case Vb::MR:
 		if (sig == SIG_CRD) {
 			DSP_DBG("v8bis: CRd in\n");
-			send(CL, ours());
+			send(our_cl());
 			set_state(Vb::CL);
 		} else if (sig == SIG_MRD) {
 			/* transaction 7 */

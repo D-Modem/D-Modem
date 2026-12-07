@@ -139,7 +139,7 @@ struct End {
 /* the two ends on line for secs of line time (stop() true ends it
    sooner), each step of 5 ms */
 template <class Stop>
-void run(VwbLine &line, End &c, End &a, double secs, Stop stop)
+void run(VwbLine &line, End &c, End &a, f64 secs, Stop stop)
 {
 	std::vector<s16> c_in, a_in, c_out, a_out;
 	s64 end = line.time() + static_cast<s64>(secs * 96000);
@@ -192,7 +192,7 @@ struct Buffered {
 /* run()'s, each end behind its host's buffers */
 template <class Stop>
 void run_buffered(VwbLine &line, End &c, End &a, Buffered &hc,
-		  Buffered &ha, double secs, Stop stop)
+		  Buffered &ha, f64 secs, Stop stop)
 {
 	std::vector<s16> c_in, a_in, c_out, a_out;
 	s64 end = line.time() + static_cast<s64>(secs * 96000);
@@ -243,13 +243,13 @@ TEST(VwbCall, LapmBothWays)
 
 	const size_t n = 400000;
 	std::string to_a = bulk(n, 1), to_c = bulk(n, 2);
-	double t0 = static_cast<double>(line.time()) / 96000;
+	f64 t0 = static_cast<f64>(line.time()) / 96000;
 	run(line, c, a, 60, [&] {
 		c.sent += c.dte.write_some(to_a, c.sent);
 		a.sent += a.dte.write_some(to_c, a.sent);
 		return a.data.size() >= n && c.data.size() >= n;
 	});
-	double t = static_cast<double>(line.time()) / 96000 - t0;
+	f64 t = static_cast<f64>(line.time()) / 96000 - t0;
 	EXPECT_EQ(a.data.size(), n);
 	EXPECT_EQ(c.data.size(), n);
 	EXPECT_TRUE(a.data == to_a) << "caller to answerer: bytes differ";

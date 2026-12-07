@@ -28,8 +28,8 @@ What `cmake -B build -D<NAME>=<value>` takes, from the `option()`s and cache set
 | `DMODEM_CRYPTO` | `mbedtls` | string | libre's crypto: mbedtls or openssl | `CMakeLists.txt` |
 | `DMODEM_WINNT` | `0x0601` | string | _WIN32_WINNT: the oldest Windows to run on (0x0601: Windows 7) | `CMakeLists.txt` |
 | `DMODEM_DOWNLOAD_CACHE` | `(depends on the system)` | path | a directory that keeps downloaded tarballs (empty: none) | `cmake/download.cmake` |
-| `DMODEM_LIBRE_REPO` | `https://github.com/baresip/re.git` | string | libre repository to fetch | `cmake/libre.cmake` |
-| `DMODEM_LIBRE_TAG` | `v4.12.0` | string | libre release to fetch | `cmake/libre.cmake` |
+| `DMODEM_LIBRE_REPO` | `https://github.com/D-Modem/re.git` | string | libre repository to fetch | `cmake/libre.cmake` |
+| `DMODEM_LIBRE_TAG` | `v4.13.0-dmodem.2` | string | libre release (tag or branch) to fetch | `cmake/libre.cmake` |
 | `DMODEM_MBEDTLS_REPO` | `https://github.com/Mbed-TLS/mbedtls.git` | string | Mbed TLS repository to fetch | `cmake/libre.cmake` |
 | `DMODEM_MBEDTLS_TAG` | `v3.6.7` | string | Mbed TLS release to fetch | `cmake/libre.cmake` |
 | `DMODEM_LIBUSB_VERSION` | `1.0.27` | string | libusb release to fetch | `cmake/libusb.cmake` |
@@ -38,6 +38,7 @@ What `cmake -B build -D<NAME>=<value>` takes, from the `option()`s and cache set
 | `DMODEM_LIBUSB_DIR` | `` | path | a libusb source tree (else fetched) | `cmake/libusb.cmake` |
 | `DMODEM_TEST_LOG_ROOT` | `(depends on the system)` | path | where each ctest run's test logs go | `cmake/test_logs.cmake` |
 | `DMODEM_TEST_LOG_KEEP` | `20` | string | how many ctest runs' test logs are kept | `cmake/test_logs.cmake` |
+| `DMODEM_BINMODEM_PIPE` | `` | filepath | binmodem-pipe, for the V.ARC interop tests (optional) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_AGERE_LIB` | `(depends on the system)` | filepath | agrsm_core.o of the Agere soft modem (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_SM56_KO` | `(depends on the system)` | filepath | sm56.ko of the Motorola SM56 soft modem (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_PCTEL_DIR` | `(depends on the system)` | path | dsp.o and control.o of the PCTel HSP soft modem (interop tests) | `dsp/test/CMakeLists.txt` |

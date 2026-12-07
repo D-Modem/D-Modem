@@ -53,6 +53,7 @@
 #include "v92a.h"
 #include "v8bis.h"
 #include "vcvm_startup.h"
+#include "varc.h"
 
 namespace dsp {
 
@@ -458,16 +459,16 @@ struct CcRx {
 	cplx box[CC_SPS], old[CC_SPS];
 	cplx acc;
 	s16 pos;
-	float phase_e[CC_SPS];
+	f32 phase_e[CC_SPS];
 	s16 best;
 	s32 n, last;            /* samples, at the last decision */
-	float dmin;
-	float rmin;             /* the most reversed step of a steady tone */
+	f32 dmin;
+	f32 rmin;             /* the most reversed step of a steady tone */
 	s16 rmin_pos;           /* at this sampling phase */
 	s16 snap;               /* set the timing at a tone reversal */
 	s16 rbit;               /* a tone reversal in the last symbol */
 	s16 ones;
-	float p;                /* |b|^2 of the last symbol */
+	f32 p;                /* |b|^2 of the last symbol */
 	s16 on;
 	s32 on_count;
 	s32 zeros;              /* '0' decisions in a row (tone) */
@@ -483,8 +484,8 @@ struct CcRx {
 	s32 ph_n[CC_SPS];
 	s16 ph_last;            /* the phase of the last sample */
 
-	void init(float fc);
-	s16 sample(float x);
+	void init(f32 fc);
+	s16 sample(f32 x);
 };
 
 struct Info0 {
@@ -544,15 +545,15 @@ struct Infoh {
    line transformer) and a low pass at 3400 Hz */
 struct TestEcho {
 	enum { MAX = 1024 };
-	float g;
+	f32 g;
 	s32 d, pos;
-	float buf[MAX];
-	float hx, hy, ly;
+	f32 buf[MAX];
+	f32 hx, hy, ly;
 
 	/* from e (<dB>:<ms>, NULL: no echo) at srate */
 	void init(const char *e, s32 srate)
 	{
-		float db = 0, ms = 0;
+		f32 db = 0, ms = 0;
 		reinit(*this);
 		if (!e)
 			return;
@@ -565,18 +566,18 @@ struct TestEcho {
 			d = MAX - 1;
 	}
 	/* the echo in the next sample received */
-	float echo()
+	f32 echo()
 	{
-		const float a = 0.82f;          /* exp(-2 pi 300 / 9600) */
-		const float b = 0.63f;          /* 1 - exp(-2 pi 1500 / 9600) */
-		float x = buf[(pos - d) & (MAX - 1)];
+		const f32 a = 0.82f;          /* exp(-2 pi 300 / 9600) */
+		const f32 b = 0.63f;          /* 1 - exp(-2 pi 1500 / 9600) */
+		f32 x = buf[(pos - d) & (MAX - 1)];
 		hy = a * (hy + x - hx);
 		hx = x;
 		ly += b * (hy - ly);
 		return g * ly;
 	}
 	/* the sample sent */
-	void push(float y)
+	void push(f32 y)
 	{
 		buf[pos & (MAX - 1)] = y;
 		pos++;
@@ -638,7 +639,7 @@ struct V34V8 {
 				   V.34 (0: none in common) */
 	/* ANSam and V.8's transmitter */
 	Osc ansam, ansam_am;
-	float ansam_sign;
+	f32 ansam_sign;
 	FskBitTx fsk;           /* V.8's V.21 */
 	BitQ v8tx;
 	s16 v8tx_repeat;        /* restart the message when it is done */
@@ -647,7 +648,7 @@ struct V34V8 {
 	u32 v8_sr;              /* bit window, newest in bit 19 */
 	s16 v8_sync;
 	s32 v8_bits;
-	unsigned char v8_rx[32], v8_last[32];
+	unsigned char v8_rx[64], v8_last[64];
 	s16 v8_n, v8_last_n;
 	s16 v8_ok;              /* two identical CM / JM */
 	s16 v8_zeros;           /* zero octets in a row (CJ) */
@@ -655,21 +656,21 @@ struct V34V8 {
 	/* answerer, while JM goes out: 10 ms blocks of the line's energy,
 	   the CM's (the loudest block), and quiet blocks in a row (30 dB
 	   under it) */
-	float v8_blk_e, v8_cm_e;
+	f32 v8_blk_e, v8_cm_e;
 	s16 v8_blk_n, v8_quiet;
-	unsigned char v8_remote[32];
+	unsigned char v8_remote[64];
 	s16 v8_remote_n;
 	/* our CM / JM's octets (from the call function on), for the
 	   call's statistics (v8_stats()) */
-	unsigned char v8_own[32];
+	unsigned char v8_own[64];
 	s16 v8_own_n;
 	void v8_stats();
 	/* answer tone analysis (caller) */
 	Osc ans_lo;
 	cplx ans_lp1, ans_lp2;
-	double env_sum, env15_re, env15_im;
-	double env_cos, env_sin;  /* the 15 Hz reference's own sums */
-	float ans_peak;          /* the answer tone's envelope at most */
+	f64 env_sum, env15_re, env15_im;
+	f64 env_cos, env_sin;  /* the 15 Hz reference's own sums */
+	f32 ans_peak;          /* the answer tone's envelope at most */
 	s32 ans_gone;            /* samples of it below a third of that */
 	s32 env_n;
 	/* V.32 / V.22 callers during ANSam */
@@ -691,10 +692,12 @@ struct V34V8 {
 	s16 v8_v90a();
 	s16 v8_v91();
 	s16 v8_vcvm();
+	s16 v8_varc();
+	const char *v8_varc_wires();
 	void v8_rx_bit(s16 bit);
-	void v8_quiet_run(float x);
-	void ans_analyse(float x);
-	float ans_am_depth();
+	void v8_quiet_run(f32 x);
+	void ans_analyse(f32 x);
+	f32 ans_am_depth();
 	s16 v8_step(s32 c);
 };
 
@@ -730,9 +733,9 @@ struct V34Info0 {
    symbol rate may take), and its tone A or B during our L2 */
 template <class P>
 struct V34Probe {
-	float probe[PROBE_PERIOD];
+	f32 probe[PROBE_PERIOD];
 	s16 probe_pos;
-	float probe_gain;
+	f32 probe_gain;
 	s32 probe_start;
 	/* the remote's L1/L2 */
 	Goertzel probe_g[2];
@@ -740,7 +743,7 @@ struct V34Probe {
 	   the 64 sample probe period, where the echo of L2 has nothing */
 	Goertzel tone_g;
 	s16 tone_blocks;
-	float pblock_e, pblock_eh;
+	f32 pblock_e, pblock_eh;
 	s16 probe_blocks;
 	s32 l1_start;
 	/* the samples of L2 come through a high pass (Butterworth, 8th
@@ -751,9 +754,9 @@ struct V34Probe {
 	   noise there (a line good for 33600 bit/s got 2400).  No symbol
 	   rate's band goes under 240 Hz. */
 	Biquad probe_hp[4];
-	double pacc[PROBE_PERIOD];
-	float pprev[PROBE_PERIOD];
-	double ptotal, pdiff;
+	f64 pacc[PROBE_PERIOD];
+	f32 pprev[PROBE_PERIOD];
+	f64 ptotal, pdiff;
 	s32 pcount;
 	/* the same L2 a whole period at a time, for a line with a frequency
 	   offset (a carrier system's): every tone turns by the same angle
@@ -763,17 +766,17 @@ struct V34Probe {
 	   to 31: prot, its angle that turn; bins 0 and 32: pdc) and their
 	   energies (ppair_e); the tones' sums turned back (ptacc, by pturn:
 	   the turn so far); the offset found (Hz) */
-	float pcur[PROBE_PERIOD];
-	double pspec[2][PROBE_PERIOD / 2 + 1];
-	double pspec_e, prot[2], pdc, ppair_e, pturn[2], ptacc[2][26];
+	f32 pcur[PROBE_PERIOD];
+	f64 pspec[2][PROBE_PERIOD / 2 + 1];
+	f64 pspec_e, prot[2], pdc, ppair_e, pturn[2], ptacc[2][26];
 	/* the noise of each bin (1 to 31): the sum over the pairs of periods
 	   of the bin's difference, the one before turned by the offset so
 	   far */
-	double pbin_n[PROBE_PERIOD / 2 + 1];
+	f64 pbin_n[PROBE_PERIOD / 2 + 1];
 	s32 pperiods;
-	float probe_offset_hz;
-	float snr_db;
-	float tone_db[26];      /* received level of each 150 Hz tone */
+	f32 probe_offset_hz;
+	f32 snr_db;
+	f32 tone_db[26];      /* received level of each 150 Hz tone */
 	s16 rate_of_baud[V34_NBAUDS];   /* receivable rates (N), by probing */
 	s16 preemph_of_baud[V34_NBAUDS];        /* the pre-emphasis to ask
 						   for at each */
@@ -781,9 +784,9 @@ struct V34Probe {
 				   -1 the probing's choice */
 	void probe_init();
 	void probe_hp_init(s32 srate);
-	float probe_hp_run(float x);
-	s16 probe_rx_sample(float x, float xh);
-	void probe_collect(float x);
+	f32 probe_hp_run(f32 x);
+	s16 probe_rx_sample(f32 x, f32 xh);
+	void probe_collect(f32 x);
 	void probe_period();
 	s16 probe_analyse();
 	void start_probe();
@@ -795,7 +798,7 @@ struct V34Probe {
 template <class P>
 struct V34Cc {
 	QamTx cc;
-	float cc_sym;           /* +-1, 0: silence */
+	f32 cc_sym;           /* +-1, 0: silence */
 	s16 cc_rev;             /* reverse at the next symbol */
 	BitQ cctx;       /* INFO bits, a 1 reverses the phase */
 	s32 cc_syms;
@@ -841,7 +844,7 @@ struct V34Retrain {
 	Biquad rt_hp[2];        /* the high pass of rt_tone()'s samples */
 	Goertzel mate_g;         /* 1800 Hz: what the Agere, Broadcom and
 				    HSF modems send with their tone A */
-	float rt_e;
+	f32 rt_e;
 	s16 rt_blocks;
 	s16 rt_heard;           /* the tone has been there a while */
 	s32 rt_since;           /* where the blocks that made it heard
@@ -857,11 +860,11 @@ struct V34Retrain {
 	s16 rn_max;             /* the most we may ask for (the probing's) */
 	s32 rn_hi, rn_lo;       /* data mode: samples with an mse for a lower,
 				   a higher rate */
-	float mse_good;         /* data mode: the mse while it was fine */
+	f32 mse_good;         /* data mode: the mse while it was fine */
 	s32 reneg_at;           /* test: our own renegotiation this far */
 	bool reneg_test;        /* (done, whatever the remote's before it) */
 	s16 reneg_to;           /* test: to this rate (N) */
-	void rt_tone(float x);
+	void rt_tone(f32 x);
 	void retrain(const char *why, s16 by = RT_OURS);
 	s16 reneg_rate(s16 up);
 	void renegotiate(const char *why, s16 n, bool remote = false);
@@ -945,6 +948,12 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 				   CM / JM's non-standard facilities),
 				   with V.22 and V.21 for the fallback */
 	VcvmCaps vcvm_caps;
+	s16 varc;               /* offer V.ARC (BinModem's block in CM /
+				   JM's non-standard facilities), on a
+				   G.711 line at 8000 Hz: its pump id
+				   (DP_VARC, DP_VARCQ or DP_VARCP), 0 for
+				   no */
+	bool varc_wires = false; /* its block tells one pair of wires */
 	s16 v91_on;             /* V.91 agreed in V.8 */
 	/* symmetric x2 (x2s.h, docs/dsp/x2-symmetric-details.md): offered
 	   (+MS=X2 on a digital line; DSP_X2S=0 leaves it out), agreed by
@@ -1015,11 +1024,11 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 rn_sbar;            /* S-bar count at its S */
 	s16 sil_cp;             /* CP count when our silence began */
 	Resampler rs_up, rs_down;
-	float fifo[V34_FIFO];   /* converted output, 8000 Hz */
+	f32 fifo[V34_FIFO];   /* converted output, 8000 Hz */
 	s16 fifo_n;
 	s32 out_n;                 /* samples sent on the 8000 Hz line */
 	Resampler rs_ref;        /* V.90: our PCM signal at 9600 Hz */
-	float ref_fifo[V34_FIFO];
+	f32 ref_fifo[V34_FIFO];
 	s16 ref_n;
 
 	/* transmitter: what goes out now */
@@ -1027,7 +1036,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 
 	/* echo canceller (from phase 3 on) */
 	V34Echo ec;
-	float last_tx;
+	f32 last_tx;
 
 	/* phases 3, 4 and data */
 	V34Tx ptx;
@@ -1037,12 +1046,12 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	   symbols on the remote's clock, the offset our receiver measures
 	   (prx.t_freq) followed at most TX_CLK_SLEW a sample */
 	s16 tx_loop, tx_loop_on;
-	float tx_clk;
+	f32 tx_clk;
 
 	/* outcome */
 	s16 baud_tx, baud_rx;   /* symbol rate codes */
 	s16 high_tx, high_rx;
-	float precode_min;      /* dB: V34_PRECODE_MIN, or a test's */
+	f32 precode_min;      /* dB: V34_PRECODE_MIN, or a test's */
 	s16 preemph_tx;
 	s16 max_rate_tx, max_rate_rx;
 	s32 rate_tx, rate_rx; /* data mode, bit/s */
@@ -1139,7 +1148,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	void ec_schedule();
 	bool remote_j() const;
 	bool ec_far_late() const;
-	void pump_rx_sample(float x);
+	void pump_rx_sample(f32 x);
 	s16 fallback(const char *why);
 	void choose_bauds();
 	void v90a_choose();
@@ -1158,7 +1167,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 v90a_cp_design(s16 fpe = 0);
 	s16 v90a_data_setup();
 	s32 v90a_quiet;         /* data mode: samples of the PCM signal gone */
-	float v90a_cp_noise;    /* the noise CP was designed on */
+	f32 v90a_cp_noise;    /* the noise CP was designed on */
 	s32 v90a_bad, v90a_good;        /* data mode: samples of the error
 					   far above it, or well below */
 	s16 v90a_rn;            /* a rate renegotiation: 1 the digital
@@ -1168,7 +1177,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	void v90a_reneg(s16 who, const char *why = "");
 	s16 v90a_v34;           /* V.90 failed: V.34 after the next retrain */
 	s16 v90a_fail(s16 no_pcm);
-	double v90a_limit, v90a_cpt_pw;	/* Table 15's, CPt's power */
+	f64 v90a_limit, v90a_cpt_pw;	/* Table 15's, CPt's power */
 	s16 primary_start();
 	s16 v90_start();
 	void v90_make_mp(s16 ack);
@@ -1187,9 +1196,9 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 		return state >= P3D_WAIT_JA && state <= P4D_TRAIN;
 	}
 	s16 handshake();
-	float pump_tx_sample();
-	float pam_sample();
-	s16 sample(float x, float *y, const float *ref);
+	f32 pump_tx_sample();
+	f32 pam_sample();
+	s16 sample(f32 x, f32 *y, const f32 *ref);
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 max_frag);
 	void cleanup();
 	s16 process(void *in, void *out, s32 cnt) override;
@@ -1616,6 +1625,18 @@ void V34V8<P>::v8_make_msg(BitQ *q)
 		for (s16 j = 0; j < n; j++)
 			put(ns[j]);
 	}
+	/* V.ARC's block (3.3 of docs/varc-spec-details.md); in a JM
+	   where the CM had it */
+	if (self.varc && (self.caller || v8_varc())) {
+		u8 b[varc::V8_OCTETS];
+		u8 mod = self.varc == DP_VARCQ ? varc::MOD_QAM :
+			self.varc == DP_VARCP ? varc::MOD_PCM : varc::MOD_DMT;
+		if (self.varc_wires)
+			mod |= varc::V8_TWO_WIRE;
+		s16 n = varc::v8_block(mod, b);
+		for (s16 j = 0; j < n; j++)
+			put(b[j]);
+	}
 	v8tx_repeat = 1;
 	v8_stats();
 }
@@ -1700,6 +1721,7 @@ s16 V34V8<P>::v8_remote_mod(s16 k)
 template <class P>
 s16 V34V8<P>::v8_choice()
 {
+	P &self = static_cast<P &>(*this);
 	s16 m2 = v8_remote_mod(1), m3 = v8_remote_mod(2);
 	if (v8_low)
 		return (v8_low == DP_V21 ? m3 & V8_MOD3_V21 :
@@ -1707,6 +1729,8 @@ s16 V34V8<P>::v8_choice()
 			m2 & V8_MOD2_V22) ? v8_low : 0;
 	if (v8_vcvm())
 		return DP_VCVM;
+	if (v8_varc())
+		return self.varc;
 	if (m2 & V8_MOD2_V32)
 		return DP_V32BIS;
 	if (m2 & V8_MOD2_V22)
@@ -1721,7 +1745,7 @@ s16 V34V8<P>::v8_choice()
 /* the name of a low speed modulation V.8 agreed on, for the log */
 static const char *v8_dp_name(s16 dp)
 {
-	return dp == DP_VCVM ? "V.cvm" :
+	return dp == DP_VCVM ? "V.cvm" : DP_IS_VARC(dp) ? "V.ARC" :
 		dp == DP_V32BIS ? "V.32bis" : dp == DP_V22BIS ? "V.22bis" :
 		dp == DP_V22 ? "V.22" : dp == DP_V23 ? "V.23" : "V.21";
 }
@@ -1823,6 +1847,26 @@ s16 V34V8<P>::v8_vcvm()
 	return self.vcvm && vcvm_v8_find(v8_remote, v8_remote_n, &c);
 }
 
+/* " (the far end set to one pair of wires)" when the remote's V.ARC
+   block has its bit, else "" (for the log) */
+template <class P>
+const char *V34V8<P>::v8_varc_wires()
+{
+	u8 f = 0;
+	if (!v8_varc() || !varc::v8_find(v8_remote, v8_remote_n, &f) ||
+	    !(f & varc::V8_TWO_WIRE))
+		return "";
+	return " (the far end set to one pair of wires)";
+}
+
+/* V.ARC: both offer it (its block in the remote's CM or JM) */
+template <class P>
+s16 V34V8<P>::v8_varc()
+{
+	P &self = static_cast<P &>(*this);
+	return self.varc && varc::v8_find(v8_remote, v8_remote_n, nullptr);
+}
+
 /* one bit of the V.21 receiver (V.8 at 300 bit/s): QC1a frames
    (ev_qc, qc_frame), CM / JM (two identical in a row: v8_ok,
    v8_remote) and CJ (v8_cj) */
@@ -1916,7 +1960,7 @@ void V34V8<P>::v8_rx_bit(s16 bit)
    the V.21 receiver's own carrier detector is too slow to see the
    175 ms between CJ and V.cvm's INFO0 */
 template <class P>
-void V34V8<P>::v8_quiet_run(float x)
+void V34V8<P>::v8_quiet_run(f32 x)
 {
 	v8_blk_e += x * x;
 	if (++v8_blk_n < V34_SRATE / 100)
@@ -1930,11 +1974,11 @@ void V34V8<P>::v8_quiet_run(float x)
 
 /* ANSam: 15 Hz amplitude modulation of the 2100 Hz answer tone */
 template <class P>
-void V34V8<P>::ans_analyse(float x)
+void V34V8<P>::ans_analyse(f32 x)
 {
-	const float a = 1.0f / (0.004f * V34_SRATE);
+	const f32 a = 1.0f / (0.004f * V34_SRATE);
 	cplx z = cplx_scale(ans_lo.next_cplx(), x);
-	float e, w;
+	f32 e, w;
 	ans_lp1.re += a * (z.re - ans_lp1.re);
 	ans_lp1.im += a * (z.im - ans_lp1.im);
 	ans_lp2.re += a * (ans_lp1.re - ans_lp2.re);
@@ -1943,7 +1987,7 @@ void V34V8<P>::ans_analyse(float x)
 	if (e > ans_peak)
 		ans_peak = e;
 	ans_gone = e < ans_peak / 3 ? ans_gone + 1 : 0;
-	w = 2 * static_cast<float>(M_PI) * 15 * env_n / V34_SRATE;
+	w = 2 * static_cast<f32>(M_PI) * 15 * env_n / V34_SRATE;
 	env_sum += e;
 	env15_re += e * cosf(w);
 	env15_im += e * sinf(w);
@@ -1956,13 +2000,13 @@ void V34V8<P>::ans_analyse(float x)
    less its mean (else the mean leaks in over a window that is not a
    whole number of periods, and a plain tone reads up to 0.09) */
 template <class P>
-float V34V8<P>::ans_am_depth()
+f32 V34V8<P>::ans_am_depth()
 {
 	if (env_sum <= 0 || env_n <= 0)
 		return 0;
-	double m = env_sum / env_n;
-	double re = env15_re - m * env_cos, im = env15_im - m * env_sin;
-	return static_cast<float>(2 * sqrt(re * re + im * im) / env_sum);
+	f64 m = env_sum / env_n;
+	f64 re = env15_re - m * env_cos, im = env15_im - m * env_sin;
+	return static_cast<f32>(2 * sqrt(re * re + im * im) / env_sum);
 }
 
 /*
@@ -2040,10 +2084,10 @@ void V34Probe<P>::probe_init()
 				     2850, 3000, 3150, 3300, 3450, 3600, 3750 };
 	static const char inv[] = { 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1,
 				    0, 1, 1, 1, 1, 0, 0 };
-	double e = 0;
+	f64 e = 0;
 	s16 i, k;
 	for (i = 0; i < PROBE_PERIOD; i++) {
-		double x = 0;
+		f64 x = 0;
 		for (k = 0; k < static_cast<s16>(sizeof(f)) /
 					static_cast<s16>(sizeof(f[0]));
 		     k++)
@@ -2071,14 +2115,14 @@ void V34Probe<P>::start_probe()
 
 /* a receiver for the remote's carrier fc (1200 or 2400 Hz), all of it
    cleared */
-void CcRx::init(float fc)
+void CcRx::init(f32 fc)
 {
 	reinit(*this);
 	lo.set_freq(-fc, V34_SRATE);
 }
 
 /* one sample; returns -1, or a decision (0/1) at a symbol centre */
-s16 CcRx::sample(float x)
+s16 CcRx::sample(f32 x)
 {
 	cplx z = cplx_scale(lo.next_cplx(), x), b, d, o;
 	s16 i = pos, bit = -1;
@@ -2097,7 +2141,7 @@ s16 CcRx::sample(float x)
 		dmin = d.re / cplx_pow(b);
 	if (snap && cplx_pow(b) > 300.0f * 300.0f / 4 &&
 	    cplx_pow(o) > 300.0f * 300.0f / 4) {
-		float c = d.re / sqrtf(cplx_pow(b) * cplx_pow(o));
+		f32 c = d.re / sqrtf(cplx_pow(b) * cplx_pow(o));
 		if (c < rmin) {
 			rmin = c;
 			rmin_pos = i;
@@ -2145,7 +2189,7 @@ s16 CcRx::sample(float x)
 		   phases look alike) */
 		{
 			s16 b = best, step;
-			float lo_ = phase_e[0];
+			f32 lo_ = phase_e[0];
 			for (i = 0; i < CC_SPS; i++) {
 				if (phase_e[i] > phase_e[b] * 1.2f)
 					b = i;
@@ -2178,9 +2222,9 @@ s16 CcRx::sample(float x)
    pass: the block's power is x's, or xh's when most of x's is under the
    band. */
 template <class P>
-s16 V34Probe<P>::probe_rx_sample(float x, float xh)
+s16 V34Probe<P>::probe_rx_sample(f32 x, f32 xh)
 {
-	float e, eh;
+	f32 e, eh;
 	s16 on;
 	pblock_e += x * x;
 	pblock_eh += xh * xh;
@@ -2204,14 +2248,14 @@ template <class P>
 void V34Probe<P>::probe_hp_init(s32 srate)
 {
 	/* the sections' Q of an 8th order Butterworth filter */
-	static const float q[4] = { 0.50980f, 0.60134f, 0.89998f, 2.56292f };
+	static const f32 q[4] = { 0.50980f, 0.60134f, 0.89998f, 2.56292f };
 	for (s16 i = 0; i < 4; i++)
 		probe_hp[i].highpass(PROBE_HP_HZ, q[i], srate);
 }
 
 /* the sample x through the high pass */
 template <class P>
-float V34Probe<P>::probe_hp_run(float x)
+f32 V34Probe<P>::probe_hp_run(f32 x)
 {
 	for (s16 i = 0; i < 4; i++)
 		x = probe_hp[i].run(x);
@@ -2220,15 +2264,15 @@ float V34Probe<P>::probe_hp_run(float x)
 
 /* collect one sample of the remote's L2 (through the high pass) */
 template <class P>
-void V34Probe<P>::probe_collect(float x)
+void V34Probe<P>::probe_collect(f32 x)
 {
 	s16 i = pcount % PROBE_PERIOD;
 	pacc[i] += x;
-	ptotal += static_cast<double>(x) * x;
+	ptotal += static_cast<f64>(x) * x;
 	/* the noise from the differences of successive periods: a sample
 	   clock offset does not count as noise then */
 	if (pcount >= PROBE_PERIOD)
-		pdiff += static_cast<double>(x - pprev[i]) * (x - pprev[i]);
+		pdiff += static_cast<f64>(x - pprev[i]) * (x - pprev[i]);
 	pprev[i] = x;
 	pcur[i] = x;
 	pcount++;
@@ -2242,9 +2286,9 @@ template <class P>
 void V34Probe<P>::probe_period()
 {
 	enum { N = PROBE_PERIOD, H = PROBE_PERIOD / 2 };
-	static double cs[2][N];
+	static f64 cs[2][N];
 	static bool cs_set;
-	double sp[2][H + 1], e = 0;
+	f64 sp[2][H + 1], e = 0;
 	s16 i, k;
 
 	if (!cs_set) {
@@ -2255,9 +2299,9 @@ void V34Probe<P>::probe_period()
 		cs_set = true;
 	}
 	for (i = 0; i < N; i++)
-		e += static_cast<double>(pcur[i]) * pcur[i];
+		e += static_cast<f64>(pcur[i]) * pcur[i];
 	for (k = 0; k <= H; k++) {
-		double re = 0, im = 0;
+		f64 re = 0, im = 0;
 		for (i = 0; i < N; i++) {
 			re += pcur[i] * cs[0][(k * i) & (N - 1)];
 			im -= pcur[i] * cs[1][(k * i) & (N - 1)];
@@ -2277,12 +2321,12 @@ void V34Probe<P>::probe_period()
 		ppair_e += e + pspec_e;
 		/* this period against the first: one more of the turn as
 		   the pairs so far have it */
-		double m = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
-		double c = 1, sn = 0;
+		f64 m = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
+		f64 c = 1, sn = 0;
 		if (m > 0) {
 			c = prot[0] / m;
 			sn = prot[1] / m;
-			double t = pturn[0] * c - pturn[1] * sn;
+			f64 t = pturn[0] * c - pturn[1] * sn;
 			pturn[1] = pturn[0] * sn + pturn[1] * c;
 			pturn[0] = t;
 		}
@@ -2295,16 +2339,16 @@ void V34Probe<P>::probe_period()
 		   squares: what is left of the difference is the noise.
 		   The receiver's predictor follows such a jitter (QamRx). */
 		enum { J = 5 };
-		double d[N], g[J][N], a[J][J + 1];
+		f64 d[N], g[J][N], a[J][J + 1];
 		s16 j, l;
 		for (i = 0; i < N; i++) {
-			double pi = pspec[0][0] + ((i & 1) ? -1 : 1) * pspec[0][H];
-			double pq = 0;
+			f64 pi = pspec[0][0] + ((i & 1) ? -1 : 1) * pspec[0][H];
+			f64 pq = 0;
 			for (k = 1; k < H; k++) {
-				double xr = pspec[0][k] * c - pspec[1][k] * sn;
-				double xi = pspec[0][k] * sn + pspec[1][k] * c;
-				double co = cs[0][(k * i) & (N - 1)];
-				double si = cs[1][(k * i) & (N - 1)];
+				f64 xr = pspec[0][k] * c - pspec[1][k] * sn;
+				f64 xi = pspec[0][k] * sn + pspec[1][k] * c;
+				f64 co = cs[0][(k * i) & (N - 1)];
+				f64 si = cs[1][(k * i) & (N - 1)];
 				pi += 2 * (xr * co - xi * si);
 				pq += 2 * (xr * si + xi * co);
 			}
@@ -2327,7 +2371,7 @@ void V34Probe<P>::probe_period()
 				a[j][J] += g[j][i] * d[i];
 		}
 		/* (Gauss; a term that the others have already: left out) */
-		double tr = 1e-30;
+		f64 tr = 1e-30;
 		for (j = 0; j < J; j++)
 			tr += a[j][j];
 		for (j = 0; j < J; j++) {
@@ -2339,7 +2383,7 @@ void V34Probe<P>::probe_period()
 			for (l = 0; l < J; l++) {
 				if (l == j)
 					continue;
-				double f = a[l][j] / a[j][j];
+				f64 f = a[l][j] / a[j][j];
 				for (i = j; i <= J; i++)
 					a[l][i] -= f * a[j][i];
 			}
@@ -2352,7 +2396,7 @@ void V34Probe<P>::probe_period()
 		   3/8 of a white noise's power): a hum between two bins
 		   then stays in the bins near it.  The J terms took their
 		   share of a white noise with them: N / (N - J) */
-		double dr[H + 1], di[H + 1];
+		f64 dr[H + 1], di[H + 1];
 		for (k = 0; k <= H; k++) {
 			dr[k] = di[k] = 0;
 			for (i = 0; i < N; i++) {
@@ -2361,8 +2405,8 @@ void V34Probe<P>::probe_period()
 			}
 		}
 		for (k = 1; k < H; k++) {
-			double wr = dr[k] / 2 - (dr[k - 1] + dr[k + 1]) / 4;
-			double wi = di[k] / 2 - (di[k - 1] + di[k + 1]) / 4;
+			f64 wr = dr[k] / 2 - (dr[k - 1] + dr[k + 1]) / 4;
+			f64 wi = di[k] / 2 - (di[k - 1] + di[k + 1]) / 4;
 			pbin_n[k] += (wr * wr + wi * wi) * 8 / 3 * N / (N - J);
 		}
 	}
@@ -2414,11 +2458,11 @@ static s16 v34_min_rate(s16 baud)
 template <class P>
 s16 V34Probe<P>::probe_analyse()
 {
-	double periods = static_cast<double>(pcount) / PROBE_PERIOD, pt, pn,
+	f64 periods = static_cast<f64>(pcount) / PROBE_PERIOD, pt, pn,
 	       ptone[26];
 	s16 i, k, n, b, best = 1;
 	const P &self = static_cast<const P &>(*this);
-	const double noise_bw = (self.line_rate < V34_SRATE ?
+	const f64 noise_bw = (self.line_rate < V34_SRATE ?
 				 self.line_rate : V34_SRATE) / 2.0;
 
 	zero(rate_of_baud);
@@ -2427,16 +2471,16 @@ s16 V34Probe<P>::probe_analyse()
 	pt = ptotal / pcount;
 	pn = pdiff / (pcount - PROBE_PERIOD) / 2;
 	/* the turn of a period (150 Hz) as the offset */
-	const double turn = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
+	const f64 turn = sqrt(prot[0] * prot[0] + prot[1] * prot[1]);
 	probe_offset_hz = pperiods >= 4 && turn > 0 ?
-		static_cast<float>(atan2(prot[1], prot[0]) / (2 * M_PI) *
+		static_cast<f32>(atan2(prot[1], prot[0]) / (2 * M_PI) *
 				   V34_SRATE / PROBE_PERIOD) : 0;
 	const bool turned = fabsf(probe_offset_hz) >= PROBE_OFFSET_MIN;
 	if (turned) {
 		/* the periods' differences with each turned back: the sum
 		   of the pairs' energies less two times their products */
 		pn = (ppair_e - 2.0 / PROBE_PERIOD * (pdc + 2 * turn)) /
-			(static_cast<double>(pperiods - 1) * PROBE_PERIOD) / 2;
+			(static_cast<f64>(pperiods - 1) * PROBE_PERIOD) / 2;
 		DSP_DBG("v34: probe frequency offset %.2f Hz\n",
 			probe_offset_hz);
 	}
@@ -2444,33 +2488,33 @@ s16 V34Probe<P>::probe_analyse()
 		pn = pt * 1e-6;
 	snr_db = 10 * log10((pt - pn) / pn);
 	for (k = 1; k <= 25; k++) {
-		double re = 0, im = 0;
+		f64 re = 0, im = 0;
 		if (turned) {
 			re = ptacc[0][k] / pperiods;
 			im = ptacc[1][k] / pperiods;
 		} else
 			for (i = 0; i < PROBE_PERIOD; i++) {
-				double m = pacc[i] / periods;
+				f64 m = pacc[i] / periods;
 				re += m * cos(2 * M_PI * k * i / PROBE_PERIOD);
 				im += m * sin(2 * M_PI * k * i / PROBE_PERIOD);
 			}
 		ptone[k] = (re * re + im * im) * 2 / (PROBE_PERIOD * PROBE_PERIOD);
 		/* (without the high pass's loss: at 150 Hz, 20 dB) */
-		ptone[k] *= 1 + pow(tan(M_PI * PROBE_HP_HZ / (double)V34_SRATE) /
+		ptone[k] *= 1 + pow(tan(M_PI * PROBE_HP_HZ / (f64)V34_SRATE) /
 				    tan(M_PI * 150.0 * k / V34_SRATE), 16);
 		tone_db[k] = 10 * log10(ptone[k] + 1e-3);
 	}
 	zero(preemph_of_baud);
 	for (b = 0; b < V34_NBAUDS; b++) {
-		float rs = v34_symbol_rate(b), fc = v34_carrier(b, 0);
-		double snr = 0, snr0 = 0;
+		f32 rs = v34_symbol_rate(b), fc = v34_carrier(b, 0);
+		f64 snr = 0, snr0 = 0;
 		s16 cnt = 0, pe, pe_best = 0;
 		/* the noise in the band, as that of a white noise of the
 		   same density over the line: a bin's part of a sample's
 		   power is its sum / (pairs N^2), a bin 150 Hz wide */
-		double pn_b = pn;
+		f64 pn_b = pn;
 		if (pperiods >= 4) {
-			double nb = 0;
+			f64 nb = 0;
 			s16 bins = 0;
 			for (k = 1; k <= 25; k++)
 				if (fabsf(150.0f * k - fc) <= 0.45f * rs) {
@@ -2478,7 +2522,7 @@ s16 V34Probe<P>::probe_analyse()
 					bins++;
 				}
 			if (bins) {
-				nb = nb / bins / (static_cast<double>(pperiods - 1) *
+				nb = nb / bins / (static_cast<f64>(pperiods - 1) *
 					PROBE_PERIOD * PROBE_PERIOD) *
 					noise_bw / 150;
 				if (nb < pt * 1e-6)
@@ -2497,12 +2541,12 @@ s16 V34Probe<P>::probe_analyse()
 		   gives the best SNR after equalization (the tones' harmonic
 		   mean), when it gains PREEMPH_MIN or more over none */
 		for (pe = 0; pe <= V34_PE_MAX; pe++) {
-			double inv = 0, g[26], gm = 0, x;
+			f64 inv = 0, g[26], gm = 0, x;
 			if (preemph_force >= 0 && pe && pe != preemph_force)
 				continue;
 			cnt = 0;
 			for (k = 1; k <= 25; k++) {
-				float f = 150.0f * k;
+				f32 f = 150.0f * k;
 				if (k == 6 || k == 8 || k == 12 || k == 16 ||
 				    fabsf(f - fc) > 0.45f * rs)
 					continue;
@@ -2514,7 +2558,7 @@ s16 V34Probe<P>::probe_analyse()
 				break;
 			gm /= cnt;
 			for (k = 1; k <= 25; k++) {
-				float f = 150.0f * k;
+				f32 f = 150.0f * k;
 				if (k == 6 || k == 8 || k == 12 || k == 16 ||
 				    fabsf(f - fc) > 0.45f * rs)
 					continue;
@@ -3266,20 +3310,20 @@ void V34Echo::train_step(s32 srate)
 }
 
 /* see V34Echo */
-float V34Echo::roll_decide(s32 srate)
+f32 V34Echo::roll_decide(s32 srate)
 {
 	/* a short training leaves the loop off to one side: by 0.5 Hz
 	   after 4800 samples of the far part, by a tenth of that 4000
 	   later.  Only a roll of 3 times that counts */
-	float least = EC_ROLL_SHORT *
-		expf(-static_cast<float>(roll_n - 4800) / 1700);
+	f32 least = EC_ROLL_SHORT *
+		expf(-static_cast<f32>(roll_n - 4800) / 1700);
 	if (least < EC_ROLL_MIN)
 		least = EC_ROLL_MIN;
 	if (fabsf(roll_dth) < least) {
 		roll_hold = 1;
 		roll_dth = 0;
 	}
-	return roll_dth * srate / (2 * static_cast<float>(M_PI));
+	return roll_dth * srate / (2 * static_cast<f32>(M_PI));
 }
 
 /* see V34Echo */
@@ -3292,16 +3336,16 @@ void V34Echo::ls_free()
 /* see V34Echo: the normal equations of the near part over the n stored
    samples, its matrix's rows each the one before moved on a sample (the
    window's first in, its last out), solved by Cholesky */
-float V34Echo::ls_solve()
+f32 V34Echo::ls_solve()
 {
 	const s16 L = EC_NEAR_LEN, T = EC_NEAR_LEN - 1;
-	std::vector<double> R_, ch_;
-	double *R, *ch, p[EC_NEAR_LEN], w[EC_NEAR_LEN];
-	double ryy = 0, rest;
-	const float *t = ls_tx.data(), *y = ls_rx.data();
+	std::vector<f64> R_, ch_;
+	f64 *R, *ch, p[EC_NEAR_LEN], w[EC_NEAR_LEN];
+	f64 ryy = 0, rest;
+	const f32 *t = ls_tx.data(), *y = ls_rx.data();
 	s32 n, N = ls_n;
 	s16 i, j;
-	float gain = 0;
+	f32 gain = 0;
 
 	if (ls_tx.empty() || ls_rx.empty() || N < 4 * L || far_on)
 		goto out;
@@ -3312,23 +3356,23 @@ float V34Echo::ls_solve()
 	ch = ch_.data();
 	/* t[T + n] is our sample with the line's y[n] */
 	for (j = 0; j < L; j++) {
-		double r = 0, q = 0;
+		f64 r = 0, q = 0;
 		for (n = 0; n < N; n++) {
-			r += static_cast<double>(t[T + n]) * t[T + n - j];
-			q += static_cast<double>(y[n]) * t[T + n - j];
+			r += static_cast<f64>(t[T + n]) * t[T + n - j];
+			q += static_cast<f64>(y[n]) * t[T + n - j];
 		}
 		R[j] = r;
 		p[j] = q;
 	}
 	for (n = 0; n < N; n++)
-		ryy += static_cast<double>(y[n]) * y[n];
+		ryy += static_cast<f64>(y[n]) * y[n];
 	for (i = 0; i < L - 1; i++)
 		for (j = i; j < L - 1; j++)
 			R[(i + 1) * L + j + 1] =
 				R[i * L + j] +
-				static_cast<double>(t[T - 1 - i]) *
+				static_cast<f64>(t[T - 1 - i]) *
 					t[T - 1 - j] -
-				static_cast<double>(t[T + N - 1 - i]) *
+				static_cast<f64>(t[T + N - 1 - i]) *
 					t[T + N - 1 - j];
 	/* a little on the diagonal: our signal leaves the band's edges
 	   empty */
@@ -3336,12 +3380,12 @@ float V34Echo::ls_solve()
 	rest = ryy;
 	for (i = 0; i < L; i++)
 		rest -= w[i] * p[i];
-	gain = static_cast<float>(10 *
+	gain = static_cast<f32>(10 *
 				  log10((ryy + 1) / (rest > 0 ? rest + 1 : 1)));
 	/* in place of NLMS's when it does better */
 	if (gain > 10 * log10f((pw_rx + 1) / (pw_err + 1))) {
 		for (i = 0; i < L; i++)
-			wn[i] = static_cast<float>(w[i]);
+			wn[i] = static_cast<f32>(w[i]);
 		pw_err = pw_rx * powf(10, -gain / 10);
 	}
 out:
@@ -3356,7 +3400,7 @@ out:
 void V34Echo::search()
 {
 	const s16 mask = EC_HIST - 1;
-	float best = 0, run = 0, floor;
+	f32 best = 0, run = 0, floor;
 	s16 d, k, best_d = -1;
 	/* only where our signal has been sent */
 	s32 n_ = filled - EC_SEARCH;
@@ -3367,7 +3411,7 @@ void V34Echo::search()
 		far_on = 0;
 		return;
 	}
-	float *corr_ = corr, *win_ = win;
+	f32 *corr_ = corr, *win_ = win;
 
 	/* the correlation at each delay d: the sum over k of
 	   rxh[rpos - k] * hist[pos - k - d].  The two rings are first
@@ -3378,8 +3422,8 @@ void V34Echo::search()
 	   vectorise them), and each delay adds its products in the same
 	   order of k as before (the same sums) */
 	{
-		float rl[EC_SEARCH];
-		float *hl = win_;
+		f32 rl[EC_SEARCH];
+		f32 *hl = win_;
 		const s32 nh = n_ + EC_SEARCH - 1;
 		const s32 blk = 512;
 		for (k = 0; k < EC_SEARCH; k++)
@@ -3391,8 +3435,8 @@ void V34Echo::search()
 			for (s32 i = d0; i < d1; i++)
 				corr_[i] = 0;
 			for (k = 0; k < EC_SEARCH; k++) {
-				const float r = rl[k];
-				const float *h = hl + k;
+				const f32 r = rl[k];
+				const f32 *h = hl + k;
 				for (s32 i = d0; i < d1; i++)
 					corr_[i] += r * h[i];
 			}
@@ -3440,10 +3484,10 @@ void V34Echo::search()
    rx with the echo estimate taken away, and adapts the taps at mu
    (NLMS) unless the remote's signal is in the error.  Off: rx as it is
    (kept for the far echo search) */
-float V34Echo::run(float tx, float rx)
+f32 V34Echo::run(f32 tx, f32 rx)
 {
 	const s16 mask = EC_HIST - 1;
-	float est = 0, est_far = 0, en = 1, err, g, h;
+	f32 est = 0, est_far = 0, en = 1, err, g, h;
 	s16 i, p;
 
 	pos = (pos + 1) & mask;
@@ -3462,12 +3506,12 @@ float V34Echo::run(float tx, float rx)
 	pw_near += 0.001f * (est * est - pw_near);
 	/* our signal's quadrature (for the far part: EC_HILB_DELAY late) */
 	{
-		float q = 0;
+		f32 q = 0;
 		if (hilb[0] == 0)
 			for (i = 0; i < EC_HILB; i++) {
 				s16 k = i - EC_HILB_DELAY;
 				/* 2 / (pi k) at odd k, in a Blackman window */
-				hilb[i] = k & 1 ? static_cast<float>(
+				hilb[i] = k & 1 ? static_cast<f32>(
 					2 / (M_PI * k) *
 					(0.42 - 0.5 * cos(2 * M_PI * i /
 							  (EC_HILB - 1)) +
@@ -3478,7 +3522,7 @@ float V34Echo::run(float tx, float rx)
 			q += hilb[i] * hist[p];
 		hq[(pos - EC_HILB_DELAY) & mask] = q;
 	}
-	float far_i = 0, far_q = 0, rc = 1, rs = 0;
+	f32 far_i = 0, far_q = 0, rc = 1, rs = 0;
 	if (far_on) {
 		for (i = 0, p = (pos - far_delay) & mask; i < EC_FAR_LEN;
 		     i++, p = (p - 1) & mask) {
@@ -3492,7 +3536,7 @@ float V34Echo::run(float tx, float rx)
 		est_far = rc * far_i - rs * far_q;
 		/* the roll goes on, with or without the loop below */
 		roll_th = remainderf(roll_th + roll_dth,
-				     2 * static_cast<float>(M_PI));
+				     2 * static_cast<f32>(M_PI));
 	}
 	pw_far += 0.001f * (est_far * est_far - pw_far);
 	est += est_far;
@@ -3544,7 +3588,7 @@ float V34Echo::run(float tx, float rx)
 	   the data there is no loop (the remote's signal is in the error):
 	   the phase goes on at the frequency that the training found */
 	if (far_on && pw_far > 1 && !roll_hold && mu > 0) {
-		const float pe = ++roll_n <= EC_ROLL_WAIT ? 0 :
+		const f32 pe = ++roll_n <= EC_ROLL_WAIT ? 0 :
 			err * (-rs * far_i - rc * far_q) / (2 * pw_far + 1);
 		roll_th += 2e-3f * pe;
 		roll_dth += 1e-6f * pe;
@@ -3670,7 +3714,7 @@ void V34Pump::ec_schedule()
 		   (a 4-wire network, or the remote did not stay silent)
 		   the canceller would only add noise */
 		if (!e->judged) {
-			float erle = 10 * log10f((e->pw_rx + 1) /
+			f32 erle = 10 * log10f((e->pw_rx + 1) /
 						 (e->pw_err + 1)), g_ls;
 			if (e->ls && (g_ls = e->ls_solve()) != 0) {
 				DSP_DBG("v34: echo canceller: least squares "
@@ -3723,7 +3767,7 @@ void V34Pump::ec_schedule()
 /* the remote's tone A / B, not data: nearly all the power in its bin
    (data spreads over some 20) */
 template <class P>
-void V34Retrain<P>::rt_tone(float x)
+void V34Retrain<P>::rt_tone(f32 x)
 {
 	P &self = static_cast<P &>(*this);
 	/* (nothing of it is under 200 Hz; a strong tone there, the
@@ -3738,8 +3782,8 @@ void V34Retrain<P>::rt_tone(float x)
 		   Agere, Broadcom and HSF modems answer a retrain with tone A
 		   and as much again at 1800 Hz (and Agere's asks for one so
 		   in V.90) */
-		float all = rt_e / PROBE_PERIOD - own_g.power;
-		float e = all - mate_g.power;
+		f32 all = rt_e / PROBE_PERIOD - own_g.power;
+		f32 e = all - mate_g.power;
 		rt_e = 0;
 		if (e < 0)
 			e = 0;
@@ -3763,7 +3807,7 @@ void V34Retrain<P>::rt_tone(float x)
    QC1a, TONEq) and INFO0 after it; from phase 3 on the primary channel
    receiver after the echo canceller; otherwise the control channel, the
    remote's tone and L1/L2 (phase 2, retrains) */
-void V34Pump::pump_rx_sample(float x)
+void V34Pump::pump_rx_sample(f32 x)
 {
 	s16 bit, k;
 
@@ -3906,7 +3950,7 @@ void V34Pump::pump_rx_sample(float x)
 	   Not the control channel, and of L1's detector only the energy
 	   that its tones are held against: the filter's delay would be in
 	   the round trip delay and in L1's time */
-	const float xh = probe_hp_run(x);
+	const f32 xh = probe_hp_run(x);
 	k = probe_rx_sample(x, xh);
 	if (k >= 0) {
 		probe_blocks = k ? probe_blocks + 1 : 0;
@@ -4054,7 +4098,7 @@ void V34Pump::v90a_choose()
    most power, 68 at least (Table 10/V.90) */
 s16 V34Pump::v90a_pick_uinfo()
 {
-	double most = -0.5 - rinfo0.max_power / 2.0, rms0;
+	f64 most = -0.5 - rinfo0.max_power / 2.0, rms0;
 	s16 u;
 
 	rms0 = (alaw ? 32768 : 32636) / M_SQRT2 /
@@ -4140,7 +4184,7 @@ s16 V34Pump::v90a_phase4()
 		9544, 9008, 8504, 8028, 7580, 7156, 6756, 6380, 6020, 5684,
 		5368, 5068, 4784, 4516, 4264, 4024, 3800, 3588, 3388, 3196,
 		3020, 2852, 2692, 2540 };
-	float lv[6][128];
+	f32 lv[6][128];
 	s16 m = rinfo0.max_power;
 	V90Con c;
 
@@ -4202,7 +4246,7 @@ s16 V34Pump::v92a_cpt()
 		9544, 9008, 8504, 8028, 7580, 7156, 6756, 6380, 6020, 5684,
 		5368, 5068, 4784, 4516, 4264, 4024, 3800, 3588, 3388, 3196,
 		3020, 2852, 2692, 2540 };
-	float lv[6][128];
+	f32 lv[6][128];
 	s16 m = rinfo0.max_power;
 	V90Con c;
 
@@ -4287,12 +4331,12 @@ void V34Pump::v92a_reneg(s16 who, const char *why)
    for its bits, each class within its points) */
 s16 V34Pump::v92a_cpd_ok(const V92Cpd &d)
 {
-	double lm = 0;
+	f64 lm = 0;
 	s16 i, ok = d.drn >= 1 && d.ncon >= 1 && d.g > 0;
 	for (i = 0; i < 12 && ok; i++) {
 		ok = d.M[i] >= 1 && d.lc[d.con[i % 6]] > 0 &&
 			d.M[i] <= 2 * d.lc[d.con[i % 6]];
-		lm += log2(static_cast<double>(d.M[i]));
+		lm += log2(static_cast<f64>(d.M[i]));
 	}
 	return ok && lm >= 2 * (d.drn + 17) - 1e-9;
 }
@@ -4391,7 +4435,7 @@ s16 V34Pump::v90a_data_setup()
    receiver takes the constellations after its Ed */
 s16 V34Pump::v90a_cp_design(s16 fpe)
 {
-	float lv[6][128], nz = v90rx.noise();
+	f32 lv[6][128], nz = v90rx.noise();
 	/* (in a renegotiation the noise as it is now: what its frames'
 	   decisions show) */
 	if (v90rx.trn2_noise > nz || v90rx.renegs)
@@ -4479,9 +4523,9 @@ s16 V34Pump::v90_start()
 
 /* without probing (V.92's short phase 2): the fastest rate the mse of
    the receiver's training allows, as probe_analyse() asks of the SNR */
-static s16 v34_rate_of_mse(s16 baud, float mse)
+static s16 v34_rate_of_mse(s16 baud, f32 mse)
 {
-	float rs = v34_symbol_rate(baud), snr;
+	f32 rs = v34_symbol_rate(baud), snr;
 	s16 n;
 	if (mse < 1e-4f)
 		mse = 1e-4f;
@@ -4513,7 +4557,7 @@ void V34Pump::v90_make_mp(s16 ack)
 	   same (the analogue modem may take the first, or the last), and
 	   the data mode receiver takes it */
 	if (!seq_len) {
-		float gain = prx.precoder(mp_h);
+		f32 gain = prx.precoder(mp_h);
 		DSP_DBG("v34: V.90 precoding would gain %.2f dB (over %" PRId32
 			" symbols): h %d %d %d %d %d %d\n", gain, prx.err_n,
 			mp_h[0], mp_h[1], mp_h[2], mp_h[3], mp_h[4], mp_h[5]);
@@ -4653,18 +4697,18 @@ void V34Pump::stat_link()
 	bool pcm_both = state == V91_RUN || state == V92_RUN;
 	bool tx_pcm = pcm_both || (v90a_on ? v92a_up_on != 0 : pcm != 0);
 	bool rx_pcm = pcm_both || v90a_on;
-	float sym_tx = 8000, car_tx = 0, sym_rx = 8000, car_rx = 0;
+	f32 sym_tx = 8000, car_tx = 0, sym_rx = 8000, car_rx = 0;
 
 	if (!tx_pcm) {
 		sym_tx = v34_symbol_rate(ptx.baud);
-		car_tx = static_cast<float>(fabs(ptx.qam.carrier.inc)) *
+		car_tx = static_cast<f32>(fabs(ptx.qam.carrier.inc)) *
 			V34_SRATE;
 	} else {
 		stat_coding(false, 0, false, false, false);
 	}
 	if (!rx_pcm) {
 		sym_rx = v34_symbol_rate(prx.baud);
-		car_rx = static_cast<float>(fabs(prx.qam.lo.inc)) *
+		car_rx = static_cast<f32>(fabs(prx.qam.lo.inc)) *
 			V34_SRATE;
 		if (prx.data_on) {
 			stat_freq_offset(prx.qam.dtheta, prx.qam.baud);
@@ -4679,7 +4723,7 @@ void V34Pump::stat_link()
 		   against ours */
 		if (v90a_on && stats) {
 			stats->timing_offset =
-				static_cast<float>(-v90rx.ppm());
+				static_cast<f32>(-v90rx.ppm());
 			stats->have |= DP_STATS_TIMING_OFFSET;
 		}
 	}
@@ -4895,7 +4939,7 @@ void V34Pump::mp_start()
 	}
 	/* precoding where it gains enough over the power of its dither */
 	{
-		float gain = prx.precoder(mp->h);
+		f32 gain = prx.precoder(mp->h);
 		DSP_DBG("v34: precoding would gain %.2f dB: h %d %d %d %d %d "
 			"%d\n", gain, mp->h[0], mp->h[1], mp->h[2], mp->h[3],
 			mp->h[4], mp->h[5]);
@@ -5140,8 +5184,8 @@ template <class P>
 s16 V34Retrain<P>::reneg_rate(s16 up)
 {
 	P &self = static_cast<P &>(*this);
-	float step = 3 * 2400.0f / v34_symbol_rate(self.prx.baud);
-	float mse = self.prx.mse;
+	f32 step = 3 * 2400.0f / v34_symbol_rate(self.prx.baud);
+	f32 mse = self.prx.mse;
 	s16 n = self.rate_rx / 2400, k;
 
 	if (up > 0 || (!up && mse * powf(10, step / 10) < V34_RN_UP))
@@ -5419,14 +5463,15 @@ s16 V34V8<P>::v8_step(s32 c)
 				return DPSTAT_ERROR;
 			}
 			v8_dp = 0;
-			if (!v8_remote_v34()) {
+			if (!v8_remote_v34() || v8_varc()) {
 				/* JM (what both have), CJ, then the best of it
-				   (our CM's offer is all of them) */
+				   (our CM's offer is all of them); V.ARC
+				   before V.34 */
 				v8_dp = v8_choice();
 				if (!v8_dp)
 					return self.fallback("no V.34 in CM");
-				DSP_DBG("v34: V.8 agreed on %s\n",
-					v8_dp_name(v8_dp));
+				DSP_DBG("v34: V.8 agreed on %s%s\n",
+					v8_dp_name(v8_dp), v8_varc_wires());
 				self.set_state(V8A_JM);
 				v8_make_msg(&v8tx);
 				fsk.init(1650, 1850, V34_TONE_AMP, 300,
@@ -5515,7 +5560,7 @@ s16 V34V8<P>::v8_step(s32 c)
 		if (v8_low && ans_gone >= ms2samples(20, self.srate))
 			return v8_back("answer tone ended");
 		if (c >= ms2samples(500, self.srate)) {
-			float d = ans_am_depth();
+			f32 d = ans_am_depth();
 			DSP_DBG("v34: answer tone AM depth %.2f\n", d);
 			if (d < 0.1f)
 				return self.fallback(
@@ -5584,13 +5629,14 @@ s16 V34V8<P>::v8_step(s32 c)
 		}
 		if (v8_ok && fsk.edge() && v8tx.pos % 10 == 0) {
 			v8_dp = 0;
-			if (!v8_remote_v34()) {
-				/* CJ, then what the JM has (9.2/V.8) */
+			if (!v8_remote_v34() || v8_varc()) {
+				/* CJ, then what the JM has (9.2/V.8); V.ARC
+				   before V.34 */
 				v8_dp = v8_choice();
 				if (!v8_dp)
 					return self.fallback("no V.34 in JM");
-				DSP_DBG("v34: V.8 agreed on %s\n",
-					v8_dp_name(v8_dp));
+				DSP_DBG("v34: V.8 agreed on %s%s\n",
+					v8_dp_name(v8_dp), v8_varc_wires());
 				self.set_state(V8C_CJ);
 				v8tx.make_cj();
 				v8tx_repeat = 0;
@@ -5610,8 +5656,13 @@ s16 V34V8<P>::v8_step(s32 c)
 			/* (the analogue modem is the V.34 answerer: the
 			   digital modem's INFO0d comes at 1200 Hz) */
 			self.ccr.init(self.v90a_on ? 1200 : 2400);
-		} else if (c >= ms2samples(5000, self.srate))
+		} else if (c >= ms2samples(self.varc ? 8000 : 5000,
+					   self.srate)) {
+			/* (a CM and JM with V.ARC's block take 0.8 s a
+			   copy: two of each, after V.8 bis too, can take
+			   more than 5 s) */
 			return self.fallback("no JM");
+		}
 		break;
 	case V8C_CJ:
 		if (v8tx.pos >= v8tx.n && fsk.edge()) {
@@ -7612,7 +7663,7 @@ s16 V34Pump::handshake()
 		   second, or under half of it for 20 s with a faster CP to
 		   be had; a CP designed anew on what the line is now */
 		{
-			float er = sqrtf(v90rx.data_mse());
+			f32 er = sqrtf(v90rx.data_mse());
 			s16 settled = c >= ms2samples(2000, srate);
 			v90a_bad = settled && er > 2.5f * v90a_cp_noise ?
 				v90a_bad + 1 : 0;
@@ -8046,7 +8097,7 @@ s16 V34Pump::handshake()
 		/* the mse for a lower rate, or one that leaves room for a
 		   higher one */
 		if (prx.data_on) {
-			float step = 3 * 2400.0f / v34_symbol_rate(prx.baud);
+			f32 step = 3 * 2400.0f / v34_symbol_rate(prx.baud);
 			if (c < ms2samples(1000, srate))
 				mse_good = 0;
 			else if (!mse_good)
@@ -8129,9 +8180,9 @@ s16 V34Pump::handshake()
 }
 
 /* the next sample out at 9600 Hz, of what txm says */
-float V34Pump::pump_tx_sample()
+f32 V34Pump::pump_tx_sample()
 {
-	float y = 0;
+	f32 y = 0;
 
 	switch (txm) {
 	case TXM_SILENCE:
@@ -8172,13 +8223,13 @@ float V34Pump::pump_tx_sample()
 		break;
 	case TXM_PRIMARY:
 		if (tx_loop) {
-			const float TX_CLK_SLEW = 2e-7f, TX_CLK_PPM = 80;
+			const f32 TX_CLK_SLEW = 2e-7f, TX_CLK_PPM = 80;
 			/* (from an offset of TX_CLK_PPM on, for the call:
 			   less is in every modem's tolerance) */
 			if (prx.timing_fixed && !tx_loop_on &&
 			    fabsf(prx.t_freq / ptx.qam.sps) > TX_CLK_PPM * 1e-6f)
 				tx_loop_on = 1;
-			float want = tx_loop_on && prx.timing_fixed ? prx.t_freq : tx_clk;
+			f32 want = tx_loop_on && prx.timing_fixed ? prx.t_freq : tx_clk;
 			tx_clk += std::max(-TX_CLK_SLEW, std::min(TX_CLK_SLEW, want - tx_clk));
 			ptx.qam.set_clock(tx_clk);
 		}
@@ -8206,7 +8257,7 @@ float V34Pump::pump_tx_sample()
 
 /* V.92's PCM upstream (the analogue modem's): its next sample at
    line_rate, on the network's clock once the PCM receiver has it */
-float V34Pump::pam_sample()
+f32 V34Pump::pam_sample()
 {
 	if (v90rx.t_on)
 		patx.set_ppm(v90rx.ppm());
@@ -8215,7 +8266,7 @@ float V34Pump::pam_sample()
 
 /* one sample at 9600 Hz each way; ref: what goes out on the line instead
    (the PCM signal, for the echo canceller) */
-s16 V34Pump::sample(float x, float *y, const float *ref)
+s16 V34Pump::sample(f32 x, f32 *y, const f32 *ref)
 {
 	/* the cleardown is over: nothing more */
 	if (clearing == 3)
@@ -8283,7 +8334,7 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 	s16 *src = static_cast<s16*>(in), *dst = static_cast<s16*>(out);
 	s16 ret = DPSTAT_OK, r, k, n;
 	s32 i;
-	float y, up[2], down[2], pcm_ = 0;
+	f32 y, up[2], down[2], pcm_ = 0;
 
 	/* silence where an early return (V.8 done, another pump, an error)
 	   leaves the block unwritten */
@@ -8363,7 +8414,7 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 		if (state == V92_RUN) {
 			/* the echo of our signal from the analogue modem's
 			   hybrid, after the network's round trip */
-			float x92 = src[i];
+			f32 x92 = src[i];
 			s16 y92;
 			s16 ev;
 			ec_schedule();
@@ -8377,7 +8428,7 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 			v92u.pf_echo_res = v92u.pf_echo *
 				sqrtf((ec.pw_err + 1) / (ec.pw_rx + 1));
 			ev = v92u.sample(static_cast<s16>(lrintf(x92)), &y92);
-			last_tx = static_cast<float>(y92);
+			last_tx = static_cast<f32>(y92);
 			dst[i] = static_cast<s16>(y92);
 			out_n++;
 			if (ev == V92_CONNECT) {
@@ -8442,7 +8493,7 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 			continue;
 		}
 		if (line_rate == V34_SRATE) {
-			float x = src[i];
+			f32 x = src[i];
 			if (test_echo.g)
 				x += test_echo.echo();
 			r = sample(x, &y, nullptr);
@@ -8461,7 +8512,7 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 		if (pcm_tx) {
 			/* V.90: exact PCM codes at 8000 Hz; at 9600 Hz for the
 			   echo canceller */
-			float ref[2];
+			f32 ref[2];
 			s16 m;
 			pcm_ = k56_on ? k56_sample() : x2_on ? x2_sample() :
 				v90tx.sample();
@@ -8471,7 +8522,7 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 		}
 		n = rs_up.run(src[i], up);
 		for (k = 0; k < n; k++) {
-			float rf = 0;
+			f32 rf = 0;
 			if (pcm_tx && ref_n) {
 				rf = ref_fifo[0];
 				std::copy(ref_fifo + 1, ref_fifo + ref_n,
@@ -8510,7 +8561,7 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 		   receiver on the line's samples, our echo (of what goes
 		   out with them) taken away at 8000 Hz */
 		if (v90a_rx || k56_rx || x2_rx) {
-			float x = src[i];
+			f32 x = src[i];
 			ec_schedule();
 			if (!ec.bypass)
 				x = ec.run(dst[i], x);
@@ -8601,6 +8652,14 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	/* V.cvm (+MS=VCVM): its field after +CVM's mode set, the pump
 	   at 8000 Hz (a 9600 Hz line through converters) */
 	vcvm = id == DP_VCVM;
+	varc = DP_IS_VARC(id) ? static_cast<s16>(id) : 0;
+	varc_wires = modem_get_param(m, MDMPRM_VARC_WIRES) == 1;
+	/* +VARCBIS: V.ARC offered beside the modulation that +MS names */
+	if (!varc && !vcvm) {
+		intptr_t v = modem_get_param(m, MDMPRM_VARC_OFFER);
+		if (DP_IS_VARC(v))
+			varc = static_cast<s16>(v);
+	}
 	vfc = id == DP_VFC;
 	vfc_on = 0;
 	{
@@ -8621,12 +8680,12 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	if (rt)
 		rt->vcvm_peer = 0;
 	if (v8_low)
-		vcvm = 0;
+		vcvm = varc = 0;
 	/* an analogue line (dp_runtime_set_analog()), at 9600 or 8000 Hz,
 	   has none of the digital modem's modes */
 	analog = line_rate == 9600 || (rt && rt->analog);
 	if (analog)
-		v90 = v91 = v92 = k56 = 0;
+		v90 = v91 = v92 = k56 = varc = 0;
 	/* a digital line: 8000 Hz G.711 that is not an analogue one (SIP,
 	   a telephone system's line).  Its samples are the network's own
 	   codes on the network's clock, the best case of the analogue
@@ -8725,7 +8784,7 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	v90a_v34 = 0;
 	/* test: DSP_V34_PRECODE_MIN=<dB>: ask for precoding from that gain
 	   on (V34_PRECODE_MIN) */
-	precode_min = static_cast<float>(env_double("DSP_V34_PRECODE_MIN",
+	precode_min = static_cast<f32>(env_double("DSP_V34_PRECODE_MIN",
 						      V34_PRECODE_MIN));
 	/* test: DSP_V34_INFO0=<hex>[,a|,c]: our INFO0's bits 12:19 (what
 	   it offers of the symbol rates and carriers), on both sides or

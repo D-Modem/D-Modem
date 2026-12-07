@@ -72,7 +72,7 @@ static s16 cc_pph(s32 i)
 void V34CcTx::init(s16 caller)
 {
 	reinit(*this);
-	float amp = caller ? CC_AMP : CC_AMP * 0.891251f;       /* -1 dB */
+	f32 amp = caller ? CC_AMP : CC_AMP * 0.891251f;       /* -1 dB */
 	qam.init(CC_SRATE, caller ? 1200 : 2400, CC_BAUD, CC_ALPHA,
 		 CC_TX_SPAN, 1.41421f, amp);
 	guard_amp = caller ? 0 : CC_AMP * 0.446684f;            /* -7 dB */
@@ -164,9 +164,9 @@ cplx V34CcTx::symbol()
 }
 
 /* (v34.h) with the guard tone */
-float V34CcTx::sample()
+f32 V34CcTx::sample()
 {
-	float y = qam.sample([this] { return symbol(); });
+	f32 y = qam.sample([this] { return symbol(); });
 	if (guard_amp)
 		y += guard_amp * guard.next();
 	return y;
@@ -273,7 +273,7 @@ void V34CcRx::symbol()
 	cplx z = qam.z;
 	s16 qd = cc_quarter(z), st, k;
 	cplx d = cc_point(qd);
-	float e = cplx_pow(cplx_sub(z, d)) / 2;
+	f32 e = cplx_pow(cplx_sub(z, d)) / 2;
 
 	sym++;
 	mse += 0.02f * (e - mse);
@@ -323,7 +323,7 @@ void V34CcRx::symbol()
 #define V34CC_LEVEL_N 32
 
 /* a line sample at 9600 Hz */
-void V34CcRx::sample(float x)
+void V34CcRx::sample(f32 x)
 {
 	/* the gain and the timing held without the signal (once it has
 	   had its level), as it fades too: it comes back at its level, not
@@ -340,7 +340,7 @@ void V34CcRx::sample(float x)
 		return;
 	/* the power in the band (the matched filter's, before the gain),
 	   fast: on from a tenth of the level it had */
-	float g2 = qam.agc_gain * qam.agc_gain;
+	f32 g2 = qam.agc_gain * qam.agc_gain;
 	pin += 0.25f * ((g2 > 0 ? cplx_pow(qam.y) / g2 : 0) - pin);
 	s16 on_ = pin > 2000.0f && (level == 0 || pin > 0.1f * level);
 	if (on_ != on)

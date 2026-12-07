@@ -69,16 +69,19 @@ void tree_encode(const Tree &t, std::vector<u8> *out);
 bool tree_decode(const u8 *p, size_t n, size_t *pos, Tree *t);
 
 /* a message: its type and revision, the I and S fields' trees (an ACK's
-   and a NAK's are empty) */
+   and a NAK's are empty), and the non-standard field as it is on the line
+   (8.5: blocks, each its length octet first; empty when the I field's
+   NPar(1) has no ID_NS) */
 struct Msg {
 	u8 type = 0;
 	u8 rev = REVISION;
 	Tree id, s;
+	std::vector<u8> ns;
 };
 /* m as an information field (no FCS) */
 std::vector<u8> msg_encode(const Msg &m);
-/* an information field p of n octets into *m (the non-standard field
-   left out): false when it is short or its type is not one of Table 3's */
+/* an information field p of n octets into *m: false when it is short or
+   its type is not one of Table 3's */
 bool msg_decode(const u8 *p, size_t n, Msg *m);
 /* a type's name, for the log */
 const char *type_name(u8 type);
@@ -90,6 +93,20 @@ const char *type_name(u8 type);
    and bit 0 of its octet 6 is set; it is all in the message.  Its octet 7
    is the version octet (issue #246, docs/dsp/v8bis-details.md) */
 long k56flex_block(const u8 *p, size_t n, u8 type);
+
+/* V.ARC's block in the non-standard field (BinModem's, 3.4 of
+   docs/varc-spec-details.md): the length 9, the country 0xff 0xff, the
+   provider code's length 4, "BinM", the edition 1 and the flags (bits 0
+   and 1 the modulation, 0 multicarrier, 1 QAM, 2 PCM; bit 2 two wires).
+   The country and the provider code are not registered */
+constexpr size_t VARC_BLOCK = 10;
+/* m with V.ARC's block of flags added: the block at the end of the NS
+   field, ID_NS in the I field and DATA_NS in the data mode (if m has
+   it) */
+void add_varc(Msg *m, u8 flags);
+/* the flags of the first V.ARC block of edition 1 in m's NS field, or
+   -1 when it has none */
+int varc_of(const Msg &m);
 
 /* the I field's NPar(1) (Table 5-1) */
 enum IdPar : u8 {
@@ -153,8 +170,8 @@ const char *sig_name(u8 s);
    CRe 12 to 15 dB below the nominal permitted power (V.2: -9 to -10
    dBm0), that is -21 to -25 dBm0.  It does not set them 12 dB below the
    modem's own level, which is lower than the permitted level */
-constexpr float AMP_MSG = 4225.0f;
-constexpr float AMP_E = 1773.0f;
+constexpr f32 AMP_MSG = 4225.0f;
+constexpr f32 AMP_E = 1773.0f;
 
 /* a signal out: segment 1 (400 ms) on the initiating pair or the
    responding one, segment 2 (100 ms) its tone; ESi and ESr without their
@@ -162,13 +179,13 @@ constexpr float AMP_E = 1773.0f;
 struct SigTx {
 	Osc a, b, c;
 	s32 n, seg1, seg2;
-	float amp;
+	f32 amp;
 
 	/* s from the initiating station or not, at a peak of amp (the two
 	   tones of segment 1 half its power each) at srate */
-	void init(u8 s, bool initiating, float amp, s32 srate);
+	void init(u8 s, bool initiating, f32 amp, s32 srate);
 	/* the next sample, 0 once done */
-	float next();
+	f32 next();
 	/* all of it went out */
 	bool done() const { return n >= seg1 + seg2; }
 };
@@ -183,16 +200,16 @@ struct SigRx {
 	s16 pair;               /* the pair whose segment 1 is on (0 none) */
 	s16 seg1, after;        /* blocks of it, blocks since it ended */
 	s16 tone, seg2;         /* segment 2's tone (index in g), blocks */
-	float energy;           /* the block's samples squared so far */
+	f32 energy;           /* the block's samples squared so far */
 
 	/* 10 ms blocks at srate, for the pairs (PAIR_INIT | PAIR_RESP) */
 	void init(s32 srate, s16 pairs);
 	/* a sample in: a signal when it has been told, else SIG_NONE */
-	u8 run(float x);
+	u8 run(f32 x);
 	/* segment 1 of a pair is on (180 ms of it) */
 	bool seg1_on() const { return seg1 >= 18; }
 private:
-	u8 block(float bp);
+	u8 block(f32 bp);
 };
 
 /* tags for the HDLC mixins */
@@ -206,17 +223,17 @@ struct MsgTx : HdlcTx<MsgTx, MAX_INFO, HdlcV8bis> {
 	size_t at;                        /* the one going out */
 	s16 preamble;                     /* bits of mark left */
 	bool framed;                      /* its frame handed over */
-	float amp;
+	f32 amp;
 	s32 srate;
 	bool high;
 
 	/* on V.21's high channel (the responding station) or its low one,
 	   at a peak of amp, at srate */
-	void init(bool high, float amp, s32 srate);
+	void init(bool high, f32 amp, s32 srate);
 	/* m goes out after those before it */
 	void send(const std::vector<u8> &m);
 	/* the next sample (0 when there is nothing to send) */
-	float next();
+	f32 next();
 	/* nothing (more) to send */
 	bool idle() const { return at >= q.size(); }
 	/* the HDLC transmitter's frame: the message's once */
@@ -238,7 +255,7 @@ struct MsgRx : HdlcRx<MsgRx, MAX_INFO + 2, HdlcV8bis> {
 	   srate */
 	void init(bool high, s32 srate);
 	/* a sample in */
-	void run(float x);
+	void run(f32 x);
 	/* the HDLC receiver's frame */
 	void hdlc_rx_frame(HdlcV8bis, const unsigned char *d, s16 len,
 			   bool whole);

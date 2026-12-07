@@ -105,7 +105,7 @@ void VcvmStartup::note(const char *fmt, ...)
 	vsnprintf(b, sizeof(b), fmt, ap);
 	va_end(ap);
 	char t[32];
-	snprintf(t, sizeof(t), "%7.3f ", static_cast<double>(t_) / c_.fs);
+	snprintf(t, sizeof(t), "%7.3f ", static_cast<f64>(t_) / c_.fs);
 	log_ += t;
 	log_ += b;
 	log_ += '\n';
@@ -194,8 +194,8 @@ void VcvmStartup::on_msg(const VcvmMsg &m)
 	last_rx_end_ = m.end;
 	if (!m.ok) {
 		note("a transmission without a good frame (%.3f to %.3f s)",
-		     static_cast<double>(m.start) / c_.fs,
-		     static_cast<double>(m.end) / c_.fs);
+		     static_cast<f64>(m.start) / c_.fs,
+		     static_cast<f64>(m.end) / c_.fs);
 		/* a lost INFO1 is MP's layout, which comes again until it is
 		   acknowledged: on to the MP exchange, its timing kept for
 		   the round trip */
@@ -212,8 +212,8 @@ void VcvmStartup::on_msg(const VcvmMsg &m)
 		if ((c_.calling && m.start < probe_end_tx_) ||
 		    (!c_.calling && c_.after_retrain && m.start < c_.fs)) {
 			note("the peer's last MP, not its INFO0 (%.3f to %.3f s)",
-			     static_cast<double>(m.start) / c_.fs,
-			     static_cast<double>(m.end) / c_.fs);
+			     static_cast<f64>(m.start) / c_.fs,
+			     static_cast<f64>(m.end) / c_.fs);
 			return;
 		}
 		if (peer0_.decode(m.octets.data(),
@@ -227,8 +227,8 @@ void VcvmStartup::on_msg(const VcvmMsg &m)
 					   1000 / c_.fs));
 		note("INFO0: modes %#x, combs %#x (%.3f to %.3f s)",
 		     peer0_.modes, peer0_.combs,
-		     static_cast<double>(m.start) / c_.fs,
-		     static_cast<double>(m.end) / c_.fs);
+		     static_cast<f64>(m.start) / c_.fs,
+		     static_cast<f64>(m.end) / c_.fs);
 		VcvmProbe p;
 		p.fs = c_.fs;
 		p.combs = peer0_.combs & vcvm_probe_combs(c_.fs, VCVM_M_ALL |
@@ -368,7 +368,7 @@ void VcvmStartup::step()
 
 /* n samples from the line in (to the probing's receiver or the
    messages'), n out from the queue, 10 ms at a time */
-void VcvmStartup::process(const float *in, float *out, s32 n)
+void VcvmStartup::process(const f32 *in, f32 *out, s32 n)
 {
 	const s16 B = c_.fs / 100;
 	while (n > 0) {

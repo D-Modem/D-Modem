@@ -110,6 +110,11 @@ int  dmodem_command(struct dmodem *d, const char *line);
 /* n samples in, n samples out */
 void dmodem_process(struct dmodem *d, const int16_t *in, int16_t *out,
 		    int32_t n);
+/* n frames of channels interleaved samples in and out (a stereo sound
+   card): the modem hears the mean of the channels, and its one signal
+   goes out on each, as BinModem does on such a card */
+void dmodem_process_frames(struct dmodem *d, const int16_t *in,
+			   int16_t *out, int32_t n, int channels);
 /* the same with the network's G.711 octets (the law of the
    configuration, mu-law if unknown) */
 void dmodem_process_g711(struct dmodem *d, const unsigned char *in,

@@ -45,7 +45,7 @@ public:
 	   line both ways into <prefix>.in and <prefix>.out */
 	void set_realtime(bool on) { realtime_ = on; }
 	/* (MODEM_SPEED) */
-	void set_speed(double x) { speed_ = x; }
+	void set_speed(f64 x) { speed_ = x; }
 	/* (MODEM_REC) */
 	void set_record(const char *prefix) { record_ = prefix; }
 
@@ -105,7 +105,7 @@ private:
 	/* on hook: the line's ring signal (netsim's NET_RING), a pulse
 	   each cycle to the core's ring() */
 	dsp::RingDetect ring_;
-	double speed_ = 0;
+	f64 speed_ = 0;
 	/* PIPE_SYNC=<samples>: the DTE's input only every that many samples
 	   of the line, the timers on the line's clock and the line no
 	   faster than real time on hook, so that a test's commands meet
@@ -114,7 +114,7 @@ private:
 	/* of the line, so far */
 	s64 samples() const { return static_cast<s64>(line_.taken()); }
 	s64 next_sync_ = 0;
-	double line_at_ = 0;    /* when the line last had samples (s) */
+	f64 line_at_ = 0;    /* when the line last had samples (s) */
 	s64 clock_off_ = 0; /* now_ms() - the line's ms while idle */
 	u64 last_ms_ = 0;
 	/* PIPE_SYNC: nothing on the line for 0.5 s */
@@ -138,8 +138,8 @@ private:
 	const char *record_ = nullptr;
 	LineRecorder rec_;
 	bool rec_tried_ = false;        /* rec_ opened (or not) */
-	double clock_start_ = 0, clock_done_ = 0;
-	double clock_speed_ = 0;        /* what pace() last went at */
+	f64 clock_start_ = 0, clock_done_ = 0;
+	f64 clock_speed_ = 0;        /* what pace() last went at */
 };
 
 } // namespace dmd

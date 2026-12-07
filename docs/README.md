@@ -8,6 +8,8 @@ give more information:
 - [What the modem does](features.md): all the standards that it implements.
 - [How it works](how-it-works.md): how a softmodem operates on a SIP call.
 - [Source layout](layout.md): what each folder has.
+- [Floating point numbers](floating-point.md): the `f32` and `f64` types
+  and what makes results the same on all systems.
 - [Known issues](known-issues.md): the problems that are not fixed yet.
 
 This folder tells how each part operates.
@@ -164,6 +166,9 @@ measurements, and test lists.
   [The V.cvm proposal](vcvm-spec.md) tells what the standard says in simple words.
   [Its technical details](vcvm-spec-details.md) give a guide to each
   clause.
+- [V.ARC](varc-spec.md): the wideband mode of BinModem, a softmodem of
+  another project. It is not an ITU-T Recommendation. [Its technical
+  details](varc-spec-details.md) give the wire format.
 - [Unimodem diagnostics](specs/umud10.rtf): the specification of Microsoft,
   which `AT#UD` obeys. [UMUD 1.0](proprietary/umud.md) gives it in
   Simplified Technical English

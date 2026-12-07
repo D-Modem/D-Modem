@@ -59,11 +59,11 @@ public:
 
 	/* the start of phase 4 (the phase reference, or the preamble) to
 	   out, its samples */
-	void start(std::vector<float> &out);
+	void start(std::vector<f32> &out);
 	/* one data symbol to out */
-	void symbol(std::vector<float> &out);
+	void symbol(std::vector<f32> &out);
 	/* the control sequence (10.8) to out */
-	void control(std::vector<float> &out);
+	void control(std::vector<f32> &out);
 	/* the information octets sent so far */
 	s32 octets() const { return sent_; }
 
@@ -92,10 +92,10 @@ struct VcvmDataStats {
 	s32 words = 0, failed = 0;      /* codewords, those not decoded */
 	s32 corrected = 0;              /* octets the code corrected */
 	s32 erasures = 0;               /* octets marked */
-	float sigma[VCVM_TONES] = {};   /* each tone's phase error, degrees
+	f32 sigma[VCVM_TONES] = {};   /* each tone's phase error, degrees
 					   rms (decision directed, the last
 					   few seconds) */
-	float cbar = 0;                 /* the parametric mode's c-bar */
+	f32 cbar = 0;                 /* the parametric mode's c-bar */
 };
 
 /* the data mode's receiver */
@@ -113,7 +113,7 @@ public:
 	/* look for phase 4's start from sample from (the samples pushed
 	   next are from there) */
 	void start(s32 from);
-	void push(const float *x, s32 n);
+	void push(const f32 *x, s32 n);
 	s32 received() const;
 
 	/* phase 4's start found */
@@ -132,9 +132,9 @@ public:
 	s32 position() const { return pos_; }
 
 private:
-	void symbol(const u8 *bits, const float *rel, s16 nb);
-	void line_bit(s16 b, float rel);
-	void level(double v);
+	void symbol(const u8 *bits, const f32 *rel, s16 nb);
+	void line_bit(s16 b, f32 rel);
+	void level(f64 v);
 	void decode_block();
 	void run();
 
@@ -153,7 +153,7 @@ private:
 	/* the symbols held back three, for the control sequence */
 	struct Held {
 		std::vector<u8> bits;
-		std::vector<float> rel;
+		std::vector<f32> rel;
 	};
 	std::vector<Held> held_;
 	s16 ctl_run_ = 0;
@@ -162,19 +162,19 @@ private:
 	/* the octets coming */
 	s16 nbit_ = 0;
 	u16 oct_ = 0;
-	float orel_ = 1;
+	f32 orel_ = 1;
 	std::vector<u8> blk_;
-	std::vector<float> rel_;        /* each octet's reliability */
+	std::vector<f32> rel_;        /* each octet's reliability */
 	std::vector<u8> early_;         /* decoded before the confirmation */
 	s32 bad_since_ = -1;            /* symbols since a codeword was last
 					   decoded */
 	s32 quiet_ = 0;                 /* symbols in a row far under the
 					   level */
-	double ref_ = 0;                /* the symbols' level */
+	f64 ref_ = 0;                /* the symbols' level */
 	s32 lost_after_ = 0;            /* symbols: 2 s, or 2.5 blocks */
 	s32 sym_ = 0;
 	VcvmDataStats st_;
-	double se2_[VCVM_TONES] = {};
+	f64 se2_[VCVM_TONES] = {};
 };
 
 } // namespace dsp

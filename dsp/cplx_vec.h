@@ -61,7 +61,7 @@ static inline cplx cplx_dot_diff(const cplx *a, const cplx *b, s32 n)
 /* returns the sum of |a[i]|^2, i 0 to n - 1 (the partial sums here:
    the real parts and the imaginary parts of the even and of the odd
    elements) */
-static inline float cplx_pow_sum(const cplx *a, s32 n)
+static inline f32 cplx_pow_sum(const cplx *a, s32 n)
 {
 	vec4 s = vec4_splat(0);
 	s32 i = 0;
@@ -69,7 +69,7 @@ static inline float cplx_pow_sum(const cplx *a, s32 n)
 		const vec4 v = vec4_load(&a[i].re);
 		s = s + v * v;
 	}
-	float out = vec4_sum(s);
+	f32 out = vec4_sum(s);
 	for (; i < n; i++)
 		out += cplx_pow(a[i]);
 	return out;
@@ -77,10 +77,10 @@ static inline float cplx_pow_sum(const cplx *a, s32 n)
 
 /* an LMS step: w[i] += mu * e * conj(x[i]), i 0 to n - 1.  Each
    element on its own: the same values as one at a time */
-static inline void cplx_lms(cplx *w, const cplx *x, cplx e, float mu, s32 n)
+static inline void cplx_lms(cplx *w, const cplx *x, cplx e, f32 mu, s32 n)
 {
 	/* e * conj(x): (e.re x.re + e.im x.im, e.im x.re - e.re x.im) */
-	float e1[4] = { e.re, -e.re, e.re, -e.re };
+	f32 e1[4] = { e.re, -e.re, e.re, -e.re };
 	const vec4 v1 = vec4_load(e1), v2 = vec4_splat(e.im);
 	const vec4 mv = vec4_splat(mu);
 	s32 i = 0;

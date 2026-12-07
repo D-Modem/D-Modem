@@ -31,7 +31,7 @@ struct QamRxCore {
 
 	/* one received sample x (the echo cancelled): a symbol to P when
 	   one is done, the carrier's changes to P, the carrier counted */
-	void qam_rx(float x)
+	void qam_rx(f32 x)
 	{
 		P &p = static_cast<P &>(*this);
 		if (rx.sample(x))

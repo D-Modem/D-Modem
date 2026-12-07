@@ -136,7 +136,7 @@ static const struct v61_rate v61_rates[] = {
 
 /* the training SNR (dB) each rate takes (uncoded, a symbol error rate
    near 1e-5); the last, 4800, always */
-static const float v61_min_snr[] = { 26, 23, 20, 17, 0 };
+static const f32 v61_min_snr[] = { 26, 23, 20, 17, 0 };
 
 /* Figures 1 to 5: the points by index, Y1 in bit 0, Y2 in bit 1, then
    Q3 ... (the figures' labels read left to right are Y1 Y2 Q3 ...).
@@ -259,7 +259,7 @@ struct V61Pump : PumpBase<V61Pump, v61_state>, QamRxCore<V61Pump> {
 	cplx pts4[4];           /* training and rate words */
 	cplx pts_ad[4];         /* Figure 6's, -2.5 dB */
 	cplx rot_ad[4];         /* Table 5 */
-	float aud_neg;          /* 5.5.2.5: the negative half's scale */
+	f32 aud_neg;          /* 5.5.2.5: the negative half's scale */
 
 	/* transmitter */
 	QamTx tx;
@@ -267,10 +267,10 @@ struct V61Pump : PumpBase<V61Pump, v61_state>, QamRxCore<V61Pump> {
 	s32 tx_syms;
 	s16 tx_srd_s;           /* our S or AA is S */
 	Osc tone;
-	float tone_freq;
-	float tone_sign;
+	f32 tone_freq;
+	f32 tone_sign;
 	Osc ans;
-	float last_tx;
+	f32 last_tx;
 	u32 tx_scr;
 	s16 tx_scr_tap;
 	s16 tx_quad;            /* the differential code's last quadrant */
@@ -297,7 +297,7 @@ struct V61Pump : PumpBase<V61Pump, v61_state>, QamRxCore<V61Pump> {
 
 	/* receiver */
 	EchoCanceller ec;
-	float ec_mu;
+	f32 ec_mu;
 	ToneTrk t1800, t3300, t300, t1050, ans2100;
 	ToneTrk g1500, g1400, f2100, f1960;
 	enum v61_rxp rxp;
@@ -312,15 +312,15 @@ struct V61Pump : PumpBase<V61Pump, v61_state>, QamRxCore<V61Pump> {
 	s16 rx_word_align;
 	u16 rx_r[3];            /* the R signal's words, last seen */
 	u16 r_words[3];         /* and given to the handshake */
-	float rx_mse;
-	float data_power;
+	f32 rx_mse;
+	f32 data_power;
 	s16 rx_e_seen;
 	const struct v61_rate *rx_rate;
 	s32 rx_n;               /* symbols since E */
 	s16 rx_pos;
 	s16 rx_cur_ad, rx_next_ad, rx_lock;
-	float rx_g[2];          /* this frame's gains (I, Q) */
-	float rx_ng[2];
+	f32 rx_g[2];          /* this frame's gains (I, Q) */
+	f32 rx_ng[2];
 	u8 rx_ctrl[29];
 	s32 rx_bad_ctrl;        /* control segments in a row that fail
 				   their checks */
@@ -336,7 +336,7 @@ struct V61Pump : PumpBase<V61Pump, v61_state>, QamRxCore<V61Pump> {
 	s16 ev_frev, ev_grev;
 	s16 retraining, retrains;
 	s32 retrain_at;
-	float lost_mse;
+	f32 lost_mse;
 	s32 lost_syms;
 	s16 lost_off;
 	s32 mt_syms, nt_syms;   /* round trip delays (symbols) */
@@ -380,7 +380,7 @@ struct V61Pump : PumpBase<V61Pump, v61_state>, QamRxCore<V61Pump> {
 	void rx_data_symbol(cplx z);
 	void rx_control_end();
 	void ear_put(cplx a);
-	void rx_sample(float x);
+	void rx_sample(f32 x);
 	/* (QamRxCore's) the far end's carrier come, gone */
 	void carrier_came();
 	void carrier_went();
@@ -394,13 +394,13 @@ struct V61Pump : PumpBase<V61Pump, v61_state>, QamRxCore<V61Pump> {
 	bool remote_retrain();
 	u16 w1_of(u16 rates) const;
 	u16 quality_caps();
-	float lost_limit(const struct v61_rate *r);
+	f32 lost_limit(const struct v61_rate *r);
 	void voice_state(bool on);
 	s16 handshake();
 	s16 start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_,
 		  s32 max_frag);
 	void cleanup();
-	s16 sample(float x, float *y);
+	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
 	s16 process(void *in, void *out, s32 cnt) override
 	{
@@ -450,7 +450,7 @@ static bool srd_is_s(const ToneTrk &c, const ToneTrk &lo, const ToneTrk &hi)
 }
 
 /* the gain of n steps of the fourth root of 2 (5.5.2.3) */
-static float gain_of(s16 n)
+static f32 gain_of(s16 n)
 {
 	return powf(2.0f, n / 4.0f);
 }
@@ -466,22 +466,22 @@ void V61Pump::make_points()
 	for (s16 r = 0; r < V61_NRATES; r++) {
 		s16 n = static_cast<s16>(1 << v61_rates[r].nbits);
 		const s8 (*g)[2] = n == 4 ? v61_grid4 : v61_grid;
-		float p = 0;
+		f32 p = 0;
 		for (s16 i = 0; i < n; i++)
 			p += g[i][0] * g[i][0] + g[i][1] * g[i][1];
-		float s = sqrtf(V61_POWER * n / p);
+		f32 s = sqrtf(V61_POWER * n / p);
 		for (s16 i = 0; i < n; i++)
 			pts[r][i] = cplx_make(g[i][0] * s, g[i][1] * s);
 	}
 	/* (the 4 points have power 10 as they are) */
-	float ad = powf(10.0f, -2.5f / 20);
+	f32 ad = powf(10.0f, -2.5f / 20);
 	for (s16 q = 0; q < 4; q++) {
 		s16 y = y_of_quad[q];
 		pts4[q] = cplx_make(v61_grid4[y][0], v61_grid4[y][1]);
 		pts_ad[q] = cplx_scale(pts4[q], ad);
 		/* the point's angle less 45 degrees */
-		float a = atan2f(pts4[q].im, pts4[q].re) -
-			static_cast<float>(M_PI) / 4;
+		f32 a = atan2f(pts4[q].im, pts4[q].re) -
+			static_cast<f32>(M_PI) / 4;
 		rot_ad[q] = cplx_make(cosf(a), sinf(a));
 	}
 	/* 0.7 of the distance to the quadrant's boundary, sqrt(5) */
@@ -493,13 +493,13 @@ void V61Pump::init_rate(s32 b)
 {
 	baud = b;
 	ctrl_at = b == 2800 ? 60 : 56;
-	float fc = b == 2800 ? 1680 : 1800;
-	float t = tx.t;
-	tx.init(srate, fc, static_cast<float>(b), V61_ALPHA, V61_SPAN,
+	f32 fc = b == 2800 ? 1680 : 1800;
+	f32 t = tx.t;
+	tx.init(srate, fc, static_cast<f32>(b), V61_ALPHA, V61_SPAN,
 		sqrtf(V61_POWER), V61_TX_AMPLITUDE);
 	tx.t = t;
 	rx.release();
-	rx.init(srate, fc, static_cast<float>(b), V61_ALPHA, V61_SPAN,
+	rx.init(srate, fc, static_cast<f32>(b), V61_ALPHA, V61_SPAN,
 		V61_EQ_LEN, V61_POWER);
 	rx_reset();
 	tone_freq = 0;
@@ -574,7 +574,7 @@ void V61Pump::tx_frame_plan()
 {
 	/* the next frame's symbols in aud_ring */
 	s32 n0 = tx_n + (V61_FRAME - ctrl_at);
-	float pi = 0, pq = 0, e = 0;
+	f32 pi = 0, pq = 0, e = 0;
 	for (s32 k = 0; k < V61_FRAME; k++) {
 		cplx a = aud_ring[(n0 + k) & 255];
 		pi = fmaxf(pi, fabsf(a.re));
@@ -595,7 +595,7 @@ void V61Pump::tx_frame_plan()
 
 	/* the steps that keep each peak within V61_PEAK (31 at most), the
 	   larger within 3 of the smaller */
-	auto steps = [](float p) -> s16 {
+	auto steps = [](f32 p) -> s16 {
 		if (p < 1e-6f)
 			return 31;
 		s16 k = static_cast<s16>(floorf(4 * log2f(V61_PEAK / p)));
@@ -681,7 +681,7 @@ void V61Pump::tx_frame_plan()
 cplx V61Pump::tx_audio(s16 quad)
 {
 	cplx a = aud_ring[tx_n & 255];
-	float u = a.re * gain_of(tx_gi), v = a.im * gain_of(tx_gq);
+	f32 u = a.re * gain_of(tx_gi), v = a.im * gain_of(tx_gq);
 	u = fminf(fmaxf(u, -1), 1);
 	v = fminf(fmaxf(v, -1), 1);
 	if (tx_n & 1) {
@@ -948,7 +948,7 @@ void V61Pump::rx_control_end()
 	/* after data alone (no lock bit sent): locked */
 	rx_lock = rx_cur_ad ? lock : 1;
 	if (rx_cur_ad) {
-		float gb = gain_of(base), gd = gain_of(static_cast<s16>(
+		f32 gb = gain_of(base), gd = gain_of(static_cast<s16>(
 						     base + delta));
 		rx_ng[0] = gf ? gd : gb;
 		rx_ng[1] = gf ? gb : gd;
@@ -998,10 +998,10 @@ void V61Pump::rx_data_symbol(cplx z)
 
 	if (rx_cur_ad) {
 		/* the quadrant: the point nearest in angle */
-		float best = -1e30f;
+		f32 best = -1e30f;
 		quad = 0;
 		for (k = 0; k < 4; k++) {
-			float p = z.re * pts_ad[k].re + z.im * pts_ad[k].im;
+			f32 p = z.re * pts_ad[k].re + z.im * pts_ad[k].im;
 			if (p > best) {
 				best = p;
 				quad = k;
@@ -1011,8 +1011,8 @@ void V61Pump::rx_data_symbol(cplx z)
 		/* the speech: back from the data point's turn, the
 		   asymmetric scale, the alternate inversion and the gain */
 		cplx e = cplx_mulc(cplx_sub(z, d), rot_ad[quad]);
-		float u = e.re / (e.re > 0 ? 2 * aud_neg : aud_neg);
-		float v = e.im / (e.im > 0 ? 2 * aud_neg : aud_neg);
+		f32 u = e.re / (e.re > 0 ? 2 * aud_neg : aud_neg);
+		f32 v = e.im / (e.im > 0 ? 2 * aud_neg : aud_neg);
 		if (rx_n & 1) {
 			u = -u;
 			v = -v;
@@ -1094,7 +1094,7 @@ void V61Pump::rx_symbol()
 {
 	cplx z = rx.z, st;
 	s16 k, sgn;
-	float a;
+	f32 a;
 
 	/* our own training on the line (the echo canceller learns) */
 	if (txm == TXM_S || txm == TXM_SBAR || txm == TXM_TRN) {
@@ -1182,13 +1182,13 @@ void V61Pump::rx_symbol()
 
 /* one received sample: the echo canceller, the tone trackers, the QAM
    receiver, the carrier */
-void V61Pump::rx_sample(float x)
+void V61Pump::rx_sample(f32 x)
 {
 	x = ec.run(last_tx, x, ec_mu);
 
 	/* our answer tone's echo is not what the caller sends: the
 	   trackers judge the caller's tones against the rest */
-	float pw = rx.power;
+	f32 pw = rx.power;
 	if (txm == TXM_ANS)
 		pw = fmaxf(pw - 2 * cplx_pow(ans2100.lp2), 0.05f * pw);
 	t1800.run(x, pw, srate);
@@ -1329,7 +1329,7 @@ u16 V61Pump::w1_of(u16 rates) const
 
 /* the data mse past which the receiver at rate r has lost its
    equalization (rate_lost_limit()) */
-float V61Pump::lost_limit(const struct v61_rate *r)
+f32 V61Pump::lost_limit(const struct v61_rate *r)
 {
 	return rate_lost_limit(v61_rates, v61_min_snr, r);
 }
@@ -1472,7 +1472,7 @@ s16 V61Pump::handshake()
 			ec_mu = 0.02f;
 		} else if (txm == TXM_TRN && sym >= V61_TRN_LEN) {
 			if (ec_mu > 0) {
-				float erle = ec.judge();
+				f32 erle = ec.judge();
 				DSP_DBG("v61: echo canceller took %.1f dB "
 					"away%s\n", erle, ec.off ? ": off" : "");
 			}
@@ -1801,8 +1801,8 @@ s16 V61Pump::handshake()
 			retrain(false);
 		} else if (count % ms2samples(100, srate) == 0 &&
 			   rx.power > 0.5f * data_power) {
-			float b = static_cast<float>(baud);
-			float fc = baud == 2800 ? 1680.0f : 1800.0f;
+			f32 b = static_cast<f32>(baud);
+			f32 fc = baud == 2800 ? 1680.0f : 1800.0f;
 			stat_snr(-10 * log10f(rx_mse + 1e-6f));
 			stat_line(b, fc, b, fc);
 			stat_freq_offset(rx.dtheta, b);
@@ -1814,7 +1814,7 @@ s16 V61Pump::handshake()
 }
 
 /* a sample in, one out */
-s16 V61Pump::sample(float x, float *y)
+s16 V61Pump::sample(f32 x, f32 *y)
 {
 	s16 r = DPSTAT_OK;
 
@@ -1831,7 +1831,7 @@ s16 V61Pump::sample(float x, float *y)
 	if (txm == TXM_ANS)
 		*y = V61_TX_AMPLITUDE * ans.next();
 	else {
-		float q = tx.sample([this] { return tx_symbol(); });
+		f32 q = tx.sample([this] { return tx_symbol(); });
 		if (txm == TXM_TONE)
 			*y = tone_sign * V61_TX_AMPLITUDE * tone.next();
 		else if (txm == TXM_SILENCE)

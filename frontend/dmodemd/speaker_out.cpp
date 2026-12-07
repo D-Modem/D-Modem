@@ -109,7 +109,7 @@ void play_buffer(void *cookie, void *buffer, size_t size,
 	SpeakerOut *s = static_cast<SpeakerOut *>(cookie);
 	const u32 ch = f.channel_count ? f.channel_count : 1;
 	const bool fl = f.format == media_raw_audio_format::B_AUDIO_FLOAT;
-	const size_t one = fl ? sizeof(float) : sizeof(s16);
+	const size_t one = fl ? sizeof(f32) : sizeof(s16);
 	size_t frames = size / (one * ch), done = 0;
 	s16 chunk[256];
 
@@ -124,7 +124,7 @@ void play_buffer(void *cookie, void *buffer, size_t size,
 			for (u32 c = 0; c < ch; c++) {
 				size_t at = (done + i) * ch + c;
 				if (fl)
-					static_cast<float *>(buffer)[at] =
+					static_cast<f32 *>(buffer)[at] =
 						chunk[i] / 32768.0f;
 				else
 					static_cast<s16 *>(buffer)[at] =
@@ -455,7 +455,7 @@ bool SpeakerOut::start(s32 rate)
 	flush_.store(true);
 	if (!p) {
 		media_raw_audio_format f = media_raw_audio_format::wildcard;
-		f.frame_rate = static_cast<float>(rate);
+		f.frame_rate = static_cast<f32>(rate);
 		f.channel_count = 1;
 		f.format = media_raw_audio_format::B_AUDIO_SHORT;
 		f.byte_order = B_MEDIA_HOST_ENDIAN;
