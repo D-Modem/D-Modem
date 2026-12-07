@@ -1,8 +1,9 @@
 # Hayes V-series protocols
 
-The Hayes V-series Smartmodem 9600 (1988) has protocols of its own that
-Hayes did not publish. We read them from the firmware of the modem
-(version 1.4). D-Modem now has these parts:
+The Hayes V-series Smartmodem 9600 (1988) has protocols of its own. There
+is no official specification for them. This document is the only known
+publication. We read them from the firmware of the modem (version 1.4).
+D-Modem now has these parts:
 
 | Part | What it is | State |
 |---|---|---|

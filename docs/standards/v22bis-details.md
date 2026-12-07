@@ -1,17 +1,16 @@
 # V.22 bis: technical details
 
 This page gives the technical details for [V.22 bis](v22bis.md). The
-clause numbers are the clause numbers of V.22 bis (11/1988). This page is
-our own description, not a copy of the Recommendation.
+clause numbers are the clause numbers of V.22 bis (11/1988).
 
-## The signal (2)
+## The signal – V.22 bis/1988 § 2
 
 The carriers, the modulation rate, the shaping, the guard tones and the
 frequency tolerance are the same as [V.22](v22-details.md). The 550 Hz
 guard tone is 3 dB below the data. The compromise equalizer is in the
 transmitter.
 
-### The constellation (2.5.2)
+### The constellation – V.22 bis/1988 § 2.5.2
 
 At 2400 bit/s, the data is divided into quadbits. The first two bits
 give the change of quadrant:
@@ -31,7 +30,7 @@ same last two bits always give the same point, relative to the quadrant.
 At 1200 bit/s, the modem uses only the point "01" of each quadrant.
 This is the signal of V.22.
 
-## Circuit 109 (3.2, 3.3)
+## Circuit 109 – V.22 bis/1988 § 3.2, 3.3
 
 | Item | Value |
 |---|---|
@@ -45,14 +44,14 @@ This is the signal of V.22.
 The thresholds apply to a signal of scrambled ONE bits. Circuit 109 must
 not respond to the guard tones or to the answer tone.
 
-## The scrambler (5)
+## The scrambler – V.22 bis/1988 § 5
 
 The scrambler is the same as V.22: 1 + x<sup>-14</sup> + x<sup>-17</sup>.
 The inversion after 64 ONE bits operates all the time, also during the
 handshake and the retrain. The counter starts again after each
 inversion.
 
-## The handshake at 2400 bit/s (6.3.1.1)
+## The handshake at 2400 bit/s – V.22 bis/1988 § 6.3.1.1
 
 S1 is unscrambled dibits 00 and 11, one after the other, at 1200 bit/s,
 for 100 ms ± 3 ms.
@@ -86,7 +85,7 @@ continues.
 If the answer modem receives scrambled ONE bits for 270 ms and no S1,
 the call modem is a V.22 modem. Then the handshake of V.22 continues.
 
-## Retrain (6.4)
+## Retrain – V.22 bis/1988 § 6.4
 
 1. A modem detects loss of equalization. Or it detects the end of S1
    from the far modem.
@@ -101,7 +100,7 @@ the call modem is a V.22 modem. Then the handshake of V.22 continues.
 If no S1 comes back in 1.2 s, the modem starts the retrain again.
 Circuits 107 and 109 stay ON during the retrain.
 
-## After a loss of the line signal (6.5)
+## After a loss of the line signal – V.22 bis/1988 § 6.5
 
 1. Set circuit 109 OFF. Hold circuit 104 at ONE.
 2. When the signal comes back, set circuit 109 ON, but hold circuit 104
@@ -117,7 +116,7 @@ for 1200 bit/s. The far modem replies with S1 and R2. Then each modem
 uses the rate of R2. The times are 450 ms and 600 ms, as in the
 handshake.
 
-## Tests (7)
+## Tests – V.22 bis/1988 § 7
 
 The remote loop 2 has the same signals as V.22, at the current rate. The
 far modem detects the end of the signal in 40 ms to 65 ms.
@@ -131,23 +130,5 @@ far modem detects the end of the signal in 40 ms to 65 ms.
 | 16-point receiver | After 40 ms of scrambled ONE bits at 2400 bit/s. From 350 ms after the far S1, the equalizer does not adapt, and the carrier loop uses the 16 points. Before that time, the carrier loop uses the 4 points of 1200 bit/s. |
 | Circuit 109 | `Circuit109`: ON to OFF in 45 ms at 2400 bit/s (46 ms to 55 ms in the tests). After a dropout, ON after 110 ms. |
 | Fast connect | A D-Modem extension (`fast`), not part of V.22 bis. It keeps its own short times. |
-| Remote loop 2 (7.1) | As [V.22](v22-details.md#v22-in-d-modem), at the data rate (2400 bit/s or 1200 bit/s). Modem B finds the gap after 45 ms. |
+| Remote loop 2 (V.22 bis/1988 § 7.1) | As [V.22](v22-details.md#v22-in-d-modem), at the data rate (2400 bit/s or 1200 bit/s). Modem B finds the gap after 45 ms. |
 | Not implemented | The rate change of 6.6 |
-
-### Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| The answer modem sent its S1 when it detected the S1 of the call modem. V.22 bis requires the S1 at the end of the received S1 (6.3.1.1.2 b). | The answer modem waits for the end of the S1 of the call modem. |
-| The two modems timed the 600 ms from the detection of the far S1 (40 ms into it). V.22 bis times it from the end of the far S1. Thus, the change to 2400 bit/s came about 60 ms early. | The two modems time the 600 ms from the end of the far S1. |
-| The carrier detector had the errors of [V.22](v22-details.md#corrections-2026-11). It took up to about 180 ms to turn OFF. V.22 bis requires 40 ms to 65 ms. | The same `Circuit109` as V.22, with 45 ms at 2400 bit/s. |
-| Remote loop 2 used the patterns of V.54 clause 6. V.22 bis 7.1 says that its signals are not compatible with V.54. | The signals of 7.1, as in [V.22](v22-details.md#corrections-2026-11). |
-
-The test `V22.Circuit109` (`dsp/test/pump_test.cpp`) measures the levels
-and the times.
-
-### Corrections (2026-12)
-
-| Error | Correction |
-|---|---|
-| After the far S1, the carrier loop used the 16 points at once. The 4 points of 1200 bit/s also fit the 16 points at a phase that is 37 degrees off. On some calls, the carrier loop locked at this phase, and the equalizer, which adapts on the 4 points, did not converge. The receiver then did not find the scrambled ONE bits at 2400 bit/s. An HSF caller got no connection after V.8 (`hsf_v8_122_hsf_calls`). A Courier that called with HST got no answer to its ODP. It continued with MNP, and the call stayed at 2400 bit/s (`courier_hst_courier_calls`). | The carrier loop uses the 4 points until 350 ms after the far S1. Then it uses the 16 points. |

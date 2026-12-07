@@ -1,11 +1,10 @@
 # Japan: the technical conditions for terminal equipment
 
 This page describes the Japanese rules for terminal equipment: the
-"Ordinance concerning terminal facilities" (端末設備等規則) of the
-Ministry of Internal Affairs and Communications (MIC), and the approval
-of the Japan Approvals Institute for Telecommunications Equipment
-(JATE). It is our own description. It is not a copy of the rules. The
-MIC publishes them in Japanese:
+"Ordinance concerning terminal facilities" (端末設備等規則) of the Ministry of
+Internal Affairs and Communications (MIC), and the approval of the Japan
+Approvals Institute for Telecommunications Equipment (JATE). The MIC
+publishes them in Japanese:
 
 - <https://www.soumu.go.jp/main_content/000245247.pdf>
 

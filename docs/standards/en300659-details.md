@@ -33,11 +33,11 @@ checksum.
 
 | Method | Timing |
 |---|---|
-| During the ring signal (6.1.1) | The FSK starts 500 ms to 2000 ms after the end of the first ring pattern (T5). The second ring starts 200 ms or more after the FSK (T6). |
+| During the ring signal (EN 300 659/2001 § 6.1.1) | The FSK starts 500 ms to 2000 ms after the end of the first ring pattern (T5). The second ring starts 200 ms or more after the FSK (T6). |
 | Before the ring signal, DT-AS (6.1.2 a) | The FSK starts 45 ms to 500 ms after the DT-AS (T4). The first ring starts 200 ms to 500 ms after the FSK (T2). |
 | Before the ring signal, RP-AS (6.1.2 b) | The FSK starts 500 ms to 800 ms after the RP-AS (T3). T2 as above. |
 | Before the ring signal, line reversal and DT-AS (6.1.2 c) | 100 ms or more of silence after the reversal (T0). The FSK starts 45 ms or more after the DT-AS (T1), and 700 ms or less after the reversal (T7). T2 as above. |
-| Without a ring signal (6.2) | The same alerting signals and times. The line goes back to its idle state 200 ms to 500 ms after the FSK (T8). |
+| Without a ring signal (EN 300 659/2001 § 6.2) | The same alerting signals and times. The line goes back to its idle state 200 ms to 500 ms after the FSK (T8). |
 
 The alerting signals (1/6.3):
 

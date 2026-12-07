@@ -262,14 +262,14 @@ pulse train in one waveform (Appendix I.8).
 
 ### Other items of clause 10
 
-- **Control sequences (10.8).** In a comb mode, 8 symbols of 180° on all
+- **Control sequences – V.cvm § 10.8.** In a comb mode, 8 symbols of 180° on all
   tones start a renegotiation. In the parametric mode, 16 symbols of
   index 0 start it.
-- **Scrambler (10.9).** The V.34 scramblers (GPC and GPA) operate on the
+- **Scrambler – V.cvm § 10.9.** The V.34 scramblers (GPC and GPA) operate on the
   information octets, before the Reed-Solomon code.
-- **Quick start (10.10).** A DCE can keep the loading of the last call
+- **Quick start – V.cvm § 10.10.** A DCE can keep the loading of the last call
   and offer it in INFO0. Then phase 2 is shorter.
-- **Amplitude rings (10.11).** A tone can also carry 1 or 2 bits as a
+- **Amplitude rings – V.cvm § 10.11.** A tone can also carry 1 or 2 bits as a
   change of amplitude: two rings 6 dB apart, or four rings 3 dB apart.
 
 ## Clause 11: error control and framing

@@ -1,10 +1,9 @@
 # FCC Part 68 and TIA-968: the USA
 
-This page describes 47 CFR Part 68, "Connection of terminal equipment
-to the telephone network", of the Federal Communications Commission
-(FCC), and TIA-968, the technical criteria that the Administrative
-Council for Terminal Attachments (ACTA) adopted for Part 68 in 2001. It
-is our own description. It is not a copy of the rules. Part 68 is free:
+This page describes 47 CFR Part 68, "Connection of terminal equipment to
+the telephone network", of the Federal Communications Commission (FCC),
+and TIA-968, the technical criteria that the Administrative Council for
+Terminal Attachments (ACTA) adopted for Part 68 in 2001. Part 68 is free:
 
 - <https://www.ecfr.gov/current/title-47/chapter-I/subchapter-B/part-68>
 - The technical criteria before 2001 (§ 68.308 to § 68.318):

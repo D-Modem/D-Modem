@@ -7,22 +7,81 @@ to ITU-T V.8 bis (11/2000) and V.251 (02/98).
 
 | Part | Where | What it does |
 |---|---|---|
-| `Tree`, `Msg`, `Caps` | `dsp/v8bis.h`, `v8bis.cpp` | The information field of clause 8: the message type and revision, the identification (I) and standard information (S) fields as parameter trees (8.2: NPar(1), SPar(1), one Par(2) block for each SPar(1) bit that is set, NPar(3) blocks for each SPar(2) bit that is set, with the delimiting bits 8 and 7). `Caps` is what a station has, or what an MS selects: the NPar(1) of the I field, the first SPar(1) octet of the S field, and the NPar(2) of the data and SVD modes (six bits in each octet). The code does not read the non-standard field |
-| `SigTx`, `SigRx` | same | The signals of clause 7.1. Segment 1 is a dual tone for 400 ms: 1375 + 2002 Hz from the initiating station, or 1529 + 2225 Hz from the responding station. Segment 2 is a single tone for 100 ms (MRe 650, MRd 1150, CRe 400, CRd 1900, ESi 980, ESr 1650 Hz). ESi and ESr have no segment 2 of their own. Their segment 2 is the 100 ms of V.21 mark at the start of the message after them (7.2.4). The detector operates on 10 ms blocks: 180 ms of the requested pair, then, in 80 ms, the tone of segment 2 for 40 ms |
-| `MsgTx`, `MsgRx` | same | The messages of clause 7.2 on V.21. The initiating station uses channel 1 (980/1180 Hz), and the responding station uses channel 2 (1650/1850 Hz). Each message is 100 ms of mark, three flags, the frame with its FCS and stuffed zeros (`HdlcTx`, `HdlcRx` of `fax_hdlc.h`), and two flags. Queued messages (CL then MS) follow each other with no gap. A frame of three octets or more with an incorrect FCS is an invalid frame |
+| `Tree`, `Msg`, `Caps` | `dsp/v8bis.h`, `v8bis.cpp` | The information field (refer to [The information field](#the-information-field)) |
+| `SigTx`, `SigRx` | same | The signals (refer to [The signals](#the-signals)) |
+| `MsgTx`, `MsgRx` | same | The messages (refer to [The messages](#the-messages)) |
 | `DP_V8BIS` (108) | `dsp/dp_v8bis.cpp` | The transactions (refer to the subsequent section) |
-| Call progress | `dsp/dp_callprog.cpp` | When V.8 bis is enabled, it listens for the initiating signals together with the answer tones while it waits for the answer (10.2.1). Then it gives the call to `DP_V8BIS` with the signal that it heard (`rt->v8bis_sig`) |
-| `+A8E`, `Modem::v8bis_call()`, `MDMPRM_V8BIS` (76) | `core/at.cpp`, `core/modem.cpp`, `core/interface.cpp` | The `+A8E=<v8o>,<v8a>,<v8cf>,<v8b>` of V.251. With `<v8b>` 1, V.8 bis is enabled for a data call with `+MS` V.34, V.90, V.91, V.92, V.cvm, K56flex or X2 (`Modem::v8bis_call()`). It is not enabled on a leased line, a clear channel or a relayed call. Then the `change_dp()` of the answerer starts `DP_V8BIS` before V.8. Call progress asks for `MDMPRM_V8BIS` |
+| Call progress | `dsp/dp_callprog.cpp` | It listens for the initiating signals together with the answer tones (refer to [Call progress and the AT commands](#call-progress-and-the-at-commands)) |
+| `+A8E`, `Modem::v8bis_call()`, `MDMPRM_V8BIS` (76) | `core/at.cpp`, `core/modem.cpp`, `core/interface.cpp` | The command that enables V.8 bis (refer to [Call progress and the AT commands](#call-progress-and-the-at-commands)) |
+
+### The information field
+
+`Tree`, `Msg` and `Caps` code the information field of V.8 bis/2000 § 8.
+
+- The field has the message type and the revision.
+- The identification (I) field and the standard information (S) field
+  are parameter trees (V.8 bis/2000 § 8.2):
+  - NPar(1) and SPar(1).
+  - One Par(2) block for each SPar(1) bit that is set.
+  - NPar(3) blocks for each SPar(2) bit that is set.
+  - Bits 8 and 7 are the delimiting bits.
+- `Caps` is what a station has, or what an MS selects: the NPar(1) of
+  the I field, the first SPar(1) octet of the S field, and the NPar(2)
+  of the data and SVD modes (six bits in each octet).
+- The code does not read the non-standard field.
+
+### The signals
+
+`SigTx` and `SigRx` send and receive the signals of V.8 bis/2000 § 7.1.
+
+- Segment 1 is a dual tone for 400 ms: 1375 + 2002 Hz from the
+  initiating station, or 1529 + 2225 Hz from the responding station.
+- Segment 2 is a single tone for 100 ms: MRe 650 Hz, MRd 1150 Hz, CRe
+  400 Hz, CRd 1900 Hz, ESi 980 Hz and ESr 1650 Hz.
+- ESi and ESr have no segment 2 of their own. Their segment 2 is the
+  100 ms of V.21 mark at the start of the message after them
+  (V.8 bis/2000 § 7.2.4).
+- The detector operates on 10 ms blocks. It looks for 180 ms of the
+  requested pair. Then, in 80 ms, it looks for the tone of segment 2 for
+  40 ms.
+
+### The messages
+
+`MsgTx` and `MsgRx` send and receive the messages of V.8 bis/2000 § 7.2
+on V.21.
+
+- The initiating station uses channel 1 (980/1180 Hz). The responding
+  station uses channel 2 (1650/1850 Hz).
+- Each message has 100 ms of mark, three flags, the frame with its FCS
+  and stuffed zeros (`HdlcTx`, `HdlcRx` of `fax_hdlc.h`), and two flags.
+- Queued messages (CL then MS) follow each other with no gap.
+- A frame of three octets or more with an incorrect FCS is an invalid
+  frame.
+
+### Call progress and the AT commands
+
+- **Call progress** (`dsp/dp_callprog.cpp`): when V.8 bis is enabled, it
+  listens for the initiating signals together with the answer tones
+  while it waits for the answer (V.8 bis/2000 § 10.2.1). Then it gives
+  the call to `DP_V8BIS` with the signal that it heard
+  (`rt->v8bis_sig`).
+- **`+A8E`**: the `+A8E=<v8o>,<v8a>,<v8cf>,<v8b>` command of V.251. With
+  `<v8b>` 1, V.8 bis is enabled for a data call with `+MS` V.34, V.90,
+  V.91, V.92, V.cvm, K56flex or X2 (`Modem::v8bis_call()`).
+- V.8 bis is not enabled on a leased line, a clear channel or a relayed
+  call.
+- When V.8 bis is enabled, the `change_dp()` of the answering modem
+  starts `DP_V8BIS` before V.8. Call progress asks for `MDMPRM_V8BIS`.
 
 ## The transactions
 
-The answering modem is the initiating station (9.3). The station that
-receives MS is the answering modem of the subsequent start-up (9.9).
+The answering modem is the initiating station (V.8 bis/2000 § 9.3). The station that
+receives MS is the answering modem of the subsequent start-up (V.8 bis/2000 § 9.9).
 D-Modem makes sure that this station is the modem that answered the call.
 
 | | Answerer (initiating) | Caller (responding) |
 |---|---|---|
-| 1 | 400 ms of silence (10.2.2), then MRe at -22 dBm0 (7.1.4: 12 to 15 dB below the nominal permitted level of -9 to -10 dBm0) | Call progress hears MRe (or CRe, MRd, CRd) and gives the call to `DP_V8BIS` |
+| 1 | 400 ms of silence (V.8 bis/2000 § 10.2.2), then MRe at -22 dBm0 (V.8 bis/2000 § 7.1.4: 12 to 15 dB below the nominal permitted level of -9 to -10 dBm0) | Call progress hears MRe (or CRe, MRd, CRd) and gives the call to `DP_V8BIS` |
 | 2 | | After 100 ms, CRd (the responding pair, at the level of the messages) |
 | 3 | On CRd: CL (its I field: the V.8 start-up; S field: data, with V.42, V.42 bis, V.34, V.32 bis, V.32, V.22 bis, V.22 and V.21) | |
 | 4 | | On CL: MS with the data mode, the best modulation that the two stations have, V.42 and V.42 bis where the two stations have them, the V.8 start-up if the CL has it, and "transmit ACK(1)" |
@@ -46,10 +105,10 @@ ESi and a subsequent CL with its MS (transaction 5).
 
 | Where | What | Then |
 |---|---|---|
-| Answerer | No CRd, MRd or MS in 3 s after the end of MRe (10.2.2) | V.8 (ANSam), as a modem without V.8 bis |
+| Answerer | No CRd, MRd or MS in 3 s after the end of MRe (V.8 bis/2000 § 10.2.2) | V.8 (ANSam), as a modem without V.8 bis |
 | Answerer | MRd (transaction 7: the answerer would send MS and be the caller of V.8) | V.8 |
-| Answerer | No MS in 5 s after the CL (9.8) | V.8 |
-| Either | An invalid frame (7.2.9) | NAK(1) (9.8); then the answerer goes to V.8, and the caller waits for the answer tone |
+| Answerer | No MS in 5 s after the CL (V.8 bis/2000 § 9.8) | V.8 |
+| Either | An invalid frame (V.8 bis/2000 § 7.2.9) | NAK(1) (V.8 bis/2000 § 9.8); then the answerer goes to V.8, and the caller waits for the answer tone |
 | Either | A message at the incorrect time, a NAK | The answerer goes to V.8; the caller waits for the answer tone |
 | Caller | A CL without the data mode, or with no common modulation | No MS; the answer tone |
 | Caller | MS or CLR after ESi (the answerer would be the caller of V.8) | The answer tone |
@@ -170,7 +229,7 @@ the HCF modem to D-Modem (`+MS=K56`). These are the results:
   V.90.
 
 Thus, the HCF modem does not detect our MRe, or its Windows 98 driver
-(9.5.2.165.100) does not enable V.8 bis on the call. A possible cause is
+(V.8 bis/2000 § 9.5.2.165.100) does not enable V.8 bis on the call. A possible cause is
 the level at the modem. The CM of the modem arrives at -21.8 dBm0. If the
 modem transmits at approximately -11 dBm, the loss in each direction is
 approximately 10 dB. Then each tone of MRe arrives at approximately
@@ -188,7 +247,7 @@ modem (`AT+GCI?`).
 The K56flex server and the K56flex client find the K56flex block in the
 non-standard (NS) field of a CL or an MS with `v8bis::k56flex_block()`
 (`dsp/v8bis.cpp`). The function parses the I field and the S field as
-trees (8.2.3). Then it examines the NS blocks that follow. Each NS block
+trees (V.8 bis/2000 § 8.2.3). Then it examines the NS blocks that follow. Each NS block
 is a length octet L and L octets. The K56flex block has these properties:
 
 - L is more than 6.
@@ -265,11 +324,11 @@ makes a caller without V.8 bis wait about 3.5 s more. These values give `ERROR`:
 - Transactions where the caller receives MS (2, 3, 7 to 9, 11 to 13
   from the side of the answerer, 4 and 6 after ESi). For these, the
   caller of D-Modem would have to be the answering modem of V.8.
-- The short V.8 start-up (9.9.2), and the V.25 start-up after V.8 bis
-  (9.9.3, ANS instead of ANSam).
+- The short V.8 start-up (V.8 bis/2000 § 9.9.2), and the V.25 start-up after V.8 bis
+  (V.8 bis/2000 § 9.9.3, ANS instead of ANSam).
 - Message segmentation (9.10: "additional information available",
   ACK(2)), and the network type in the I field (D-Modem always gives the
   analogue PSTN).
 - V.8 bis during a telephone call (MRd, CRd, ESi from the two ends), the
-  outgoing message after MRe, and MRe again on a calling tone (10.2.2).
+  outgoing message after MRe, and MRe again on a calling tone (V.8 bis/2000 § 10.2.2).
 - The DTE control of V.251 (`<v8b>` 2, `+A8M`, `+A8x`).

@@ -5,7 +5,7 @@ European changes) for the user side, and the compliance of D-Modem. For
 a summary, refer to [EN 300 403-1](en300403.md). The clause numbers are
 the clause numbers of Q.931.
 
-## Messages and elements (3, 4)
+## Messages and elements – EN 300 403-1/1999 § 3, 4
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -15,7 +15,7 @@ the clause numbers of Q.931.
 | 4.5.13 | Channel identification | B1, B2 or "any channel" on a basic rate interface. "Exclusive" or "preferred". |
 | 4.5.12 | Cause | Coding standard, location, and a cause value of [Q.850](q850.md) |
 
-## Call set-up and clearing (5.1 to 5.4)
+## Call set-up and clearing – EN 300 403-1/1999 § 5.1 to 5.4
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -24,7 +24,7 @@ the clause numbers of Q.931.
 | 5.3 | Clearing | DISCONNECT and T305, RELEASE and T308 (sent two times), RELEASE COMPLETE. Clear collisions as clause 5.3.5 tells. |
 | 5.5 | Restart | Answer RESTART with RESTART ACKNOWLEDGE on the global call reference. Clear only the calls on the channels that RESTART names. |
 
-## Errors (5.8)
+## Errors – EN 300 403-1/1999 § 5.8
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -34,7 +34,7 @@ the clause numbers of Q.931.
 | 5.8.9 | Layer 2 lost | A call not in the active state is cleared internally. For an active call, start T309 and ask layer 2 to come back. When it comes back, send STATUS (cause 31) or STATUS ENQUIRY. When T309 expires, clear the call with cause 27. |
 | 5.8.10, 5.8.11 | Status | Answer STATUS ENQUIRY with STATUS (cause 30). A STATUS that gives the null state clears the call. |
 
-## Timers of the user side (9.2)
+## Timers of the user side – EN 300 403-1/1999 § 9.2
 
 | Timer | Value | Use |
 |---|---|---|
@@ -63,8 +63,17 @@ tests it. The status values are the same as on the
 | 5.5 Restart | RESTART ACKNOWLEDGE on the global call reference. Before this audit, it was sent on the dummy call reference (length 0), and each RESTART cleared the call. Now a RESTART for the other B-channel keeps the call. | Obeys |
 | 5.8.3 Call reference | Clause 5.8.3.2 | Obeys |
 | 5.8.4 Message type | STATUS with cause 97 or 101 (added in this audit). INFORMATION, NOTIFY, FACILITY and USER INFORMATION are accepted and ignored. | Obeys |
-| 5.8.6, 5.8.7 Elements | A malformed message is ignored. A DISCONNECT with no cause, or a RELEASE with no cause that starts the clearing, clears the call as with cause 31, and our answer has cause 96. An unknown element that needs comprehension gets STATUS with cause 99, and the message has no effect. Another unknown element gets STATUS with cause 99 after the message. The diagnostic is the identifier of the element (`Q931::known_ie()`, test `Q931.ElementErrors`). A SETUP with no bearer capability, or with an unknown element, is ignored, because other terminals on the bus can take the call. | Obeys |
+| 5.8.6, 5.8.7 Elements | Refer to the list under the table | Obeys |
 | 5.8.9 Layer 2 lost | Added in this audit: a call not active is cleared (cause 41 to the modem). An active call starts T309 (6 s) and asks layer 2 to come back. STATUS (cause 31) when it comes back. Cause 27 when T309 expires. | Obeys |
 | 5.8.10, 5.8.11 Status | STATUS ENQUIRY answered. STATUS with the null state clears the call. D-Modem does not send STATUS ENQUIRY. | Obeys |
 | 9.2 T310 | Not used (note 6 permits this) | Obeys |
 | Supplementary services, more calls | Not supported | Not applicable (one modem, one call) |
+
+**5.8.6, 5.8.7 Elements:**
+
+- A malformed message is ignored.
+- A DISCONNECT with no cause, or a RELEASE with no cause that starts the clearing, clears the call as with cause 31, and our answer has cause 96.
+- An unknown element that needs comprehension gets STATUS with cause 99, and the message has no effect.
+- Another unknown element gets STATUS with cause 99 after the message.
+- The diagnostic is the identifier of the element (`Q931::known_ie()`, test `Q931.ElementErrors`).
+- A SETUP with no bearer capability, or with an unknown element, is ignored, because other terminals on the bus can take the call.

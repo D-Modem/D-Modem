@@ -45,7 +45,7 @@ HITOLO 0 sends the layers from the lowest resolution to the highest.
 HITOLO 1 sends them from the highest to the lowest. With HITOLO 1, a
 decoder must keep all the data before it can decode the image.
 
-## The resolution layers (6.2.3 and 6.3)
+## The resolution layers – T.82/1993 § 6.2.3 and 6.3
 
 Layer D has the full resolution (XD by YD). Each lower layer has half
 the resolution: X(d-1) = ceil(X(d) / 2), Y(d-1) = ceil(Y(d) / 2). A
@@ -57,20 +57,20 @@ pixel from 12 pixels: 9 high resolution pixels around its 2 x 2 block,
 and 3 low resolution pixels made before it. The 12 pixels make an
 index into Table 17 (4096 bits).
 
-## The differential layers (6.4, 6.6 and 6.7.2)
+## The differential layers – T.82/1993 § 6.4, 6.6 and 6.7.2
 
 A differential layer codes each high resolution pixel with the low
 resolution layer as a reference. The phase of a pixel is its place in
 its 2 x 2 block (0 top left, 1 top right, 2 bottom left, 3 bottom
 right). For each pixel, the coder does these steps in turn:
 
-1. TPDON (6.4): at the start of each line pair, the coder codes the
+1. TPDON (T.82/1993 § 6.4): at the start of each line pair, the coder codes the
    pseudo-pixel LNTP. LNTP 0 tells that the line pair is typical. In a
    typical line pair, if a low resolution pixel and its 8 neighbours
    have one colour, its 4 high resolution pixels have that colour too.
    The coder does not code them. The context of LNTP is the context of
    a phase 3 pixel with the pixels of Figure 8.
-2. DPON (6.6): Tables 19 to 22 give a value for each pattern of the
+2. DPON (T.82/1993 § 6.6): Tables 19 to 22 give a value for each pattern of the
    reference pixels of Figure 13. If the value is 0 or 1, resolution
    reduction makes the pixel that colour. The coder does not code it.
    A private table (DPPRIV 1) replaces the default tables.
@@ -78,7 +78,7 @@ right). For each pixel, the coder does these steps in turn:
    resolution pixels (with the AT pixel), 4 low resolution pixels
    (Figure 16), and 2 bits for the phase.
 
-## The marker segments (6.2.6)
+## The marker segments – T.82/1993 § 6.2.6
 
 | Marker | Octets | Use |
 |---|---|---|
@@ -99,7 +99,7 @@ right). For each pixel, the coder does these steps in turn:
 - The QM coder: 113 probability states (Table 24). Each state has a
   LSZ value, a next state for MPS and LPS, and a SWITCH bit. An SDRST
   sets all the states to 0. An SDNORM keeps them.
-- A coder test sequence (7.1) and an artificial test image (7.2) give
+- A coder test sequence (T.82/1993 § 7.1) and an artificial test image (T.82/1993 § 7.2) give
   known outputs for the coder.
 
 ## T.82 in D-Modem
@@ -137,15 +137,3 @@ The tests `Jbig.*` (`dsp/test/jbig_test.cpp`) check the coder:
   NEWLEN, ABORT, a limit of lines, a private DP table.
 - `Jbig.StripeReset`: the stripe after an SDRST.
 - `Jbig.SequentialStats`: the counts of the sequential encoder.
-
-## Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| Progressive coding (D more than 0), TPDON and DPON were not implemented. The decoder refused these BIEs. | The encoder and the decoder do progressive coding with TPDON and DPON (6.3, 6.4, 6.6, 6.7.2). |
-| After SDRST, the decoder used the lines of the previous stripe as the lines above the next stripe. | The lines above the next stripe are background, as at the top of the image (6.2.5). |
-
-The tests `Jbig.ProgressiveArtificialImage` and `Jbig.StripeReset`
-check these corrections. The audit compared the QM table with all the
-113 entries of Table 24, the BIH with 6.2.2, and the marker segments
-with 6.2.6. They agree.

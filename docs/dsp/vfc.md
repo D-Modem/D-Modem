@@ -6,7 +6,8 @@ Courier also used it, before the ITU completed V.34. It was the first
 protocol to get 28800 bit/s on a telephone line. It changes the symbol
 rate for the line (2400 to 3429 baud), and does not only add points. V.34
 used this idea and many other parts of V.FC. But the two protocols do not
-understand each other. Rockwell never published V.FC.
+understand each other. There is no official specification for V.FC. This
+document is the only known publication.
 
 The V.FC of D-Modem comes from the DSP firmware of the USRobotics Courier
 V.Everything (refer to [the technical details](vfc-details.md)). It has the

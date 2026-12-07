@@ -19,7 +19,7 @@ the NTP time of the last SR of the far end) and DLSR (the time after
 that SR, in units of 1/65536 s).
 
 The interval between reports is 5 s, multiplied by a random number from
-0.5 to 1.5, and divided by 1.21828 (6.3.1). Thus the interval is from
+0.5 to 1.5, and divided by 1.21828 (RFC 3550 § 6.3.1). Thus the interval is from
 2.05 s to 6.16 s. The first report goes at the start of the audio.
 
 ## RTP in D-Modem

@@ -1,11 +1,9 @@
 # V.56 bis: the network model to test modems
 
-This page describes ITU-T Recommendation V.56 bis (08/1995), "Network
-transmission model for evaluating modem performance over 2-wire voice
-grade connections". It is our own description. It is not a copy of the
-Recommendation. ITU-T publishes it free of charge:
-
-- <https://www.itu.int/rec/T-REC-V.56bis>
+This page describes [ITU-T Recommendation V.56 bis
+(08/1995)](https://www.itu.int/rec/T-REC-V.56bis), "Network transmission
+model for evaluating modem performance over 2-wire voice grade
+connections".
 
 For the requirements and the compliance of D-Modem, refer to
 [the technical details](v56bis-details.md).

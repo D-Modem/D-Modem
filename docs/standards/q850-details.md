@@ -3,7 +3,7 @@
 This page gives the requirements of Q.850 and the compliance of
 D-Modem. For a summary, refer to [Q.850](q850.md).
 
-## The cause element (2.2)
+## The cause element – Q.850/2018 § 2.2
 
 | Octet | Item | Requirement |
 |---|---|---|

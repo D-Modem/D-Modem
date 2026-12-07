@@ -1,15 +1,14 @@
 # TBR 21: attachment of terminals to the analogue PSTN in Europe
 
-This page describes ETSI TBR 21 (January 1998), "Terminal Equipment
-(TE); Attachment requirements for pan-European approval for connection
-to the analogue Public Switched Telephone Networks (PSTNs) of TE
-(excluding TE supporting the voice telephony justified case service) in
-which network addressing, if provided, is by means of Dual Tone Multi
-Frequency (DTMF) signalling". It is our own description. It is not a
-copy of the standard. ETSI publishes the standard free of charge:
+This page describes ETSI TBR 21 (January 1998), "Terminal Equipment (TE);
+Attachment requirements for pan-European approval for connection to the
+analogue Public Switched Telephone Networks (PSTNs) of TE (excluding TE
+supporting the voice telephony justified case service) in which network
+addressing, if provided, is by means of Dual Tone Multi Frequency (DTMF)
+signalling". ETSI publishes the standard free of charge:
 <https://www.etsi.org/deliver/etsi_tbr/001_099/021/01_60/tbr_021e01p.pdf>.
-For the limits and the compliance of D-Modem, refer to
-[the technical details](tbr21-details.md).
+For the limits and the compliance of D-Modem, refer to [the technical
+details](tbr21-details.md).
 
 ## Summary
 

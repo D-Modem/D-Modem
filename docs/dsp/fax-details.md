@@ -161,10 +161,36 @@ still calls `FAX_process()` with samples to keep that time, but its audio
 is silence. A transmission in progress starts again on T.38 with the data
 that it has not sent. `FAX_t38_stop()` goes back to the audio.
 
+The commands operate on T.38 as follows.
+
+`+FTH=3`:
+
+- The modem sends the indicator of the V.21 preamble, then the time of
+  one second of flags.
+- Then it sends each frame of the DTE when it comes. The frames go at
+  the pace of 300 bit/s, in packets of a maximum of seven octets.
+- `hdlc-fcs-OK` ends each frame. `hdlc-fcs-OK-sig-end` ends the final
+  frame.
+- When the modem accepts a frame that is not the final frame, this is
+  the `CONNECT` for the next frame, as on the audio.
+- 100 ms after the final frame (or an empty frame), the modem sends
+  no-signal and gives `OK`.
+
+`+FTM=`:
+
+- The modem sends the indicator of the modulation and the time of its
+  training.
+- Then it sends the octets of the DTE at the rate of the modulation,
+  bit-reversed as T.38 sends them. `t4-non-ecm-sig-end` comes after the
+  last octet, and no-signal 60 ms later.
+- If the data starts with two HDLC flags, it is the HDLC of the DTE (in
+  ECM, the fax program makes the frames of the ECM blocks). Then the
+  modem takes the frames out of the bits and sends them as HDLC data.
+  `hdlc-fcs-OK` ends each frame (`hdlc-fcs-BAD` if the FCS of the DTE
+  was incorrect), and `hdlc-sig-end` comes at the end.
+
 | Command | On T.38 |
 |---|---|
-| `+FTH=3` | The indicator of the V.21 preamble, then the time of one second of flags, then each frame of the DTE when it comes. The frames go at the pace of 300 bit/s, in packets of a maximum of seven octets. `hdlc-fcs-OK` ends each frame (`hdlc-fcs-OK-sig-end` ends the final frame). When the modem accepts a frame that is not the final frame, this is the `CONNECT` for the next frame, as on the audio. 100 ms after the final frame (or an empty frame): no-signal and `OK` |
-| `+FTM=` | The indicator of the modulation and the time of its training. Then the octets of the DTE at the rate of the modulation, bit-reversed as T.38 sends them, `t4-non-ecm-sig-end` after the last, and no-signal 60 ms later. If the data starts with two HDLC flags, it is the HDLC of the DTE (in ECM, the fax program makes the frames of the ECM blocks). Then the modem takes the frames out of the bits and sends them as HDLC data. `hdlc-fcs-OK` ends each frame (`hdlc-fcs-BAD` if the FCS of the DTE was incorrect), and `hdlc-sig-end` comes at the end |
 | `+FRH=3` | `CONNECT` at the V.21 preamble (or at its first data). Each frame goes to the DTE with an FCS that the modem calculates. For an `hdlc-fcs-BAD`, the modem makes this FCS incorrect and gives `ERROR`. `NO CARRIER` when the signal ends without a frame |
 | `+FRM=` | `CONNECT` at the first data of a fast modulation. T.4 data goes to the DTE in the bit order of the DTE. The modem makes HDLC frames (ECM) into an HDLC bit stream again (flags first, zeros stuffed, the FCS, two flags at the end). `NO CARRIER` at the sig-end or no-signal |
 | `+FRS=` | Silence is "no signal" on T.38. CED is its indicator after 200 ms of no-signal. No CNG is sent (as with the T.30 machine below) |
@@ -474,7 +500,7 @@ what a call sends (1 grey, 2 colour).
 G3FAX0 entry (version 1997, resolution, JBIG, image type, bits for each
 component), G3FAX3 for a palette (ff e3, a 4-octet length), the ECIH,
 one BIE of all the bit-planes, then ff a9. Grey and colour samples are
-Gray coded (7.3.1). Thus, a small change of a sample changes one plane.
+Gray coded (T.43/1997 § 7.3.1). Thus, a small change of a sample changes one plane.
 The planes of L* go first (from its most significant bit), then those of
 a* and b*. A palette index goes from its most significant bit. For one
 bit for each colour, the order is red, green, blue (or cyan, magenta,
@@ -719,7 +745,7 @@ Each transmission has these steps:
 4. 100 ms (HDLC) or 60 ms (T.4), then no-signal.
 
 The octets send the bits of the line with the first bit in the top bit
-(7.1.2). This is the opposite of the frames as T.30 writes them.
+(T.38/2015 § 7.1.2). This is the opposite of the frames as T.30 writes them.
 
 CED is its indicator after 200 ms of no-signal. The calling side sends no
 CNG. The call moved to T.38 because it is already known as a fax call. A

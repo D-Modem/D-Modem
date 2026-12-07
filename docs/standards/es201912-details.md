@@ -4,7 +4,7 @@ This page gives the requirements of protocol 1 of ES 201 912 V1.2.1
 (2004-08), clause 5, and the compliance of D-Modem. For a summary,
 refer to [ES 201 912](es201912.md).
 
-## The call (5.2)
+## The call – ES 201 912/2004 § 5.2
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -12,7 +12,7 @@ refer to [ES 201 912](es201912.md).
 | 5.2.2 | Delivery | The SM-SC calls the SM-TE. Its caller ID is the SM-SC number, then one digit of SME subaddress, then one digit of deliver mode. |
 | 5.2.2 | Deliver mode | 0 or 1: the SM-TE answers the call. 2 to 9: the SM-SC releases the call, and the SM-TE calls back to get the message. |
 
-## The physical layer (5.3.1)
+## The physical layer – ES 201 912/2004 § 5.3.1
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -21,7 +21,7 @@ refer to [ES 201 912](es201912.md).
 | 5.3.1 | T10 | The side that answers waits n × 100 ms (n from 1 to 256, set by the network operator) before the first frame |
 | 5.3.1 | T11 | 100 ms at least between two frames, for the echo suppressors of V.25 |
 
-## The data link layer (5.3.2)
+## The data link layer – ES 201 912/2004 § 5.3.2
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -32,7 +32,7 @@ refer to [ES 201 912](es201912.md).
 | 5.3.2.2 | Errors | The receiver sends DLL_SMS_ERROR with one octet: 01 checksum, 02 length, 03 unknown type, 04 extension not supported, FF other. The sender sends its last message again. After the second error for the same message, the two sides release the call. |
 | 5.3.2.3 | T12 | The sender of a message waits 4000 ms for the reply. When T12 expires, the sender releases the call. |
 
-## The transfer layer and the terminal (5.3.3, 5.5)
+## The transfer layer and the terminal – ES 201 912/2004 § 5.3.3, 5.5
 
 | Clause | Item | Requirement |
 |---|---|---|

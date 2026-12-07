@@ -125,7 +125,7 @@ G.711 law, dmodemd on a PBX or SIP trunk, or the Asterisk and FreeSWITCH
 modules. On an analogue line, `+MS=V91` operates V.34.
 
 - **Start-up** (8.8/V.91). There is no V.8 and no Ez. Each end sends INFO
-  immediately (8.2.1.2). It continues to send INFO until the INFO of the
+  immediately (V.91/1999 § 8.2.1.2). It continues to send INFO until the INFO of the
   far end comes, also if that end starts very late. The remaining part is
   the start-up of V.91: INFO', the DIL, CP and B1. CONNECT comes when data
   mode operates in the two directions. The rate is the same in each

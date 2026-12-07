@@ -5,7 +5,7 @@ compliance of D-Modem. For a summary, refer to
 [ETS 300 114](ets300114.md). The clause numbers are the clause numbers
 of ETS 300 114.
 
-## Category I (4)
+## Category I – ETS 300 114/1996 § 4
 
 | Clause | Requirement |
 |---|---|
@@ -13,7 +13,7 @@ of ETS 300 114.
 | 4.3.1 | The manufacturer gives: the type of equipment, the category, the countries, the modes (carrier modes, automatic answer, automatic call, loop 3, special functions), the transmit level, the lowest receive level, the power supply and the environment |
 | 4.3.2 | The instructions for use give the modes that have only Category I approval and the national restrictions |
 
-## The start of a call (5.2)
+## The start of a call – ETS 300 114/1996 § 5.2
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -21,14 +21,14 @@ of ETS 300 114.
 | 5.2.1.2 | Answer tone detection | After 2078 Hz to 2122 Hz, the calling modem does not set circuit 107 ON until a break of 55 ms or more in the tone, or a valid carrier |
 | 5.2.2 | Answer sequence | Silence for 1.8 s at least after off hook. Then 2100 ± 15 Hz for 3.3 ± 0.7 s (if no calling station response). Then 75 ± 20 ms of silence, then circuit 107 ON. Phase reversals each 450 ± 25 ms disable echo cancellers. |
 
-## Test loops (5.3)
+## Test loops – ETS 300 114/1996 § 5.3
 
 | Clause | Loop | Function |
 |---|---|---|
 | 5.3.2 | Loop 2 (remote digital loop) | The remote modem sends the received data back. For duplex modems only. |
 | 5.3.3 | Loop 3 (local analogue loop) | The modem connects its transmitter to its receiver. The loop includes as much of the signal circuits as possible. |
 
-## Carrier detector (5.4)
+## Carrier detector – ETS 300 114/1996 § 5.4
 
 Measured into 600 Ω:
 
@@ -38,7 +38,7 @@ Measured into 600 Ω:
 | Below -48 dBm | The modem does not connect. Circuit 109 stays OFF. |
 | Hysteresis | The ON threshold is 2 dB at least above the OFF threshold |
 
-## Start-stop characters (5.5)
+## Start-stop characters – ETS 300 114/1996 § 5.5
 
 | Clause | Item | Requirement |
 |---|---|---|
@@ -59,7 +59,7 @@ standard for its modem type gives. The tests use these lines:
 | 2 (C.4) | An average local connection: the same impairments at lower values, with a noise floor |
 | 3 (C.5) | A third connection for other tests |
 
-Some countries have metering pulses on the line (5.6.2). The modem must
+Some countries have metering pulses on the line (ETS 300 114/1996 § 5.6.2). The modem must
 keep 95 % error-free seconds with them:
 
 | Country | Frequency | Level, source, load |

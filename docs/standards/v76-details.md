@@ -1,12 +1,10 @@
 # V.76: technical details
 
 This page gives the technical details for [V.76](v76.md). The clause
-numbers are the clause numbers of V.76 (08/96). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [DSVD: technical
-details](../specs/v70-details.md).
+numbers are the clause numbers of V.76 (08/96). The details of the D-Modem
+implementation are on [DSVD: technical details](../specs/v70-details.md).
 
-## The address field (6.1)
+## The address field – V.76/1996 § 6.1
 
 | Octet | Bits 8 to 3 | Bit 2 | Bit 1 |
 |---|---|---|---|
@@ -27,7 +25,7 @@ details](../specs/v70-details.md).
 | Command | C/R 1 | C/R 0 |
 | Response | C/R 0 | C/R 1 |
 
-## The frames (6.2 to 6.4)
+## The frames – V.76/1996 § 6.2 to 6.4
 
 The control field is the control field of LAPM: two octets with
 sequence numbers (I, RR, RNR, REJ, SREJ), one octet without (U). The
@@ -44,7 +42,7 @@ FCS has 8, 16 or 32 bits.
 | FRMR | A frame that a retransmission cannot correct |
 | TEST | Optional loop-back test |
 
-## Opening a DLC (7.1)
+## Opening a DLC – V.76/1996 § 7.1
 
 1. The entity sends SABME with P 1 and the user data, and starts T401.
    It ignores frames that are not U frames.
@@ -59,7 +57,7 @@ FCS has 8, 16 or 32 bits.
 The UA and the DM use the FCS length of the SABME. All later frames on
 the DLC use the same length.
 
-## Closing a DLC (7.3)
+## Closing a DLC – V.76/1996 § 7.3
 
 1. The entity discards its queued data. It sends DISC with P 1 and the
    user data, and starts T401. It ignores frames that are not U frames.
@@ -69,7 +67,7 @@ the DLC use the same length.
 4. When T401 expires, the entity sends the DISC again. After N400
    attempts, it goes to the disconnected state.
 
-## The disconnected state (7.4)
+## The disconnected state – V.76/1996 § 7.4
 
 | Frame received | Action |
 |---|---|
@@ -78,7 +76,7 @@ the DLC use the same length.
 | DM with F 0 | The entity can open the DLC with SABME, or ignore the DM |
 | Other frames | Discarded |
 
-## Commands that cross (7.5)
+## Commands that cross – V.76/1996 § 7.5
 
 | Sent | Received | Action |
 |---|---|---|
@@ -88,15 +86,15 @@ the DLC use the same length.
 | DISC | SABME | DM. The DLC closes when a DM with F 1 comes. |
 | SABME or DISC | DM with F 0 | The DM is ignored |
 
-## Information transfer (8)
+## Information transfer – V.76/1996 § 8
 
-- **ERM (8.1)** is the data phase of LAPM. It has I frames with N(S)
+- **ERM – V.76/1996 § 8.1** is the data phase of LAPM. It has I frames with N(S)
   and N(R), and acknowledgements. It also has REJ or SREJ recovery, the
   busy condition and the timer recovery.
-- **UNERM (8.2)** sends each block of data in a UI command with P 0. The
+- **UNERM – V.76/1996 § 8.2** sends each block of data in a UI command with P 0. The
   receiver gives the data of each UI command to its user. Lost frames
   are not sent again.
-- **User-control information (8.3, Annex B)** is a break or another
+- **User-control information – V.76/1996 § 8.3, Annex B** is a break or another
   signal of the user.
 
 ## The parameters (9, Annex C)
@@ -127,12 +125,3 @@ the DLC use the same length.
 | FCS | 16 bits only. A DLC with an 8-bit or 32-bit FCS is refused. |
 | SREJ, UIH, TEST, Annex A, Annex B | Not implemented |
 | DM with F 0 in the disconnected state | Ignored |
-
-## Corrections (2026-11)
-
-| Item | Before | Now |
-|---|---|---|
-| The DLCI of the responder (6.1.1) | The responder opened its voice DLC on DLCI 1, a DLCI of the initiator | DLCI 63, then down |
-| The answer to our voice SABME (7.1.2.1) | A UA or a DM with F 0 opened or refused the DLC | Only F 1. A DM with F 0 is ignored. |
-| The DISC of the voice DLC (7.3) | Sent once. The DLC closed at once. | Sent again until a UA or a DM with F 1, 4 attempts. A DISC that crosses gets UA, and a SABME gets DM. |
-| Two-octet addresses (6.1.1) | All frames discarded. The other end sent its SABME again N400 times. | A SABME or a DISC gets DM |

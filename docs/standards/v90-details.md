@@ -1,32 +1,30 @@
 # V.90: technical details
 
 This page gives the technical details for [V.90](v90.md). The clause
-numbers are the clause numbers of V.90 (09/98). This page is our own
-description, not a copy of the Recommendation. The details of the
-D-Modem implementation are on [V.90: technical
-details](../dsp/v90-details.md) and [V.90 analogue modem: technical
-details](../dsp/v90a-details.md).
+numbers are the clause numbers of V.90 (09/98). The details of the D-Modem
+implementation are on [V.90: technical details](../dsp/v90-details.md) and
+[V.90 analogue modem: technical details](../dsp/v90a-details.md).
 
-## The digital modem (5)
+## The digital modem – V.90/1998 § 5
 
 | Item | Rule |
 |---|---|
-| Data rates (5.1) | 28000 bit/s to 56000 bit/s, in steps of 8000/6 bit/s |
-| Symbol rate (5.2) | 8000 symbols each second, from the clock of the digital network |
-| Upstream symbol rates (5.2) | 3000 and 3200. 3429 is optional. |
-| Scrambler (5.3) | The V.34 scrambler with GPC (1 + x<sup>-18</sup> + x<sup>-23</sup>) |
-| Data frame (5.4) | Six symbols, data frame intervals 0 to 5 |
-| Mapping parameters (5.4.1) | Six code sets (one for each interval), K modulus encoder bits, S sign bits for data, Sr sign bits for spectral shaping (S + Sr = 6) |
-| Ucode (3.6) | A number from 0 to 127 for each code magnitude, the same for µ-law and A-law |
+| Data rates (V.90/1998 § 5.1) | 28000 bit/s to 56000 bit/s, in steps of 8000/6 bit/s |
+| Symbol rate (V.90/1998 § 5.2) | 8000 symbols each second, from the clock of the digital network |
+| Upstream symbol rates (V.90/1998 § 5.2) | 3000 and 3200. 3429 is optional. |
+| Scrambler (V.90/1998 § 5.3) | The V.34 scrambler with GPC (1 + x<sup>-18</sup> + x<sup>-23</sup>) |
+| Data frame (V.90/1998 § 5.4) | Six symbols, data frame intervals 0 to 5 |
+| Mapping parameters (V.90/1998 § 5.4.1) | Six code sets (one for each interval), K modulus encoder bits, S sign bits for data, Sr sign bits for spectral shaping (S + Sr = 6) |
+| Ucode (V.90/1998 § 3.6) | A number from 0 to 127 for each code magnitude, the same for µ-law and A-law |
 
-- The modulus encoder (5.4.3) changes K bits into six numbers. Each
+- The modulus encoder (V.90/1998 § 5.4.3) changes K bits into six numbers. Each
   number is less than the number of codes in the code set of its
   interval.
-- The spectral shaper (5.4.5) uses the Sr redundant sign bits. It
+- The spectral shaper (V.90/1998 § 5.4.5) uses the Sr redundant sign bits. It
   removes power near 0 Hz, or at other frequencies that the analogue
   modem selects.
 
-## The analogue modem (6)
+## The analogue modem – V.90/1998 § 6
 
 The upstream direction is the V.34 primary channel, with these limits:
 
@@ -37,7 +35,7 @@ The upstream direction is the V.34 primary channel, with these limits:
   and 2800 are not permitted.
 - The scrambler uses GPA (1 + x<sup>-5</sup> + x<sup>-23</sup>).
 
-## Phase 1 and phase 2 (9.1, 9.2)
+## Phase 1 and phase 2 – V.90/1998 § 9.1, 9.2
 
 - V.8 selects V.90 (bit 5 of modn0 and the V.90 availability category).
   If the two modems can each be the digital modem, the call modem is the
@@ -57,7 +55,7 @@ The upstream direction is the V.34 primary channel, with these limits:
 | 6 | Sends B-bar 40 ms ± 1 ms after A-bar arrives, then L1 and L2 | Receives L1 and L2, then sends tone A |
 | 7 | Sends INFO1d | Sends INFO1a. Bits 37:39 select V.90 (6) or V.34 (0 to 5). |
 
-## Phase 3 (9.3)
+## Phase 3 – V.90/1998 § 9.3
 
 | Signal | From | Content |
 |---|---|---|
@@ -78,7 +76,7 @@ The upstream direction is the V.34 primary channel, with these limits:
 - The digital modem retrains if S does not come in 5100 ms plus a
   round-trip delay from the start of TRN1d.
 
-## Phase 4 (9.4)
+## Phase 4 – V.90/1998 § 9.4
 
 | Signal | From | Content |
 |---|---|---|
@@ -93,16 +91,16 @@ The upstream direction is the V.34 primary channel, with these limits:
 - Each modem retrains if B1 (or B1d) does not come in 15 s plus five
   round-trip delays after INFO1a.
 
-## Retrains and rate renegotiation (9.5, 9.6)
+## Retrains and rate renegotiation – V.90/1998 § 9.5, 9.6
 
 | Procedure | Rule |
 |---|---|
-| Retrain (9.5) | Silence for 70 ms ± 5 ms, then tone B (digital) or tone A (analogue). A tone of more than 50 ms starts a retrain at the far modem. |
-| Rate renegotiation from the digital modem (9.6.1) | Rd for 384T and Rd-bar for 24T, on the boundary of a data frame. Optional TRN2d (at most 2000 ms), then MP. |
-| Rate renegotiation from the analogue modem (9.6.2) | S for 128T and S-bar for 16T, optional SCR (at most 2000 ms), then CP |
-| Echo canceller training (9.6.2.1) | CPs (bit 30 of CP) asks for silence. The digital modem sends Ucode 0 and keeps the data frame alignment. Then Rt and Rt-bar. |
+| Retrain (V.90/1998 § 9.5) | Silence for 70 ms ± 5 ms, then tone B (digital) or tone A (analogue). A tone of more than 50 ms starts a retrain at the far modem. |
+| Rate renegotiation from the digital modem (V.90/1998 § 9.6.1) | Rd for 384T and Rd-bar for 24T, on the boundary of a data frame. Optional TRN2d (at most 2000 ms), then MP. |
+| Rate renegotiation from the analogue modem (V.90/1998 § 9.6.2) | S for 128T and S-bar for 16T, optional SCR (at most 2000 ms), then CP |
+| Echo canceller training (V.90/1998 § 9.6.2.1) | CPs (bit 30 of CP) asks for silence. The digital modem sends Ucode 0 and keeps the data frame alignment. Then Rt and Rt-bar. |
 | Timeout | A retrain if E (or Ed) does not come in 5000 ms plus two round-trip delays |
-| Cleardown (9.7) | A rate renegotiation with drn = 0 in CP or MP |
+| Cleardown (V.90/1998 § 9.7) | A rate renegotiation with drn = 0 in CP or MP |
 
 ## V.90 in D-Modem
 

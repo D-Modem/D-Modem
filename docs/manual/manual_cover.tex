@@ -1,0 +1,63 @@
+% manual_cover.tex - the Technical Reference Manual's cover on one sheet:
+% the back cover, the spine and the front cover side by side
+% (manual.pdf's last and first pages, A4 each), with crop marks at the
+% trim.  The spine is as wide as the pages between the covers are thick:
+% one leaf for every two of them, \dmleaf each (dmcover.tex, from
+% build.sh; 0.1 mm, 80 g/m2 paper, without it).  The sheet is 500 mm by
+% 337 mm, which holds a spine of up to 80 mm.  The same style as
+% docs/at/at_commands_cover.tex.  Built with docs/manual/build.sh into
+% docs/technical_reference-cover.pdf.
+\documentclass{article}
+\usepackage[paperwidth=500mm,paperheight=337mm,margin=0pt]{geometry}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage[T1]{fontenc}
+\usepackage[scaled=0.92]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\pagestyle{empty}
+\input{theme-green.tex}
+\InputIfFileExists{dmversion.tex}{}{\newcommand{\dmversion}{1.0.0}}
+\InputIfFileExists{dmcover.tex}{}{\newcommand{\dmleaf}{0.1mm}}
+
+% the leaves between the covers, and so the spine's width
+\pdfximage{manual.pdf}
+\newcount\pages \pages=\pdflastximagepages
+\newcount\leaves \leaves=\numexpr(\pages-2+1)/2\relax
+\newdimen\spine \spine=\dmleaf \multiply\spine by \leaves
+
+\begin{document}
+\noindent\begin{tikzpicture}[remember picture,overlay]
+  % the trim: the back cover, the spine and the front cover, centred
+  \coordinate (bl) at ([xshift=-210mm-0.5\spine,yshift=-148.5mm]current page.center);
+  \coordinate (tr) at ([xshift=210mm+0.5\spine,yshift=148.5mm]current page.center);
+  \node[anchor=south west,inner sep=0pt] at (bl)
+    {\includegraphics[width=210mm,height=297mm,page=\the\pages]{manual.pdf}};
+  \node[anchor=south west,inner sep=0pt] at ([xshift=210mm+\spine]bl)
+    {\includegraphics[width=210mm,height=297mm,page=1]{manual.pdf}};
+  % the spine: the band's navy, the title down it when there is room
+  \fill[dmnavy] ([xshift=210mm-0.1mm]bl) rectangle ([xshift=210mm+\spine+0.1mm,yshift=297mm]bl);
+  \ifdim\spine>3mm
+    \node[rotate=-90,text=white,inner sep=0pt,
+      font=\fontsize{\ifdim\spine>20mm 9mm\else 0.45\spine\fi}{1.1em}\selectfont]
+      at ([xshift=210mm+0.5\spine,yshift=148.5mm]bl)
+      {\bfseries D-Modem\quad\mdseries Technical Reference Manual\quad
+       \textcolor{dmmuted}{\dmversion}};
+    \fill[dmaccent] ([xshift=210mm,yshift=17mm]bl) rectangle
+      ([xshift=210mm+\spine,yshift=17mm+\spine]bl);
+  \fi
+  % crop marks, 5 mm long and 3 mm off the trim, at its corners and at
+  % the spine's folds
+  \foreach \x/\y/\dx/\dy in {0/0/-1/-1, 0/297/-1/1}
+    {\draw[line width=0.25pt] ([xshift=\dx*3mm,yshift=\y mm]bl) -- ++(\dx*5mm,0);
+     \draw[line width=0.25pt] ([xshift=0,yshift=\y mm+\dy*3mm]bl) -- ++(0,\dy*5mm);}
+  \foreach \y/\dy in {0/-1, 297/1}
+    {\draw[line width=0.25pt] ([xshift=3mm,yshift=\y mm]tr|-bl) -- ++(5mm,0);
+     \draw[line width=0.25pt] ([yshift=\y mm+\dy*3mm]tr|-bl) -- ++(0,\dy*5mm);
+     \draw[line width=0.25pt] ([xshift=210mm,yshift=\y mm+\dy*3mm]bl) -- ++(0,\dy*5mm);
+     \draw[line width=0.25pt] ([xshift=210mm+\spine,yshift=\y mm+\dy*3mm]bl) -- ++(0,\dy*5mm);}
+  \node[anchor=north west,inner sep=0pt,font=\scriptsize]
+    at ([xshift=0mm,yshift=-12mm]bl)
+    {D-Modem Technical Reference Manual \dmversion: cover, \the\pages\ pages,
+     spine \the\leaves\ leaves of \dmleaf};
+\end{tikzpicture}
+\end{document}

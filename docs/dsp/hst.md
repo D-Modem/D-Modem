@@ -8,7 +8,8 @@ to 14400 bit/s, later 16800). In the other direction, it has a slow
 changes, the modems turn the channels around. This was good for bulletin
 boards and FidoNet, where most data goes in one direction. HST was the
 preferred protocol of BBS sysops until V.32bis and V.34 became equally
-fast. USRobotics never published it.
+fast. There is no official specification for HST. This document is the
+only known publication.
 
 The HST of D-Modem comes from the known parts of the DSP firmware of the
 Courier (refer to [the technical details](hst-details.md)). Its forward

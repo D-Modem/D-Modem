@@ -43,7 +43,7 @@ of ES 201 970.
 | 12.1.2 | Voltage | 100 V rms at most open circuit. 35 V rms at least into the load. |
 | 12.1.2.2 | Ring without DC | DC voltage in the silent parts of the cadence |
 
-## Supervisory tones (13)
+## Supervisory tones – ES 201 970/2002 § 13
 
 The level is -18 dBV to +6 dBV into ZR. The tolerances are ±10 % for
 the cadences and ±1.5 % for the frequencies. The nominal values are:

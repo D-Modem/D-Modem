@@ -1,12 +1,11 @@
 # V.150.1: technical details
 
-This page gives the technical details for [V.150.1](v150-1.md). The
-clause numbers are the clause numbers of V.150.1 (01/2003). This page
-is our own description, not a copy of the Recommendation. The details
-of the D-Modem implementation are on
-[modem relay: technical details](../specs/v150-details.md).
+This page gives the technical details for [V.150.1](v150-1.md). The clause
+numbers are the clause numbers of V.150.1 (01/2003). The details of the
+D-Modem implementation are on [modem relay: technical
+details](../specs/v150-details.md).
 
-## Bit order (15.1.2)
+## Bit order – V.150.1/2003 § 15.1.2
 
 Bit 0 is the most significant bit of the first octet. A field of more
 than one octet sends its most significant octet first.
@@ -95,7 +94,7 @@ to 7 are the message ID.
 | 1 | INIT | 2 | Sent when the IP-TLP starts: the channel preferences, XID profile exchange, and the optional data types (Table 17) |
 | 2 | XID_XCHG | 2 | The XID compression parameters (N-TCX only) |
 | 3 | JM_INFO | 2 | The JM of the modem of G2, in categories of 16 bits (Tables 19 to 24) |
-| 4 | START_JM | 2 | The delayed JM procedure (20.7) |
+| 4 | START_JM | 2 | The delayed JM procedure (V.150.1/2003 § 20.7) |
 | 5 | CONNECT | 2 | The modulation, compression, error correction and rates of the local link (Table 25) |
 | 6, 7 | BREAK, BREAKACK | – | A break from the DCE, and its acknowledgement |
 | 8 | MR_EVENT | 2 | A retrain or a rate change |

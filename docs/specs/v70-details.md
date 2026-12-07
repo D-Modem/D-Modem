@@ -11,13 +11,21 @@ editions extend compatibly).
 |---|---|---|
 | `+DSVD`, `Modem::dsvd_offered()` | `core/at.cpp`, `core/modem.cpp` | The `+DSVD=<on>` (0, 1) of D-Modem, kept with the extended parameters. When V.8 bis is enabled (`<v8b>` 1 of `+A8E`, `v8bis_call()`), the modem offers and selects DSVD. V.251 gives the selection of the modes for V.8 bis to "manufacturer-determined procedures". The DTE control of V.70 itself (7.2/V.70) is the `+A8M` of V.251, which D-Modem does not have |
 | `MDMPRM_V8BIS` (76) | `dsp/modem_param.h`, `core/interface.cpp` | The pumps read it: bit 0 V.8 bis, bit 1 DSVD offered. `DP_V8BIS` sets it to its selection: 1 data, 2 DSVD (`Modem::svd_`) |
-| V.8 bis's SVD mode | `dsp/dp_v8bis.cpp` | When the modem offers DSVD, our CL has the SVD mode together with data, with V.70, V.34, V.32 bis, V.14 and V.76 (8.3.2/V.8 bis). The MS of the caller selects SVD when the two sides have V.70, V.76 and V.34 or V.32 bis: V.70, V.76, the faster modulation, V.14 if the two sides have it. The answerer accepts an MS with the SVD mode only if it offered DSVD and the MS has the items that DSVD must have. If not, it sends NAK(3) and goes to V.8 without V.8 bis. A NAK to the MS of the caller cancels its selection |
+| V.8 bis's SVD mode | `dsp/dp_v8bis.cpp` | Refer to the list under the table |
 | `Link::start_v76()` | `link/link.cpp` | At the connect of the pump (`ST_DP_LINK`) with DSVD selected: no detection phase, no XID and no compression. The HDLC frames of the link go to the multiplexer. The initiator of V.76 is the initiator of V.8 bis (6.1.4/V.70), here the answerer |
 | `Mux` | `link/v76.h`, `link/v76.cpp` | The multiplexer of V.76 and the control entity of V.75 for the data channel (refer to the subsequent sections) |
 | `Lapm` as a DLC | `link/lapm.cpp` | `set_dlc()`: the DLCI and the role in the address octet. `open()`: L-ESTABLISH (a SABME with no XID before it). `set_user_data()`: the messages of V.75 in our SABME and DISC, or in the UA and DM that answer the SABME and DISC of the remote. The remaining part is the data phase of LAPM, as the ERM of V.76 with the defaults of Annex C is (REJ recovery, k 15, N401 128, the 16 bit FCS) |
 | `g729::Encoder`, `g729::Decoder` | `link/g729a.h`, `link/g729a_*.cpp` | G.729 Annex A (refer to the subsequent section) |
 | `Owner::voice()`, `voice_state()`, `voice_in()`, `voice_out()` | `link/link.h`, `core/modem.cpp` | The voice path: `Host::dsvd_voice()` and its hooks where the host has one (the SmartUSB56 of dmodemd with a handset). If not, the `VoicePath` of `Options::dsvd` (the `--dsvd-audio` of dmodemd, `frontend/dmodemd/dsvd_audio.cpp`). With neither, there is no voice channel |
 | `h245::encode()`, `decode()` | `link/h245.h`, `link/h245.cpp` | The messages of H.245 in aligned PER (X.691): OpenLogicalChannel (a data or G.729 Annex A channel, V76LogicalChannelParameters in the two directions), its Ack and Reject, CloseLogicalChannel and its Ack, the number of TerminalCapabilitySet, its Ack and Reject. The decoder ignores the extension additions of a later encoder. A message that is cut short is not a valid message |
+
+**V.8 bis's SVD mode:**
+
+- When the modem offers DSVD, our CL has the SVD mode together with data, with V.70, V.34, V.32 bis, V.14 and V.76 (8.3.2/V.8 bis).
+- The MS of the caller selects SVD when the two sides have V.70, V.76 and V.34 or V.32 bis: V.70, V.76, the faster modulation, V.14 if the two sides have it.
+- The answerer accepts an MS with the SVD mode only if it offered DSVD and the MS has the items that DSVD must have.
+- If not, it sends NAK(3) and goes to V.8 without V.8 bis.
+- A NAK to the MS of the caller cancels its selection.
 
 ## The data channel
 
@@ -149,7 +157,7 @@ accepts the 2 octets of a SID, or none for an untransmitted frame. When DTX is d
 | Decoder: all ten `.BIT` (ERASURE, OVERFLOW and PARITY among them) against `.PST` | Every sample the same |
 | Annex B encoder, DTX on: `tstseq1` to `tstseq4` `.bin` against `tstseqNa.bit` | Every frame the same type and bits |
 | Annex B decoder: `tstseq1a` to `tstseq4a.bit`, `tstseq5.bit`, `tstseq6.bit` (erasures in silence) against `.out` | Every sample the same |
-| bcg729 (1.1), both ways, on SPEECH.IN | bcg729 itself is not bit exact with the vectors (0 of 3750 SPEECH frames agree with the bits of the ITU). Thus, the bits are different. The output of each decoder from the frames of the other coder is as close to the speech as from its own frames (about 7 dB SDR, the usual value of the coder on this file). The two decoders agree to about 34 dB on the same frames |
+| bcg729 (V.70/1996 § 1.1), both ways, on SPEECH.IN | bcg729 itself is not bit exact with the vectors (0 of 3750 SPEECH frames agree with the bits of the ITU). Thus, the bits are different. The output of each decoder from the frames of the other coder is as close to the speech as from its own frames (about 7 dB SDR, the usual value of the coder on this file). The two decoders agree to about 34 dB on the same frames |
 
 The vectors come from the G.729 software package of ITU-T
 (`docs/specs/fetch_g729.sh`), and the `tstseq*` of Annex A and Annex B. We use only

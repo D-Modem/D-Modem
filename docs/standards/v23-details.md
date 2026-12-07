@@ -1,10 +1,9 @@
 # V.23: technical details
 
 This page gives the technical details for [V.23](v23.md). The clause
-numbers are the clause numbers of V.23 (11/1988). This page is our own
-description, not a copy of the Recommendation.
+numbers are the clause numbers of V.23 (11/1988).
 
-## The forward channel (2, 3)
+## The forward channel – V.23/1988 § 2, 3
 
 | Mode | Maximum rate | Mean frequency F<sub>0</sub> | ONE bit (mark, F<sub>Z</sub>) | ZERO bit (space, F<sub>A</sub>) |
 |---|---|---|---|---|
@@ -19,7 +18,7 @@ description, not a copy of the Recommendation.
 - The line can move the frequency by ± 6 Hz more. Thus, the receiver must
   operate with a frequency error of ± 16 Hz.
 
-## The backward channel (4, 5)
+## The backward channel – V.23/1988 § 4, 5
 
 | Item | Value |
 |---|---|
@@ -32,13 +31,13 @@ The frequency tolerances are the tolerances of R.35 for voice frequency
 telegraphy. The ± 6 Hz drift of the line adds distortion. The design must
 include this distortion.
 
-## Division of power (6)
+## Division of power – V.23/1988 § 6
 
 When one modem sends on the two channels, the total power is 1 mW. Until
 more study is done, divide the power equally between the two channels
 (-3 dBm each).
 
-## Information for the design (7)
+## Information for the design – V.23/1988 § 7
 
 - The loss between two subscribers is 5 dB to 30 dB at 800 Hz or
   1000 Hz. It can be up to 35 dB at F<sub>0</sub>.
@@ -46,7 +45,7 @@ more study is done, divide the power equally between the two channels
 - The operator must not adjust the send level or the receive
   sensitivity.
 
-## Interchange circuits (8.1, 8.2, 9)
+## Interchange circuits – V.23/1988 § 8.1, 8.2, 9
 
 V.23 lists the V.24 circuits for each configuration. The data can go one
 way or either way, with or without the backward channel. The line can be
@@ -55,7 +54,7 @@ electrical characteristics are the characteristics of V.28. A softmodem
 has no physical circuits. D-Modem gives the same information through AT
 commands and result codes.
 
-## Response times (8.3)
+## Response times – V.23/1988 § 8.3
 
 The test tone is the mark (ONE) frequency. The times apply from 3 dB
 above the ON level of the detector to the maximum level.
@@ -71,7 +70,7 @@ The longer times of circuits 106 and 109 apply only to automatic call
 and answer, in the call set up. V.23 gives these times as
 provisional.
 
-## The detectors: circuits 109 and 122 (8.4)
+## The detectors: circuits 109 and 122 – V.23/1988 § 8.4
 
 | Received level | Circuits 109 and 122 |
 |---|---|
@@ -83,7 +82,7 @@ The detector must have hysteresis. The ON level must be at least 2 dB
 higher than the OFF level. On a line with known conditions, the operator
 can make the detector less sensitive (for example, -33 dBm and -38 dBm).
 
-## Half duplex on a 2-wire line (8.5)
+## Half duplex on a 2-wire line – V.23/1988 § 8.5
 
 When the modem sends on the forward channel (circuit 105 ON), it holds
 circuit 104 at ONE and circuit 109 OFF. It can continue to do this for
@@ -91,17 +90,17 @@ circuit 104 at ONE and circuit 109 OFF. It can continue to do this for
 from echoes of its own signal. The same rule applies to circuits 119 and
 122 when the modem sends on the backward channel.
 
-## Fault conditions (8.6)
+## Fault conditions – V.23/1988 § 8.6
 
 The DTE interprets a fault on circuit 107 as OFF. The modem interprets a
 fault on circuits 105 and 108 as OFF.
 
-## Echo control (10)
+## Echo control – V.23/1988 § 10
 
 If the echo suppressors of the network must be disabled, use the
 procedure of [V.25](v25.md).
 
-## Clock (11)
+## Clock – V.23/1988 § 11
 
 A clock is optional. If the modem has a clock for synchronous data, it
 sends alternate ZERO and ONE bits between circuit 105 ON and circuit 106
@@ -124,17 +123,3 @@ ON. The DTE must identify these bits as not data.
 
 The detector is the detector of [V.21](v21-details.md#v21-in-d-modem).
 It examines the level and the frequency deviation.
-
-### Corrections (2026-11)
-
-A check against clause 8 found these errors:
-
-| Error | Correction |
-|---|---|
-| The detector of the forward channel turned ON in about 4 ms. V.23 requires 10 ms to 20 ms after the call set up (8.3.2). | At 600 baud and more, the detector turns ON after 12 ms of a level above the ON level. |
-| Near the threshold, the detector of the backward channel took about 90 ms to turn ON. V.23 requires less than 80 ms for circuit 122 (8.3.2). | The level meter has a time constant of 50 ms or less (it was 107 ms at 75 baud). The time is now 48 ms or less. |
-| The detectors stayed ON for too long after the far carrier stopped (8.3.2). | Refer to the [V.21 corrections](v21-details.md#corrections-2026-11). `Fsk.V23CarrierOffTime` measures the times. |
-
-The tests `Fsk.V23CarrierOnTime` and `Fsk.CallSetupCarrierOnTime`
-(`dsp/test/pump_test.cpp`) measure the ON times. The tests take 0 dBm0
-at the codec as 0 dBm at the line.

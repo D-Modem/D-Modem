@@ -3,7 +3,7 @@
 This page gives the technical details of T.43. For the summary, refer
 to [T.43](t43.md).
 
-## The BCIE (7.2)
+## The BCIE – T.43/1997 § 7.2
 
 | Part | Octets |
 |---|---|
@@ -50,9 +50,3 @@ The tests `T43.*` (`dsp/test/t43_test.cpp`) check these items:
 - The header octets and the Gray code (T.43 Table 6).
 - The round trip of each image type, and the colours.
 - Damaged data and the JBIG planes.
-
-## Corrections (2026-11)
-
-None. The audit compared the entries with 7.2, the plane order and the
-Gray code with 7.3.1, and the JBIG parameters with Table 7. They
-agree.

@@ -52,7 +52,7 @@ keeps it).
 ## Call discrimination (clause 20, Figure 21)
 
 D-Modem uses the audio procedure (`CDSCselect=1`): the answer tone as
-RFC 4733 events (20.4.3).
+RFC 4733 events (V.150.1/2003 § 20.4.3).
 
 | | Caller (G1) | Answerer (G2) |
 |---|---|---|

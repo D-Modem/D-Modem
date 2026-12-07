@@ -1381,7 +1381,7 @@ below the last rate (`drn_cap`), to approximately 30666.
 
 ### What it showed in ours
 
-V.32 (5.4.1) has S first for NT, the round trip delay that the caller
+V.32/1993 § 5.4.1 has S first for NT, the round trip delay that the caller
 measured from its CC, and then the 256 symbols of the conditioning
 signal. Our V.32 and V.32bis caller measures NT (from its CC reversal to
 the reversal of the answerer, minus the 64 symbols of the answerer) and

@@ -14,7 +14,7 @@ and the timers of T.31 (08/95). For a summary, refer to [T.31](t31.md).
 | `+FRM=<mod>` | Receive data on the modulation `mod` |
 | `+FTH=<mod>` | Send HDLC frames on the modulation `mod` |
 | `+FRH=<mod>` | Receive HDLC frames on the modulation `mod` |
-| `+FAR=<n>` | Adaptive reception. 0 (off) is mandatory. With 1, V.21 flags in `+FRM` give `+FRH:3` (8.5.1). |
+| `+FAR=<n>` | Adaptive reception. 0 (off) is mandatory. With 1, V.21 flags in `+FRM` give `+FRH:3` (T.31/1995 § 8.5.1). |
 | `+FCL=<t>` | The time from a carrier loss to the end of reception, `t` × 100 ms |
 | `+FDD=<n>` | `<DLE><SUB>` for two `<DLE>` characters. 0 is mandatory. |
 | `+FIT=<t>,<a>` | The DTE inactivity timer, `t` seconds (0 is off). With `a` = 0, the modem goes on hook and sets `+FCLASS=0`. With `a` = 1, it only goes on hook. |
@@ -37,12 +37,12 @@ The action commands give ERROR when the modem is on hook.
 Codes 3 (with `+FTH` and `+FRH`) and 24 and 48 (with `+FTM` and `+FRM`)
 are mandatory.
 
-## The start of a call (7.1)
+## The start of a call – T.31/1995 § 7.1
 
 - The answerer sends CED, then does `+FTH=3` and gives CONNECT.
 - The caller sends CNG, then does `+FRH=3`.
 
-## The data streams (6.11)
+## The data streams – T.31/1995 § 6.11
 
 | Stream | Meaning |
 |---|---|
@@ -51,7 +51,7 @@ are mandatory.
 | `<DLE><SUB>` | Two `<DLE>` in the data, when `+FDD=1` |
 | `<DLE><other>` | Removed |
 
-## The sending commands (8.3.3, 8.3.5)
+## The sending commands – T.31/1995 § 8.3.3, 8.3.5
 
 | Item | Rule |
 |---|---|
@@ -62,7 +62,7 @@ are mandatory.
 | `+FTH`, null frame | `<DLE><ETX>` alone: the carrier stops, then OK |
 | `+FTH`, no data | 5 s after CONNECT with no data: the carrier stops, then ERROR |
 
-## The receiving commands (8.3.4, 8.3.6, 8.4)
+## The receiving commands – T.31/1995 § 8.3.4, 8.3.6, 8.4
 
 | Item | Rule |
 |---|---|
@@ -121,24 +121,3 @@ once would end the page.
 The tests `Class1T38*` (`dsp/test/class1_t38_test.cpp`) and
 `Class1V34*` (`dsp/test/class1_v34_test.cpp`) send fax calls with a
 Class 1 DTE of the test against the T.30 machine of D-Modem.
-
-## Corrections (2026-11)
-
-| Error | Correction |
-|---|---|
-| `+FAR`, `+FCL`, `+FDD`, `+FIT` and `+FLO` gave ERROR in Class 1 | The commands are accepted, with the values above |
-| `+FTS=?` and `+FRS=?` gave ERROR | They give `(0-255)` |
-| No DTE inactivity timer | `+FIT` hangs up after its time in command state |
-| `+FTH` sent flags with no end when the DTE sent no frame | ERROR 5 s after CONNECT |
-| `+FTM` sent zeros with no end when the buffer was empty | ERROR after 5 s |
-| `+FTM` sent zeros before the first data | It sends ones (8.3.3) |
-| `+FRM` and `+FRH` waited for the selected signal only. There was no +FCERROR. | +FCERROR (`+F4`) when a different signal comes (8.3.4, 8.3.6, 8.4.1) |
-| `+FAR=1` gave ERROR | `+FAR=1` is accepted. V.21 flags in `+FRM` give `+FRH:3`, then `+FRH=3` (8.5.1, 8.4.2). |
-| `+FRH` gave CONNECT for a fast modulation after 2 flags by chance | CONNECT comes after 2 flags in a row only |
-
-The tests `Core.FaxClass1Parameters`, `Core.FaxClass1DteTimeouts` and
-`Core.FaxClass1FcError` (`core/test/core_test.cpp`) check these
-corrections. The tests `Class1Audio.FtmOnesThenTimeout`,
-`Class1Audio.FrmV21`, `Class1Audio.FrhFastModulation` and
-`Class1T38Packets.FcError` (`dsp/test/class1_t38_test.cpp`) also check
-them.

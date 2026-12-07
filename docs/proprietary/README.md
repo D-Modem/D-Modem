@@ -2,13 +2,12 @@
 
 This folder has the pages about protocols and specifications that a
 company made, not a standards body such as ITU-T. D-Modem implements
-them to operate with the modems and the programs that use them. The
-pages are in ASD-STE100 Simplified Technical English.
+them to operate with the modems and the programs that use them.
 
-For the ITU-T Recommendations, refer to [the ITU-T standards in
-Simplified Technical English](../standards/README.md). For the
-modulations of the companies (HST, x2, K56flex, PEP, V.32terbo, V.FC and
-ZyXEL), refer to [the data pumps](../dsp/README.md).
+For the ITU-T Recommendations, refer to
+[the ITU-T standards](../standards/README.md). For the modulations of
+the companies (HST, x2, K56flex, PEP, V.32terbo, V.FC and ZyXEL), refer
+to [the data pumps](../dsp/README.md).
 
 | Page | Company | Subject |
 |---|---|---|
