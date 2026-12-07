@@ -355,7 +355,7 @@ static inline void dil_add(V90Rx *r, f32 y)
 
 	if (!d->tp[k % d->ltp])
 		u = d->ref[c];
-	r->dsum[j][u] += s * y;
+	r->dsum[j][u] += static_cast<f64>(s) * y;
 	r->dsq[j][u] += static_cast<f64>(y) * y;
 	r->dcnt[j][u]++;
 	if (++r->dil_k >= len) {

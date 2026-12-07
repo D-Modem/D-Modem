@@ -494,7 +494,7 @@ static int frac_run(struct frac_rs *r, f32 x, f32 *out)
 		for (j = 0; j < 2 * FRAC_T; j++) {
 			f32 g = r->g[p][2 * FRAC_T - 1 - j] * (1 - w) +
 				r->g[p + 1][2 * FRAC_T - 1 - j] * w;
-			y += g * b[j];
+			y += static_cast<f64>(g) * b[j];
 		}
 		out[m++] = (f32)y;
 		r->t += r->step;

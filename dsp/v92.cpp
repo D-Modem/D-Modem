@@ -626,7 +626,7 @@ void V92Up::adapt(s32 s, f32 err, f32 mu)
 		f[i] += g * err * at(buf, base + i);
 	if (!b_frozen)
 		for (i = 0; i < V92_EQ_B; i++)
-			b[i] -= mu / V92_EQ_B * err * dh[i];
+			b[i] -= static_cast<f64>(mu / V92_EQ_B * err) * dh[i];
 }
 
 /* t into the past decisions, newest first */

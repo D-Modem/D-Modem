@@ -1245,7 +1245,7 @@ void VwbModem::make_plan()
 			}
 			l.gain[static_cast<size_t>(k)] = g;
 			if (c) {
-				sum += g * g;
+				sum += static_cast<f64>(g) * g;
 				used++;
 			}
 		}
