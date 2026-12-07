@@ -292,7 +292,8 @@ def rewrite_links(md, page, pages):
         if full in pages:
             ref = slug(full) + (f"--{anchor}" if anchor else "")
             return f"[{text}](#{ref})"
-        return f"[{text}]({REPO}docs/{full}" + (f"#{anchor}" if anchor else "") + ")"
+        repo_path = os.path.normpath(os.path.join("docs", full))
+        return f"[{text}]({REPO}{repo_path}" + (f"#{anchor}" if anchor else "") + ")"
     return re.sub(r"\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]+)\)", sub, md)
 
 
@@ -411,14 +412,19 @@ def keep_table(m):
     its heading: the table goes to the next page with the heading, not
     across the page break. A longer table can break across pages, so it
     needs only the space for its heading, its header and its first
-    three rows.
+    three rows. The one or two paragraphs between the heading and the
+    table stay with them.
     """
     heights = table_lines(m.group(0).split("\\end{longtable}")[0])
     if sum(heights) <= 8:
         lines = int(sum(heights)) + 4
     else:
         lines = int(sum(heights[:4])) + 5
-    lines += 2 if m.group(1) else 0
+    if m.group(1):
+        # the paragraphs between the heading and the table: about 95
+        # characters on a line, and a space between the paragraphs
+        text = m.group(1).strip()
+        lines += 2 + text.count("\n\n") + len(re.sub(r"\s+", " ", text)) // 95
     return f"\\Needspace{{{lines}\\baselineskip}}\n" + m.group(0)
 
 
@@ -452,8 +458,8 @@ def style(tex):
     tex = re.sub(r"\\href\{([^{}]*)\}\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}",
                  url_note, tex)
     # a heading and the table after it: on the same page
-    tex = re.sub(r"\\hypertarget\{[^}\n]*\}\{%\n\\(?:sub)*section\{[^\n]*\n\n"
-                 r"([^\n\\][^\n]*\n\n)?\\begin\{longtable\}.*?\\end\{longtable\}",
+    tex = re.sub(r"\\hypertarget\{[^}\n]*\}\{%\n\\(?:(?:sub)*section|paragraph)\{[^\n]*\n\n"
+                 r"((?:(?:[^\n\\][^\n]*\n)+\n){1,2})?\\begin\{longtable\}.*?\\end\{longtable\}",
                  keep_table, tex, flags=re.S)
     # any other heading: on the same page as its first lines of text
     tex = re.sub(r"(?<!baselineskip\}\n)(\\hypertarget\{[^}\n]*\}\{%\n\\(?:sub)*section\{)",
