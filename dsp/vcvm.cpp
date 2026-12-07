@@ -290,13 +290,13 @@ std::complex<f64> VcvmCombRx::tone(s32 u, s16 k) const
 	if (i >= 0 && i + c_.tu <= static_cast<s32>(buf_.size())) {
 		const f32 *y = &buf_[static_cast<size_t>(i)];
 		for (s16 t = 0; t < c_.tu; t++) {
-			re += y[t] * co[t];
-			im -= y[t] * si[t];
+			re += static_cast<f64>(y[t]) * co[t];
+			im -= static_cast<f64>(y[t]) * si[t];
 		}
 	} else {
 		for (s16 t = 0; t < c_.tu; t++) {
-			re += at(u + t) * co[t];
-			im -= at(u + t) * si[t];
+			re += static_cast<f64>(at(u + t)) * co[t];
+			im -= static_cast<f64>(at(u + t)) * si[t];
 		}
 	}
 	return std::complex<f64>(re, im);
@@ -578,7 +578,7 @@ f32 VcvmParamTx::step(f32 e)
 	fir_[pos_] = tilt_;
 	f64 y = 0;
 	for (s16 i = 0; i < n; i++)
-		y += h_[i] * fir_[(pos_ - i + n) % n];
+		y += static_cast<f64>(h_[i]) * fir_[(pos_ - i + n) % n];
 	pos_ = (pos_ + 1) % n;
 	return static_cast<f32>(y);
 }

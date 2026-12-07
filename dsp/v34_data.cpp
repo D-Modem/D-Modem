@@ -87,12 +87,13 @@ static constexpr s16 trellis_calc(s16 states, s16 st, s16 y)
 static constexpr V34TrellisTab trellis_tab()
 {
 	V34TrellisTab t = {};
-	for (s16 c = 0; c < 3; c++)
-		for (s16 st = 0; st < (16 << c); st++)
+	for (s16 c = 0; c < 3; c++) {
+		const s16 states = static_cast<s16>(16 << c);
+		for (s16 st = 0; st < states; st++)
 			for (s16 y = 0; y < 16; y++)
 				t.next[c][st][y] = static_cast<unsigned char>(
-					trellis_calc(static_cast<s16>(16 << c),
-						     st, y));
+					trellis_calc(states, st, y));
+	}
 	/* the decoder's groups (see v34.h) */
 	t.ok = true;
 	for (s16 c = 0; c < 3; c++) {
