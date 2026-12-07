@@ -94,8 +94,8 @@ The status values are:
 | 4.5 Ring detector | The DAA finds the ring signal. The core counts the rings (`S0`). | Hardware |
 | 4.7.3.1 Mean transmit level | The data pumps set their levels in dBm0 (for example, the power parameters of V.34 and V.90 in `dsp/dp_v34.cpp`). `S91` makes the level lower, from -9 dBm0 to -30 dBm0. The level in dBV depends on the transmit gain of the DAA, which stays at its reset value. | Not measured |
 | 4.7.3.2 to 4.7.3.4 Peak and spectrum | The pumps filter their output to the voice band. The level in dBV depends on the DAA. | Not measured |
-| 4.8.1.1 Blind dialling | `ATX0`, `ATX1` and `ATX3` dial 2.7 s after off hook (`BLIND_MS` in `dsp/dp_callprog.cpp`), or `S6` seconds if `S6` is more than 2. Before this audit, 2 s. | Obeys |
-| 4.8.1.2 Dialling after a dial tone | `ATX2` and `ATX4` (the default) dial after 1 s of dial tone. Gaps of 1 s at most in a cadence are included, so the cadence of 4.8.1.2 operates. The filters are at 330 Hz, 425 Hz, 440 Hz and 480 Hz, on blocks of 10 ms. The test `RingTones.DialToneEachCountry` gives single tones from 300 Hz to 500 Hz in steps of 10 Hz. Before this audit, tones of 300 Hz and 500 Hz were not identified. | Obeys (frequency); Not measured (level in dBV) |
+| 4.8.1.1 Blind dialling | `ATX0`, `ATX1` and `ATX3` dial 2.7 s after off hook (`BLIND_MS` in `dsp/dp_callprog.cpp`), or `S6` seconds if `S6` is more than 2. | Obeys |
+| 4.8.1.2 Dialling after a dial tone | `ATX2` and `ATX4` (the default) dial after 1 s of dial tone. Gaps of 1 s at most in a cadence are included, so the cadence of 4.8.1.2 operates. The filters are at 330 Hz, 425 Hz, 440 Hz and 480 Hz, on blocks of 10 ms. The test `RingTones.DialToneEachCountry` gives single tones from 300 Hz to 500 Hz in steps of 10 Hz. | Obeys (frequency); Not measured (level in dBV) |
 | 4.8.2.1 DTMF frequencies | The exact frequencies (`DtmfGen` in `dsp/dsp_util.cpp`) | Obeys |
 | 4.8.2.2.2 DTMF twist | High group 2 dB above the low group | Obeys |
 | 4.8.2.2.1 DTMF levels | High group -9.5 dBm0, low group -11.5 dBm0. The level in dBV depends on the DAA. | Not measured |

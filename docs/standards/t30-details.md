@@ -133,7 +133,7 @@ machine disconnects (T.30/2005 § 5.4.2).
 - A receiver waits for its host for T3 after a PRI-Q, then sends MCF or RTN.
 - A sender that receives PIP or PIN for its own request sends PRI-Q.
 - When both agree, the machines stop, and the host starts phase B again (`t30_restart()`).
-- With ECM (A.6), the request is the PPS of the last block of the page (PPS-PRI-MPS, PPS-PRI-EOM or PPS-PRI-EOP), never a partial page.
+- With ECM (T.30/2005 § A.6), the request is the PPS of the last block of the page (PPS-PRI-MPS, PPS-PRI-EOM or PPS-PRI-EOP), never a partial page.
 - The receiver sends PIP or PIN when all the frames of the block are correct, else PPR.
 - A sender that receives PIP or PIN for its own request sends the PPS again as PPS-PRI-Q.
 - A receiver whose host asks for an interrupt sends PIN for an EOR at the end of a page.

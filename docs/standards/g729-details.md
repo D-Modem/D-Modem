@@ -69,10 +69,10 @@ The bit stream is the bit stream of G.729. These parts are simpler:
 
 | Part | Function |
 |---|---|
-| VAD (B.3) | It decides each frame: active speech, or not. It uses the energy, the low-band energy, the zero-crossing rate and the LSFs. |
-| DTX (B.4) | In silence, the encoder sends a SID frame when the noise changes (Itakura distance or energy). Between the SID frames, it sends nothing. |
-| SID frame (B.4.3) | 15 bits in 2 octets: the LSF index (1 + 5 + 4) and the energy (5) |
-| CNG (B.4.4) | The decoder makes comfort noise from the last SID: a random excitation through the filter of the SID, at the level of the SID |
+| VAD (G.729/2012 § B.3) | It decides each frame: active speech, or not. It uses the energy, the low-band energy, the zero-crossing rate and the LSFs. |
+| DTX (G.729/2012 § B.4) | In silence, the encoder sends a SID frame when the noise changes (Itakura distance or energy). Between the SID frames, it sends nothing. |
+| SID frame (G.729/2012 § B.4.3) | 15 bits in 2 octets: the LSF index (1 + 5 + 4) and the energy (5) |
+| CNG (G.729/2012 § B.4.4) | The decoder makes comfort noise from the last SID: a random excitation through the filter of the SID, at the level of the SID |
 
 | Frame type | Octets |
 |---|---|

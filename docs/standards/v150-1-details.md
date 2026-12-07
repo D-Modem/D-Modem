@@ -10,7 +10,7 @@ details](../specs/v150-details.md).
 Bit 0 is the most significant bit of the first octet. A field of more
 than one octet sends its most significant octet first.
 
-## The SSE payload (C.3.2)
+## The SSE payload – V.150.1/2003 § C.3.2
 
 | Bits | Field | Function |
 |---|---|---|
@@ -45,9 +45,9 @@ V.27 ter, V.26 ter, V.26 bis, V.23 duplex, V.23 half duplex, V.21, V.90
 or V.92 analogue, V.90 or V.92 digital, V.91.
 
 An SSE is sent three times at intervals of 20 ms, with the same RTP
-timestamp (C.4.1). A receiver ignores the copies.
+timestamp (V.150.1/2003 § C.4.1). A receiver ignores the copies.
 
-## The SPRT header (B.2.2)
+## The SPRT header – V.150.1/2003 § B.2.2
 
 | Bits | Field | Function |
 |---|---|---|

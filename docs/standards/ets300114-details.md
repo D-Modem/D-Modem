@@ -55,9 +55,9 @@ standard for its modem type gives. The tests use these lines:
 
 | Test line | Meaning |
 |---|---|
-| 1 (C.3) | A bad connection: two local line simulators and a trunk simulator, with insertion loss, white noise, frequency offset and phase roll, phase jitter, echo and harmonic distortion |
-| 2 (C.4) | An average local connection: the same impairments at lower values, with a noise floor |
-| 3 (C.5) | A third connection for other tests |
+| 1 (ETS 300 114/1996 § C.3) | A bad connection: two local line simulators and a trunk simulator, with insertion loss, white noise, frequency offset and phase roll, phase jitter, echo and harmonic distortion |
+| 2 (ETS 300 114/1996 § C.4) | An average local connection: the same impairments at lower values, with a noise floor |
+| 3 (ETS 300 114/1996 § C.5) | A third connection for other tests |
 
 Some countries have metering pulses on the line (ETS 300 114/1996 § 5.6.2). The modem must
 keep 95 % error-free seconds with them:

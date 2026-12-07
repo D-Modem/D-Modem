@@ -77,7 +77,7 @@ do not obey TBR 21 or are not tested:
 
 - The transmit level in dBm is not measured.
 
-This audit changed these items to obey TBR 21:
+D-Modem obeys TBR 21 in these items:
 
 - Blind dialling starts 2.7 s after off hook.
 - The dial tone detector finds tones from 300 Hz to 500 Hz.

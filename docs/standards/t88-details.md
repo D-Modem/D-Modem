@@ -42,7 +42,7 @@ can then refine it.
 - **The MQ coder (Annex E):** an adaptive binary arithmetic coder. Each
   decision has a context, from the pels of a template near the pel.
   The integer coders (Annex A) and the symbol ID coder use the same
-  coder with their own contexts. FLUSH (E.2.9) ends the data with
+  coder with their own contexts. FLUSH (T.88/2000 § E.2.9) ends the data with
   0xFF. The encoder writes no marker octet (0xAC) after it, as the
   sample software of Annex K does. A segment does not need the marker,
   because its data length is known. (The test sequence of H.2 has the
@@ -76,7 +76,7 @@ generic regions. The other region types do not have colour.
 |---|---|---|
 | COLEXTFLAG | Bit 3 of the region segment flags (T.88/2000 § 7.4.1.5) | 1: the region is coloured. Its pels of value 0 are transparent. The external combination operator must be REPLACE. |
 | Page flag, bit 7 | Page segment flags (T.88/2000 § 7.4.8.5) | 1: the page can have coloured regions. The page background is then transparent. |
-| File header, bit 3 | File header flags (D.4.2) | 1: the file has one or more coloured regions. |
+| File header, bit 3 | File header flags (T.88/2000 § D.4.2) | 1: the file has one or more coloured regions. |
 | Colour palette segment | Type 54 (T.88/2000 § 7.4.16) | Flags (bit 0: one more flags octet follows; bits 1 to 4: RGB, sRGB or Adobe RGB), CPNCOMP (components), CPCOMPLEN (1, 2 or 4 octets), CPNVALS (4 octets), then the colour values. It refers to no segments. |
 | GBCOLS, SBCOLS | 6.2.7, 6.4.12 | The colours of a region: the 32 default colours (CPDEFCOLS, Table 30), then the colours of the colour palette segments that the region refers to. The index of a colour is its colour palette ID. |
 | GBFGCOLID | The last 4 octets of a coloured generic region | The colour palette ID of all the pels of value 1. |
@@ -105,11 +105,11 @@ pel. Refer to "The encoder options" below.
 
 | Organisation | Data |
 |---|---|
-| Sequential (D.1) | The file header, then each segment header with its data |
-| Random-access (D.2) | The file header, all segment headers, then all segment data. An end of file segment is necessary. |
-| Embedded (D.3) | The segments only, in a different format (for example, a T.44 layer) |
+| Sequential (T.88/2000 § D.1) | The file header, then each segment header with its data |
+| Random-access (T.88/2000 § D.2) | The file header, all segment headers, then all segment data. An end of file segment is necessary. |
+| Embedded (T.88/2000 § D.3) | The segments only, in a different format (for example, a T.44 layer) |
 
-The file header (D.4) is an 8-octet ID string (0x97 "JB2" 0x0D 0x0A
+The file header (T.88/2000 § D.4) is an 8-octet ID string (0x97 "JB2" 0x0D 0x0A
 0x1A 0x0A), a flags octet (bit 0: sequential, bit 1: the number of
 pages is unknown) and, if it is known, the number of pages (4 octets).
 
@@ -254,7 +254,7 @@ one halftone region (type 22) in each stripe that the area is in.
   first g pels of an ordered dither (a Bayer matrix). Each cell keeps
   its number of black pels, but the pels can move. The area is then
   lossy.
-- The gray-scale image is a set of bitplanes with Gray code (C.5).
+- The gray-scale image is a set of bitplanes with Gray code (T.88/2000 § C.5).
   With Huffman coding, each bitplane and the pattern dictionary use MMR
   with an EOFB. With arithmetic coding, they use template 0 and the
   AT pels of the Recommendation.

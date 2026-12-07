@@ -54,7 +54,7 @@ The status values are the same as on the
 | Part 1, part 2 (all), part 3 (electrical) | The DAA and the line interface | Hardware |
 | 2/4.2.1 to 2/4.2.4 Transmit level and spectrum | The level in dBV depends on the gain of the DAA | Not measured |
 | 2/4.4 Repeated call attempts | The modem does not repeat a call by itself. It applies the limits to the calls of the DTE: `DELAYED`, `BLACKLISTED`, `AT*D` and `AT*B`. Refer to [TBR 21](tbr21-details.md). | Obeys |
-| 3/4.8.1.1 Blind dialling | 2.7 s after off hook, or `S6` seconds if `S6` is more than 2 (`dsp/dp_callprog.cpp`). Before this audit, 2 s. | Obeys |
+| 3/4.8.1.1 Blind dialling | 2.7 s after off hook, or `S6` seconds if `S6` is more than 2 (`dsp/dp_callprog.cpp`). | Obeys |
 | 3/4.8.1.2 Dialling after a dial tone | 1 s of dial tone, filters at 330 Hz, 425 Hz, 440 Hz and 480 Hz. Tested from 300 Hz to 500 Hz. | Obeys (frequency) |
 | 3/4.8.2 DTMF | Refer to [ES 201 235](es201235-details.md#es-201-235-in-d-modem) | Obeys (levels not measured) |
 | 3/4.8.3 Loop disconnect dialling | `ATP`, with the make and break times of the country (`core/homolog_data.cpp`). Refer to [ES 201 187](es201187-details.md#es-201-187-in-d-modem). | Obeys (timing) |

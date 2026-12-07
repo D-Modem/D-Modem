@@ -63,7 +63,7 @@ list in turn. Appendix I gives a list for each country.
 
 | Probe | What the answerer sends |
 |---|---|
-| A message probe: 5-bit, EDT or DTMF (V.18/2000 § 5.2.12.1) | The stored message in the mode, then silence for timer Tm (3 s by default). The 5-bit probe is at 47.6 bit/s (A.3). |
+| A message probe: 5-bit, EDT or DTMF (V.18/2000 § 5.2.12.1) | The stored message in the mode, then silence for timer Tm (3 s by default). The 5-bit probe is at 47.6 bit/s (V.18/2000 § A.3). |
 | A carrier probe: V.21, Bell 103 or V.23 (V.18/2000 § 5.2.12.2) | ANSam for 1 s, 75 ± 5 ms of silence, then the carrier (1650 Hz, 2225 Hz or 1300 Hz) for timer Tc (6 s by default) |
 
 ## The modes (Annexes A to G)

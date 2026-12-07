@@ -25,7 +25,7 @@ The status values are the same as on the
 |---|---|---|
 | 5.3.5.3.1 Auto answer | The first `RING` comes 2.5 s after the start of the ring signal. `S0=1` answers then. With caller ID (`+VCID=1`), the user must set `S0=2` or more for 5.5 s. | Obeys (2 s); the user sets `S0` for 5.5 s |
 | 5.3.5.3.2 Answer signal | 2100 Hz for 3.3 s (`ANS_TONE_MS`), or ANSam | Obeys (frequency, time); Not measured (level in dBm) |
-| 5.3.5.4.1 Blind dialling | 2.7 s (`BLIND_MS` in `dsp/dp_callprog.cpp`), or `S6` seconds if `S6` is more than 2. Before this audit, 2 s. | Obeys |
+| 5.3.5.4.1 Blind dialling | 2.7 s (`BLIND_MS` in `dsp/dp_callprog.cpp`), or `S6` seconds if `S6` is more than 2. | Obeys |
 | 5.3.5.5 Repeated calls | The modem does not dial again by itself. For the calls of the DTE, it applies 5 s between attempts and 15 attempts at most (`DELAYED`, `BLACKLISTED`). | Obeys |
 | 5.4.2.3 Data level | -10 dBm0 in Australia (`S91`, the national rules: -10 dBm0 or lower). At a DAA gain of 0 dB, this is about -11 dBm. | Obeys (in dBm0); Not measured (dBm) |
 | 5.5.1.9 DTMF levels and twist | -9.5 dBm0 and -11.5 dBm0: the high tone 2 dB higher | Obeys (twist); Not measured (dBm) |

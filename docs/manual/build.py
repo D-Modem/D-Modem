@@ -297,17 +297,75 @@ def rewrite_links(md, page, pages):
     return re.sub(r"\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]+)\)", sub, md)
 
 
+# The words of a title that stay in lower case, if they are not the
+# first or the last word: articles, conjunctions and short prepositions.
+MINOR_WORDS = {"a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet",
+               "as", "at", "by", "in", "of", "on", "to", "via", "per",
+               "vs", "from", "with", "into", "than", "over", "if"}
+
+# Lower case words that are names (programs, libraries and lines) or
+# parts of a name (V.8 bis, A-law): they stay in lower case.
+LOWER_NAMES = {"dmodem", "dmodem-ari", "dmodem-capid", "dmodemd", "fwconsole",
+               "libdmodem", "netsim", "spandsp", "zstd", "clang-cl",
+               "clang-retro", "pico-serial", "bis", "ter", "law"}
+
+
+def title_word(word, edge):
+    """Return one word of a title in Title Case.
+
+    A word with a capital letter, a digit or a symbol (a name, a command,
+    a unit or a clause number) does not change. A word with a hyphen gets
+    a capital letter in each part, but not in a minor word after the
+    first part (Point-to-Point).
+    """
+    if word.strip("\"'(),:;.!?").lower() in LOWER_NAMES:
+        return word
+    if "-" in word.strip("-"):
+        parts = word.split("-")
+        return "-".join([title_word(parts[0], True)]
+                        + [title_word(w, False) for w in parts[1:]])
+    core = word.strip("\"'(),:;.!?")
+    if (not core or not core.isascii() or not core.isalpha() or not core.islower()
+            or core in LOWER_NAMES or (core in MINOR_WORDS and not edge)):
+        return word
+    return word.replace(core, core[0].upper() + core[1:], 1)
+
+
+def title_case(title):
+    """Return a heading in Title Case.
+
+    Code in backquotes, links and the clause label after the en dash do
+    not change. The first word, the last word and the word after a colon
+    get a capital letter.
+    """
+    text, dash, label = title.partition(" – ")
+    tokens = list(re.finditer(r"`[^`]*`|\[[^\]]*\]\([^)]*\)|[^\s`\[]+", text))
+    out, pos, edge = [], 0, True
+    for n, t in enumerate(tokens):
+        w = t.group(0)
+        out.append(text[pos:t.start()])
+        if not w.startswith(("`", "[")):
+            w = title_word(w, edge or n == len(tokens) - 1)
+        out.append(w)
+        pos = t.end()
+        edge = w.endswith(":")
+    return "".join(out) + text[pos:] + dash + label
+
+
 def add_ids(md, page):
     """Give each heading an identifier: the page prefix and its anchor.
 
-    The first heading also gets the identifier of the page.
+    The first heading also gets the identifier of the page. The text of
+    the heading is in Title Case. A line in a code block is not a heading.
     """
-    out, first = [], True
+    out, first, fence = [], True, False
     for line in md.split("\n"):
-        m = re.match(r"^(#{1,6}) (.*)$", line)
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        m = None if fence else re.match(r"^(#{1,6}) (.*)$", line)
         if m:
             hid = f"{slug(page)}--{gfm_id(m.group(2))}"
-            line = f"{m.group(1)} {m.group(2)} {{#{hid}}}"
+            line = f"{m.group(1)} {title_case(m.group(2))} {{#{hid}}}"
             if first:
                 line += f"\n\n```{{=latex}}\n\\hypertarget{{{slug(page)}}}{{}}\\label{{{slug(page)}}}\n```\n"
                 first = False

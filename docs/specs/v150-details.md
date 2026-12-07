@@ -65,7 +65,7 @@ RFC 4733 events (V.150.1/2003 § 20.4.3).
 | 7 | On the `CONNECT` of the answerer: `CONNECT` back, with its SELMOD and its rates in the opposite direction. The relay is started | On the `CONNECT` of the caller: the relay is started |
 
 The endpoint sends each SSE three times, 20 ms apart, with the same RTP
-timestamp (C.3.1). While modem relay operates, the RTP audio stops and
+timestamp (V.150.1/2003 § C.3.1). While modem relay operates, the RTP audio stops and
 the modem gets silence. The audio thread continues to exchange a frame
 with the modem each 20 ms. This is the clock of the modem.
 
@@ -112,7 +112,7 @@ data compression disconnect) and stops.
   packets that are out of order in the window and delivers them in
   order. It acknowledges copies and discards them. It sends packets
   without acknowledgement again after TR03 (500 ms).
-- Flow control (B.2.3.5): a channel sends only while its next SEQUENCE
+- Flow control (V.150.1/2003 § B.2.3.5): a channel sends only while its next SEQUENCE
   NUMBER is in its window (TC1 32, TC2 8) of the BASE SEQUENCE NUMBER of
   the far end. Our BSN moves when the session accepts a payload. The
   session does this only while it holds fewer than 1024 octets that the
