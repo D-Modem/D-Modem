@@ -188,8 +188,10 @@
       <!-- run.sh: the answering modem -->
       <extension name="answer">
         <condition field="destination_number" expression="^answer-(\w+)$">
+          <!-- the status in a hangup hook: the caller can hang up first
+               (after the modem's cleardown), and then the dialplan stops -->
+          <action application="set" data="api_hangup_hook=log INFO ANSWERER dmodem_status=\\\${dmodem_status} dmodem_rate=\\\${dmodem_rate}"/>
           <action application="dmodem" data="$1"/>
-          <action application="log" data="INFO ANSWERER dmodem_status=${dmodem_status} dmodem_rate=${dmodem_rate}"/>
           <action application="hangup"/>
         </condition>
       </extension>
@@ -197,8 +199,10 @@
       <!-- diag.sh: the diagnostic module answers -->
       <extension name="diag-answer">
         <condition field="destination_number" expression="^diag-answer$">
+          <!-- the status in a hangup hook: the caller can hang up first
+               (after the modem's cleardown), and then the dialplan stops -->
+          <action application="set" data="api_hangup_hook=log INFO DIAGANSWER dmodem_status=\\\${dmodem_status} dmodem_stats=\\\${dmodem_stats}"/>
           <action application="dmodem_diag" data="diagexec"/>
-          <action application="log" data="INFO DIAGANSWER dmodem_status=${dmodem_status} dmodem_stats=${dmodem_stats}"/>
           <action application="hangup"/>
         </condition>
       </extension>
@@ -285,8 +289,10 @@
            the caller and ends, wait stays, hear listens, talk speaks -->
       <extension name="voice-answer">
         <condition field="destination_number" expression="^voice-(\w+)$">
+          <!-- the status in a hangup hook: the caller can hang up first
+               (after the modem's cleardown), and then the dialplan stops -->
+          <action application="set" data="api_hangup_hook=log INFO ANSWERER dmodem_status=\\\${dmodem_status} dmodem_rate=\\\${dmodem_rate}"/>
           <action application="dmodem" data="voice-$1"/>
-          <action application="log" data="INFO ANSWERER dmodem_status=${dmodem_status} dmodem_rate=${dmodem_rate}"/>
           <action application="hangup"/>
         </condition>
       </extension>
@@ -342,8 +348,10 @@
       <!-- sip.sh: D-Modem (dmodemd) calls any number -->
       <extension name="number">
         <condition field="destination_number" expression="^\d+$">
+          <!-- the status in a hangup hook: the caller can hang up first
+               (after the modem's cleardown), and then the dialplan stops -->
+          <action application="set" data="api_hangup_hook=log INFO ANSWERER dmodem_status=\\\${dmodem_status} dmodem_rate=\\\${dmodem_rate}"/>
           <action application="dmodem" data="bbs"/>
-          <action application="log" data="INFO ANSWERER dmodem_status=${dmodem_status} dmodem_rate=${dmodem_rate}"/>
           <action application="hangup"/>
         </condition>
       </extension>

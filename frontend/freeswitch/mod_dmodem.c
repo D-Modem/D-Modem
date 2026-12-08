@@ -1734,7 +1734,15 @@ SWITCH_STANDARD_APP(dmodem_function)
 			break;
 	}
 	ext_stop(dsvd);
-	dmbridge_call_hangup(&c);
+	if (dmbridge_call_hangup(&c)) {
+		/* the line kept until the modem's goodbye (the link's DISC,
+		   V.34's cleardown) is out, or the channel goes (issue
+		   #294) */
+		int n;
+		while ((n = line_step(&l, modem_fn, c.d)) > 0 &&
+		       dmbridge_call_drain(&c, n))
+			;
+	}
 	status = c.status;
 	if (t38_ok)
 		switch_channel_clear_app_flag_key("T38", channel,

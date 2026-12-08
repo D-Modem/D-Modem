@@ -1558,6 +1558,50 @@ static void peer_address(struct ast_channel *chan, char *buf, size_t len)
 	}
 }
 
+/* After dmbridge_call_hangup() returned 1: the channel's frames go
+   through the modem until dmbridge_call_drain() returns 0, so the
+   modem's goodbye (the link's DISC, V.34's cleardown) gets to the
+   caller.  It stops when the channel goes, or after a second more than
+   DMBRIDGE_DRAIN_MS on the wall (issue #294).  out: the caller's
+   buffer for the modem's frames */
+static void drain_modem(struct ast_channel *chan, struct dmbridge_call *c,
+			struct ast_format *fmt, enum dmodem_law law,
+			unsigned char *out)
+{
+	struct timeval until = ast_tvadd(ast_tvnow(),
+		ast_samp2tv(DMBRIDGE_DRAIN_MS + 1000, 1000));
+
+	while (ast_tvcmp(ast_tvnow(), until) < 0) {
+		struct ast_channel *w;
+		struct ast_frame *f;
+		int n = IDLE_MS, k = 0;
+
+		w = ast_waitfor_n(&chan, 1, &n);
+		if (!w && n < 0)
+			break;
+		if (!w) {
+			/* nothing from the line: the modem on silence */
+			unsigned char sil[160];
+			memset(sil, law == DMODEM_LAW_ALAW ? 0xD5 : 0xFF,
+			       sizeof(sil));
+			k = line_io(chan, c->d, fmt, sil, sizeof(sil), out);
+		} else {
+			f = ast_read(chan);
+			if (!f)
+				break;
+			if (f->frametype == AST_FRAME_VOICE &&
+			    f->datalen > 0 &&
+			    ast_format_cmp(f->subclass.format, fmt) ==
+			    AST_FORMAT_CMP_EQUAL)
+				k = line_io(chan, c->d, fmt, f->data.ptr,
+					    f->datalen, out);
+			ast_frfree(f);
+		}
+		if (k && !dmbridge_call_drain(c, k))
+			break;
+	}
+}
+
 /* DModem([profile[,options]]): the modem on the channel until the call,
    the session or the time to connect ends (a calling fax machine goes
    to run_fax()); DMODEMSTATUS and DMODEMRATE set; -1 only when the
@@ -1792,7 +1836,8 @@ static int dmodem_exec(struct ast_channel *chan, const char *data)
 	}
 	if (ext)
 		ast_hangup(ext);
-	dmbridge_call_hangup(&c);
+	if (dmbridge_call_hangup(&c))
+		drain_modem(chan, &c, fmt, law, out);
 	status = c.status;
 	ast_verb(3, "%s: DModem done: %s\n", name, status);
 #ifdef DMODEM_DIAG

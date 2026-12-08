@@ -46,8 +46,8 @@
   14080 A< ATH\r
   14080 A: \r\n
   14080 A: OK\r\n
-  14100 A: \r\n
-  14100 A: NO CARRIER\r\n
+  14140 A: \r\n
+  14140 A: NO CARRIER\r\n
   14140 B: A0004 The quick brown fox jumps over the lazy dog 01+++\r\n
   14140 B: NO CARRIER\r\n
   14140 until B 'NO CARRIER': yes
@@ -68,10 +68,10 @@
   24520 A: Error..., try again\r\n
   24520 until A 'PassWord:': yes
   24520 A< three\r
-  24680 B: \r\n
-  24680 B: NO CARRIER\r\n
   24720 A: PassWord:*****\r\n
   24720 A: NO CARRIER\r\n
+  24720 B: \r\n
+  24720 B: NO CARRIER\r\n
   24720 until A 'NO CARRIER': yes
   24720 until B 'NO CARRIER': yes
   24720 B< ATI6\r
@@ -120,10 +120,10 @@
   34880 A< Secret\r
   35000 A: PassWord:******\r\n
   35000 A: Correct\r\n
-  35060 B: \r\n
-  35060 B: NO CARRIER\r\n
   35100 A: \r\n
   35100 A: NO CARRIER\r\n
+  35100 B: \r\n
+  35100 B: NO CARRIER\r\n
   35100 until A 'NO CARRIER': yes
   35100 until B 'NO CARRIER': yes
   35100 A< ATA\r
@@ -141,10 +141,10 @@
   45940 B< ATH\r
   45940 B: \r\n
   45940 B: OK\r\n
-  45960 B: \r\n
-  45960 B: NO CARRIER\r\n
   46000 A: +++\r\n
   46000 A: NO CARRIER\r\n
+  46000 B: \r\n
+  46000 B: NO CARRIER\r\n
   46000 until A 'NO CARRIER': yes
   46500 B< AT*G5\r
   46500 B: \r\n
@@ -160,10 +160,10 @@
   56280 A: PassWord:***\r\n
   56280 until A 'number:': yes
   56280 A< 5559\x0888\r
-  56440 B: \r\n
-  56440 B: NO CARRIER\r\n
   56480 A: Call back phone number:5559\x0888\r\n
   56480 A: NO CARRIER\r\n
+  56480 B: \r\n
+  56480 B: NO CARRIER\r\n
   56480 until A 'NO CARRIER': yes
   56480 until B 'NO CARRIER': yes
   56480 A< ATA\r
@@ -181,10 +181,10 @@
   67320 B< ATH\r
   67320 B: \r\n
   67320 B: OK\r\n
-  67340 B: \r\n
-  67340 B: NO CARRIER\r\n
   67380 A: +++\r\n
   67380 A: NO CARRIER\r\n
+  67380 B: \r\n
+  67380 B: NO CARRIER\r\n
   67380 until A 'NO CARRIER': yes
   67880 B< AT*HS=boss\r
   67880 B: \r\n

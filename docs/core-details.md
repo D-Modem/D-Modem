@@ -336,6 +336,13 @@ sufficient:
 - **A call that ends online** discards the data that still waits to go
   out. The old core kept it, and its AT interpreter later accepted it as
   commands: a line of the data that started with AT ran.
+- **The DISC at a local hang-up.** With error correction (LAPM, MNP,
+  X.75 or V.120), `ATH` or a drop of DTR sends the DISC of the link, and
+  the modem stays on the line until the DISC is out: 128 bits at the
+  transmit rate, plus 50 ms (`disc_samples()`). The remote modem then
+  ends the call on the DISC, not on the loss of carrier. The old core
+  stopped 6 ms after the hang-up, before the DISC was on the line. Thus,
+  its `NO CARRIER` came some tens of milliseconds sooner.
 - **The escape keeps the data** that still waits to go out, with the
   `+++` (`esc_held_`), for the line when `ATO` is back online. The AT
   interpreter starts with none of it. The old core discarded it. Thus,

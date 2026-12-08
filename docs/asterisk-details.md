@@ -654,7 +654,12 @@ How the call ends:
 - When the server or program ends its side (it closes the socket, or the
   program stops), the module hangs up when all the data that it sent
   last is on the line. This occurs when no data remains to send and a
-  minimum of 1 s has passed, or after 30 s maximum.
+  minimum of 1 s has passed, or after 30 s maximum. Then the modem sends
+  its disconnect on the line: the LAPM DISC and, at V.34 and higher, the
+  cleardown. This takes a maximum of 4 s (usually less than 0.5 s). The
+  remote modem usually hangs up the call after this. Thus, the channel
+  can hang up before `DModem()` returns, and the dialplan then stops.
+  Read `DMODEMSTATUS` in the `h` extension.
 - When the remote modem hangs up, the module closes the socket, or hangs
   up the pty (the program gets SIGHUP). If a program continues to run
   5 s after the SIGHUP, the module stops it with SIGKILL.

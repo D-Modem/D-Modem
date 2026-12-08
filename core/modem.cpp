@@ -720,10 +720,17 @@ void Modem::hup(bool local)
 			      link_->protocol() == dlink::Protocol::V120)) {
 			link_->disconnect();
 			set_state(EC_DISC);
+			/* the link's DISC on the line before the stop (V.34's
+			   cleardown waits for it on its own) */
+			if (link_->protocol() == dlink::Protocol::Lapm ||
+			    link_->protocol() == dlink::Protocol::Mnp ||
+			    link_->protocol() == dlink::Protocol::X75 ||
+			    link_->protocol() == dlink::Protocol::V120)
+				wait = disc_samples();
 		} else
 			set_state(DP_DISC);
 		if (local)
-			wait = dp_hangup();
+			wait = std::max(wait, dp_hangup());
 		carrier_ = false;
 		break;
 	case EC_DISC:
@@ -739,6 +746,18 @@ void Modem::hup(bool local)
 		have_result_ = true;
 	}
 	later(Later::Stop, std::max(STOP_SAMPLES, wait));
+}
+
+/* The samples for the link's last frame (V.42's DISC, MNP's LD, X.75's
+   DISC) to go out on the line after our hangup: 128 bits at the
+   transmit rate (the frame, its flags and the bit stuffing), and 50 ms
+   for the pump's own delay.  Without it, the stop came 6 ms after the
+   hangup, and the remote modem saw only the carrier go (issue #294). */
+u32 Modem::disc_samples() const
+{
+	u64 bps = tx_rate_ ? tx_rate_ : 300;
+	return static_cast<u32>(128 * static_cast<u64>(srate_) / bps +
+				srate_ / 20);
 }
 
 /* the pump told the local side hangs up: the samples it may still need

@@ -323,6 +323,11 @@ Treat an empty `DMODEMFAXSTATUS` in `h` as `FAILED`. The same applies to
 a modem call that the other side hangs up. `DMODEMSTATUS` is not set in
 `h`, where `DModem()` would set `HANGUP`.
 
+When the server or program ends a modem call, `dmodem-ari` sets
+`DMODEMSTATUS` to `LOCAL` before the modem sends its disconnect (the
+LAPM DISC and the V.34 cleardown). The remote modem usually hangs up
+after the disconnect. Thus, the `h` extension sees `LOCAL`.
+
 ## T.38
 
 With `t38 = yes` in `[general]`, the line of each call is a SIP leg, not

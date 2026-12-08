@@ -116,8 +116,8 @@
   20540 A< ATH\r
   20540 A: \r\n
   20540 A: OK\r\n
-  20560 A: \r\n
-  20560 A: NO CARRIER\r\n
+  20620 A: \r\n
+  20620 A: NO CARRIER\r\n
   24500 B: A0032 The quick +++\r\n
   24500 B: NO CARRIER\r\n
   24500 until B 'NO CARRIER': yes

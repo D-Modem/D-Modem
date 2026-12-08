@@ -1587,10 +1587,54 @@ enum dmbridge_event dmbridge_call_serve(struct dmbridge_call *c,
 }
 
 /* (see dmodem_bridge.h) */
-void dmbridge_call_hangup(struct dmbridge_call *c)
+int dmbridge_call_hangup(struct dmbridge_call *c)
 {
-	if (c->d && c->online && c->st.link == DMODEM_ONLINE)
+	c->drain_until = c->drain_tail = 0;
+	if (!c->d || !c->online)
+		return 0;
+	if (c->st.link == DMODEM_ONLINE)
 		dmodem_hangup(c->d);
+	/* (the channel gone: nothing can go on the line) */
+	if (c->status && !strcmp(c->status, "HANGUP"))
+		return 0;
+	/* off hook still: our goodbye, or our part of the remote's
+	   (V.34's MP' in its cleardown) */
+	dmodem_status(c->d, &c->st);
+	if (!c->st.offhook)
+		return 0;
+	c->drain_until = c->samples +
+		(long long)DMBRIDGE_DRAIN_MS * DMODEM_RATE / 1000;
+	return 1;
+}
+
+/* (see dmodem_bridge.h) */
+int dmbridge_call_drain(struct dmbridge_call *c, int n)
+{
+	if (!c->d || !c->drain_until)
+		return 0;
+	c->samples += n;
+	if (c->samples >= c->drain_until) {
+		if (!c->drain_tail)
+			log_line(c->h, c->call, DMBRIDGE_WARNING,
+				 "the modem still off hook %d ms after the "
+				 "hangup", DMBRIDGE_DRAIN_MS);
+		c->drain_until = c->drain_tail = 0;
+		return 0;
+	}
+	if (c->drain_tail)
+		return 1;
+	dmodem_status(c->d, &c->st);
+	if (c->st.offhook)
+		return 1;
+	/* on hook: the line kept a little more, so that the last audio
+	   is on the far end before the module hangs up the channel (a
+	   SIP BYE can pass the RTP that is still in a jitter buffer) */
+	c->drain_tail = 1;
+	if (c->drain_until > c->samples +
+	    (long long)DMBRIDGE_DRAIN_TAIL_MS * DMODEM_RATE / 1000)
+		c->drain_until = c->samples +
+			(long long)DMBRIDGE_DRAIN_TAIL_MS * DMODEM_RATE / 1000;
+	return 1;
 }
 
 /* (see dmodem_bridge.h) */

@@ -31,8 +31,8 @@ export DMODEM_TEST="$here" DIAG_LOG="$run/diag.log" BBS_EXEC=1
 ; diag.sh: the diagnostic module answers
 [diag-answer]
 exten => s,1,DModemDiag(diagexec)
- same => n,Verbose(1,DIAGANSWER DMODEMSTATUS=${DMODEMSTATUS} DMODEMSTATS=${DMODEMSTATS})
  same => n,Hangup()
+exten => h,1,Verbose(1,DIAGANSWER DMODEMSTATUS=${DMODEMSTATUS} DMODEMSTATS=${DMODEMSTATS})
 
 ; silence on the far end: the modems never connect
 [diag-silent]

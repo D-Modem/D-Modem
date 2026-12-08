@@ -24,35 +24,35 @@
    8520 until B 'CONNECT': yes
    8520 A: state 2, tx 2400 rx 2400, started
    8520 B: state 2, tx 2400 rx 2400, started
-   8540 A: \r\n
-   8540 A: NO CARRIER\r\n
-   9320 B: \r\n
-   9320 B: NO CARRIER\r\n
-   9320 until B 'NO CARRIER': yes
-   9820 A: state 0, tx 2400 rx 2400, idle
-   9820 B: state 0, tx 2400 rx 2400, idle
-   9820 A< AT+ES=0,0,1+MR=0+IPR=0\r
-   9820 A: \r\n
-   9820 A: OK\r\n
-   9820 until A 'OK': yes
-   9820 B< ATA\r
-   9820 A< ATD\r
-  17100 A: \r\n
-  17100 A: +ER: NONE\r\n
-  17100 A: \r\n
-  17100 A: +DR: NONE\r\n
-  17100 A: \r\n
-  17100 A: CONNECT 2400\r\n
-  17100 until A 'CONNECT': yes
-  19240 B: \r\n
-  19240 B: CONNECT 2400\r\n
-  19240 until B 'CONNECT': yes
-  19240 A: state 2, tx 2400 rx 2400, started
-  19240 B: state 2, tx 2400 rx 2400, started
-  19260 A: \r\n
-  19260 A: NO CARRIER\r\n
-  20040 B: \xff\x19\xf9\xa8\xf2l{\xdeY\r\n
-  20040 B: NO CARRIER\r\n
-  20040 until B 'NO CARRIER': yes
-  20540 A: state 0, tx 2400 rx 2400, idle
-  20540 B: state 0, tx 2400 rx 2400, idle
+   8600 B: \r\n
+   8600 B: NO CARRIER\r\n
+   8600 until B 'NO CARRIER': yes
+   8640 A: \r\n
+   8640 A: NO CARRIER\r\n
+   9100 A: state 0, tx 2400 rx 2400, idle
+   9100 B: state 0, tx 2400 rx 2400, idle
+   9100 A< AT+ES=0,0,1+MR=0+IPR=0\r
+   9100 A: \r\n
+   9100 A: OK\r\n
+   9100 until A 'OK': yes
+   9100 B< ATA\r
+   9100 A< ATD\r
+  16380 A: \r\n
+  16380 A: +ER: NONE\r\n
+  16380 A: \r\n
+  16380 A: +DR: NONE\r\n
+  16380 A: \r\n
+  16380 A: CONNECT 2400\r\n
+  16380 until A 'CONNECT': yes
+  18520 B: \r\n
+  18520 B: CONNECT 2400\r\n
+  18520 until B 'CONNECT': yes
+  18520 A: state 2, tx 2400 rx 2400, started
+  18520 B: state 2, tx 2400 rx 2400, started
+  18540 A: \r\n
+  18540 A: NO CARRIER\r\n
+  19320 B: \xff\x19\xf9\xa8\xf2l{\xdeY\r\n
+  19320 B: NO CARRIER\r\n
+  19320 until B 'NO CARRIER': yes
+  19820 A: state 0, tx 2400 rx 2400, idle
+  19820 B: state 0, tx 2400 rx 2400, idle

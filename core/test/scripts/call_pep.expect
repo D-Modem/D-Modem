@@ -110,8 +110,8 @@
   11460 B: A0045 The quick brown fox jumps over the lazy dog 0123456789\r\n
   11460 B: A0046 The quick brown fox jumps over the lazy dog 0123456789\r\n
   11460 B: A0047 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  22560 A: B0048 The quick brown fo\r\n
-  22560 A: NO CARRIER\r\n
+  22620 A: B0048 The quick brown fo\r\n
+  22620 A: NO CARRIER\r\n
   26480 B: A0048 The quick brown fo\r\n
   26480 B: NO CARRIER\r\n
   26480 until B 'NO CARRIER': yes
