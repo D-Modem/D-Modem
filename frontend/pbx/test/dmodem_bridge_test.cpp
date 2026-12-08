@@ -1157,3 +1157,180 @@ TEST(BridgeFax, FaxoptItems)
 	EXPECT_EQ(dmbridge_fax_option(&host, &f, "fax_header", "X"), 1);
 	EXPECT_STREQ(f.header, "X");
 }
+
+/*
+ *    the server ends the session: the modem's goodbye on the line
+ */
+
+/* Runs one V.34 call (+MS=34, with LAPM or without it) to a server at
+   a unix socket. The server sends "bye" and closes the connection.
+   When drain is true, the module keeps the line after
+   dmbridge_call_hangup() until dmbridge_call_drain() returns 0, as
+   the PBX modules do. Returns the caller modem's ATI11 text after the
+   call. In *drained, it gives the samples that the drain took. */
+static std::string server_ends_v34(const char *link, bool drain,
+				   long *drained)
+{
+	std::string path = socket_path(drain ? "bye-d" : "bye");
+	struct dmbridge_profile p;
+	struct dmbridge_call c;
+	struct dmodem_config cfg = {};
+	struct dmodem_status st;
+	struct dmodem *a;
+	short ab[FRAME] = { 0 }, ba[FRAME] = { 0 }, oa[FRAME], ob[FRAME];
+	char init[64], buf[512];
+	std::string got, ms = std::string("+MS=34") + link;
+	enum dmbridge_event ev = DMBRIDGE_RUN;
+	int sa[2], ln, n;
+	long i;
+
+	*drained = 0;
+	ln = listen_at(path, 4);
+	if (ln < 0)
+		return "no listener";
+	/* the server: "bye", and the connection closed */
+	std::thread srv([ln]() {
+		int fd = accept(ln, nullptr, nullptr);
+		if (fd >= 0) {
+			ssize_t w = write(fd, "bye\r\n", 5);
+			(void)w;
+			std::this_thread::sleep_for(
+				std::chrono::milliseconds(200));
+			close(fd);
+		}
+	});
+	dmbridge_profile_init(&p);
+	dmbridge_profile_option(&host, &p, "t", "mode", "unix");
+	dmbridge_profile_option(&host, &p, "t", "path", path.c_str());
+	dmbridge_profile_option(&host, &p, "t", "init", ms.c_str());
+	p.timeout = 30;
+
+	socketpair(AF_UNIX, SOCK_STREAM, 0, sa);
+	nonblock(sa[0]);
+	nonblock(sa[1]);
+	snprintf(init, sizeof(init), "ATE0Q0X3%s\r", ms.c_str());
+	cfg.init = init;
+	cfg.law = DMODEM_LAW_ULAW;
+	cfg.name = "caller";
+	cfg.dte_fd = sa[0];
+	a = dmodem_create(&cfg);
+	dmbridge_call_init(&c);
+	if (dmbridge_call_start(&c, &host, (void *)"bye", &p, "bye",
+				DMODEM_LAW_ULAW, 0))
+		ev = DMBRIDGE_END;
+	else
+		dmodem_dial(a, "");
+
+	/* the call, up to 120 s of line time */
+	for (i = 0; ev != DMBRIDGE_END && i < 120L * DMODEM_RATE;
+	     i += FRAME) {
+		dmodem_process(a, ba, oa, FRAME);
+		dmodem_process(c.d, ab, ob, FRAME);
+		memcpy(ab, oa, sizeof(ab));
+		memcpy(ba, ob, sizeof(ba));
+		dmodem_poll_dte(a);
+		ev = dmbridge_call_step(&c, FRAME);
+		if (ev == DMBRIDGE_CONNECTED)
+			ev = dmbridge_call_serve(&c, nullptr);
+		if (c.connecting >= 0)
+			std::this_thread::sleep_for(
+				std::chrono::milliseconds(1));
+		while ((n = read(sa[1], buf, sizeof(buf))) > 0)
+			got.append(buf, n);
+	}
+	/* the module's hangup; with drain, the line kept for the goodbye */
+	if (dmbridge_call_hangup(&c) && drain) {
+		do {
+			dmodem_process(a, ba, oa, FRAME);
+			dmodem_process(c.d, ab, ob, FRAME);
+			memcpy(ab, oa, sizeof(ab));
+			memcpy(ba, ob, sizeof(ba));
+			*drained += FRAME;
+		} while (dmbridge_call_drain(&c, FRAME));
+	}
+	std::string status = c.status ? c.status : "";
+	dmbridge_call_end(&c);
+	/* the caller alone on the line now: silence, up to 10 s */
+	memset(ba, 0, sizeof(ba));
+	for (i = 0; i < 10L * DMODEM_RATE; i += FRAME) {
+		dmodem_process(a, ba, oa, FRAME);
+		dmodem_status(a, &st);
+		if (!st.offhook)
+			break;
+	}
+	while ((n = read(sa[1], buf, sizeof(buf))) > 0)
+		got.append(buf, n);
+	srv.join();
+	close(ln);
+	unlink(path.c_str());
+
+	std::string res = "status " + status + "; ";
+	if (got.find("bye") == std::string::npos)
+		res += "no bye; ";
+	if (got.find("NO CARRIER") == std::string::npos)
+		res += "no NO CARRIER; ";
+	n = write(sa[1], "ATI11\r", 6);
+	(void)n;
+	for (i = 0; i < DMODEM_RATE; i += FRAME) {
+		dmodem_process(a, ba, oa, FRAME);
+		dmodem_poll_dte(a);
+	}
+	std::string i11;
+	while ((n = read(sa[1], buf, sizeof(buf))) > 0)
+		i11.append(buf, n);
+	dmodem_destroy(a);
+	close(sa[0]);
+	close(sa[1]);
+	return res + i11;
+}
+
+/* The server ends the session of a V.34 call (status LOCAL). With the
+   module's drain after dmbridge_call_hangup(), the caller's modem gets
+   the bridge modem's V.34 cleardown (and, with LAPM, its DISC first):
+   its ATI11 tells "Remote cleardown". The drain ends when the modem
+   goes on hook, well before its 4 s limit. Issue #294. */
+class BridgeCleardown : public testing::TestWithParam<const char *> {
+protected:
+	/* (see Bridge::SetUp) */
+	void SetUp() override
+	{
+		dmodem_init();
+		if (getenv("BRIDGE_DEBUG"))
+			dmodem_set_debug(atoi(getenv("BRIDGE_DEBUG")));
+		signal(SIGPIPE, SIG_IGN);
+	}
+};
+
+/* (see BridgeCleardown) */
+TEST_P(BridgeCleardown, ServerEndsTheSession)
+{
+	long drained;
+	std::string r = server_ends_v34(GetParam(), true, &drained);
+	if (getenv("SHOW"))
+		printf("%s\n[drained %ld]\n", r.c_str(), drained);
+
+	EXPECT_NE(r.find("status LOCAL;"), std::string::npos) << r;
+	EXPECT_EQ(r.find("no bye"), std::string::npos) << r;
+	EXPECT_EQ(r.find("no NO CARRIER"), std::string::npos) << r;
+	EXPECT_NE(r.find("Remote cleardown"), std::string::npos) << r;
+	EXPECT_GT(drained, 0);
+	EXPECT_LT(drained, 4L * DMODEM_RATE) << "samples of the drain";
+}
+
+/* Without the drain (the modem gone at once, as before the fix), the
+   caller's modem gets no cleardown: the call ends on the lost line. */
+TEST_P(BridgeCleardown, NoDrainNoCleardown)
+{
+	long drained;
+	std::string r = server_ends_v34(GetParam(), false, &drained);
+	if (getenv("SHOW"))
+		printf("%s\n[drained %ld]\n", r.c_str(), drained);
+
+	EXPECT_NE(r.find("status LOCAL;"), std::string::npos) << r;
+	EXPECT_EQ(r.find("Remote cleardown"), std::string::npos) << r;
+}
+
+INSTANTIATE_TEST_SUITE_P(Link, BridgeCleardown, testing::Values("", "\\N0"),
+	[](const testing::TestParamInfo<const char *> &i) {
+		return std::string(*i.param ? "plain" : "lapm");
+	});

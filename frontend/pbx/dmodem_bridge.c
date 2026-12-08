@@ -1587,10 +1587,38 @@ enum dmbridge_event dmbridge_call_serve(struct dmbridge_call *c,
 }
 
 /* (see dmodem_bridge.h) */
-void dmbridge_call_hangup(struct dmbridge_call *c)
+int dmbridge_call_hangup(struct dmbridge_call *c)
 {
-	if (c->d && c->online && c->st.link == DMODEM_ONLINE)
-		dmodem_hangup(c->d);
+	c->drain_until = 0;
+	if (!c->d || !c->online || c->st.link != DMODEM_ONLINE)
+		return 0;
+	dmodem_hangup(c->d);
+	/* (the channel gone: nothing can go on the line) */
+	if (c->status && !strcmp(c->status, "HANGUP"))
+		return 0;
+	dmodem_status(c->d, &c->st);
+	if (!c->st.offhook)
+		return 0;
+	c->drain_until = c->samples +
+		(long long)DMBRIDGE_DRAIN_MS * DMODEM_RATE / 1000;
+	return 1;
+}
+
+/* (see dmodem_bridge.h) */
+int dmbridge_call_drain(struct dmbridge_call *c, int n)
+{
+	if (!c->d || !c->drain_until)
+		return 0;
+	c->samples += n;
+	dmodem_status(c->d, &c->st);
+	if (c->st.offhook && c->samples < c->drain_until)
+		return 1;
+	if (c->st.offhook)
+		log_line(c->h, c->call, DMBRIDGE_WARNING,
+			 "the modem still off hook %d ms after the hangup",
+			 DMBRIDGE_DRAIN_MS);
+	c->drain_until = 0;
+	return 0;
 }
 
 /* (see dmodem_bridge.h) */

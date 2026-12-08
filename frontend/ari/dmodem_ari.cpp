@@ -1312,6 +1312,28 @@ bool dsvd_move(DsvdLeg *d, struct dmbridge_call &bc, s16 n)
 	return true;
 }
 
+/* After dmbridge_call_hangup() returned 1: the line's blocks go through
+   the modem until dmbridge_call_drain() returns 0, so the modem's
+   goodbye (the link's DISC, V.34's cleardown) gets to the caller.  It
+   stops when the call or its SIP leg goes (issue #294) */
+void drain_modem(Call &c, enum dmodem_law law, Line &line,
+		 struct dmbridge_call &bc)
+{
+	u8 in[MAX_SAMPLES], out[MAX_SAMPLES];
+
+	for (;;) {
+		if (line.leg && sip.get(line.leg).gone)
+			break;
+		s16 n = next_block(c, line.rtp, law, in);
+		if (n <= 0)
+			break;
+		dmodem_process_g711(bc.d, in, out, n);
+		line.rtp.send(out, n);
+		if (!dmbridge_call_drain(&bc, n))
+			break;
+	}
+}
+
 /* the modem on the call's line until it ends (a fax machine that calls a
    profile with fax on: the fax receiver in its place; also when the
    other end goes over to T.38 before the modems are connected); its
@@ -1455,7 +1477,8 @@ std::string run_modem(Call &c, const struct dmbridge_profile &prof,
 	}
 	if (dsvd)
 		dsvd_unmake(dsvd);
-	dmbridge_call_hangup(&bc);
+	if (!fax && dmbridge_call_hangup(&bc))
+		drain_modem(c, law, line, bc);
 	status = fax ? "FAX" : bc.status;
 #ifdef DMODEM_DIAG
 	if (!fax && !c.hungup) {

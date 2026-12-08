@@ -173,7 +173,10 @@ int dmbridge_profile_check(const struct dmbridge_host *h,
  *    dmbridge_call_init(); dmbridge_call_start(); for each block of the
  *    line, the modem (c.d) on it, then dmbridge_call_step(), and on
  *    DMBRIDGE_CONNECTED dmbridge_call_serve() at once; after the last,
- *    dmbridge_call_hangup(), and dmbridge_call_end() in any case.
+ *    dmbridge_call_hangup(); while it returns 1, the line's blocks
+ *    through the modem and dmbridge_call_drain() until that returns 0
+ *    (the modem's goodbye on the line); dmbridge_call_end() in any
+ *    case.
  *
  *    With the profile's voice, an answered call is listened to first
  *    (the modem silent, on hook): a person speaking is DMBRIDGE_VOICE,
@@ -272,6 +275,9 @@ struct dmbridge_call {
 	int voice_leg;
 	int dsvd_on, dsvd_changed;
 	struct dmbridge_ring ear, mic;
+	/* after dmbridge_call_hangup(): the line kept for the modem's
+	   goodbye until then (samples; 0: not kept) */
+	long long drain_until;
 };
 
 /* nothing yet (status ERROR): dmbridge_call_end() may follow */
@@ -323,8 +329,18 @@ void dmbridge_stats_text(struct dmbridge_call *c, int final, char *buf,
    characters of AT commands are kept.  NULL or "": no change. */
 void dmbridge_diag_init(struct dmbridge_profile *p, const char *extra);
 #endif
-/* the end on the line: the modem hangs up if it is connected */
-void dmbridge_call_hangup(struct dmbridge_call *c);
+/* The end on the line: the modem hangs up if it is connected.  Returns
+   1 when the modem started its goodbye (the link's DISC, V.34's
+   cleardown) and the line is still there (status not HANGUP): the
+   module then keeps the line, with dmbridge_call_drain().  Else 0. */
+int dmbridge_call_hangup(struct dmbridge_call *c);
+/* After dmbridge_call_hangup() returned 1: n samples of the line have
+   been through c->d.  Returns 1 while the modem still needs the line
+   (it is off hook), 0 when it is on hook or after DMBRIDGE_DRAIN_MS.
+   The module stops when the line goes too. */
+int dmbridge_call_drain(struct dmbridge_call *c, int n);
+/* the longest drain: V.34's cleardown takes up to 2.9 s */
+#define DMBRIDGE_DRAIN_MS 4000
 /* the modem, the server or the program (SIGHUP, SIGKILL after 5 s) and
    the descriptors gone */
 void dmbridge_call_end(struct dmbridge_call *c);
