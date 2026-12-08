@@ -1477,8 +1477,13 @@ std::string run_modem(Call &c, const struct dmbridge_profile &prof,
 	}
 	if (dsvd)
 		dsvd_unmake(dsvd);
-	if (!fax && dmbridge_call_hangup(&bc))
+	if (!fax && dmbridge_call_hangup(&bc)) {
+		/* the status now: the caller's modem can hang up after the
+		   goodbye, and then the h extension runs at once */
+		if (!c.hungup)
+			set_var(c.id, "DMODEMSTATUS", bc.status);
 		drain_modem(c, law, line, bc);
+	}
 	status = fax ? "FAX" : bc.status;
 #ifdef DMODEM_DIAG
 	if (!fax && !c.hungup) {

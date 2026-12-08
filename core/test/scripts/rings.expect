@@ -25,10 +25,10 @@
   18640 B< ATH\r
   18640 B: \r\n
   18640 B: OK\r\n
-  18660 B: \r\n
-  18660 B: NO CARRIER\r\n
   18700 A: +++\r\n
   18700 A: NO CARRIER\r\n
+  18700 B: \r\n
+  18700 B: NO CARRIER\r\n
   18700 until A 'NO CARRIER': yes
   19700 B< ATS0=0\r
   19700 B: \r\n
@@ -70,8 +70,8 @@
   66160 until A 'CONNECT': yes
   66160 A: state 2, tx 14400 rx 14400, started
   66160 B: state 2, tx 14400 rx 14400, started
-  66180 A: \r\n
-  66180 A: NO CARRIER\r\n
+  66220 A: \r\n
+  66220 A: NO CARRIER\r\n
   66220 B: \r\n
   66220 B: NO CARRIER\r\n
   66220 until B 'NO CARRIER': yes

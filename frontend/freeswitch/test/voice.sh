@@ -32,7 +32,7 @@ sim=$!
 sleep 0.5
 fs_cli "bgapi originate {absolute_codec_string=PCMU,origination_caller_id_number=5550100}sofia/modem/voice-$case@127.0.0.1:5080 $caller XML modem-in"
 wait $sim; r=$?
-fs_wait "ANSWERER dmodem_status" 1 10
+fs_wait "ANSWERER dmodem_status=[A-Z]" 1 10
 log=$run/log/freeswitch.log
 grep -E "dmodem (answering|calling|connected|done)|dmodem: (voice|the|a person|no person)|IVR|TALK|ANSWERER" "$log" |
 	sed 's/^[^ ]* [^ ]* //' | cut -c1-200

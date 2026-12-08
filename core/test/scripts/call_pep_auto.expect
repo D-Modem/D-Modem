@@ -71,10 +71,10 @@
   28020 B: A0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
   28020 B: A0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
   28020 B: A0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  31940 B: A0009 The quick brown fox jumps over the l\r\n
-  31940 B: NO CARRIER\r\n
   31980 A: B0009 The quick brown fox jumps over the l\r\n
   31980 A: NO CARRIER\r\n
+  31980 B: A0009 The quick brown fox jumps over the l\r\n
+  31980 B: NO CARRIER\r\n
   31980 until A 'NO CARRIER': yes
   32480 A< ATE0+MS=PEP\r
   32480 A: \r\n

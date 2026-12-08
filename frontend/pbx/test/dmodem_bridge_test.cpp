@@ -1159,17 +1159,49 @@ TEST(BridgeFax, FaxoptItems)
 }
 
 /*
- *    the server ends the session: the modem's goodbye on the line
+ *    the end of a V.34 call: the modem's goodbye on the line
  */
 
+/* libdmodem's log lines, while a BridgeCleardown test runs */
+static std::mutex dlog_mu;
+static std::vector<std::string> dlog;
+
+/* (dmodem_set_log's function) */
+static void dlog_line(const char *line)
+{
+	std::lock_guard<std::mutex> l(dlog_mu);
+	dlog.push_back(line);
+	if (getenv("BRIDGE_DEBUG"))
+		printf("%s", line);
+}
+
+/* the lines of libdmodem's log that have s */
+static int dlogged_n(const char *s)
+{
+	std::lock_guard<std::mutex> l(dlog_mu);
+	int n = 0;
+	for (auto &line : dlog)
+		n += line.find(s) != std::string::npos;
+	return n;
+}
+
+/* whether a line of libdmodem's log has s */
+static bool dlogged(const char *s)
+{
+	return dlogged_n(s) > 0;
+}
+
 /* Runs one V.34 call (+MS=34, with LAPM or without it) to a server at
-   a unix socket. The server sends "bye" and closes the connection.
-   When drain is true, the module keeps the line after
-   dmbridge_call_hangup() until dmbridge_call_drain() returns 0, as
-   the PBX modules do. Returns the caller modem's ATI11 text after the
-   call. In *drained, it gives the samples that the drain took. */
-static std::string server_ends_v34(const char *link, bool drain,
-				   long *drained)
+   a unix socket. The server sends "bye". Then, if caller_ends is
+   false, the server closes the connection (status LOCAL); else the
+   caller's modem hangs up (status REMOTE). When drain is true, the
+   module keeps the line after dmbridge_call_hangup() until
+   dmbridge_call_drain() returns 0, as the PBX modules do. Returns the
+   status and the caller modem's ATI11 text after the call. In
+   *drained, it gives the samples that the drain took. */
+static std::string v34_call_end(const char *link, bool caller_ends,
+				bool drain, long *drained,
+				const char *modulation = "+MS=34")
 {
 	std::string path = socket_path(drain ? "bye-d" : "bye");
 	struct dmbridge_profile p;
@@ -1179,8 +1211,9 @@ static std::string server_ends_v34(const char *link, bool drain,
 	struct dmodem *a;
 	short ab[FRAME] = { 0 }, ba[FRAME] = { 0 }, oa[FRAME], ob[FRAME];
 	char init[64], buf[512];
-	std::string got, ms = std::string("+MS=34") + link;
+	std::string got, ms = std::string(modulation) + link;
 	enum dmbridge_event ev = DMBRIDGE_RUN;
+	bool hung_up = false;
 	int sa[2], ln, n;
 	long i;
 
@@ -1188,16 +1221,20 @@ static std::string server_ends_v34(const char *link, bool drain,
 	ln = listen_at(path, 4);
 	if (ln < 0)
 		return "no listener";
-	/* the server: "bye", and the connection closed */
-	std::thread srv([ln]() {
+	/* the server: "bye"; then the connection closed, or held until
+	   the bridge closes it */
+	std::thread srv([ln, caller_ends]() {
 		int fd = accept(ln, nullptr, nullptr);
-		if (fd >= 0) {
-			ssize_t w = write(fd, "bye\r\n", 5);
-			(void)w;
-			std::this_thread::sleep_for(
-				std::chrono::milliseconds(200));
-			close(fd);
+		char b[64];
+		if (fd < 0)
+			return;
+		ssize_t w = write(fd, "bye\r\n", 5);
+		(void)w;
+		if (caller_ends) {
+			while (read(fd, b, sizeof(b)) > 0)
+				;
 		}
+		close(fd);
 	});
 	dmbridge_profile_init(&p);
 	dmbridge_profile_option(&host, &p, "t", "mode", "unix");
@@ -1237,6 +1274,11 @@ static std::string server_ends_v34(const char *link, bool drain,
 				std::chrono::milliseconds(1));
 		while ((n = read(sa[1], buf, sizeof(buf))) > 0)
 			got.append(buf, n);
+		if (caller_ends && !hung_up &&
+		    got.find("bye") != std::string::npos) {
+			dmodem_hangup(a);
+			hung_up = true;
+		}
 	}
 	/* the module's hangup; with drain, the line kept for the goodbye */
 	if (dmbridge_call_hangup(&c) && drain) {
@@ -1281,38 +1323,54 @@ static std::string server_ends_v34(const char *link, bool drain,
 	dmodem_destroy(a);
 	close(sa[0]);
 	close(sa[1]);
+	if (getenv("SHOW"))
+		printf("%s%s\n[drained %ld]\n", res.c_str(), i11.c_str(),
+		       *drained);
 	return res + i11;
 }
 
-/* The server ends the session of a V.34 call (status LOCAL). With the
-   module's drain after dmbridge_call_hangup(), the caller's modem gets
-   the bridge modem's V.34 cleardown (and, with LAPM, its DISC first):
-   its ATI11 tells "Remote cleardown". The drain ends when the modem
-   goes on hook, well before its 4 s limit. Issue #294. */
+/* The end of a V.34 call, with LAPM or without it (issue #294). The
+   tests keep libdmodem's log (level 2: the pumps' lines). */
 class BridgeCleardown : public testing::TestWithParam<const char *> {
 protected:
-	/* (see Bridge::SetUp) */
+	/* (see Bridge::SetUp); libdmodem's log kept */
 	void SetUp() override
 	{
 		dmodem_init();
-		if (getenv("BRIDGE_DEBUG"))
-			dmodem_set_debug(atoi(getenv("BRIDGE_DEBUG")));
+		{
+			std::lock_guard<std::mutex> l(dlog_mu);
+			dlog.clear();
+		}
+		dmodem_set_log(dlog_line);
+		dmodem_set_debug(getenv("BRIDGE_DEBUG") ?
+				 atoi(getenv("BRIDGE_DEBUG")) : 2);
 		signal(SIGPIPE, SIG_IGN);
+	}
+
+	/* libdmodem's log as before */
+	void TearDown() override
+	{
+		dmodem_set_debug(getenv("BRIDGE_DEBUG") ?
+				 atoi(getenv("BRIDGE_DEBUG")) : 0);
+		dmodem_set_log(nullptr);
 	}
 };
 
-/* (see BridgeCleardown) */
+/* The server ends the session (status LOCAL). With the module's drain
+   after dmbridge_call_hangup(), the caller's modem gets the bridge
+   modem's V.34 cleardown (and, with LAPM, its DISC first): its ATI11
+   tells "Remote cleardown". The drain ends when the modem goes on
+   hook, well before its 4 s limit. */
 TEST_P(BridgeCleardown, ServerEndsTheSession)
 {
 	long drained;
-	std::string r = server_ends_v34(GetParam(), true, &drained);
-	if (getenv("SHOW"))
-		printf("%s\n[drained %ld]\n", r.c_str(), drained);
+	std::string r = v34_call_end(GetParam(), false, true, &drained);
 
 	EXPECT_NE(r.find("status LOCAL;"), std::string::npos) << r;
 	EXPECT_EQ(r.find("no bye"), std::string::npos) << r;
 	EXPECT_EQ(r.find("no NO CARRIER"), std::string::npos) << r;
 	EXPECT_NE(r.find("Remote cleardown"), std::string::npos) << r;
+	EXPECT_TRUE(dlogged("v34: cleardown done (ours)"));
 	EXPECT_GT(drained, 0);
 	EXPECT_LT(drained, 4L * DMODEM_RATE) << "samples of the drain";
 }
@@ -1322,15 +1380,56 @@ TEST_P(BridgeCleardown, ServerEndsTheSession)
 TEST_P(BridgeCleardown, NoDrainNoCleardown)
 {
 	long drained;
-	std::string r = server_ends_v34(GetParam(), false, &drained);
-	if (getenv("SHOW"))
-		printf("%s\n[drained %ld]\n", r.c_str(), drained);
+	std::string r = v34_call_end(GetParam(), false, false, &drained);
 
 	EXPECT_NE(r.find("status LOCAL;"), std::string::npos) << r;
 	EXPECT_EQ(r.find("Remote cleardown"), std::string::npos) << r;
 }
 
+/* The caller's modem hangs up (status REMOTE): its cleardown. With the
+   drain, the bridge modem does its part to the end (its MP'; with LAPM,
+   on the caller's DISC, a cleardown of its own), and both modems'
+   cleardowns end as V.34 says, not on the lost signal. */
+TEST_P(BridgeCleardown, CallerEndsTheCall)
+{
+	long drained;
+	std::string r = v34_call_end(GetParam(), true, true, &drained);
+
+	EXPECT_NE(r.find("status REMOTE;"), std::string::npos) << r;
+	EXPECT_EQ(r.find("no NO CARRIER"), std::string::npos) << r;
+	EXPECT_EQ(dlogged_n("v34: cleardown done"), 2);
+	EXPECT_FALSE(dlogged("cleardown: the remote's signal gone"));
+	EXPECT_FALSE(dlogged("cleardown: no answer"));
+	EXPECT_LT(drained, 4L * DMODEM_RATE) << "samples of the drain";
+}
+
 INSTANTIATE_TEST_SUITE_P(Link, BridgeCleardown, testing::Values("", "\\N0"),
 	[](const testing::TestParamInfo<const char *> &i) {
 		return std::string(*i.param ? "plain" : "lapm");
+	});
+
+/* The server ends the session of a LAPM call on a modulation that has
+   no cleardown (V.32bis, V.22bis): the bridge modem's DISC gets to the
+   caller's modem, which ends the call on it (ATI11: "Remote
+   cleardown"), not on the lost carrier. */
+class BridgeDisc : public BridgeCleardown {};
+
+/* (see BridgeDisc) */
+TEST_P(BridgeDisc, ServerEndsTheSession)
+{
+	long drained;
+	std::string r = v34_call_end("", false, true, &drained, GetParam());
+
+	EXPECT_NE(r.find("status LOCAL;"), std::string::npos) << r;
+	EXPECT_NE(r.find("Protocol Negotiation Result         LAPM"),
+		  std::string::npos) << r;
+	EXPECT_NE(r.find("Remote cleardown"), std::string::npos) << r;
+	EXPECT_GT(drained, 0);
+	EXPECT_LT(drained, 4L * DMODEM_RATE) << "samples of the drain";
+}
+
+INSTANTIATE_TEST_SUITE_P(Modulation, BridgeDisc,
+	testing::Values("+MS=132", "+MS=122", "+MS=22"),
+	[](const testing::TestParamInfo<const char *> &i) {
+		return std::string(i.param + 4);
 	});

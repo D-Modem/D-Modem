@@ -28,7 +28,7 @@ fi
 "$asterisk_test/sip_call.py" "$build/dmodemd/dmodemd" 5551000 "$1"
 r=$?
 sleep 2
-grep -E "dmodem (answering|calling|connected|done)|mod_dptools.c:[0-9]* ANSWERER" "$run/log/freeswitch.log" |
+grep -E "dmodem (answering|calling|connected|done)|mod_commands.c:[0-9]* ANSWERER" "$run/log/freeswitch.log" |
 	sed 's/^[^ ]* [^ ]* //'
 fs_stop
 exit $r

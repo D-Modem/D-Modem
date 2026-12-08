@@ -32,7 +32,7 @@ sim=$!
 sleep 0.5
 fs_cli "bgapi originate {absolute_codec_string=PCMU,origination_caller_id_number=5550100}sofia/modem/diag-answer@127.0.0.1:5080 &dmodem(term,o)"
 wait $sim || r=1
-fs_wait "DIAGANSWER dmodem_status" 1 20 || r=1
+fs_wait "DIAGANSWER dmodem_status=[A-Z]" 1 20 || r=1
 cat "$DIAG_LOG"
 grep -o "DIAGANSWER.*" "$run/log/freeswitch.log"
 grep -q "^ENV codec=PCMU" "$DIAG_LOG" ||

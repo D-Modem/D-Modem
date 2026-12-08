@@ -64,8 +64,8 @@
   15900 A: \r\n
   15900 A: CONNECT 56000\r\n
   15900 until A 'CONNECT': yes
-  15920 A: \r\n
-  15920 A: NO CARRIER\r\n
+  15960 A: \r\n
+  15960 A: NO CARRIER\r\n
   15960 B: \r\n
   15960 B: NO CARRIER\r\n
   15960 until B 'NO CARRIER': yes
@@ -88,11 +88,11 @@
   26800 A: \r\n
   26800 A: CONNECT 56000\r\n
   26800 until A 'CONNECT': yes
-  26820 B: \r\n
-  26820 B: NO CARRIER\r\n
   26840 A: \r\n
   26840 A: NO CARRIER\r\n
   26840 until A 'NO CARRIER': yes
+  26860 B: \r\n
+  26860 B: NO CARRIER\r\n
   27340 B< AT+FCLASS?\r
   27340 B: \r\n
   27340 B: 0\r\n

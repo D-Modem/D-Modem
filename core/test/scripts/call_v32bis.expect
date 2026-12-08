@@ -119,10 +119,10 @@
   19340 B< ATH\r
   19340 B: \r\n
   19340 B: OK\r\n
-  19360 B: \r\n
-  19360 B: NO CARRIER\r\n
   19400 A: +++\r\n
   19400 A: NO CARRIER\r\n
+  19400 B: \r\n
+  19400 B: NO CARRIER\r\n
   19400 until A 'NO CARRIER': yes
   19400 until B 'OK': yes
   19400 A: state 0, tx 14400 rx 14400, idle

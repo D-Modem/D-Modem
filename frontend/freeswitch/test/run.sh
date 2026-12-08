@@ -25,8 +25,8 @@ sim=$!
 sleep 0.5
 fs_cli "bgapi originate {absolute_codec_string=$codec,origination_caller_id_number=5550100}sofia/modem/answer-$profile@127.0.0.1:5080 &dmodem(term,o)"
 wait $sim; r=$?
-fs_wait "ANSWERER dmodem_status" 1 10
-grep -E "dmodem (answering|calling|connected|done)|mod_dptools.c:[0-9]* ANSWERER" "$run/log/freeswitch.log" |
+fs_wait "ANSWERER dmodem_status=[A-Z]" 1 10
+grep -E "dmodem (answering|calling|connected|done)|mod_commands.c:[0-9]* ANSWERER" "$run/log/freeswitch.log" |
 	sed 's/^[^ ]* [^ ]* //'
 if [ -n "${EXPECT:-}" ] && ! grep -qE "$EXPECT" "$run/log/freeswitch.log"; then
 	echo "no line matches $EXPECT"; r=1

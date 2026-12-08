@@ -276,8 +276,10 @@ struct dmbridge_call {
 	int dsvd_on, dsvd_changed;
 	struct dmbridge_ring ear, mic;
 	/* after dmbridge_call_hangup(): the line kept for the modem's
-	   goodbye until then (samples; 0: not kept) */
+	   goodbye until then (samples; 0: not kept); the modem on hook
+	   and the line kept for its last audio (drain_tail) */
 	long long drain_until;
+	int drain_tail;
 };
 
 /* nothing yet (status ERROR): dmbridge_call_end() may follow */
@@ -330,17 +332,23 @@ void dmbridge_stats_text(struct dmbridge_call *c, int final, char *buf,
 void dmbridge_diag_init(struct dmbridge_profile *p, const char *extra);
 #endif
 /* The end on the line: the modem hangs up if it is connected.  Returns
-   1 when the modem started its goodbye (the link's DISC, V.34's
-   cleardown) and the line is still there (status not HANGUP): the
-   module then keeps the line, with dmbridge_call_drain().  Else 0. */
+   1 when a call that was connected is still off hook and the line is
+   still there (status not HANGUP): the modem's goodbye (the link's
+   DISC, V.34's cleardown), or its part of the remote's (V.34's MP'), is
+   still to go.  The module then keeps the line, with
+   dmbridge_call_drain().  Else 0. */
 int dmbridge_call_hangup(struct dmbridge_call *c);
 /* After dmbridge_call_hangup() returned 1: n samples of the line have
    been through c->d.  Returns 1 while the modem still needs the line
-   (it is off hook), 0 when it is on hook or after DMBRIDGE_DRAIN_MS.
+   (it is off hook, then DMBRIDGE_DRAIN_TAIL_MS more for its last audio
+   to get to the far end), 0 after that or after DMBRIDGE_DRAIN_MS.
    The module stops when the line goes too. */
 int dmbridge_call_drain(struct dmbridge_call *c, int n);
 /* the longest drain: V.34's cleardown takes up to 2.9 s */
 #define DMBRIDGE_DRAIN_MS 4000
+/* the line after the modem is on hook: its last audio through the far
+   end's jitter buffer before the channel hangs up */
+#define DMBRIDGE_DRAIN_TAIL_MS 200
 /* the modem, the server or the program (SIGHUP, SIGKILL after 5 s) and
    the descriptors gone */
 void dmbridge_call_end(struct dmbridge_call *c);
