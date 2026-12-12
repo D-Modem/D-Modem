@@ -4999,7 +4999,7 @@ void V34Pump::link_req_poll()
 			n = m;
 		if (n < rate_floor())
 			n = rate_floor();
-		if (pcm)
+		if (pcm_tx)
 			v90_renegotiate("the DTE's", n, 0);
 		else
 			renegotiate("the DTE's", n);
@@ -5012,7 +5012,7 @@ void V34Pump::link_req_poll()
    take, in ms, for the core to wait (0: nothing to wait for) */
 s16 V34Pump::hangup()
 {
-	if (!clear_ok || clearing || state != V34_DATA || pcm || hdx_on ||
+	if (!clear_ok || clearing || state != V34_DATA || pcm_tx || hdx_on ||
 	    !connected)
 		return 0;
 	DSP_DBG("v34: hangup: a cleardown\n");
@@ -8077,7 +8077,13 @@ s16 V34Pump::handshake()
 		else
 			lost++;
 		stat_carrier(prx.on);
-		if (pcm) {
+		/* V.90's data mode is our PCM out (pcm_tx).  pcm is V.8's
+		   agreement only: it stays set when the analogue modem's
+		   INFO1a asks for V.34 instead (as a USR 5637 does after
+		   V.90 failed), and then this data mode is V.34's: its
+		   renegotiation is 11.6/V.34's, not V.90's Rd, which a
+		   V.34 remote never answers */
+		if (pcm_tx) {
 			if (rt_blocks >= 6) {
 				retrain("tone A", RT_REMOTE);
 				break;
@@ -8120,7 +8126,7 @@ s16 V34Pump::handshake()
 			retrain(caller ? "tone A" : "tone B", RT_REMOTE);
 		else if (prx.ev_reneg) {
 			prx.ev_reneg = 0;
-			if (pcm)
+			if (pcm_tx)
 				v90_renegotiate("the remote's S",
 						reneg_rate(0), 1);
 			else
@@ -8134,26 +8140,26 @@ s16 V34Pump::handshake()
 			if (prx.mse > 4 * mse_good ||
 			    rate_rx / 2400 <= rate_floor())
 				retrain("errors");
-			else if (pcm)
+			else if (pcm_tx)
 				v90_renegotiate("errors", reneg_rate(-1), 0);
 			else
 				renegotiate("errors", reneg_rate(-1));
 		}
 		else if (rn_lo >= ms2samples(10000, srate)) {
-			if (pcm)
+			if (pcm_tx)
 				v90_renegotiate("margin", reneg_rate(1), 0);
 			else
 				renegotiate("margin", reneg_rate(1));
 		} else if (reneg_at && c >= reneg_at && !reneg_test) {
 			reneg_test = true;
-			if (pcm)
+			if (pcm_tx)
 				v90_renegotiate("test", reneg_to, 0);
 			else
 				renegotiate("test", reneg_to);
 		} else if (retrain_at && c >= retrain_at && !retrains)
 			/* test: DSP_V34_RETRAIN (V.90's digital modem too) */
 			retrain("test");
-		else if (pcm)
+		else if (pcm_tx)
 			/* (carrier loss above) */
 			;
 		else if (bad >= ms2samples(1000, srate) &&
@@ -8781,7 +8787,9 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	v90a_rn_at = test_samples("DSP_V90A_RENEG");
 	v92a_fpe_at = test_samples("DSP_V92A_FPE");
 	v90a_rn = 0;
-	v90a_v34 = 0;
+	/* test: DSP_V90A_V34=1: as the analogue modem, V.34 in the first
+	   INFO1a after V.8 agreed V.90 (as after V.90 failed) */
+	v90a_v34 = env_set_on("DSP_V90A_V34") ? 1 : 0;
 	/* test: DSP_V34_PRECODE_MIN=<dB>: ask for precoding from that gain
 	   on (V34_PRECODE_MIN) */
 	precode_min = static_cast<f32>(env_double("DSP_V34_PRECODE_MIN",
