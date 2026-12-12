@@ -90,6 +90,12 @@ struct Config {
 				   when the far end (a gateway) has it:
 				   offered with our audio, and taken
 				   when an offer has it (v150.h) */
+	bool nse = false;       /* $SIP_NSE ("yes"): Cisco's NSE
+				   (X-NSE/8000, events 192-194), taken
+				   when an offer has it: a Cisco
+				   gateway's modem passthrough is
+				   negotiated with the call (its NSEs
+				   that come are told, not played) */
 	bool tcp = true;        /* $SIP_TCP (not "no"): SIP over TCP too,
 				   on the same port: a host whose NAPTR
 				   or SRV records (RFC 3263) name TCP

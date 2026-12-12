@@ -598,6 +598,14 @@ if(DMODEM_DMODEMD)
 			$<TARGET_FILE:dmodemd>)
 		set_tests_properties(dmodemd_v150 PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# Cisco's NSE (SIP_NSE=yes): X-NSE in the answer to a Cisco
+		# gateway's offer, its NSEs told and not played (and with
+		# SIP_NSE unset, no X-NSE), the script's own SIP peer
+		dmodem_add_test(dmodemd_nse ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/test/nse_test.py
+			$<TARGET_FILE:dmodemd>)
+		set_tests_properties(dmodemd_nse PROPERTIES LABELS quick
+			TIMEOUT 60)
 		# the same in SRTP (RTP/SAVP, a=crypto), the script's own
 		# AES and SRTP (test/srtp.py); 77: no SRTP in this build
 		dmodem_add_test(dmodemd_srtp ${Python3_EXECUTABLE}
