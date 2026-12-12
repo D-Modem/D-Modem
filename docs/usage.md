@@ -122,18 +122,29 @@ goes as bytes over SPRT, and SPRT sends lost data again. dmodemd
 has no modem sound ([docs/specs/v150.md](specs/v150.md)). dmodemd offers modem relay together with the
 audio. Thus, a far end without modem relay gets an ordinary call.
 
-`SIP_NSE=yes` makes dmodemd accept the NSE of Cisco (`X-NSE/8000`,
-events 192 to 194). A Cisco IOS gateway with `modem passthrough nse` puts
-this format in its offer. When an offer has it, the answer of dmodemd also
-has it. Thus, the gateway and dmodemd negotiate modem passthrough at the
-start of the call. Without it, the gateway can mute the CM of the calling
-modem (`fax cm suppression`). Then V.8 fails, and V.90 and V.92 cannot
-connect.
+dmodemd uses the NSE of Cisco (`X-NSE/8000`, events 192 to 194). A
+Cisco IOS gateway with `modem passthrough nse` uses NSE to change a call
+from voice to modem passthrough. Thus, the gateway and dmodemd negotiate
+modem passthrough at the start of the call. Without NSE, the gateway can
+mute the CM of the calling modem (`fax cm suppression`). Then V.8 fails,
+and V.90 and V.92 cannot connect.
 
-The NSE packets of the gateway do not go to the modem. At `-d3`, the log
-shows each NSE event one time. dmodemd does not send NSE packets, and its
-own offers do not have X-NSE. The gateway sends NSE 192 itself when it
-detects the answer tone.
+- **Offer:** the offers of dmodemd have X-NSE in format 100, events
+  192-194.
+- **Answer:** when an offer has X-NSE, the answer of dmodemd also has it,
+  with the payload type of the offer. The answer has only the events 192
+  to 194 that are in the offer.
+- **Send:** when the modem sends its 2100 Hz answer tone, dmodemd sends
+  NSE 192 (up-speed). At the first phase reversal of the tone (ANSam),
+  dmodemd sends NSE 193 (echo canceller off). When the far end sends 192
+  or 193 first, dmodemd sends the same event back. dmodemd sends each
+  event three times, with one timestamp.
+- **Receive:** the NSE packets of the far end do not go to the modem as
+  audio. At `-d3`, the log shows each event one time. After NSE 194 (back
+  to voice), a new answer tone can start passthrough again.
+
+NSE is on by default. Other far ends ignore the X-NSE format. Set
+`SIP_NSE=no` to remove X-NSE from the SDP of dmodemd and to stop NSE.
 
 These items are necessary:
 
