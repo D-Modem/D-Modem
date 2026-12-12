@@ -12,12 +12,14 @@ An offer of `dmodemd` (no SRTP, no V.150.1) has these lines:
     s=dmodem
     c=IN IP4 <address>
     t=0 0
-    m=audio <port> RTP/AVP 0 8 101 104 105
-    a=maxmptime:20 20 - - -
+    m=audio <port> RTP/AVP 0 8 101 100 104 105
+    a=maxmptime:20 20 - - - -
     a=rtpmap:0 PCMU/8000
     a=rtpmap:8 PCMA/8000
     a=rtpmap:101 telephone-event/8000
     a=fmtp:101 0-16
+    a=rtpmap:100 X-NSE/8000
+    a=fmtp:100 192-194
     a=rtpmap:104 red/8000
     a=fmtp:104 0/0/0
     a=rtpmap:105 red/8000
@@ -28,6 +30,9 @@ An offer of `dmodemd` (no SRTP, no V.150.1) has these lines:
     a=sendrecv
 
 The RTP port is even. RTCP is on the next port ([RFC 3550](rfc3550.md)).
+
+The `X-NSE` lines are the NSE of Cisco. `SIP_NSE=no` removes them
+([Using dmodemd](../usage.md)).
 
 ## SDP in D-Modem
 

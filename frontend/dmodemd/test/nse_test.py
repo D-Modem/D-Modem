@@ -2,13 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 D-Modem Authors
 #
-# nse_test.py <dmodemd>: Cisco NSE (X-NSE/8000) negotiation, against this
-# script as a Cisco gateway's SIP leg on 127.0.0.1.  dmodemd (-L, S0=1)
-# registers with us; we call it with an offer as an IOS gateway with
-# "modem passthrough nse" makes one (PCMU, telephone-event 101, X-NSE 100).
-# With SIP_NSE=yes its answer must have X-NSE in our format (192-194), and
-# an NSE 192 we send (three copies, one timestamp) is told once in its log.
-# With SIP_NSE unset its answer must not have X-NSE.
+# nse_test.py <dmodemd>: Cisco NSE (X-NSE/8000), against this script as a
+# Cisco gateway's SIP leg on 127.0.0.1.  dmodemd (-L, S0=1) registers with
+# us; we call it with an offer as an IOS gateway with "modem passthrough
+# nse" makes one (PCMU, telephone-event 101, X-NSE 100).
+#
+# With SIP_NSE unset (the default: on):
+# - its answer has X-NSE in our format, with the events of our a=fmtp;
+# - an NSE 192 that we send (three copies, one timestamp) is told once in
+#   its log, and dmodemd sends 192 back (three copies, one timestamp);
+# - at its modem's ANSam, dmodemd sends 193 (the phase reversals), and
+#   not 192 again;
+# - when dmodemd dials, its offer has X-NSE 100 with 192-194.
+# With SIP_NSE=no: no X-NSE in its answer or its offer, and no NSE packets.
 #
 # DMODEMD_DEBUG=<level>: dmodemd's -d (default 3, where NSEs are told)
 import os, random, re, shutil, socket, struct, subprocess, sys
@@ -97,8 +103,8 @@ def start_dmodemd(nse):
                SIP_PORT=str(DM_PORT))
     env.pop("SIP_SRTP", None)
     env.pop("SIP_NSE", None)
-    if nse:
-        env["SIP_NSE"] = "yes"
+    if not nse:
+        env["SIP_NSE"] = "no"
     pre = ["stdbuf", "-oL", "-eL"] if shutil.which("stdbuf") else []
     p = subprocess.Popen(pre + [dmodemd, "-L",
                           "-d" + os.environ.get("DMODEMD_DEBUG", "3")],
@@ -184,39 +190,107 @@ def call(nse):
                bool(re.search(r"a=rtpmap:%d X-NSE/8000" % NSE_PT, ans)),
                bool(re.search(r"a=fmtp:%d 192-194" % NSE_PT, ans)))
         if nse and has != (True, True, True):
-            fail("SIP_NSE=yes: X-NSE not answered (m= %s, rtpmap/fmtp %r): %r" % (
+            fail("SIP_NSE unset: X-NSE not answered (m= %s, rtpmap/fmtp %r): %r" % (
                 fmts, has[1:], ans))
         if not nse and any(has):
-            fail("SIP_NSE unset: X-NSE answered: %r" % ans)
+            fail("SIP_NSE=no: X-NSE answered: %r" % ans)
         sip_send("ACK sip:141@127.0.0.1:%d SIP/2.0\r\n%s\r\nMax-Forwards: 70\r\n"
                  "From: %s\r\nTo: %s\r\nCall-ID: %s\r\nCSeq: 101 ACK\r\n"
                  "Content-Length: 0\r\n\r\n" % (
                      DM_PORT, via.replace("branch=z9hG4bK", "branch=z9hG4bKa"),
                      frm, ok[1]["to"], call_id), dm)
         dm_rtp = (re.search(r"c=IN IP4 (\S+)", ans).group(1), int(m.group(1)))
-        # some PCMU silence, then NSE 192 three times at one timestamp
+        # dmodemd's NSE packets: (event, timestamp) of each copy
+        got = []
+        stop = threading.Event()
+        def take():
+            rtp.settimeout(0.1)
+            while not stop.is_set():
+                try:
+                    d, _ = rtp.recvfrom(2048)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    return
+                if len(d) >= 16 and d[1] & 0x7f == NSE_PT:
+                    got.append((d[12], struct.unpack("!I", d[4:8])[0]))
+        taker = threading.Thread(target=take, daemon=True)
+        taker.start()
+        # PCMU silence, with NSE 192 three times at one timestamp after
+        # 200 ms (before dmodemd's answer tone), for 6 s: its ANSam
+        # comes in them
         ssrc, seq, ts = random.randrange(1 << 32), 1, 160
-        for _ in range(10):
+        nse_ts = ts + 10 * 160
+        end = time.time() + 6
+        k = 0
+        while time.time() < end:
             rtp.sendto(rtp_packet(0, seq, ts, ssrc, b"\xff" * 160), dm_rtp)
             seq, ts = seq + 1, ts + 160
+            if 10 <= k < 13:
+                rtp.sendto(rtp_packet(NSE_PT, seq, nse_ts, ssrc,
+                                      bytes([192, 0, 0, 0]),
+                                      marker=(k == 10)), dm_rtp)
+                seq += 1
+            k += 1
             time.sleep(0.02)
-        nse_ts = ts
-        for i in range(3):
-            rtp.sendto(rtp_packet(NSE_PT, seq, nse_ts, ssrc,
-                                  bytes([192, 0, 0, 0]), marker=(i == 0)),
-                       dm_rtp)
-            seq += 1
-            time.sleep(0.02)
-        time.sleep(0.5)
-        told = [l for l in out_lines if "NSE 192" in l]
+        stop.set()
+        taker.join()
+        told = [l for l in out_lines if "far end's NSE 192" in l]
         if nse and len(told) != 1:
             fail("NSE 192 told %d times, not once: %r" % (len(told), told))
-        if not nse and told:
-            fail("NSE told with SIP_NSE unset: %r" % told)
+        if not nse and (told or got):
+            fail("NSE with SIP_NSE=no: told %r, sent %r" % (told, got[:6]))
+        if nse:
+            for e in (192, 193):
+                c = [t for v, t in got if v == e]
+                if len(c) != 3 or len(set(c)) != 1:
+                    fail("NSE %d from dmodemd: %d copies at %r, not 3 at "
+                         "one timestamp (all: %r)" % (e, len(c), c, got))
+            if [v for v, _ in got][:3] != [192] * 3:
+                fail("dmodemd's first NSE is not 192 back: %r" % got)
         print("%s: X-NSE %s, NSE 192 %s" % (
-            "SIP_NSE=yes" if nse else "SIP_NSE unset",
+            "SIP_NSE unset" if nse else "SIP_NSE=no",
             "answered (192-194)" if nse else "not answered",
-            "told once" if nse else "not told"), flush=True)
+            "told once, sent back, 193 at the answer tone" if nse else
+            "not told, none sent"), flush=True)
+    finally:
+        p.kill()
+        p.wait()
+        os.close(fd)
+
+def dial(nse):
+    """dmodemd dials: X-NSE 100 (192-194) in its offer, unless
+    SIP_NSE=no."""
+    p, fd = start_dmodemd(nse)
+    try:
+        os.write(fd, b"ATE0X3\r")
+        if not expect_ok(fd, 3):
+            fail("no OK to ATX3")
+        os.write(fd, b"ATD1234\r")
+        while True:
+            req = sip_recv(5)
+            if not req:
+                fail("no INVITE")
+            if req[0].startswith("REGISTER"):
+                reply(req, 200, "OK", req[3])
+                continue
+            if req[0].startswith("INVITE"):
+                break
+        body = req[2]
+        m = re.search(r"m=audio \d+ RTP/AVP ([\d ]+)", body)
+        if not m:
+            fail("no audio line in the offer: %r" % body)
+        has = (str(NSE_PT) in m.group(1).split(),
+               bool(re.search(r"a=rtpmap:%d X-NSE/8000" % NSE_PT, body)),
+               bool(re.search(r"a=fmtp:%d 192-194" % NSE_PT, body)))
+        if nse and has != (True, True, True):
+            fail("SIP_NSE unset: X-NSE not offered %r: %r" % (has, body))
+        if not nse and any(has):
+            fail("SIP_NSE=no: X-NSE offered: %r" % body)
+        reply(req, 486, "Busy Here", req[3])
+        print("%s: X-NSE %s" % ("SIP_NSE unset" if nse else "SIP_NSE=no",
+                                "offered (192-194)" if nse else
+                                "not offered"), flush=True)
     finally:
         p.kill()
         p.wait()
@@ -224,4 +298,6 @@ def call(nse):
 
 call(True)
 call(False)
+dial(True)
+dial(False)
 print("PASS", flush=True)

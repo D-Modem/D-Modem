@@ -46,7 +46,8 @@ if(DMODEM_DMODEMD)
 	# for dmodemd, and for a program that has the modem in a thread of
 	# its own (an Android app)
 	add_library(dmodem_sip STATIC sip_modem.cpp sip.cpp sip_dial.cpp
-		rtp_events.cpp rtp_red.cpp rtcp.cpp v150.cpp peer_filter.cpp
+		rtp_events.cpp rtp_nse.cpp rtp_red.cpp rtcp.cpp v150.cpp
+		peer_filter.cpp
 		$<TARGET_OBJECTS:dmodem_front> $<TARGET_OBJECTS:dmodem_core>
 		$<TARGET_OBJECTS:dmodem_dsp> $<TARGET_OBJECTS:dmodem_t30>
 		$<TARGET_OBJECTS:dmodem_link>)
@@ -427,6 +428,15 @@ if(DMODEM_DMODEMD)
 		dmodem_flags(rtp_events_test EXTRA NOOPT)
 		target_link_libraries(rtp_events_test PRIVATE ${DMODEM_LIBM})
 		dmodem_gtest(rtp_events_test LABELS quick)
+		# test/rtp_nse_test.cpp: Cisco's NSE, our answer tone
+		# found and the events of a call (rtp_nse.h)
+		add_executable(rtp_nse_test test/rtp_nse_test.cpp
+			rtp_nse.cpp)
+		target_include_directories(rtp_nse_test PRIVATE
+			${CMAKE_CURRENT_SOURCE_DIR})
+		dmodem_flags(rtp_nse_test EXTRA NOOPT)
+		target_link_libraries(rtp_nse_test PRIVATE ${DMODEM_LIBM})
+		dmodem_gtest(rtp_nse_test LABELS quick)
 		# test/rtp_red_test.cpp: RFC 2198's redundant audio
 		# (rtp_red.h)
 		add_executable(rtp_red_test test/rtp_red_test.cpp rtp_red.cpp)

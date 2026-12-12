@@ -119,6 +119,7 @@ namespace libre {
 #include "portable.h"
 #include "rtcp.h"
 #include "rtp_events.h"
+#include "rtp_nse.h"
 #include "rtp_red.h"
 #include "sip.h"
 #include "t38.h"
@@ -186,6 +187,9 @@ const s16 RED_MAX = 3;
    double trans-compression, the audio's answer tone, the modulations
    of v150.h's OUR_MODS) */
 const s16 SSE_PT = 118;
+/* Cisco's NSE (X-NSE) in our offer: the payload type of an IOS
+   gateway's default */
+const s16 NSE_PT = 100;
 /* L16/8000 (RFC 3551): the payload type of ours in an offer */
 const s16 L16_PT = 107;
 const s16 SPRT_PT = 120;
@@ -938,13 +942,28 @@ s16 te_pt(const SdpMedia &m)
 }
 
 /* Cisco's NSE format (X-NSE/8000) of audio line m, -1 if it has none
-   or $SIP_NSE does not have it (and none on a clear channel or L16,
-   law: g711_pt()'s) */
-s16 nse_pt(const SdpMedia &m, s16 law)
+   or $SIP_NSE=no (and none on a clear channel or L16, law:
+   g711_pt()'s); its events that we know (192 to 194, as its a=fmtp
+   has them: dmd::nse::fmtp_events()) into *events.  A format whose
+   a=fmtp has none of them is not taken */
+s16 nse_pt(const SdpMedia &m, s16 law, u8 *events)
 {
+	*events = 0;
 	if (!cfg_.nse || law >= 3)
 		return -1;
-	return dyn_pt(m, "x-nse/8000");
+	s16 pt = dyn_pt(m, "x-nse/8000");
+	if (pt < 0)
+		return -1;
+	std::string v;
+	const std::string f = std::to_string(pt);
+	for (const auto &a : m.attrs) {
+		size_t sp = a.second.find(' ');
+		if (dcore::same_nocase(a.first, "fmtp") &&
+		    sp != std::string::npos && a.second.substr(0, sp) == f)
+			v = a.second.substr(sp + 1);
+	}
+	*events = dmd::nse::fmtp_events(v);
+	return *events ? pt : -1;
 }
 
 /* the packets of 20 ms of audio that format pt of audio line m takes
@@ -1139,7 +1158,8 @@ struct Line {
 	s16 te = -1;                    /* audio: telephone-event's format
 					   agreed, -1 if none */
 	s16 nse = -1;                   /* audio: Cisco's NSE format agreed
-					   (the far end's), -1 if none */
+					   (the far end's), -1 if none, and */
+	u8 nse_events = 0;              /* its events (dmd::nse's set) */
 	s16 red = -1;                   /* audio: RFC 2198's redundancy's
 					   format agreed, -1 if none, and */
 	s16 red_level = 0;              /* the frames again in it */
@@ -1164,7 +1184,7 @@ Line audio_answer(const Sdp &s, const SdpMedia &m)
 	l.pt = g711_pt(m, &l.law);
 	/* (no events on a clear channel: their tones would be data) */
 	l.te = l.law == 3 ? -1 : te_pt(m);
-	l.nse = nse_pt(m, l.law);
+	l.nse = nse_pt(m, l.law, &l.nse_events);
 	/* (no redundancy for L16: its packets are twice as long) */
 	l.red = cfg_.red > 0 && l.pt >= 0 && l.law != 4 ?
 		red_pt(m, l.pt, &l.red_level) : -1;
@@ -1810,11 +1830,13 @@ public:
 		send_ = send;
 	}
 
-	/* the far end's NSEs in format pt from now on (-1: none) */
-	void nse(s16 pt)
+	/* Cisco's NSE in format pt from now on (-1: none), the events
+	   agreed (dmd::nse's set) */
+	void nse(s16 pt, u8 events)
 	{
 		std::lock_guard<std::mutex> lk(mu_);
 		nse_ = pt;
+		nse_events_ = pt >= 0 ? events : 0;
 	}
 
 	/* the call's SRTP from now on (NULL: plain RTP) */
@@ -1866,7 +1888,8 @@ private:
 	std::shared_ptr<Srtp> srtp_;
 	std::shared_ptr<Relay> relay_;
 	s16 sse_ = -1;
-	s16 nse_ = -1;                  /* Cisco's NSE format, -1 if none */
+	s16 nse_ = -1;                  /* Cisco's NSE format, -1 if none, */
+	u8 nse_events_ = 0;             /* and its events agreed */
 
 	/* the thread's own */
 	std::shared_ptr<Srtp> crypt_;   /* srtp_, this tick's */
@@ -1912,9 +1935,15 @@ private:
 	   modem's slowest answer to a frame (ms) */
 	u32 ticks_late_ = 0, late_ms_max_ = 0, ticks_reset_ = 0;
 	s16 nse_tick_ = -1;             /* nse_ for this tick */
-	bool nse_seen_ = false;         /* the last NSE told: */
-	u32 nse_ts_ = 0;
-	u8 nse_ev_ = 0;
+	dmd::nse::Session nse_s_;       /* the call's NSE state */
+	dmd::nse::ToneWatch nse_tone_;  /* our modem's answer tone */
+	/* an NSE of ours to send: its event, timestamp, the copies left */
+	struct NseTx {
+		u8 ev;
+		u32 ts;
+		s16 left;
+	};
+	std::vector<NseTx> nse_tx_;
 	u32 answer_ms_max_ = 0;
 	std::vector<dmd::red::Block> blocks_;
 
@@ -1960,23 +1989,62 @@ private:
 
 	/* a Cisco NSE packet's payload b (n octets) at timestamp ts: told
 	   once for each event (its copies have the same timestamp), not
-	   played (192: up-speed to passthrough, 193: echo canceller off,
-	   194: back to voice) */
+	   played.  192 and 193 from the far end go back to it (the end
+	   that did not hear the tone answers so), 194 (back to voice)
+	   lets our tone start passthrough again */
 	void nse_in(const u8 *b, size_t n, u32 ts)
 	{
-		if (n < 4)
+		u8 reply = 0;
+		u8 e = nse_s_.packet(b, n, ts, &reply);
+		if (!e)
 			return;
-		if (nse_seen_ && ts == nse_ts_ && b[0] == nse_ev_)
-			return;
-		nse_seen_ = true;
-		nse_ts_ = ts;
-		nse_ev_ = b[0];
 		say(3, "call %" PRIu32 ": the far end's NSE %u (%s)", serial_,
-		    unsigned{b[0]},
-		    b[0] == 192 ? "up-speed to modem passthrough" :
-		    b[0] == 193 ? "echo canceller off" :
-		    b[0] == 194 ? "back to voice" :
-		    b[0] == 200 || b[0] == 201 ? "T.38" : "unknown");
+		    unsigned{e}, dmd::nse::name(e));
+		if (e == dmd::nse::VOICE)
+			nse_tone_.reset();
+		if (reply)
+			nse_send(reply, "back");
+	}
+
+	/* our NSE e to the far end: three copies, a frame apart, at this
+	   frame's timestamp (how is for the log) */
+	void nse_send(u8 e, const char *how)
+	{
+		say(3, "call %" PRIu32 ": NSE %u (%s) %s", serial_,
+		    unsigned{e}, dmd::nse::name(e), how);
+		nse_tx_.push_back({ e, ts_, 3 });
+	}
+
+	/* this frame's part of Cisco's NSE: our modem's audio (out) into
+	   the tone watch (192 at its 2100 Hz tone, 193 at its phase
+	   reversals, once each), then a copy of each NSE that waits to
+	   the far end in format nse.  None if send is false */
+	void nse_frame(const s16 *out, s16 nse, bool send,
+		       const struct sockaddr_storage &peer, socklen_t len)
+	{
+		u8 p[12 + 4 + Srtp::TAG_MAX];
+
+		if (nse < 0 || !send) {
+			nse_tx_.clear();
+			return;
+		}
+		u8 found = nse_tone_.feed(out, SAMPLES);
+		for (u8 e : { dmd::nse::UPSPEED, dmd::nse::EC_OFF })
+			if ((found & dmd::nse::bit(e)) && nse_s_.ours(e))
+				nse_send(e, e == dmd::nse::UPSPEED ?
+					 "out: our answer tone" :
+					 "out: its phase reversal");
+		for (NseTx &t : nse_tx_) {
+			header(p, nse, t.left == 3, t.ts);
+			dmd::nse::encode(t.ev, p + 12);
+			send_packet(p, 12 + 4, peer, len);
+			t.left--;
+		}
+		nse_tx_.erase(std::remove_if(nse_tx_.begin(), nse_tx_.end(),
+					     [](const NseTx &t) {
+						     return t.left <= 0;
+					     }),
+			      nse_tx_.end());
 	}
 
 	/* a telephone-event packet's payload b (n octets) at timestamp ts
@@ -2584,6 +2652,7 @@ private:
 				rl_ = relay_;
 				sse = sse_;
 				nse_tick_ = nse_;
+				nse_s_.agreed(nse_events_);
 				if (latch_gen_ != peer_gen_) {
 					latch_gen_ = peer_gen_;
 					latch_.expect(len ?
@@ -2608,6 +2677,9 @@ private:
 			if (!was_on) {
 				jb_.reset();
 				rx_events_.reset();
+				nse_s_.reset();
+				nse_tone_.reset();
+				nse_tx_.clear();
 				marker_ = true;
 				was_on = true;
 			}
@@ -2640,6 +2712,7 @@ private:
 			if (!flash(te, send, peer, len) && send && !quiet)
 				send_rtp(out, pt, law, red, level, parts,
 					 peer, len);
+			nse_frame(out, nse_tick_, send, peer, len);
 			ts_ += SAMPLES;
 			rtcp_tick();
 		}
@@ -2782,13 +2855,19 @@ struct Call {
 					   V.ARC/L16 */
 					bool l16 = !clear && cfg_.l16 == 2;
 					std::string l16s = std::to_string(L16_PT);
+					/* $SIP_NSE (not "no"): Cisco's NSE,
+					   for an IOS gateway's modem
+					   passthrough */
+					std::string ns = std::to_string(NSE_PT);
 					m += (clear ? cl + " 8 0 " : l16 ?
 					      l16s + " 0 8 " : "0 8 ") + te +
+						(cfg_.nse ? " " + ns : "") +
 						(l.sse >= 0 ? " " + se : "") +
 						reds + "\r\n";
 					if (cfg_.v152)
 						m += maxmptime(clear || l16 ? 3 : 2,
-							       1 + (l.sse >= 0) +
+							       1 + cfg_.nse +
+							       (l.sse >= 0) +
 							       (cfg_.red > 0 ?
 								(clear ? 3 : 2) : 0));
 					if (clear)
@@ -2804,6 +2883,13 @@ struct Call {
 						"a=fmtp:" + te +
 						(l.sse >= 0 ? " 0-16,32-35\r\n" :
 						 " 0-16\r\n");
+					if (cfg_.nse)
+						m += "a=rtpmap:" + ns +
+							" X-NSE/8000\r\n"
+							"a=fmtp:" + ns + " " +
+							dmd::nse::fmtp(
+								dmd::nse::ALL) +
+							"\r\n";
 					if (l.sse >= 0)
 						m += "a=rtpmap:" + se +
 							" v150fw/8000\r\n";
@@ -2848,8 +2934,10 @@ struct Call {
 					if (l.nse >= 0)
 						m += "a=rtpmap:" + ns +
 							" X-NSE/8000\r\n"
-							"a=fmtp:" + ns +
-							" 192-194\r\n";
+							"a=fmtp:" + ns + " " +
+							dmd::nse::fmtp(
+								l.nse_events) +
+							"\r\n";
 					if (l.sse >= 0)
 						m += "a=rtpmap:" + se +
 							" v150fw/8000\r\n";
@@ -3316,11 +3404,13 @@ bool take_audio(Call *c, const Sdp &s, const SdpMedia &m)
 		    !sockaddr_of(raddr, rport, c->media->family(), &ra, &rlen))
 			rlen = 0;
 	}
-	s16 nse = nse_pt(m, law);
+	u8 nse_events;
+	s16 nse = nse_pt(m, law, &nse_events);
 	if (nse >= 0)
-		say(3, "call %" PRIu32 ": Cisco NSE (X-NSE) in format %d",
-		    c->serial, nse);
-	c->media->nse(nse);
+		say(3, "call %" PRIu32 ": Cisco NSE (X-NSE) in format %d, "
+		    "events %s", c->serial, nse,
+		    dmd::nse::fmtp(nse_events).c_str());
+	c->media->nse(nse, nse_events);
 	c->media->remote(a, len, ra, rlen, pt, law, te, red, level,
 			 ptime_parts(m, pt),
 			 d != "sendonly" && d != "inactive" &&
@@ -4390,10 +4480,10 @@ bool config_from_env(Config &cfg, bool listen)
 			    std::string_view(v150) == "1" ||
 			    dcore::same_nocase(v150, "on") ||
 			    dcore::same_nocase(v150, "true"));
-	cfg.nse = nse && (dcore::same_nocase(nse, "yes") ||
-			  std::string_view(nse) == "1" ||
-			  dcore::same_nocase(nse, "on") ||
-			  dcore::same_nocase(nse, "true"));
+	cfg.nse = !nse || !(dcore::same_nocase(nse, "no") ||
+			    std::string_view(nse) == "0" ||
+			    dcore::same_nocase(nse, "off") ||
+			    dcore::same_nocase(nse, "false"));
 	cfg.tcp = !tcp || !(dcore::same_nocase(tcp, "no") ||
 			    std::string_view(tcp) == "0" ||
 			    dcore::same_nocase(tcp, "off") ||

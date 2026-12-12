@@ -24,9 +24,11 @@ With `SIP_V150=yes`, the offer of a data call has these lines, together
 with the G.711 audio. This does not apply to a call for `AT+MS=CLEAR` or
 to a call in fax mode:
 
-    m=audio <port> RTP/AVP 0 8 101 118
+    m=audio <port> RTP/AVP 0 8 101 100 118
     a=rtpmap:101 telephone-event/8000
     a=fmtp:101 0-16,32-35
+    a=rtpmap:100 X-NSE/8000
+    a=fmtp:100 192-194
     a=rtpmap:118 v150fw/8000
     m=audio <port> udpsprt 120
     a=sprtmap:120 v150mr/8000
