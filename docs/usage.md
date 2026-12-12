@@ -122,6 +122,30 @@ goes as bytes over SPRT, and SPRT sends lost data again. dmodemd
 has no modem sound ([docs/specs/v150.md](specs/v150.md)). dmodemd offers modem relay together with the
 audio. Thus, a far end without modem relay gets an ordinary call.
 
+`SIP_NSE=yes` makes dmodemd accept the NSE of Cisco (`X-NSE/8000`,
+events 192 to 194). A Cisco IOS gateway with `modem passthrough nse` puts
+this format in its offer. When an offer has it, the answer of dmodemd also
+has it. Thus, the gateway and dmodemd negotiate modem passthrough at the
+start of the call. Without it, the gateway can mute the CM of the calling
+modem (`fax cm suppression`). Then V.8 fails, and V.90 and V.92 cannot
+connect.
+
+The NSE packets of the gateway do not go to the modem. At `-d3`, the log
+shows each NSE event one time. dmodemd does not send NSE packets, and its
+own offers do not have X-NSE. The gateway sends NSE 192 itself when it
+detects the answer tone.
+
+These items are necessary:
+
+- On the gateway: `modem passthrough nse codec g711ulaw` (on the dial
+  peer, or in `voice service voip`).
+- SIP directly from the gateway to dmodemd. In our tests, Asterisk
+  removed X-NSE from the answer, and V.8 failed on each call.
+
+We tested this with a Cisco 3825 (IOS 15.1(4)M12a) and an analogue V.92
+modem on an FXS port of the gateway. The modem connected with V.92 at
+40000 to 48000 bps.
+
 dmodemd answers in SRTP if the offer of a call is SRTP. This is `RTP/SAVP` (RFC 3711), with its keys in
 the `a=crypto` of RFC 4568: AES_CM_128 and AES_256_CM, with 80 or 32 bit
 tags. The offers of dmodemd itself are plain RTP. These settings change the behavior:
