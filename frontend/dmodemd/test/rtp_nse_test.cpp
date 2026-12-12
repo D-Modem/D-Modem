@@ -23,16 +23,16 @@ namespace {
 /* ms of a tone of hz at 8000 Hz, amplitude amp (16050: 0 dBm0), its
    phase reversed each rev_ms (0: never), amplitude-modulated at 15 Hz
    by +-am (0: none), as ANS, ANSam, /ANS and /ANSam are */
-std::vector<s16> tone(double hz, int ms, double amp, int rev_ms = 0,
-		      double am = 0)
+std::vector<s16> tone(f64 hz, int ms, f64 amp, int rev_ms = 0,
+		      f64 am = 0)
 {
 	std::vector<s16> x(static_cast<size_t>(ms) * 8);
-	double sign = 1;
+	f64 sign = 1;
 	for (size_t i = 0; i < x.size(); i++) {
 		if (rev_ms && i && i % (static_cast<size_t>(rev_ms) * 8) == 0)
 			sign = -sign;
-		double t = i / 8000.0;
-		double a = amp * (1 + am * std::sin(2 * M_PI * 15 * t));
+		f64 t = i / 8000.0;
+		f64 a = amp * (1 + am * std::sin(2 * M_PI * 15 * t));
 		x[i] = static_cast<s16>(sign * a * std::sqrt(2.0) *
 					std::cos(2 * M_PI * hz * t));
 	}

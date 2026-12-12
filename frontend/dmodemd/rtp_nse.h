@@ -95,6 +95,7 @@ class Session {
 public:
 	/* the events that the far end agreed (a set, 0: no NSE) */
 	void agreed(u8 set) { agreed_ = set; }
+	/* the events that the far end agreed */
 	u8 agreed() const { return agreed_; }
 
 	/* the far end's NSE packet (payload p, n octets, at timestamp
