@@ -213,6 +213,10 @@ struct Stats {
 	u32 rx_frames = 0, rx_errors = 0;
 	u32 timeouts = 0, naks = 0;
 	u32 rx_lost = 0;
+	/* the link released the call itself: the remote did not answer
+	   our polls (V.42's N400), not a release that the remote asked
+	   for (issue #299) */
+	bool failed = false;
 };
 
 enum class Status {

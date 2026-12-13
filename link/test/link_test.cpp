@@ -2181,6 +2181,8 @@ TEST(Link, LapmN400)
 	}
 	CHECK(polls == 5, "%d polls before the DISC", polls);
 	CHECK(discs >= 1, "no DISC after the polls");
+	CHECK(p.lc.stats().failed, "the release is not marked as ours");
+	CHECK(!p.la.stats().failed, "the answerer is marked as failed");
 }
 
 
