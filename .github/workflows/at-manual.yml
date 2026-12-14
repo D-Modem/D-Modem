@@ -32,7 +32,7 @@ jobs:
             texlive-fonts-recommended texlive-pictures lmodern latexmk
       - name: Build the PDFs
         run: sh docs/at/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: at-manual
           path: docs/at_commands*.pdf
