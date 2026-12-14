@@ -531,6 +531,16 @@ std::vector<Call> calls()
 	      "EXPECT_B=(?s)V.90 with us as the analogue modem.*INFO0d u-law"
 	      ".*V.90 upstream 3429 baud.*DIL: pad 0.0 dB.*phase 3 done.*"
 	      "B1d: 0 bit errors in 48 frames of 42 bits" });
+	/* our INFO1d lost (DSP_V34_LOSE_INFO1, the first with a bad CRC):
+	   the analogue modem sends tone A, then INFOMARKSa, and on them the
+	   digital modem sends tone B and INFO1d again
+	   (DSP_V34_INFO1_RESEND) */
+	add("open", "open_v90a_lose_info1", "open8", "open", "ATX3;AT+MS=90",
+	    { "NET=8000:9600:ulaw", "DSP_V34_LOSE_INFO1=1",
+	      "EXPECT_A=(?s)INFOMARKSa, INFO1c again \\(1\\).*"
+	      "INFO1a: V.90, upstream 3429 baud.*V.90 connect 56000/",
+	      "EXPECT_B=(?s)no INFO1c, INFOMARKSa.*phase 3 done.*"
+	      "B1d: 0 bit errors in 48 frames of 42 bits" });
 	add("open", "open_v90a_nodil", "open", "open8", "ATX3;AT+MS=90",
 	    { "NET=9600:8000:ulaw", "DSP_V90A_DIL=0",
 	      "EXPECT_A=(?s)phase 3 done \\(no DIL\\).*CP: D 42 .*"
@@ -1584,6 +1594,16 @@ std::vector<Call> calls()
 		    "ATX3;AT+MS=V90",
 		    { "NET_LOOP=0.45", "NET=8000:8000:" + law,
 		      "DSP_G711=" + law, "PROTO_B=ATX3;AT+MS=90" });
+	/* our INFO1d lost (DSP_V34_LOSE_INFO1): the Agere modem sends
+	   INFOMARKSa, takes our INFO1d again for tone B and retrains, and
+	   we respond */
+	add("agere", "agere_v90_lose_info1", "agere", "open8",
+	    "ATX3;AT+MS=V90",
+	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
+	      "DSP_V34_LOSE_INFO1=1",
+	      "EXPECT_B=(?s)INFOMARKSa, INFO1c again \\(1\\).*"
+	      "retrain 1 \\(tone A after INFO1c again\\).*V.90 connect",
+	      "PROTO_B=ATX3;AT+MS=90" });
 	/* V.92 modem-on-hold: in the middle of the data the Agere modem
 	   asks for it (AT+PMHR), we grant 1 min (MHack), it comes back
 	   after 10 s (ATO): V.8, phase 2 to 4, and the data goes on (V.42

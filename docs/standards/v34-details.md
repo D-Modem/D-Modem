@@ -128,6 +128,7 @@ T.30 signals between the pages.
 | Precoding, non-linear encoding, pre-emphasis | Implemented. The receiver asks for each one only when it gives a gain. |
 | Phase 2 answers | 40 ms ± 1 ms on the line, at 9600 Hz and at 8000 Hz (`V34.ToneReversalDelay`) |
 | INFO0 recovery | As in 11.2.2, also with V.90 and V.92 |
+| INFO1c recovery | As in 11.2.2.1.6 and 11.2.2.2.4, also with V.90. Off with `DSP_V34_INFO1_RESEND=0`. |
 | Half-duplex mode | Source and recipient, with the control channel at 1200 bit/s |
 | Leased lines (V.34/1998 § 11.8) | Not implemented |
 

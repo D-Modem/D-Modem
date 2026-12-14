@@ -60,6 +60,16 @@ namespace dsp {
 #define V34_SRATE       9600
 #define CC_BAUD         600
 #define CC_SPS          16      /* samples per control channel symbol */
+/* INFOMARKS heard: ones in a row (40 ms), more than the 4 fill bits of
+   an INFO frame */
+#define CC_MARKS        24
+/* tone B that stops our INFOMARKSa (267 ms in PROBE_PERIOD blocks):
+   more than the 50 ms of 11.5.2.2/V.34, and longer than an INFO1c, whose
+   bits can look like the tone to its detector */
+#define CC_MARKS_TONE_B 40
+/* retrains for a lost INFO1c in a row before the call ends (as
+   v90a_fail()) */
+#define INFO1_RETRAINS  4
 /* the original library's tones, INFO sequences and L2: about 2990 rms */
 #define V34_LEVEL       2988.0f
 #define V34_TONE_AMP    (V34_LEVEL * 1.41421f)
@@ -472,6 +482,7 @@ struct CcRx {
 	s16 on;
 	s32 on_count;
 	s32 zeros;              /* '0' decisions in a row (tone) */
+	s32 marks;              /* '1' decisions in a row (INFOMARKS) */
 	u32 sr;                 /* last bits, newest in bit 0 */
 	s32 rev_cand;           /* a 1 after a tone: a reversal if 0 follows */
 	s16 frame_len;          /* > 0: within an INFO frame */
@@ -800,6 +811,8 @@ struct V34Cc {
 	QamTx cc;
 	f32 cc_sym;           /* +-1, 0: silence */
 	s16 cc_rev;             /* reverse at the next symbol */
+	s16 cc_marks;           /* INFOMARKS: after the bits, reverse at
+				   every symbol */
 	BitQ cctx;       /* INFO bits, a 1 reverses the phase */
 	s32 cc_syms;
 	/* phase 2 receiver */
@@ -1006,6 +1019,13 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 				   last failed with it) */
 	s32 quiet_blocks;       /* phase 2: blocks without the remote's tone */
 	s16 p2_gap;             /* waiting for INFO1a: 1 tone, 2 then a gap */
+	s16 info1_resend;       /* the INFOMARKSa recovery of a lost INFO1c */
+	s16 info1_tries;
+	s16 info1_gap;          /* the remote's silence after it */
+	s16 info1_retrains;     /* its retrains in a row */
+	s16 info1_retrain(const char *why, s16 by);
+	s32 tone_b_at;          /* phase 2: tone B after our L2 */
+	s16 lose_info1;         /* test: our next INFO1cs spoilt */
 	V92Up v92u;
 	u32 link_poll;          /* when to look for the DTE's retrain or
 				   renegotiation (MDMPRM_LINK_REQ) */
@@ -1340,6 +1360,11 @@ void V34Pump::make_info1c(BitQ *q)
 	/* frequency offset: K56flex's analogue modem says so with 1 */
 	q->put(k56c_on ? 1 : 0, 10);
 	q->info_end();
+	/* test: lost (its CRC's last bit wrong) */
+	if (lose_info1 > 0) {
+		lose_info1--;
+		q->b[q->n - 5] ^= 1;
+	}
 }
 
 /* our INFO1a (Table 16/V.34), the answerer's: the symbol rates
@@ -2015,7 +2040,8 @@ f32 V34V8<P>::ans_am_depth()
 
 /* the control channel modulator's next symbol (for cc.sample()): the
    next INFO / MH bit (a 1 reverses the phase), else the tone, reversed
-   once when cc_rev asks (rev_sent: then) */
+   once when cc_rev asks (rev_sent: then), or at every symbol for
+   INFOMARKS (binary ones, 10.1.2.3.6/V.34) */
 static cplx cc_symbol(V34Pump *v)
 {
 	cplx z = { 0, 0 };
@@ -2026,6 +2052,8 @@ static cplx cc_symbol(V34Pump *v)
 		v->cc_sym = -v->cc_sym;
 		v->cc_rev = 0;
 		v->rev_sent = v->total;
+	} else if (v->cc_marks) {
+		v->cc_sym = -v->cc_sym;
 	}
 	v->cc_syms++;
 	z.re = v->cc_sym;
@@ -2900,6 +2928,7 @@ void V34Cc<P>::cc_rx_bit(s16 bit)
 			static_cast<long>(self.total) * 1000 / self.srate, bit,
 			r->p, r->best);
 	r->sr = (r->sr << 1) | bit;
+	r->marks = bit ? r->marks + 1 : 0;
 	r->hist[r->hist_n++ % CC_HIST] = bit;
 	self.rt_info0_frame(r->hist, r->hist_n);
 	self.info0_repeat_frame(r->hist, r->hist_n);
@@ -4507,6 +4536,21 @@ s16 V34Pump::v90a_fail(s16 no_pcm)
 	return DPSTAT_OK;
 }
 
+/* a retrain for a lost INFO1c (11.2.2/V.34): a remote that loses each
+   INFO1c retrains until the profile's timeout, so after INFO1_RETRAINS
+   in a row the call ends (DPSTAT_ERROR) */
+s16 V34Pump::info1_retrain(const char *why, s16 by)
+{
+	if (info1_retrains >= INFO1_RETRAINS) {
+		DSP_DBG("v34: %d retrains for INFO1c, giving up\n",
+			info1_retrains);
+		return DPSTAT_ERROR;
+	}
+	info1_retrains++;
+	retrain(why, by);
+	return DPSTAT_OK;
+}
+
 /* V.90 phase 3: the remote's V.34 signals in, our PCM signals out */
 s16 V34Pump::v90_start()
 {
@@ -5153,6 +5197,7 @@ void V34Retrain<P>::retrain(const char *why, s16 by)
 	self.ccr.snap = 1;
 	self.cctx.pos = self.cctx.n;
 	self.cc_rev = 0;
+	self.cc_marks = 0;
 	self.cc_sym = 0;
 	self.ev_info1 = self.ev_rev = 0;
 	self.rt_info0 = 0;
@@ -6862,6 +6907,7 @@ s16 V34Pump::handshake()
 		if (tone_blocks >= 3 || c >= ms2samples(2000, srate)) {
 			set_state(P2A_A_50);
 			cc_tone();
+			tone_b_at = total;
 		}
 		break;
 	case P2A_A_50:
@@ -6884,7 +6930,24 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2A_A2:
+		/* no INFO1c 2000 ms and two round trips after tone B
+		   (11.2.2.2.4/V.34, 9.2.2.2.4/V.90): INFOMARKSa until it
+		   comes, or the caller retrains with tone B */
+		if (!ev_info1 && info1_resend && !cc_marks &&
+		    total - tone_b_at >= ms2samples(2000, srate) + 2 * rtd) {
+			DSP_DBG("v34: no INFO1c, INFOMARKSa\n");
+			cc_marks = 1;
+		}
+		if (!ev_info1 && cc_marks &&
+		    tone_blocks >= CC_MARKS_TONE_B) {
+			if (info1_retrain("tone B for INFOMARKSa",
+					  RT_REMOTE) == DPSTAT_ERROR)
+				return DPSTAT_ERROR;
+			break;
+		}
 		if (ev_info1) {
+			cc_marks = 0;
+			info1_retrains = 0;
 			/* the analogue modem of V.90 asks for it in INFO1a,
 			   or for V.34 (and after V.90 failed: v90a_fail()) */
 			if (v90a_on && v90a_v34) {
@@ -7077,6 +7140,8 @@ s16 V34Pump::handshake()
 		if (tone_blocks >= 3 || c >= ms2samples(2000, srate)) {
 			set_state(P2C_B3);
 			cc_tone();
+			info1_tries = 0;
+			info1_gap = 0;
 		}
 		break;
 	case P2C_B3:
@@ -7091,12 +7156,26 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2C_INFO1:
+		if (info1_tries && quiet_blocks >= 8 && !ccr.on)
+			info1_gap = 1;
 		if (!cc_busy()) {
 			cc_silence();
 			set_state(P2C_WAIT_INFO1);
 		}
 		break;
 	case P2C_WAIT_INFO1:
+		/* the remote takes our INFO1c again for tone B and responds
+		   with a retrain (11.2.2.2.4 and 11.5.2.2/V.34): its silence
+		   (no carrier: INFOMARKSa is quiet to the tone detector too),
+		   then tone A for more than 50 ms (11.5.1.2/V.34) */
+		if (info1_tries && quiet_blocks >= 8 && !ccr.on)
+			info1_gap = 1;
+		if (!ev_info1 && info1_gap && tone_blocks >= 8) {
+			if (info1_retrain("tone A after INFO1c again",
+					  RT_REMOTE) == DPSTAT_ERROR)
+				return DPSTAT_ERROR;
+			break;
+		}
 		/* the remote retrains instead of INFO1a (silence, then tone
 		   A): an analogue modem without PCM upstream may do so when
 		   INFO1d offers it (the original library's "V.92 Lite"); the
@@ -7114,6 +7193,27 @@ s16 V34Pump::handshake()
 			retrain("the remote retrains in phase 2", RT_REMOTE);
 			break;
 		}
+		/* no INFO1a 700 ms and a round trip after our INFO1c, and
+		   the remote's INFOMARKSa (11.2.2.1.6/V.34, 9.2.1.2.6/V.90):
+		   INFO1c again, 3 times, then a retrain */
+		if (!ev_info1 && info1_resend && ccr.marks >= CC_MARKS &&
+		    c >= ms2samples(700, srate) + rtd) {
+			if (info1_tries < 3) {
+				info1_tries++;
+				DSP_DBG("v34: INFOMARKSa, INFO1c again (%d)\n",
+					info1_tries);
+				info1_gap = 0;
+				set_state(P2C_B3);
+				cc_tone();
+				break;
+			}
+			if (info1_retrain("no INFO1a", RT_OURS) ==
+			    DPSTAT_ERROR)
+				return DPSTAT_ERROR;
+			break;
+		}
+		if (ev_info1)
+			info1_retrains = 0;
 		/* symbol rate codes past the table (6 only for PCM: both
 		   for V.92's upstream, downstream for V.90's): the CRC
 		   was right, the content isn't */
@@ -8843,6 +8943,20 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	preemph_force = static_cast<s16>(env_int("DSP_V34_PREEMPH", -1));
 	if (preemph_force > V34_PE_MAX)
 		preemph_force = V34_PE_MAX;
+	/* DSP_V34_INFO1_RESEND=0: no recovery of a lost INFO1c (11.2.2.1.6
+	   and 11.2.2.2.4/V.34): as the answerer no INFOMARKSa, as the
+	   caller no INFO1c again on the remote's */
+	info1_resend = env_int("DSP_V34_INFO1_RESEND", 1) != 0;
+	info1_tries = 0;
+	info1_gap = 0;
+	info1_retrains = 0;
+	cc_marks = 0;
+	/* test: DSP_V34_LOSE_INFO1=[n][a|c]: our first n INFO1cs (1 when
+	   n is absent) with a bad CRC, lost to the answerer */
+	if (const char *e = pump_test_env("DSP_V34_LOSE_INFO1", caller_))
+		lose_info1 = atoi(e) > 0 ? atoi(e) : 1;
+	else
+		lose_info1 = 0;
 	test_echo.init(pump_test_env("DSP_TEST_ECHO", caller_), line_rate);
 	/* test: DSP_V34_RENEG=<ms in data mode>:<N>[a|c]: a rate
 	   renegotiation to N * 2400 bit/s (what we receive) */

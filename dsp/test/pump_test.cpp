@@ -698,6 +698,73 @@ INSTANTIATE_TEST_SUITE_P(Lost, V34LoseInfo0, testing::Values("c", "a"),
 				   "answerers");
 	});
 
+/* the caller's first INFO1c lost (DSP_V34_LOSE_INFO1: its CRC wrong):
+   the answerer sends tone A, then INFOMARKSa, and the caller INFO1c
+   again on them; the call with the recovery on or off
+   (DSP_V34_INFO1_RESEND), and its log */
+static LoopbackResult lose_info1(const char *resend, std::string *log,
+				 const char *lose = "c", f32 secs = 20)
+{
+	setenv("DSP_V34_LOSE_INFO1", lose, 1);
+	setenv("DSP_V34_INFO1_RESEND", resend, 1);
+	setenv("DSP_DEBUG", "2", 1);
+	testing::internal::CaptureStderr();
+	LoopbackResult r = loopback_run(line(8, 30, secs));
+	*log = testing::internal::GetCapturedStderr();
+	unsetenv("DSP_V34_LOSE_INFO1");
+	unsetenv("DSP_V34_INFO1_RESEND");
+	unsetenv("DSP_DEBUG");
+	dsplibs_debug_level = 0;
+	return r;
+}
+
+/* INFOMARKSa from the answerer, INFO1c again from the caller: connected
+   both ways */
+TEST(V34LoseInfo1, CallerSendsItAgain)
+{
+	std::string log;
+	LoopbackResult r = lose_info1("1", &log);
+
+	EXPECT_NE(log.find("no INFO1c, INFOMARKSa"), std::string::npos)
+		<< "no INFOMARKSa";
+	EXPECT_NE(log.find("INFOMARKSa, INFO1c again (1)"), std::string::npos)
+		<< "no INFO1c again";
+	EXPECT_EQ(log.find("INFO1c again (2)"), std::string::npos);
+	EXPECT_EQ(log.find("retrain"), std::string::npos);
+	EXPECT_FALSE(r.dp_failed) << "a pump ended with an error";
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	EXPECT_TRUE(r.side[1].ok()) << r.side[1].text("answerer");
+}
+
+/* without the recovery (0) the caller waits for INFO1a, and the answerer
+   for INFO1c, until the call ends */
+TEST(V34LoseInfo1, NoResendNoConnect)
+{
+	std::string log;
+	LoopbackResult r = lose_info1("0", &log);
+
+	EXPECT_EQ(log.find("INFOMARKSa"), std::string::npos);
+	EXPECT_FALSE(r.side[0].connected);
+	EXPECT_FALSE(r.side[1].connected);
+}
+
+/* each INFO1c lost: 3 INFO1cs again and a retrain, INFO1_RETRAINS (4)
+   times, then the call ends before the profile's timeout */
+TEST(V34LoseInfo1, RetrainsThenGivesUp)
+{
+	std::string log;
+	LoopbackResult r = lose_info1("1", &log, "1000c", 120);
+
+	EXPECT_NE(log.find("retrain 4 (no INFO1a)"), std::string::npos)
+		<< "no 4th retrain";
+	EXPECT_NE(log.find("4 retrains for INFO1c, giving up"),
+		  std::string::npos) << "no end to the retrains";
+	EXPECT_EQ(log.find("retrain 5 (no INFO1a)"), std::string::npos);
+	EXPECT_TRUE(r.dp_failed) << "the call did not end";
+	EXPECT_FALSE(r.side[0].connected);
+	EXPECT_FALSE(r.side[1].connected);
+}
+
 /* precoding (from a gain of 0.3 dB on, DSP_V34_PRECODE_MIN) on a line
    too noisy for the training to keep a good equalizer, and a
    renegotiation (DSP_V34_RENEG): the precoder's 1 + H(z) goes into the
