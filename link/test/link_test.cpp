@@ -2081,6 +2081,35 @@ TEST(Link, Async)
 	transfer("async", p, 5000, 5000, 9600 * 10, false);
 }
 
+/* V.14: a sender whose DTE runs fast deletes a stop bit now and then (at
+   most one in 8 characters), so the next start bit comes where that stop
+   bit was; the answerer's DTE still gets every character */
+TEST(Link, AsyncDeletedStopBits)
+{
+	rnd_state = 12345;
+	Config c;
+	Pair p(c, c);
+	p.start(false, false);
+	p.run(480);
+	CHECK(p.da.up, "async up");
+	p.da.got.clear();
+	std::vector<uint8_t> sent = text(400), line(96, 1), b(48);
+	for (size_t i = 0; i < sent.size(); i++) {
+		line.push_back(0);
+		for (int k = 0; k < 8; k++)
+			line.push_back((sent[i] >> k) & 1);
+		if (i % 8 != 7 || i + 1 == sent.size())
+			line.push_back(1);
+	}
+	line.resize((line.size() / 48 + 2) * 48, 1);
+	for (size_t k = 0; k < line.size(); k += 48) {
+		p.la.put_bits(1, line.data() + k, 48);
+		p.la.get_bits(1, b.data(), 48);
+	}
+	CHECK(p.da.got == sent, "deleted stop bits: %zu/%zu characters intact",
+	      p.da.got.size(), sent.size());
+}
+
 /* the answerer offers LAPM, the caller does not (it sends no ODP): the
    answerer falls back to async after T400 */
 TEST(Link, V14)

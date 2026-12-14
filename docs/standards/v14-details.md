@@ -24,5 +24,5 @@ The status values are the same as on the
 | 3 Characters | 10 bits (8N1). `+ICF` is accepted, but the modem always uses 8N1 on the line. | Obeys (8N1) |
 | 4.1 Idle | Ones between characters | Obeys |
 | 4.2, 4.3 Overspeed and underspeed | A pty gives bytes, not bits at a rate. The modem sends each character at the rate of the line. | Not applicable (pty) |
-| 5 Receiver | Characters go to the pty as bytes | Obeys |
+| 5 Receiver | Characters go to the pty as bytes. A space where a stop bit should be is the start bit of the next character: the far modem deleted that stop bit, and the receiver restores it (`take_char()` in `link/hdlc.cpp`, test `Link.AsyncDeletedStopBits`). | Obeys |
 | 6 Break | No break from the DTE (`\K` is accepted but has no effect). A break from the line is not given to the DTE. | Gap |

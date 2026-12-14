@@ -59,16 +59,19 @@ static void queue_char(BitQueue &q, u8 ch)
 }
 
 /* a start-stop character from q into ch: the marks before its start
-   bit dropped, then its 10 bits taken (the stop bit is not checked);
-   false while q holds no whole character */
-static bool take_char(BitQueue &q, u8 &ch)
+   bit dropped, then its 10 bits taken; with deleted_stop, a space where
+   the stop bit should be is the next character's start bit, its stop
+   bit deleted by an overspeed sender (V.14), so it stays in q (the
+   detection phase keeps 10: it reads HDLC flags as characters); false
+   while q holds no whole character */
+static bool take_char(BitQueue &q, u8 &ch, bool deleted_stop)
 {
 	while (q.bit && q.data >> (q.bit - 1) & 1)
 		q.bit--;
 	if (q.bit < 10)
 		return false;
 	ch = reverse_bits(static_cast<u8>(q.data >> (q.bit - 9)));
-	q.bit -= 10;
+	q.bit -= deleted_stop && !(q.data >> (q.bit - 10) & 1) ? 9 : 10;
 	return true;
 }
 
@@ -179,7 +182,7 @@ void Async::rx_scan()
 {
 	u8 ch;
 
-	while (take_char(rx_, ch)) {
+	while (take_char(rx_, ch, true)) {
 		held_[held_n_++] = ch;
 		if (held_n_ == RX_HELD)
 			rx_done();
@@ -291,7 +294,7 @@ void Detector::rx_scan()
 {
 	u8 ch;
 
-	while (take_char(rx_, ch)) {
+	while (take_char(rx_, ch, false)) {
 		link_->logf("detect: rx 0x%02x.", ch);
 		rx_chars_ = (rx_chars_ << 8 | ch) & 0xffffff;
 		if (rx_chars_ == MNP_START && !link_->caller() &&
