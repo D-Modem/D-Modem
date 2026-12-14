@@ -2086,13 +2086,20 @@ void V34Probe<P>::probe_init()
 				    0, 1, 1, 1, 1, 0, 0 };
 	f64 e = 0;
 	s16 i, k;
+	/* DSP_V34_PROBE_HF_DB=<dB>: the tones above 3300 Hz up, linearly
+	   to that at 3750 Hz (for an analogue modem that wants more of
+	   them before it accepts PCM) */
+	f64 hf_db = env_int("DSP_V34_PROBE_HF_DB", 0);
 	for (i = 0; i < PROBE_PERIOD; i++) {
 		f64 x = 0;
 		for (k = 0; k < static_cast<s16>(sizeof(f)) /
 					static_cast<s16>(sizeof(f[0]));
-		     k++)
-			x += (inv[k] ? -1 : 1) *
+		     k++) {
+			f64 g = f[k] > 3300 ?
+				pow(10, hf_db * (f[k] - 3300) / 450 / 20) : 1;
+			x += g * (inv[k] ? -1 : 1) *
 				cos(2 * M_PI * f[k] * i / V34_SRATE);
+		}
 		probe[i] = x;
 		e += x * x;
 	}

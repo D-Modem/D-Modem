@@ -126,6 +126,7 @@ T.30 signals between the pages.
 | Data rates | 2400 bit/s to 33600 bit/s, with and without the auxiliary channel |
 | Trellis code | 16, 32 and 64 states. We ask for 64 states. |
 | Precoding, non-linear encoding, pre-emphasis | Implemented. The receiver asks for each one only when it gives a gain. |
+| Line probe (10.1.2.4) | Tones of equal amplitude. `DSP_V34_PROBE_HF_DB` raises the tones above 3300 Hz (not in V.34, off by default). |
 | Phase 2 answers | 40 ms ± 1 ms on the line, at 9600 Hz and at 8000 Hz (`V34.ToneReversalDelay`) |
 | INFO0 recovery | As in 11.2.2, also with V.90 and V.92 |
 | Half-duplex mode | Source and recipient, with the control channel at 1200 bit/s |
