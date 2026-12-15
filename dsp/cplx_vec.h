@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (C) 2026 D-Modem Authors
  *
- *    Sums over arrays of complex values, with four partial sums (vec4.h):
+ *    Sums over arrays of complex values, with four partial sums (simd.h):
  *    for the equalisers.  A sum here adds element i into partial sum
  *    i % 4, each in the order of i, then gives (s0 + s1) + (s2 + s3) and
  *    adds the elements that are left over (n not a multiple of four) one
@@ -14,7 +14,7 @@
 
 #include "dm_types.h"
 #include "dsp.h"
-#include "vec4.h"
+#include "simd.h"
 
 namespace dsp {
 

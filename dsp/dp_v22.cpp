@@ -45,7 +45,7 @@
 #include "dsp.h"
 #include "pump.h"
 #include "qam.h"
-#include "vec4.h"
+#include "simd.h"
 
 namespace dsp {
 
@@ -800,7 +800,7 @@ void V22Pump::rx_sample(f32 x)
 	b = cplx_scale(rx_lo.next_cplx(), x);
 	/* (each sample at mf_pos and at mf_pos + mf_len: the newest
 	   mf_len samples, oldest first, are then x[0], x[1] ... with no
-	   wrap.  Four partial sums, see vec4.h) */
+	   wrap.  Four partial sums, see simd.h) */
 	mf_re[mf_pos] = mf_re[mf_pos + mf_len] = b.re;
 	mf_im[mf_pos] = mf_im[mf_pos + mf_len] = b.im;
 	{

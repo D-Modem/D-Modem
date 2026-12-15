@@ -10,6 +10,8 @@ give more information:
 - [Source layout](layout.md): what each folder has.
 - [Floating point numbers](floating-point.md): the `f32` and `f64` types
   and what makes results the same on all systems.
+- [Vector instructions](simd.md): how the data pumps use the vector unit
+  of the CPU, or the FPU of an old CPU.
 - [Known issues](known-issues.md): the problems that are not fixed yet.
 
 This folder tells how each part operates.

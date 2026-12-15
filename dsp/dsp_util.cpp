@@ -14,7 +14,7 @@
 
 #include "dm_types.h"
 #include "dsp.h"
-#include "vec4.h"
+#include "simd.h"
 
 namespace dsp {
 
@@ -239,8 +239,14 @@ void Biquad::highpass(f32 freq, f32 q, s32 srate)
 void Goertzel::init(f32 freq, s16 block, s32 srate)
 {
 	*this = Goertzel();
-	coef = 2 * cos(2 * M_PI * freq / srate);
+	coef = goertzel_coef(freq, srate);
 	len = block;
+}
+
+/* see dsp.h */
+f32 goertzel_coef(f32 freq, s32 srate)
+{
+	return static_cast<f32>(2 * cos(2 * M_PI * freq / srate));
 }
 
 /* one sample in; at the end of a block power gets the tone's mean
@@ -254,8 +260,7 @@ s16 Goertzel::run(f32 x)
 	if (++n < len)
 		return 0;
 	/* |X(k)|^2 scaled so that a sine of amplitude A gives A^2/2 */
-	power = (s1 * s1 + s2 * s2 - coef * s1 * s2) * 2 /
-		(static_cast<f32>(len) * len);
+	power = goertzel_power(coef, s1, s2, len);
 	s1 = s2 = 0;
 	n = 0;
 	return 1;
@@ -600,9 +605,10 @@ void CngDetect::init(s32 srate, s16 freq)
 {
 	*this = CngDetect();
 	len = srate * CT_BLOCK_MS / 1000;
-	for (s16 k = 0; k < 3; k++)
-		tone[k].init(freq - 25 + 25 * k, len, srate);
-	ans.init(2100, len, srate);
+	const f32 freqs[4] = { static_cast<f32>(freq - 25),
+			       static_cast<f32>(freq),
+			       static_cast<f32>(freq + 25), 2100 };
+	g.init(freqs, len, srate);
 	drop = CT_GAP;
 }
 
@@ -610,9 +616,7 @@ void CngDetect::init(s32 srate, s16 freq)
 void CngDetect::sample(f32 x)
 {
 	energy += x * x;
-	for (auto &t : tone)
-		t.run(x);
-	ans.run(x);
+	g.run(x);
 	if (++n < len)
 		return;
 	block();
@@ -623,9 +627,9 @@ void CngDetect::sample(f32 x)
 /* see dsp.h: a run ends on its second block off (one is a dropout) */
 void CngDetect::block()
 {
-	f32 e = energy / len, rest = e - ans.power;
-	f32 t = std::max(tone[0].power, std::max(tone[1].power,
-						   tone[2].power));
+	f32 e = energy / len, rest = e - g.power[CNG_ANS];
+	f32 t = std::max(g.power[CNG_LO], std::max(g.power[CNG_MID],
+						     g.power[CNG_HI]));
 	bool on = rest > 100.0f * 100.0f && t > 0.6f * rest;
 
 	if (on) {
@@ -665,16 +669,14 @@ void CallerListen::init(s32 srate)
 {
 	*this = CallerListen();
 	len = static_cast<s16>(srate * 20 / 1000);
-	for (s16 k = 0; k < NTONES; k++)
-		g[k].init(CALLER_TONES[k], len, srate);
+	g.init(CALLER_TONES, len, srate);
 }
 
 /* see dsp.h */
 void CallerListen::sample(f32 x)
 {
 	energy += x * x;
-	for (auto &t : g)
-		t.run(x);
+	g.run(x);
 	if (++n < len)
 		return;
 	block();
@@ -687,21 +689,22 @@ void CallerListen::block()
 {
 	f32 e = energy / len, top = 0, second = 0;
 
-	for (const auto &t : g) {
-		if (t.power > top) {
+	for (s16 k = 0; k < NTONES; k++) {
+		const f32 p = g.power[k];
+		if (p > top) {
 			second = top;
-			top = t.power;
-		} else if (t.power > second) {
-			second = t.power;
+			top = p;
+		} else if (p > second) {
+			second = p;
 		}
 	}
 	bool loud = e > CL_SPEECH_MIN;
-	run_ct = loud && g[CL_CT].power > 0.6f * e ? run_ct + 1 : 0;
+	run_ct = loud && g.power[CL_CT] > 0.6f * e ? run_ct + 1 : 0;
 	f32 ci = 0;
 	for (s16 k = CL_CI0; k < CL_CI0 + 5; k++)
-		ci += g[k].power;
+		ci += g.power[k];
 	run_ci = loud && ci > 0.6f * e ? run_ci + 1 : 0;
-	run_cre = loud && g[CL_CRE0].power + g[CL_CRE1].power > 0.6f * e ?
+	run_cre = loud && g.power[CL_CRE0] + g.power[CL_CRE1] > 0.6f * e ?
 		run_cre + 1 : 0;
 	if (run_ct >= CL_TONE_RUN || run_ci >= CL_TONE_RUN ||
 	    run_cre >= CL_TONE_RUN)
@@ -826,7 +829,7 @@ s16 Resampler::init(s16 up, s16 down)
 }
 
 /* one output: phase hp of the filter on the history b (newest first),
-   as four partial sums (vec4.h; taps is a multiple of 4) */
+   as four partial sums (simd.h; taps is a multiple of 4) */
 static inline f32 rs_dot(const f32 *hp, const f32 *b, s16 taps)
 {
 	vec4 y = vec4_splat(0);
