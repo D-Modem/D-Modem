@@ -519,6 +519,9 @@ void Lapm::t401_timeout()
 		break;
 	case DATA:
 		link_->logf("ec: no answer to %d polls: release.", MAX_RTX);
+		/* our release, not the remote's (ATI11: Protocol
+		   failure, not Remote cleardown) */
+		link_->stats().failed = true;
 		disconnect();
 		break;
 	case IDLE:

@@ -1919,8 +1919,11 @@ void Modem::update_status(Status s)
 		break;
 	case ST_EC_RELEASE:
 	case ST_EC_ERROR:
-		set_cause(s == ST_EC_RELEASE ? Cause::RemoteCleardown :
-			  Cause::ProtocolFailure);
+		/* a release after the remote did not answer our polls is
+		   our protocol failure, not the remote's cleardown (issue
+		   #299) */
+		set_cause(s == ST_EC_RELEASE && !link_->stats().failed ?
+			  Cause::RemoteCleardown : Cause::ProtocolFailure);
 		result_ = Result::NoCarrier;
 		have_result_ = true;
 		/* the remote's link let go (V.42's DISC): the pump ends the
