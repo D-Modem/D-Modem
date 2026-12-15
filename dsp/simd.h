@@ -43,6 +43,10 @@
 	(defined(_MSC_VER) && !defined(__clang__) && \
 	 (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)))
 #define DMODEM_SIMD_SSE 1
+#if defined(DMODEM_SIMD_INTRIN) && (defined(__GNUC__) || defined(__clang__)) && \
+	!defined(__SSE2__)
+#error "DMODEM_SIMD_INTRIN needs a target with SSE2"
+#endif
 #include <emmintrin.h>
 #elif defined(__GNUC__) || defined(__clang__)
 #define DMODEM_SIMD_GNU 1

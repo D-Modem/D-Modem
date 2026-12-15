@@ -97,8 +97,15 @@ dmodem_gtest(dsp_math_test LABELS quick)
 # GoertzelBank against single filters, bit for bit: the form of the
 # build (vector with GCC and Clang), the FPU arrays (scalar) and, on x86,
 # the SSE intrinsics of Microsoft's compiler (intrin)
+# (intrin: only where the target has SSE2, thus not win98's i486)
 set(_simd_forms vector scalar)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|i.86|x86)$" OR MSVC)
+include(CheckCXXSourceCompiles)
+check_cxx_source_compiles("
+#if !defined(__SSE2__) && !defined(_M_X64) && !(defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#error no SSE2
+#endif
+int main() { return 0; }" DMODEM_HAVE_SSE2)
+if(DMODEM_HAVE_SSE2)
 	list(APPEND _simd_forms intrin)
 endif()
 foreach(_form ${_simd_forms})
