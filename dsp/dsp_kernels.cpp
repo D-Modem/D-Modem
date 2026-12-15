@@ -141,6 +141,7 @@ s32 dsp_kernels_select(const char *name)
 /* the selection at the start: the best set, or DMODEM_SIMD's if the CPU
    has it */
 static struct KernelsInit {
+	/* selects the best set, then the set that DMODEM_SIMD names */
 	KernelsInit()
 	{
 		dsp_kernels_active = SETS[best_set()];

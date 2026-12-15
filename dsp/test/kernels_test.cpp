@@ -68,6 +68,7 @@ struct Data {
 	std::vector<f32> a, b, c, w;
 	std::vector<f64> x, y, z, r, p;
 
+	/* fills the arrays with random values from the seed */
 	explicit Data(unsigned seed)
 	{
 		unsigned st = seed;
@@ -84,12 +85,19 @@ struct Data {
 		r.assign(2 * 64 * 64, 0.5);
 		p.assign(2 * 64, 0.25);
 	}
+	/* the start of the part of a that the loops read */
 	f32 *fa() { return a.data() + PAD; }
+	/* the start of the part of b that the loops read */
 	f32 *fb() { return b.data() + PAD; }
+	/* the start of the part of c that the loops read */
 	f32 *fc() { return c.data() + PAD; }
+	/* the start of the part of w that the loops read */
 	f32 *fw() { return w.data() + PAD; }
+	/* the start of the part of x that the loops read */
 	f64 *dx() { return x.data() + PAD; }
+	/* the start of the part of y that the loops read */
 	f64 *dy() { return y.data() + PAD; }
+	/* the start of the part of z that the loops read */
 	f64 *dz() { return z.data() + PAD; }
 };
 
