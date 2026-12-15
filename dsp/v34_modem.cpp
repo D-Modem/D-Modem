@@ -859,17 +859,9 @@ void V34Rx::ls_collect(cplx d)
 	const cplx *x = qam.eq_buf;
 	/* the target before the carrier rotation */
 	cplx t = cplx_mulc(d, qam.rot);
-	s16 i, j;
-	for (i = 0; i < n_; i++) {
-		f64 xr = x[i].re, xi = -x[i].im;     /* conj(x_i) */
-		lscplx *row = ls_r.data() + i * n_;
-		for (j = i; j < n_; j++) {
-			row[j].re += xr * x[j].re - xi * x[j].im;
-			row[j].im += xr * x[j].im + xi * x[j].re;
-		}
-		ls_p[i].re += xr * t.re - xi * t.im;
-		ls_p[i].im += xr * t.im + xi * t.re;
-	}
+	/* each element of R and p on its own (dsp_kernels.h) */
+	static_assert(V34_EQ_LEN <= 64, "ls_rank1() takes 64 unknowns");
+	DSPK(ls_rank1)(&ls_r[0].re, &ls_p[0].re, &x[0].re, t.re, t.im, n_);
 }
 
 /* R w = p by Cholesky (R Hermitian, upper triangle collected), with a

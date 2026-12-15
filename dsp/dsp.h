@@ -24,7 +24,7 @@
 
 #include "dm_types.h"
 #include "reinit.h"
-#include "simd.h"
+#include "dsp_kernels.h"
 
 #include <modem_dp.h>
 #include <modem_param.h>
@@ -215,7 +215,8 @@ static inline f32 goertzel_power(f32 coef, f32 s1, f32 s2, s16 len)
 
 /* N Goertzel filters on the same samples, with the same block length.
    The bank keeps each value of the filters in an array (one element for
-   each filter), thus one vec4 operation (simd.h) steps four filters.
+   each filter), thus one vec4 operation (dsp_kernels.h) steps four
+   filters.
    Each filter gives the same values bit for bit as a Goertzel of its
    own. */
 template <int N>
@@ -240,12 +241,7 @@ struct GoertzelBank {
 	   (power has the block's values), else 0 */
 	s16 run(f32 x)
 	{
-		const vec4 xv = vec4_splat(x);
-		for (int k = 0; k < LANES; k += 4) {
-			const vec4 a = vec4_load(s1 + k), b = vec4_load(s2 + k);
-			vec4_store(s1 + k, xv + vec4_load(coef + k) * a - b);
-			vec4_store(s2 + k, a);
-		}
+		DSPK(goertzel)(coef, s1, s2, LANES, x);
 		if (++n < len)
 			return 0;
 		for (int k = 0; k < N; k++)

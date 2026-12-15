@@ -27,6 +27,31 @@ compiles:
 The old CPUs that do not have a vector unit use their FPU. The build never
 uses software floating point.
 
+## Sets of instructions at run time
+
+Some CPUs of one target have a vector unit and some do not. For example,
+the `win98` build is for the i486, but many Windows 98 computers have a
+Pentium III (SSE) or a Pentium 4 (SSE2). A Mac OS X build for PowerPC
+operates on the G3 (no AltiVec) and on the G4 (AltiVec).
+
+For these targets, `dsp/dsp_kernels.h` has each loop in more than one set
+of instructions. At the start, the program examines the CPU and selects
+the best set:
+
+| Target | Sets, the best last |
+|---|---|
+| 32-bit x86 without SSE2 (`win98`, `win32-picolibc`) | `base` (x87 FPU), `sse` (Pentium III, Athlon XP), `sse2` (Pentium 4 and later) |
+| 32-bit PowerPC without AltiVec | `base` (FPU, G3), `altivec` (G4, G5) |
+| All other targets | One set (the vector unit of the target) |
+
+On Windows, the program also makes sure that the system saves the SSE
+registers. Windows 95 does not, thus it uses the `base` set. To select a
+lower set, set the environment variable `DMODEM_SIMD` to its name.
+
+MMX and 3DNow! are not used. MMX has only integer operations, and the
+pumps calculate with floating point numbers. Clang and GCC do not make
+3DNow! code from vector loops.
+
 ## The results are the same in each form
 
 Each operation is done on each element on its own. The order of each sum
@@ -36,7 +61,13 @@ fingerprints with each form ([benchmark.md](benchmark.md)).
 
 The test programs `simd_test_vector`, `simd_test_scalar` and (on x86)
 `simd_test_intrin` make sure of this. Each program compares one form with
-plain code on the FPU.
+plain code on the FPU. `kernels_test` compares each set of
+`dsp_kernels.h` with the `base` set.
+
+The x87 FPU is different: it calculates in wider registers. Thus on a
+32-bit x86 build, the `base` set and the SSE sets can give different last
+bits. The calls give the same rates and the same data
+([simd-details.md](simd-details.md)).
 
 ## More information
 

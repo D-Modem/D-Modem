@@ -62,6 +62,7 @@
 #include "portable.h"            /* (and windows.h on Windows) */
 #include "fax_util.h"
 #include "g711.h"
+#include "dsp_kernels.h"
 
 #if defined(__has_include)
 #if __has_include(<valgrind/callgrind.h>)
@@ -623,6 +624,9 @@ int main(int argc, char **argv)
 	dmodem_init();
 	if (getenv("DMODEM_DEBUG"))
 		dmodem_set_debug(atoi(getenv("DMODEM_DEBUG")));
+	/* (the vector set on stderr: the table on stdout stays as it
+	   was) */
+	fprintf(stderr, "dmodem_bench: vector set %s\n", dsp::dsp_kernels_name());
 	printf("%-14s %7s %8s %8s %9s %5s %6s %6s %13s %9s %9s  %-16s\n",
 	       "case", "line_s", "cpu_s", "x_real", "ms_per_s", "hs_s",
 	       "hs_ms", "dat_ms", "rate", "rx_a", "rx_b", "fingerprint");

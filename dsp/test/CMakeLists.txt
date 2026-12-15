@@ -17,7 +17,17 @@
 #   ctest --test-dir build -L quick
 set(S ${DMODEM_DSP_DIR})
 set(_dsp ${DMODEM_DSP_SRCS})
-set(_fax ${S}/fax_modems.cpp ${S}/qam.cpp ${S}/qam_tables.cpp ${S}/dsp_util.cpp
+# (dsp_util.cpp's loops: dsp_kernels.h's sets, with it in each list)
+set(_kern ${S}/dsp_kernels.cpp ${S}/dsp_kernels_sse.cpp
+	${S}/dsp_kernels_sse2.cpp ${S}/dsp_kernels_altivec.cpp)
+# (and -maltivec for its AltiVec set with GCC on 32-bit PowerPC, as in
+# dsp/CMakeLists.txt: a source's properties are those of its directory)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(powerpc|ppc)$")
+	set_source_files_properties(${S}/dsp_kernels_altivec.cpp
+		PROPERTIES COMPILE_OPTIONS "-maltivec;-mabi=altivec")
+endif()
+set(_fax ${S}/fax_modems.cpp ${S}/qam.cpp ${S}/qam_tables.cpp ${S}/dsp_util.cpp ${_kern}
 	${S}/dp_fsk.cpp)
 
 # every test source here on the same C library (libc_compat.h): Windows'
@@ -125,6 +135,12 @@ foreach(_form ${_simd_forms})
 	endif()
 	dmodem_gtest(simd_test_${_form} LABELS quick)
 endforeach()
+# dsp_kernels.h: each set of instructions that the CPU has against the
+# base set (a build with more than one set: 32-bit x86 without SSE2,
+# PowerPC without AltiVec, or DMODEM_KERNEL_DISPATCH=1)
+dmodem_test_exe(kernels_test kernels_test.cpp)
+target_link_libraries(kernels_test PRIVATE dmodem GTest::gtest)
+dmodem_gtest(kernels_test LABELS quick)
 # bits.h: fields, the V.34 and frame CRCs, the HDLC FCS
 dmodem_test_exe(bits_test bits_test.cpp)
 dmodem_gtest(bits_test LABELS quick)
@@ -163,7 +179,7 @@ set(_amr_users codec_probe)
 if(NOT WIN32)
 	dmodem_test_exe(netsim netsim.cpp codec_sim.cpp test_util.cpp
 		${S}/tones.cpp
-		${S}/dsp_util.cpp ${S}/qam.cpp ${S}/v34_tables.cpp)
+		${S}/dsp_util.cpp ${_kern} ${S}/qam.cpp ${S}/v34_tables.cpp)
 	# (line_flow.h)
 	target_include_directories(netsim PRIVATE
 		${PROJECT_SOURCE_DIR}/frontend/dmodemd)
@@ -212,7 +228,7 @@ dmodem_gtest(rs_test LABELS quick)
 # V.ARC/G.711, V.ARC/DMT and the handshake back to back; the
 # compression, with link/'s V.42bis and V.44
 dmodem_test_exe(varc_test varc_test.cpp ${S}/varc.cpp ${S}/varc_dmt.cpp
-	${S}/varc_locked.cpp ${S}/varc_sc.cpp ${S}/varc_pace.cpp
+	${S}/varc_locked.cpp ${S}/varc_sc.cpp ${S}/varc_pace.cpp ${_kern}
 	${S}/varc_trellis.cpp ${S}/varc_ldpc.cpp ${S}/varc_hello.cpp ${S}/varc_lz.cpp
 	${S}/varc_squeeze.cpp ${S}/varc_survey.cpp ${S}/varc_echo.cpp ${S}/vwb.cpp ${S}/rs.cpp
 	${DMODEM_LINK_DIR}/v42bis.cpp ${DMODEM_LINK_DIR}/v44.cpp
@@ -370,7 +386,7 @@ dmodem_test_exe(sms_pdu_test sms_pdu_test.cpp ${S}/sms_pdu.cpp)
 dmodem_gtest(sms_pdu_test LABELS quick)
 # V.8 bis's messages, signals and their line coding
 dmodem_test_exe(v8bis_test v8bis_test.cpp test_util.cpp fax_stubs.cpp
-	${S}/v8bis.cpp ${S}/dsp_util.cpp ${S}/dp_fsk.cpp)
+	${S}/v8bis.cpp ${S}/dsp_util.cpp ${_kern} ${S}/dp_fsk.cpp)
 dmodem_gtest(v8bis_test LABELS quick)
 # the test document for the Asterisk and FreeSWITCH fax scripts
 dmodem_test_exe(fax_doc fax_doc.cpp fax_docs.cpp ${S}/t4.cpp ${S}/tiff.cpp)
@@ -488,7 +504,7 @@ foreach(_n half_open half_open8 half_smartlink)
 		# the library in place of the open data pumps; its runtime and
 		# its V.92 pump come through smartlink_glue.cpp first (and
 		# the ring detector of the line on hook, dsp_util.cpp's)
-		set(_pumps smartlink_glue.cpp ${S}/dsp_util.cpp ${S}/tones.cpp
+		set(_pumps smartlink_glue.cpp ${S}/dsp_util.cpp ${_kern} ${S}/tones.cpp
 			${CMAKE_CURRENT_SOURCE_DIR}/smartlink/dsplibs.o)
 		set(_l -no-pie -Wl,-z,noexecstack -Wl,--wrap=dp_runtime_create
 			-Wl,--wrap=modem_dp_register)

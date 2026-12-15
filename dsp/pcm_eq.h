@@ -33,7 +33,7 @@
 
 #include "dm_types.h"
 #include "lsq.h"
-#include "simd.h"
+#include "dsp_kernels.h"
 
 namespace dsp {
 
@@ -149,32 +149,17 @@ struct PcmEqualizer {
 	   later */
 	f32 equalize(s32 kk, s16 d = 0) const
 	{
-		const f32 *x = host().xrow(kk, d);
-		vec4 y = vec4_splat(0);
-		/* four partial sums (simd.h) */
-		for (s16 i = 0; i < TAPS; i += 4)
-			y = y + vec4_load(c + i) * vec4_load_rev(x - i);
-		return vec4_sum(y);
+		/* four partial sums (dsp_kernels.h) */
+		return DSPK(dot_rev)(c, host().xrow(kk, d), TAPS);
 	}
 
 	/* NLMS on symbol kk's error e */
 	void adapt(s32 kk, f32 e)
 	{
 		const f32 *x = host().xrow(kk, 0);
-		vec4 p4 = vec4_splat(0);
-		f32 pw;
-		s16 i;
-		for (i = 0; i < TAPS; i += 4) {
-			vec4 xv = vec4_load_rev(x - i);
-			p4 = p4 + xv * xv;
-		}
-		pw = vec4_sum(p4);
-		if (pw > 0) {
-			const vec4 gv = vec4_splat(EQ_MU * e / pw);
-			for (i = 0; i < TAPS; i += 4)
-				vec4_store(c + i, vec4_load(c + i) +
-						  gv * vec4_load_rev(x - i));
-		}
+		const f32 pw = DSPK(pow_rev)(x, TAPS);
+		if (pw > 0)
+			DSPK(axpy_rev)(c, EQ_MU * e / pw, x, TAPS);
 	}
 
 	/*
@@ -186,29 +171,13 @@ struct PcmEqualizer {
 	void train(s32 kk, f32 y, f32 a)
 	{
 		const f32 *x = host().xrow(kk, 0);
-		vec4 p4 = vec4_splat(0), yp = p4, ym = p4;
-		f32 pw;
-		s16 i;
 		if (!t_on) {
 			adapt(kk, a - y);
 			return;
 		}
-		for (i = 0; i < TAPS; i += 4) {
-			vec4 xv = vec4_load_rev(x - i);
-			p4 = p4 + xv * xv;
-		}
-		pw = vec4_sum(p4);
-		const vec4 gv = vec4_splat(pw > 0 ? EQ_MU * (a - y) / pw : 0);
-		for (i = 0; i < TAPS; i += 4) {
-			vec4 cv = vec4_load(c + i);
-			if (pw > 0) {
-				cv = cv + gv * vec4_load_rev(x - i);
-				vec4_store(c + i, cv);
-			}
-			yp = yp + cv * vec4_load_rev(x + 1 - i);
-			ym = ym + cv * vec4_load_rev(x - 1 - i);
-		}
-		timing_slope(y, a, vec4_sum(yp) - vec4_sum(ym));
+		const f32 pw = DSPK(pow_rev)(x, TAPS);
+		timing_slope(y, a, DSPK(axpy_slope_rev)(
+			c, pw > 0 ? EQ_MU * (a - y) / pw : 0, pw > 0, x, TAPS));
 	}
 
 	/* symbol kk's input and its target a into the normal equations

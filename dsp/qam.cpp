@@ -14,7 +14,7 @@
 
 #include "dm_types.h"
 #include "qam.h"
-#include "simd.h"
+#include "dsp_kernels.h"
 #include "cplx_vec.h"
 
 namespace dsp {
@@ -57,7 +57,7 @@ void QamTx::flush()
 /* the pass band sample at t: the sum of the 2 * span symbols in flight
    (symbol k went out k periods ago, delayed by span), up converted (real
    part).  The pulse is interpolated between two rows of the table; the
-   sum uses four partial sums (simd.h) */
+   sum uses four partial sums (dsp_kernels.h) */
 f32 QamTx::out()
 {
 	f32 p = t * QAM_PULSE_RES, fr;
@@ -73,17 +73,10 @@ f32 QamTx::out()
 	{
 		const f32 *a = &pulse[r * 2 * QAM_MAX_SPAN];
 		const f32 *b = a + 2 * QAM_MAX_SPAN;
-		const vec4 fv = vec4_splat(fr);
-		vec4 re = vec4_splat(0), im = vec4_splat(0);
-		const s32 nt = taps;
-		for (s32 j = 0; j < nt; j += 4) {
-			vec4 ga = vec4_load(a + j);
-			vec4 g = ga + fv * (vec4_load(b + j) - ga);
-			re = re + g * vec4_load(sym_re + j);
-			im = im + g * vec4_load(sym_im + j);
-		}
+		f32 s[2];
+		DSPK(lerp_dot_split)(a, b, fr, sym_re, sym_im, taps, s);
 		c = carrier.next_cplx();
-		return scale * (vec4_sum(re) * c.re - vec4_sum(im) * c.im);
+		return scale * (s[0] * c.re - s[1] * c.im);
 	}
 }
 
@@ -177,21 +170,11 @@ cplx QamRx::mf_dot(const f32 *a, f32 f, s32 pos)
 {
 	const f32 *b = a + mf_stride;
 	const f32 *xr = mf_re.data() + pos, *xi = mf_im.data() + pos;
-	const vec4 fv = vec4_splat(f);
-	vec4 re = vec4_splat(0), im = vec4_splat(0);
-	const s32 n = mf_stride;
-	s32 i;
+	f32 s[2];
 
-	/* element j of re and im is the partial sum of taps j, j + 4,
-	   j + 8 ... */
-	for (i = 0; i < n; i += 4) {
-		vec4 ha = vec4_load(a + i);
-		vec4 h = ha + fv * (vec4_load(b + i) - ha);
-		re = re + h * vec4_load(xr + i);
-		im = im + h * vec4_load(xi + i);
-	}
-	cplx s = { vec4_sum(re), vec4_sum(im) };
-	return s;
+	/* partial sum j of each part has the taps j, j + 4, j + 8 ... */
+	DSPK(lerp_dot_split)(a, b, f, xr, xi, mf_stride, s);
+	return cplx_make(s[0], s[1]);
 }
 
 /* one line sample x: power meter, down conversion, then at each T/2

@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "simd.h"
+#include "dsp_kernels.h"
 
 namespace dsp {
 namespace varc {
@@ -167,25 +167,9 @@ void Window::drop(size_t n)
 f64 lerp_dot(const f64 *x, const f64 *a, const f64 *b, s32 n,
 		f64 part)
 {
-	/* four sums of each phase, which the processor can do at once:
-	   sum k (0 to 3) in element k % 2 of a01 or a23 (simd.h) */
-	vec2d a01 = vec2d_splat(0), a23 = a01, b01 = a01, b23 = a01;
-	s32 j = 0;
-	for (; j + 4 <= n; j += 4) {
-		const vec2d x01 = vec2d_load(x + j), x23 = vec2d_load(x + j + 2);
-		a01 = a01 + x01 * vec2d_load(a + j);
-		a23 = a23 + x23 * vec2d_load(a + j + 2);
-		b01 = b01 + x01 * vec2d_load(b + j);
-		b23 = b23 + x23 * vec2d_load(b + j + 2);
-	}
-	f64 sa0 = vec2d_get(a01, 0), sb0 = vec2d_get(b01, 0);
-	for (; j < n; j++) {
-		sa0 += x[j] * a[j];
-		sb0 += x[j] * b[j];
-	}
-	f64 ya = (sa0 + vec2d_get(a01, 1)) + vec2d_sum(a23);
-	f64 yb = (sb0 + vec2d_get(b01, 1)) + vec2d_sum(b23);
-	return ya + part * (yb - ya);
+	/* four sums of each phase, which the processor can do at once
+	   (dsp_kernels.h) */
+	return DSPK(lerp_dot_d)(x, a, b, n, part);
 }
 
 /* See varc_pace.h. */

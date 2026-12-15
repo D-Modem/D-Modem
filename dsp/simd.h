@@ -349,6 +349,12 @@ static inline f64 vec2d_get(vec2d v, int i)
 	return v[i];
 }
 
+/* stores v to the two doubles at p */
+static inline void vec2d_store(f64 *p, vec2d v)
+{
+	memcpy(p, &v, sizeof(v));
+}
+
 #elif defined(DMODEM_SIMD_SSE)
 
 /* two f64 in one SSE2 register */
@@ -373,6 +379,9 @@ static inline vec2d vec2d_splat(f64 x) { return { _mm_set1_pd(x) }; }
 
 /* returns a vector of x and y */
 static inline vec2d vec2d_make(f64 x, f64 y) { return { _mm_set_pd(y, x) }; }
+
+/* stores v to the two doubles at p */
+static inline void vec2d_store(f64 *p, vec2d v) { _mm_storeu_pd(p, v.v); }
 
 /* returns element i of v */
 static inline f64 vec2d_get(vec2d v, int i)
@@ -401,6 +410,9 @@ static inline vec2d vec2d_make(f64 x, f64 y)
 
 /* returns element i of v */
 static inline f64 vec2d_get(vec2d v, int i) { return v.v[i]; }
+
+/* stores v to the two doubles at p */
+static inline void vec2d_store(f64 *p, vec2d v) { memcpy(p, v.v, sizeof(v.v)); }
 
 #endif
 

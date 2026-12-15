@@ -1,0 +1,106 @@
+# SIMD: the sets of instructions of the pumps' loops (dsp/dsp_kernels.h)
+# on the CPUs that select them at run time.  CI's other jobs build for
+# one set (x86-64 and SSE2, arm64 and NEON, MSVC's SSE2); these two jobs
+# build the targets that have more than one set, and run the tests on
+# emulated CPUs (qemu-user):
+#
+# x86-32: a 32-bit Linux build for the i486 (-m32 -march=i486, the
+# win98 build's CPU), Clang.  kernels_test on the runner's CPU (SSE2),
+# on a Pentium III (SSE) and on a Pentium II (the x87); each set against
+# the base set.  Then a short V.34 call with each set.
+#
+# powerpc: a 32-bit PowerPC Linux build for the G3 (-mcpu=750, GCC's
+# cross compiler; dsp_kernels_altivec.cpp with -maltivec).  kernels_test
+# on a G3 (the FPU) and on a G4 (AltiVec, -cpu 7400).
+#
+# A pull request runs the jobs only when it changes the pumps, the
+# headers or the build; a push to main runs them always.
+name: SIMD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'dsp/**'
+      - 'include/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/simd.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simd-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  x86-32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Packages
+        uses: ./.github/actions/apt
+        with:
+          packages: cmake ninja-build clang g++-multilib qemu-user
+
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DDMODEM_WERROR=ON \
+            -DCMAKE_C_FLAGS="-m32 -march=i486" \
+            -DCMAKE_CXX_FLAGS="-m32 -march=i486" \
+            -DCMAKE_EXE_LINKER_FLAGS=-m32 \
+            -DDMODEM_DMODEMD=OFF -DDMODEM_ASTERISK=OFF \
+            -DDMODEM_FREESWITCH=OFF -DDMODEM_ARI=OFF
+
+      - name: Build
+        run: cmake --build build --target kernels_test dmodem_bench
+
+      - name: Sets against the base set
+        run: |
+          build/dsp/test/kernels_test
+          qemu-i386 -cpu pentium3 build/dsp/test/kernels_test
+          qemu-i386 -cpu pentium2 build/dsp/test/kernels_test
+
+      # (each set must connect and receive the data; the x87 and SSE
+      # fingerprints differ: docs/floating-point.md)
+      - name: A call with each set
+        run: |
+          for s in base sse sse2; do
+            DMODEM_SIMD=$s build/dsp/test/dmodem_bench -s 20 v34 v32bis
+          done
+
+  powerpc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Packages
+        uses: ./.github/actions/apt
+        with:
+          packages: cmake ninja-build g++-powerpc-linux-gnu qemu-user
+
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=powerpc \
+            -DCMAKE_C_COMPILER=powerpc-linux-gnu-gcc \
+            -DCMAKE_CXX_COMPILER=powerpc-linux-gnu-g++ \
+            -DCMAKE_C_FLAGS=-mcpu=750 -DCMAKE_CXX_FLAGS=-mcpu=750 \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="qemu-ppc;-L;/usr/powerpc-linux-gnu" \
+            -DDMODEM_DMODEMD=OFF -DDMODEM_ASTERISK=OFF \
+            -DDMODEM_FREESWITCH=OFF -DDMODEM_ARI=OFF
+
+      - name: Build
+        run: cmake --build build --target kernels_test
+
+      - name: Sets against the base set
+        run: |
+          qemu-ppc -cpu 750 -L /usr/powerpc-linux-gnu build/dsp/test/kernels_test
+          qemu-ppc -cpu 7400 -L /usr/powerpc-linux-gnu build/dsp/test/kernels_test

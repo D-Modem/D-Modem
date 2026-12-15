@@ -35,9 +35,14 @@ namespace dsp {
 #define EC_ROLL_SHORT   1e-3f
 #define EC_HILB         63
 #define EC_HILB_DELAY   (EC_HILB / 2)
+/* hist and hq are newest first: the sample of ring index p is at
+   ec_at(p), and the EC_MIRROR values after the end of the ring repeat
+   its first values.  Thus the EC_NEAR_LEN, EC_FAR_LEN or EC_HILB values
+   before any sample are one run of memory (dsp_kernels.h) */
+#define EC_MIRROR       512
 
 struct V34Echo {
-	f32 hist[EC_HIST], wn[EC_NEAR_LEN], wf[EC_FAR_LEN];
+	f32 hist[EC_HIST + EC_MIRROR], wn[EC_NEAR_LEN], wf[EC_FAR_LEN];
 	/* the far echo's phase roll.  The far echo crosses the network
 	   two times; when the network has carrier systems whose carriers
 	   differ (a frequency offset), the echo's spectrum is moved, and
@@ -50,7 +55,10 @@ struct V34Echo {
 	   sample) follows the phase from the error and the estimate's
 	   quadrature.  roll_hold: it does not roll, the taps alone
 	   have it (roll_n: the loop's samples so far). */
-	f32 hq[EC_HIST], hilb[EC_HILB];
+	f32 hq[EC_HIST + EC_MIRROR];
+	/* the taps of the quadrature filter: hilb[j] is tap 2 j (the odd
+	   taps are 0) */
+	f32 hilb[(EC_HILB + 1) / 2];
 	f32 roll_th, roll_dth;
 	s16 roll_hold;
 	s32 roll_n;
