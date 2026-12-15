@@ -24,6 +24,7 @@
 
 #include "dm_types.h"
 #include "reinit.h"
+#include "simd.h"
 
 #include <modem_dp.h>
 #include <modem_param.h>
@@ -197,6 +198,63 @@ struct Goertzel {
 	/* tone freq (Hz), block of len samples at srate */
 	void init(f32 freq, s16 len, s32 srate);
 	s16  run(f32 x);      /* 1 when a block is complete */
+};
+
+/* returns the coefficient of a Goertzel filter: 2 cos(2 pi freq /
+   srate) */
+f32 goertzel_coef(f32 freq, s32 srate);
+
+/* returns the mean square of the tone at the end of a block of len
+   samples, from the filter's coefficient and its two states (a sine of
+   amplitude A gives A^2 / 2) */
+static inline f32 goertzel_power(f32 coef, f32 s1, f32 s2, s16 len)
+{
+	return (s1 * s1 + s2 * s2 - coef * s1 * s2) * 2 /
+		(static_cast<f32>(len) * len);
+}
+
+/* N Goertzel filters on the same samples, with the same block length.
+   The bank keeps each value of the filters in an array (one element for
+   each filter), thus one vec4 operation (simd.h) steps four filters.
+   Each filter gives the same values bit for bit as a Goertzel of its
+   own. */
+template <int N>
+struct GoertzelBank {
+	enum { LANES = (N + 3) / 4 * 4 };
+	f32 coef[LANES];
+	f32 s1[LANES], s2[LANES];
+	f32 power[LANES];    /* last complete block of each filter */
+	s16 n, len;
+
+	/* the tones freq[0] to freq[N - 1] (Hz), blocks of len samples at
+	   srate, nothing heard */
+	void init(const f32 *freq, s16 len_, s32 srate)
+	{
+		*this = GoertzelBank();
+		for (int k = 0; k < N; k++)
+			coef[k] = goertzel_coef(freq[k], srate);
+		len = len_;
+	}
+
+	/* one sample into each filter; returns 1 when a block is complete
+	   (power has the block's values), else 0 */
+	s16 run(f32 x)
+	{
+		const vec4 xv = vec4_splat(x);
+		for (int k = 0; k < LANES; k += 4) {
+			const vec4 a = vec4_load(s1 + k), b = vec4_load(s2 + k);
+			vec4_store(s1 + k, xv + vec4_load(coef + k) * a - b);
+			vec4_store(s2 + k, a);
+		}
+		if (++n < len)
+			return 0;
+		for (int k = 0; k < N; k++)
+			power[k] = goertzel_power(coef[k], s1[k], s2[k], len);
+		for (int k = 0; k < LANES; k++)
+			s1[k] = s2[k] = 0;
+		n = 0;
+		return 1;
+	}
 };
 
 /* single pole power tracker */
@@ -744,7 +802,9 @@ struct CallToneDetect {
    tone.  A run of 0.2 to 0.36 s is a burst cut short (cut): a caller
    that stops its tone on hearing the answer tone. */
 struct CngDetect {
-	Goertzel tone[3], ans;  /* freq - 25, freq, freq + 25; 2100 Hz */
+	enum { CNG_LO, CNG_MID, CNG_HI, CNG_ANS };
+	/* freq - 25, freq, freq + 25; 2100 Hz (the answer tone) */
+	GoertzelBank<4> g;
 	f32 energy;
 	s16 n, len;
 	s32 run, drop;          /* blocks on in the run, off since */
@@ -773,7 +833,7 @@ struct CngDetect {
    for 100 ms on end; speech counts block by block. */
 struct CallerListen {
 	enum { NTONES = 17 };
-	Goertzel g[NTONES];
+	GoertzelBank<NTONES> g;
 	f32 energy;
 	s16 n, len;
 	s32 speech_blocks;      /* blocks of speech heard */

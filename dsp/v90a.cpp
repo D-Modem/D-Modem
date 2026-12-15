@@ -40,7 +40,7 @@
 #include "g711.h"
 #include "v90.h"
 #include "v90a.h"
-#include "vec4.h"
+#include "simd.h"
 
 namespace dsp {
 
@@ -107,7 +107,7 @@ void V90Interp::init(s16 rate)
 }
 
 /* see v90a.h: outputs step input samples apart, each from the inputs
-   either side of its time (four partial sums: vec4.h) */
+   either side of its time (four partial sums: simd.h) */
 s16 V90Interp::run(f32 x, f32 *out)
 {
 	const s16 L = 2 * V90_INTERP_T;
@@ -124,7 +124,7 @@ s16 V90Interp::run(f32 x, f32 *out)
 		const f32 *g0 = g[p], *g1 = g[p + 1];
 		const vec4 wv = vec4_splat(w);
 		vec4 y = vec4_splat(0);
-		/* four partial sums (vec4.h); L is a multiple of 4 */
+		/* four partial sums (simd.h); L is a multiple of 4 */
 		for (j = 0; j < L; j += 4) {
 			vec4 a = vec4_load(g0 + j);
 			y = y + (a + wv * (vec4_load(g1 + j) - a)) *

@@ -12,10 +12,92 @@
 #include <algorithm>
 #include <cmath>
 
+#include "simd.h"
+
 namespace dsp {
 namespace varc {
 
 using cd = std::complex<f64>;
+
+/*
+ *    The sums of the filters.  Each sum is two partial sums: the terms
+ *    of even j in the first and of odd j in the second (one element of
+ *    a vec2d each, simd.h), added at the end.  A term left over (an odd
+ *    count) goes to the first.
+ */
+
+/* returns the two doubles of the complex value c */
+static inline vec2d cd_load(const std::complex<f64> &c)
+{
+	return vec2d_load(reinterpret_cast<const f64 *>(&c));
+}
+
+/* returns the sum of h[j] * m[j], j 0 to len - 1 */
+static inline f64 dot_real(const f64 *h, const f64 *m, size_t len)
+{
+	vec2d y = vec2d_splat(0);
+	size_t j = 0;
+	for (; j + 2 <= len; j += 2)
+		y = y + vec2d_load(h + j) * vec2d_load(m + j);
+	f64 y0 = vec2d_get(y, 0);
+	for (; j < len; j++)
+		y0 += h[j] * m[j];
+	return y0 + vec2d_get(y, 1);
+}
+
+/* returns the sum of h[j] * m[j], j 0 to len - 1, h real */
+static inline std::complex<f64> dot_cplx(const f64 *h,
+					 const std::complex<f64> *m,
+					 size_t len)
+{
+	vec2d y0 = vec2d_splat(0), y1 = y0;
+	size_t j = 0;
+	for (; j + 2 <= len; j += 2) {
+		y0 = y0 + vec2d_splat(h[j]) * cd_load(m[j]);
+		y1 = y1 + vec2d_splat(h[j + 1]) * cd_load(m[j + 1]);
+	}
+	for (; j < len; j++)
+		y0 = y0 + vec2d_splat(h[j]) * cd_load(m[j]);
+	const vec2d y = y0 + y1;
+	return std::complex<f64>(vec2d_get(y, 0), vec2d_get(y, 1));
+}
+
+/* returns y0 plus the sum of h[j] * (m[mid - j] + m[mid + j]), j 1 to
+   mid - 1 (a filter that is the same each side of its middle) */
+static inline f64 dot_real_sym(const f64 *h, const f64 *m, size_t mid,
+			       f64 y0)
+{
+	vec2d y = vec2d_make(y0, 0);
+	size_t j = 1;
+	for (; j + 2 <= mid; j += 2)
+		y = y + vec2d_load(h + j) *
+			(vec2d_make(m[mid - j], m[mid - j - 1]) +
+			 vec2d_load(m + mid + j));
+	f64 s = vec2d_get(y, 0);
+	for (; j < mid; j++)
+		s += h[j] * (m[mid - j] + m[mid + j]);
+	return s + vec2d_get(y, 1);
+}
+
+/* the complex form of dot_real_sym() */
+static inline std::complex<f64> dot_cplx_sym(const f64 *h,
+					     const std::complex<f64> *m,
+					     size_t mid, std::complex<f64> y)
+{
+	vec2d y0 = cd_load(y), y1 = vec2d_splat(0);
+	size_t j = 1;
+	for (; j + 2 <= mid; j += 2) {
+		y0 = y0 + vec2d_splat(h[j]) *
+			(cd_load(m[mid - j]) + cd_load(m[mid + j]));
+		y1 = y1 + vec2d_splat(h[j + 1]) *
+			(cd_load(m[mid - j - 1]) + cd_load(m[mid + j + 1]));
+	}
+	for (; j < mid; j++)
+		y0 = y0 + vec2d_splat(h[j]) *
+			(cd_load(m[mid - j]) + cd_load(m[mid + j]));
+	const vec2d s = y0 + y1;
+	return std::complex<f64>(vec2d_get(s, 0), vec2d_get(s, 1));
+}
 
 static const f64 TAU = 6.283185307179586;
 /* the starting table's check octets before checks_for() */
@@ -425,21 +507,9 @@ f64 ScTx::next()
 	const cd *r = recent_.newest();
 	const f64 *h = &phased_[static_cast<size_t>(phase_) *
 				   recent_.size()];
-	/* two sums of each part at once (see ScRx::feed()) */
-	f64 r0 = 0, i0 = 0, r1 = 0, i1 = 0;
-	const size_t len = recent_.size();
-	size_t j = 0;
-	for (; j + 2 <= len; j += 2) {
-		r0 += r[j].real() * h[j];
-		i0 += r[j].imag() * h[j];
-		r1 += r[j + 1].real() * h[j + 1];
-		i1 += r[j + 1].imag() * h[j + 1];
-	}
-	for (; j < len; j++) {
-		r0 += r[j].real() * h[j];
-		i0 += r[j].imag() * h[j];
-	}
-	f64 er = r0 + r1, ei = i0 + i1;
+	/* two sums of each part at once (dot_cplx()) */
+	const cd sum = dot_cplx(h, r, recent_.size());
+	f64 er = sum.real(), ei = sum.imag();
 	phase_ = (phase_ + 1) % SC_SPS;
 	f64 s;
 	if (shape_.real) {
@@ -510,7 +580,9 @@ void ScRx::feed(f64 x)
 {
 	cd y;
 	/* the pulse is the same each side of its middle: each tap but
-	   the first and the middle serves two samples */
+	   the first and the middle serves two samples.  Two sums at once
+	   (dot_real() and the others): the processor need not wait for
+	   each add */
 	const size_t mid = pulse_.size() / 2;
 	const f64 *h = &pulse_[mid];
 	if (!even_) {
@@ -518,68 +590,24 @@ void ScRx::feed(f64 x)
 		const size_t len = pulse_.size();
 		if (shape_.real) {
 			mixed_real_.push(x);
-			const f64 *m = mixed_real_.newest();
-			/* two sums at once: the processor need not wait
-			   for each add */
-			f64 y0 = 0, y1 = 0;
-			size_t j = 0;
-			for (; j + 2 <= len; j += 2) {
-				y0 += pulse_[j] * m[j];
-				y1 += pulse_[j + 1] * m[j + 1];
-			}
-			for (; j < len; j++)
-				y0 += pulse_[j] * m[j];
-			y = cd(y0 + y1, 0);
+			y = cd(dot_real(pulse_.data(), mixed_real_.newest(),
+					len), 0);
 		} else {
 			mixed_.push(x * std::conj(carrier_.next()));
-			const cd *m = mixed_.newest();
-			f64 r0 = 0, i0 = 0, r1 = 0, i1 = 0;
-			size_t j = 0;
-			for (; j + 2 <= len; j += 2) {
-				r0 += pulse_[j] * m[j].real();
-				i0 += pulse_[j] * m[j].imag();
-				r1 += pulse_[j + 1] * m[j + 1].real();
-				i1 += pulse_[j + 1] * m[j + 1].imag();
-			}
-			for (; j < len; j++) {
-				r0 += pulse_[j] * m[j].real();
-				i0 += pulse_[j] * m[j].imag();
-			}
-			y = cd(r0 + r1, i0 + i1);
+			y = dot_cplx(pulse_.data(), mixed_.newest(), len);
 		}
 	} else if (shape_.real) {
 		/* PCM: levels on one axis */
 		mixed_real_.push(x);
 		const f64 *m = mixed_real_.newest();
-		f64 y0 = pulse_[0] * m[0] + h[0] * m[mid], y1 = 0;
-		size_t j = 1;
-		for (; j + 2 <= mid; j += 2) {
-			y0 += h[j] * (m[mid - j] + m[mid + j]);
-			y1 += h[j + 1] * (m[mid - j - 1] + m[mid + j + 1]);
-		}
-		for (; j < mid; j++)
-			y0 += h[j] * (m[mid - j] + m[mid + j]);
-		y = cd(y0 + y1, 0);
+		y = cd(dot_real_sym(h, m, mid,
+				    pulse_[0] * m[0] + h[0] * m[mid]), 0);
 	} else {
 		mixed_.push(x * std::conj(carrier_.next()));
 		const cd *m = mixed_.newest();
-		f64 r0 = pulse_[0] * m[0].real() + h[0] * m[mid].real();
-		f64 i0 = pulse_[0] * m[0].imag() + h[0] * m[mid].imag();
-		f64 r1 = 0, i1 = 0;
-		size_t j = 1;
-		for (; j + 2 <= mid; j += 2) {
-			r0 += h[j] * (m[mid - j].real() + m[mid + j].real());
-			i0 += h[j] * (m[mid - j].imag() + m[mid + j].imag());
-			r1 += h[j + 1] * (m[mid - j - 1].real() +
-					  m[mid + j + 1].real());
-			i1 += h[j + 1] * (m[mid - j - 1].imag() +
-					  m[mid + j + 1].imag());
-		}
-		for (; j < mid; j++) {
-			r0 += h[j] * (m[mid - j].real() + m[mid + j].real());
-			i0 += h[j] * (m[mid - j].imag() + m[mid + j].imag());
-		}
-		y = cd(r0 + r1, i0 + i1);
+		const cd y0(pulse_[0] * m[0].real() + h[0] * m[mid].real(),
+			    pulse_[0] * m[0].imag() + h[0] * m[mid].imag());
+		y = dot_cplx_sym(h, m, mid, y0);
 	}
 	line_[static_cast<size_t>(n_ & (RING - 1))] = y;
 	n_++;

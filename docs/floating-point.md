@@ -71,6 +71,8 @@ results are the same as those of the 64-bit programs.
    transcript, use `dsp_sinf()`, `dsp_cosf()` and `dsp_atan2()`. Do not
    use `sinf()`, `cosf()` and `atan2f()` there.
 5. Do not add `-ffast-math` or other options that change the arithmetic.
+6. For a loop with vector instructions, use the types of `dsp/simd.h`
+   and obey the rules in [simd-details.md](simd-details.md).
 
 To run the test alone:
 

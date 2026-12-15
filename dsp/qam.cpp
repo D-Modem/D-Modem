@@ -14,7 +14,7 @@
 
 #include "dm_types.h"
 #include "qam.h"
-#include "vec4.h"
+#include "simd.h"
 #include "cplx_vec.h"
 
 namespace dsp {
@@ -57,7 +57,7 @@ void QamTx::flush()
 /* the pass band sample at t: the sum of the 2 * span symbols in flight
    (symbol k went out k periods ago, delayed by span), up converted (real
    part).  The pulse is interpolated between two rows of the table; the
-   sum uses four partial sums (vec4.h) */
+   sum uses four partial sums (simd.h) */
 f32 QamTx::out()
 {
 	f32 p = t * QAM_PULSE_RES, fr;

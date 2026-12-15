@@ -33,7 +33,7 @@
 
 #include "dm_types.h"
 #include "lsq.h"
-#include "vec4.h"
+#include "simd.h"
 
 namespace dsp {
 
@@ -151,7 +151,7 @@ struct PcmEqualizer {
 	{
 		const f32 *x = host().xrow(kk, d);
 		vec4 y = vec4_splat(0);
-		/* four partial sums (vec4.h) */
+		/* four partial sums (simd.h) */
 		for (s16 i = 0; i < TAPS; i += 4)
 			y = y + vec4_load(c + i) * vec4_load_rev(x - i);
 		return vec4_sum(y);

@@ -1,0 +1,44 @@
+# Vector instructions (SIMD)
+
+The data pumps do most of their work in a small number of loops: filters,
+equalizers and tone detectors. `dsp/simd.h` gives these loops two small
+vector types:
+
+| Type | Contents |
+|---|---|
+| `vec4` | Four `f32` values |
+| `vec2d` | Two `f64` values |
+
+One vector operation does the same operation on each element. Thus one
+instruction of the vector unit of the CPU can do the work of two or four
+FPU instructions.
+
+## How the build selects the form
+
+`simd.h` has three forms of the types. The build selects one form when it
+compiles:
+
+| Form | Compiler and CPU | What does the work |
+|---|---|---|
+| `vector` | GCC and Clang, all targets | The vector unit (SSE, SSE2, NEON, AltiVec, VSX). If the target has no vector unit (i486, PowerPC G3), the FPU. |
+| `intrin` | Microsoft's compiler on x86 (SSE2) and x64 | The SSE and SSE2 intrinsics. |
+| `scalar` | All other compilers and CPUs | The FPU, one element at a time. |
+
+The old CPUs that do not have a vector unit use their FPU. The build never
+uses software floating point.
+
+## The results are the same in each form
+
+Each operation is done on each element on its own. The order of each sum
+is the order that the loop gives, not the order of the form. Thus the three
+forms give the same results bit for bit. `dmodem_bench` gives the same
+fingerprints with each form ([benchmark.md](benchmark.md)).
+
+The test programs `simd_test_vector`, `simd_test_scalar` and (on x86)
+`simd_test_intrin` make sure of this. Each program compares one form with
+plain code on the FPU.
+
+## More information
+
+For the code that uses the types, the rules for new code and the
+measurements, refer to [simd-details.md](simd-details.md).

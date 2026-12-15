@@ -93,6 +93,38 @@ dmodem_gtest(v34_b1_test LABELS quick)
 dmodem_test_exe(dsp_math_test dsp_math_test.cpp)
 target_link_libraries(dsp_math_test PRIVATE dmodem GTest::gtest)
 dmodem_gtest(dsp_math_test LABELS quick)
+# simd.h: each form of vec4 and vec2d against plain code on the FPU, and
+# GoertzelBank against single filters, bit for bit: the form of the
+# build (vector with GCC and Clang), the FPU arrays (scalar) and, on x86,
+# the SSE intrinsics of Microsoft's compiler (intrin)
+# (intrin: only where the target has SSE2, thus not win98's i486)
+set(_simd_forms vector scalar)
+include(CheckCXXSourceCompiles)
+check_cxx_source_compiles("
+#if !defined(__SSE2__) && !defined(_M_X64) && !(defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#error no SSE2
+#endif
+int main() { return 0; }" DMODEM_HAVE_SSE2)
+if(DMODEM_HAVE_SSE2)
+	list(APPEND _simd_forms intrin)
+endif()
+foreach(_form ${_simd_forms})
+	dmodem_test_exe(simd_test_${_form} simd_test.cpp)
+	target_link_libraries(simd_test_${_form} PRIVATE dmodem GTest::gtest)
+	string(SUBSTRING ${_form} 0 1 _f0)
+	string(TOUPPER ${_f0} _f0)
+	string(SUBSTRING ${_form} 1 -1 _f1)
+	target_compile_definitions(simd_test_${_form} PRIVATE
+		SIMD_SUITE=Simd${_f0}${_f1})
+	if(_form STREQUAL "scalar")
+		target_compile_definitions(simd_test_${_form} PRIVATE
+			DMODEM_SIMD_SCALAR)
+	elseif(_form STREQUAL "intrin" AND NOT MSVC)
+		target_compile_definitions(simd_test_${_form} PRIVATE
+			DMODEM_SIMD_INTRIN)
+	endif()
+	dmodem_gtest(simd_test_${_form} LABELS quick)
+endforeach()
 # bits.h: fields, the V.34 and frame CRCs, the HDLC FCS
 dmodem_test_exe(bits_test bits_test.cpp)
 dmodem_gtest(bits_test LABELS quick)
