@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "simd.h"
+#include "dsp_kernels.h"
 
 namespace dsp {
 namespace varc {
@@ -20,29 +20,22 @@ namespace varc {
 using cd = std::complex<f64>;
 
 /*
- *    The sums of the filters.  Each sum is two partial sums: the terms
- *    of even j in the first and of odd j in the second (one element of
- *    a vec2d each, simd.h), added at the end.  A term left over (an odd
- *    count) goes to the first.
+ *    The sums of the filters (dsp_kernels.h).  Each sum is two partial
+ *    sums: the terms of even j in the first and of odd j in the second,
+ *    added at the end.  A term left over (an odd count) goes to the
+ *    first.
  */
 
-/* returns the two doubles of the complex value c */
-static inline vec2d cd_load(const std::complex<f64> &c)
+/* returns the doubles of the complex values at m */
+static inline const f64 *cd_ptr(const std::complex<f64> *m)
 {
-	return vec2d_load(reinterpret_cast<const f64 *>(&c));
+	return reinterpret_cast<const f64 *>(m);
 }
 
 /* returns the sum of h[j] * m[j], j 0 to len - 1 */
 static inline f64 dot_real(const f64 *h, const f64 *m, size_t len)
 {
-	vec2d y = vec2d_splat(0);
-	size_t j = 0;
-	for (; j + 2 <= len; j += 2)
-		y = y + vec2d_load(h + j) * vec2d_load(m + j);
-	f64 y0 = vec2d_get(y, 0);
-	for (; j < len; j++)
-		y0 += h[j] * m[j];
-	return y0 + vec2d_get(y, 1);
+	return DSPK(dot_d)(h, m, static_cast<s32>(len));
 }
 
 /* returns the sum of h[j] * m[j], j 0 to len - 1, h real */
@@ -50,16 +43,9 @@ static inline std::complex<f64> dot_cplx(const f64 *h,
 					 const std::complex<f64> *m,
 					 size_t len)
 {
-	vec2d y0 = vec2d_splat(0), y1 = y0;
-	size_t j = 0;
-	for (; j + 2 <= len; j += 2) {
-		y0 = y0 + vec2d_splat(h[j]) * cd_load(m[j]);
-		y1 = y1 + vec2d_splat(h[j + 1]) * cd_load(m[j + 1]);
-	}
-	for (; j < len; j++)
-		y0 = y0 + vec2d_splat(h[j]) * cd_load(m[j]);
-	const vec2d y = y0 + y1;
-	return std::complex<f64>(vec2d_get(y, 0), vec2d_get(y, 1));
+	f64 y[2];
+	DSPK(dot_cd)(h, cd_ptr(m), static_cast<s32>(len), y);
+	return std::complex<f64>(y[0], y[1]);
 }
 
 /* returns y0 plus the sum of h[j] * (m[mid - j] + m[mid + j]), j 1 to
@@ -67,16 +53,7 @@ static inline std::complex<f64> dot_cplx(const f64 *h,
 static inline f64 dot_real_sym(const f64 *h, const f64 *m, size_t mid,
 			       f64 y0)
 {
-	vec2d y = vec2d_make(y0, 0);
-	size_t j = 1;
-	for (; j + 2 <= mid; j += 2)
-		y = y + vec2d_load(h + j) *
-			(vec2d_make(m[mid - j], m[mid - j - 1]) +
-			 vec2d_load(m + mid + j));
-	f64 s = vec2d_get(y, 0);
-	for (; j < mid; j++)
-		s += h[j] * (m[mid - j] + m[mid + j]);
-	return s + vec2d_get(y, 1);
+	return DSPK(dot_d_sym)(h, m, static_cast<s32>(mid), y0);
 }
 
 /* the complex form of dot_real_sym() */
@@ -84,19 +61,9 @@ static inline std::complex<f64> dot_cplx_sym(const f64 *h,
 					     const std::complex<f64> *m,
 					     size_t mid, std::complex<f64> y)
 {
-	vec2d y0 = cd_load(y), y1 = vec2d_splat(0);
-	size_t j = 1;
-	for (; j + 2 <= mid; j += 2) {
-		y0 = y0 + vec2d_splat(h[j]) *
-			(cd_load(m[mid - j]) + cd_load(m[mid + j]));
-		y1 = y1 + vec2d_splat(h[j + 1]) *
-			(cd_load(m[mid - j - 1]) + cd_load(m[mid + j + 1]));
-	}
-	for (; j < mid; j++)
-		y0 = y0 + vec2d_splat(h[j]) *
-			(cd_load(m[mid - j]) + cd_load(m[mid + j]));
-	const vec2d s = y0 + y1;
-	return std::complex<f64>(vec2d_get(s, 0), vec2d_get(s, 1));
+	f64 v[2] = { y.real(), y.imag() };
+	DSPK(dot_cd_sym)(h, cd_ptr(m), static_cast<s32>(mid), v);
+	return std::complex<f64>(v[0], v[1]);
 }
 
 static const f64 TAU = 6.283185307179586;

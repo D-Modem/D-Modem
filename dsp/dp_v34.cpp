@@ -3393,6 +3393,21 @@ out:
 	return gain;
 }
 
+/* the place of ring index p in hist and hq (newest first, v34_echo.h) */
+static inline s32 ec_at(s32 p)
+{
+	return (-p) & (EC_HIST - 1);
+}
+
+/* v at ring index p of ring (hist or hq), with its mirror */
+static inline void ec_put(f32 *ring, s32 p, f32 v)
+{
+	const s32 k = ec_at(p);
+	ring[k] = v;
+	if (k < EC_MIRROR)
+		ring[k + EC_HIST] = v;
+}
+
 /* where the far echo is: the received signal of the last EC_SEARCH
    samples against our (scrambled, nearly white) transmitted signal at
    every delay beyond the near part.  The far part then covers
@@ -3428,8 +3443,9 @@ void V34Echo::search()
 		const s32 blk = 512;
 		for (k = 0; k < EC_SEARCH; k++)
 			rl[k] = rxh[(rpos - k) & (EC_SEARCH - 1)];
+		const s32 at = ec_at(pos);
 		for (s32 m = 0; m < nh; m++)
-			hl[m] = hist[(pos - m) & mask];
+			hl[m] = hist[(at + m) & mask];
 		for (s32 d0 = 0; d0 < n_; d0 += blk) {
 			const s32 d1 = d0 + blk < n_ ? d0 + blk : n_;
 			for (s32 i = d0; i < d1; i++)
@@ -3487,50 +3503,51 @@ void V34Echo::search()
 f32 V34Echo::run(f32 tx, f32 rx)
 {
 	const s16 mask = EC_HIST - 1;
-	f32 est = 0, est_far = 0, en = 1, err, g, h;
-	s16 i, p;
+	f32 est, est_far = 0, en, err, g;
+	s16 i;
 
 	pos = (pos + 1) & mask;
-	hist[pos] = tx;
+	ec_put(hist, pos, tx);
 	filled++;
 	rpos = (rpos + 1) & (EC_SEARCH - 1);
 	if (!on) {
 		rxh[rpos] = rx;
 		return rx;
 	}
-	for (i = 0, p = pos; i < EC_NEAR_LEN; i++, p = (p - 1) & mask) {
-		h = hist[p];
-		est += wn[i] * h;
-		en += h * h;
+	/* the sums in four partial sums each (dsp_kernels.h) */
+	const f32 *hn = hist + ec_at(pos);
+	{
+		f32 s[2];
+		DSPK(dot_pow)(wn, hn, EC_NEAR_LEN, s);
+		est = s[0];
+		en = 1 + s[1];
 	}
 	pw_near += 0.001f * (est * est - pw_near);
 	/* our signal's quadrature (for the far part: EC_HILB_DELAY late) */
 	{
-		f32 q = 0;
 		if (hilb[0] == 0)
-			for (i = 0; i < EC_HILB; i++) {
+			for (i = 0; i < EC_HILB; i += 2) {
 				s16 k = i - EC_HILB_DELAY;
 				/* 2 / (pi k) at odd k, in a Blackman window */
-				hilb[i] = k & 1 ? static_cast<f32>(
+				hilb[i / 2] = static_cast<f32>(
 					2 / (M_PI * k) *
 					(0.42 - 0.5 * cos(2 * M_PI * i /
 							  (EC_HILB - 1)) +
 					 0.08 * cos(4 * M_PI * i /
-						    (EC_HILB - 1)))) : 0;
+						    (EC_HILB - 1))));
 			}
-		for (i = 0, p = pos; i < EC_HILB; i += 2, p = (p - 2) & mask)
-			q += hilb[i] * hist[p];
-		hq[(pos - EC_HILB_DELAY) & mask] = q;
+		/* the 32 even taps: hn[0], hn[2] ... hn[62] */
+		ec_put(hq, pos - EC_HILB_DELAY,
+		       DSPK(dot_even)(hilb, hn, (EC_HILB + 1) / 2));
 	}
 	f32 far_i = 0, far_q = 0, rc = 1, rs = 0;
+	const s32 far_at = ec_at(pos - far_delay);
 	if (far_on) {
-		for (i = 0, p = (pos - far_delay) & mask; i < EC_FAR_LEN;
-		     i++, p = (p - 1) & mask) {
-			h = hist[p];
-			far_i += wf[i] * h;
-			far_q += wf[i] * hq[p];
-			en += h * h;
-		}
+		f32 s[3];
+		DSPK(dot2_pow)(wf, hist + far_at, hq + far_at, EC_FAR_LEN, s);
+		far_i = s[0];
+		far_q = s[1];
+		en += s[2];
 		rc = dsp_cosf(roll_th);
 		rs = dsp_sinf(roll_th);
 		est_far = rc * far_i - rs * far_q;
@@ -3561,8 +3578,9 @@ f32 V34Echo::run(f32 tx, f32 rx)
 				alloc_zeroed(ls_rx, EC_LS_MAX);
 			if (!ls_tx.empty())
 				for (i = 0; i < EC_NEAR_LEN - 1; i++)
-					ls_tx[i] = hist[(pos - (EC_NEAR_LEN -
-							 1) + i) & mask];
+					ls_tx[i] = hist[(ec_at(pos) +
+							 EC_NEAR_LEN - 1 - i) &
+							mask];
 		}
 		if (!ls_tx.empty() && !ls_rx.empty() && ls_n < EC_LS_MAX) {
 			ls_tx[EC_NEAR_LEN - 1 + ls_n] = tx;
@@ -3572,12 +3590,10 @@ f32 V34Echo::run(f32 tx, f32 rx)
 	/* normalized by the energy in the taps; not on our own silence */
 	if (mu > 0 && en > 1e4f * (EC_NEAR_LEN + EC_FAR_LEN)) {
 		g = mu * err / en;
-		for (i = 0, p = pos; i < EC_NEAR_LEN; i++, p = (p - 1) & mask)
-			wn[i] += g * hist[p];
+		DSPK(axpy)(wn, g, hn, EC_NEAR_LEN);
 		if (far_on)
-			for (i = 0, p = (pos - far_delay) & mask;
-			     i < EC_FAR_LEN; i++, p = (p - 1) & mask)
-				wf[i] += g * (rc * hist[p] - rs * hq[p]);
+			DSPK(axpy_rot)(wf, g, rc, rs, hist + far_at,
+				       hq + far_at, EC_FAR_LEN);
 	}
 	/* the roll's loop, while the canceller trains: the error against
 	   the estimate's change with the phase, over the far echo's power.

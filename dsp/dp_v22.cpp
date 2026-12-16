@@ -45,7 +45,7 @@
 #include "dsp.h"
 #include "pump.h"
 #include "qam.h"
-#include "simd.h"
+#include "dsp_kernels.h"
 
 namespace dsp {
 
@@ -800,22 +800,14 @@ void V22Pump::rx_sample(f32 x)
 	b = cplx_scale(rx_lo.next_cplx(), x);
 	/* (each sample at mf_pos and at mf_pos + mf_len: the newest
 	   mf_len samples, oldest first, are then x[0], x[1] ... with no
-	   wrap.  Four partial sums, see simd.h) */
+	   wrap.  Four partial sums, see dsp_kernels.h) */
 	mf_re[mf_pos] = mf_re[mf_pos + mf_len] = b.re;
 	mf_im[mf_pos] = mf_im[mf_pos + mf_len] = b.im;
 	{
 		const f32 *xr = &mf_re[mf_pos + 1], *xi = &mf_im[mf_pos + 1];
-		const f32 *h = mf.data();
-		vec4 re = vec4_splat(0), im = vec4_splat(0);
-		/* (the length in a local: the compiler then knows that
-		   it stays the same) */
-		const s32 n = mf_stride;
-		for (s32 i = 0; i < n; i += 4) {
-			vec4 hv = vec4_load(h + i);
-			re = re + hv * vec4_load(xr + i);
-			im = im + hv * vec4_load(xi + i);
-		}
-		y = cplx_make(vec4_sum(re), vec4_sum(im));
+		f32 s[2];
+		DSPK(dot_split)(mf.data(), xr, xi, mf_stride, s);
+		y = cplx_make(s[0], s[1]);
 	}
 	if (++mf_pos >= mf_len)
 		mf_pos = 0;

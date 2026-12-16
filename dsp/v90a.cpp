@@ -40,7 +40,7 @@
 #include "g711.h"
 #include "v90.h"
 #include "v90a.h"
-#include "simd.h"
+#include "dsp_kernels.h"
 
 namespace dsp {
 
@@ -107,7 +107,7 @@ void V90Interp::init(s16 rate)
 }
 
 /* see v90a.h: outputs step input samples apart, each from the inputs
-   either side of its time (four partial sums: simd.h) */
+   either side of its time (four partial sums: dsp_kernels.h) */
 s16 V90Interp::run(f32 x, f32 *out)
 {
 	const s16 L = 2 * V90_INTERP_T;
@@ -118,19 +118,13 @@ s16 V90Interp::run(f32 x, f32 *out)
 	while (t + V90_INTERP_T <= nin - 1 && m < 3) {
 		s32 n0 = static_cast<s32>(floor(t));
 		f64 fp = (t - n0) * V90_INTERP_P;
-		s16 p = static_cast<s16>(fp), j;
+		s16 p = static_cast<s16>(fp);
 		f32 w = static_cast<f32>(fp - p);
 		const f32 *bp = hist + (n0 - V90_INTERP_T + 1) % L;
 		const f32 *g0 = g[p], *g1 = g[p + 1];
-		const vec4 wv = vec4_splat(w);
-		vec4 y = vec4_splat(0);
-		/* four partial sums (simd.h); L is a multiple of 4 */
-		for (j = 0; j < L; j += 4) {
-			vec4 a = vec4_load(g0 + j);
-			y = y + (a + wv * (vec4_load(g1 + j) - a)) *
-				    vec4_load(bp + j);
-		}
-		out[m++] = vec4_sum(y);
+		/* four partial sums (dsp_kernels.h); L is a multiple
+		   of 4 */
+		out[m++] = DSPK(lerp_dot)(g0, g1, w, bp, L);
 		t += step;
 	}
 	return m;

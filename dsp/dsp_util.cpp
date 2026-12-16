@@ -14,7 +14,6 @@
 
 #include "dm_types.h"
 #include "dsp.h"
-#include "simd.h"
 
 namespace dsp {
 
@@ -829,14 +828,10 @@ s16 Resampler::init(s16 up, s16 down)
 }
 
 /* one output: phase hp of the filter on the history b (newest first),
-   as four partial sums (simd.h; taps is a multiple of 4) */
+   as four partial sums (dsp_kernels.h; taps is a multiple of 4) */
 static inline f32 rs_dot(const f32 *hp, const f32 *b, s16 taps)
 {
-	vec4 y = vec4_splat(0);
-	const s32 n = taps;
-	for (s32 k = 0; k < n; k += 4)
-		y = y + vec4_load(hp + k) * vec4_load(b + k);
-	return vec4_sum(y);
+	return DSPK(dot)(hp, b, taps);
 }
 
 /* x into the history, then every output due before the next input:
@@ -864,15 +859,8 @@ s16 Resampler::run(f32 x, f32 out[2])
 		}
 	} else if (t < L && t + M < L) {
 		const f32 *h0 = h + t * taps, *h1 = h + (t + M) * taps;
-		vec4 y0 = vec4_splat(0), y1 = y0;
-		const s32 nt = taps;
-		for (s32 k = 0; k < nt; k += 4) {
-			const vec4 bv = vec4_load(b + k);
-			y0 = y0 + vec4_load(h0 + k) * bv;
-			y1 = y1 + vec4_load(h1 + k) * bv;
-		}
-		out[n++] = vec4_sum(y0);
-		out[n++] = vec4_sum(y1);
+		DSPK(dot2)(h0, h1, b, taps, out + n);
+		n += 2;
 		t += 2 * M;
 		while (t < L) {         /* (none for these L, M) */
 			out[n++] = rs_dot(h + t * taps, b, taps);
