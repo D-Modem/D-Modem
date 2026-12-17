@@ -88,7 +88,7 @@ The status values are the same as on the
 | 5.4 Carrier detector | -43.4 dBm0 ON, -47.9 dBm0 OFF in the start-up detector (`dsp/dsp.h`): 4.5 dB of hysteresis. dBm0 is dBm on a line only if the DAA has a gain of 0 dB. | Not measured |
 | 5.5.1 Formats | 10 bits only (start bit, 8 data bits, stop bit) in `Async` (`link/hdlc.h`) | Obeys (one format is sufficient) |
 | 5.5.2 Speed of the DTE | The DTE is a PTY or a socket. It sends octets, not bits. Thus, there is no over-speed from the DTE. | Not applicable |
-| 5.5.2.3.2 Deleted stop elements from the remote modem | The receiver of `Async` | Not measured |
+| 5.5.2.3.2 Deleted stop elements from the remote modem | The receiver of `Async` takes a space in the place of a stop element as the start element of the next character (`take_char()` in `link/hdlc.cpp`, test `Link.AsyncDeletedStopBits`) | Obeys |
 | 5.5.2.3.3 Break | A break from the DTE through a PTY is not sent to the line | Does not obey (no break signal) |
 | 5.6 Performance | The line simulator (`dsp/test/line_impair.h`, `dsp/test/netsim.cpp`) does not have the test lines of Annex C | Does not obey (no test lines yet) |
 | 5.6.2 Metering pulses | The DAA and the filters of the data pumps. No test. | Not measured |

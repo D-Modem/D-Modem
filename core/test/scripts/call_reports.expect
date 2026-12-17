@@ -51,7 +51,7 @@
   18520 B: state 2, tx 2400 rx 2400, started
   18540 A: \r\n
   18540 A: NO CARRIER\r\n
-  19320 B: \xff\x19\xf9\xa8\xf2l{\xdeY\r\n
+  19320 B: \xffe\xbe\xfe\xa8\xf2\xb1\xedy\xb2\r\n
   19320 B: NO CARRIER\r\n
   19320 until B 'NO CARRIER': yes
   19820 A: state 0, tx 2400 rx 2400, idle
