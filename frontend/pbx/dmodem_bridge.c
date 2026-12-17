@@ -17,6 +17,8 @@
 #include <fcntl.h>
 #include <math.h>
 #include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -369,15 +371,21 @@ static void drain(int fd)
 		;
 }
 
-/* move what is there from one fd to the other through b (from -1: only
-   what b holds); -1 when the source is closed */
-static int relay(const struct dmbridge_host *h, int from, int to,
-		 struct dmbridge_pipe *b)
-{
-	int n, eof = 0;
+/* relay()'s most: no limit but the room in the buffer */
+#define RELAY_ALL INT32_MAX
 
-	if (from >= 0 && b->len < (int)sizeof(b->data)) {
-		n = read(from, b->data + b->len, sizeof(b->data) - b->len);
+/* move what is there from one fd to the other through b (from -1: only
+   what b holds), reading at most most bytes (RELAY_ALL: as much as b
+   has room for); -1 when the source is closed */
+static int relay(const struct dmbridge_host *h, int from, int to,
+		 struct dmbridge_pipe *b, int most)
+{
+	int n, eof = 0, room = (int)sizeof(b->data) - b->len;
+
+	if (most < room)
+		room = most;
+	if (from >= 0 && room > 0) {
+		n = read(from, b->data + b->len, room);
 		if (n > 0)
 			b->len += n;
 		else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
@@ -394,6 +402,72 @@ static int relay(const struct dmbridge_host *h, int from, int to,
 		}
 	}
 	return eof ? -1 : 0;
+}
+
+/*
+ *    flow control: the server held to the line's rate
+ */
+
+/* The bridge is the DTE of its modem, as a host on a serial port with
+   RTS/CTS flow control.  A modem's firmware has a DTE buffer of a fixed
+   size, in bytes, and drops CTS when the buffer is almost full; it
+   raises CTS again only when the buffer is half empty.  The USRobotics
+   Courier's ROM, for example, has a 16 KB ring, CTS off at 15872 bytes
+   (97%) and on at 8192 (50%).  The bridge does the same with the
+   modem's own DTE buffer (the core's: 4096 bytes): it takes no more
+   from the server while CTS is off.  Without this the bridge took all
+   that the server wrote, and a server wrote minutes ahead of a slow
+   line: its idle timers expired while its data still went out, and a
+   caller's cancel waited behind all of it (issue #312) */
+#define DTE_BUF 4096                    /* the core's XMIT_SIZE */
+#define DTE_CTS_OFF (DTE_BUF * 31 / 32) /* 97%, as the Courier */
+#define DTE_CTS_ON (DTE_BUF / 2)        /* 50%, as the Courier */
+/* the send buffer of the bridge's end of the DTE's socketpair (the
+   serial line between): where FIONREAD cannot say what waits in it
+   (dte_cts()), it still cannot hold much of the server's data */
+#define DTE_SNDBUF 4096
+/* the TCP segment size that the bridge asks for: the server's TCP sizes
+   its send buffer in segments, and a server on this host would else
+   use 64 KiB segments (loopback) and have megabytes in that buffer, on
+   their way to the line (more segments do not matter at a modem's
+   rate) */
+#define BRIDGE_MSS 536
+
+/* the bytes the modem has yet to take from its DTE (what the server
+   wrote last); 0 where the system cannot say */
+static int dte_unread(int fd)
+{
+	int n = 0;
+
+#ifdef FIONREAD
+	if (ioctl(fd, FIONREAD, &n))
+		n = 0;
+#else
+	(void)fd;
+#endif
+	return n;
+}
+
+/* the modem's CTS, from what waits for the line: in to_line, in the
+   DTE's socketpair and in the modem's DTE buffer (st.tx_pending); off
+   at DTE_CTS_OFF, on again at DTE_CTS_ON.  How many bytes the bridge
+   may take from the server now: 0 while CTS is off, else the room left
+   in DTE_BUF */
+static int dte_cts(struct dmbridge_call *c)
+{
+	int waiting = c->to_line.len + dte_unread(c->dte[0]) +
+		(int)c->st.tx_pending;
+
+	if (!c->cts_off && waiting >= DTE_CTS_OFF) {
+		c->cts_off = 1;
+		log_line(c->h, c->call, DMBRIDGE_DEBUG,
+			 "CTS off: %d bytes wait for the line", waiting);
+	} else if (c->cts_off && waiting <= DTE_CTS_ON) {
+		c->cts_off = 0;
+		log_line(c->h, c->call, DMBRIDGE_DEBUG,
+			 "CTS on: %d bytes wait for the line", waiting);
+	}
+	return c->cts_off || waiting >= DTE_BUF ? 0 : DTE_BUF - waiting;
 }
 
 /*
@@ -422,12 +496,15 @@ static int connect_within(int fd, const struct sockaddr *a, socklen_t len,
 
 /* host:port, the first address that takes it (a blocking connect, in
    tcp_thread(), of at most timeout seconds each), non-blocking once
-   connected; -1 on failure */
+   connected; its receive buffer rcvbuf bytes and its segments BRIDGE_MSS
+   (set before the connect: the window and the segments it offers, for
+   a server to write not much more than the line sends); -1 on
+   failure */
 static int connect_tcp(const struct dmbridge_host *h, const char *host,
-		       const char *port, int timeout)
+		       const char *port, int timeout, int rcvbuf)
 {
 	struct addrinfo hints = { 0 }, *res, *ai;
-	int fd = -1, err;
+	int fd = -1, err, mss = BRIDGE_MSS;
 
 	hints.ai_family = AF_UNSPEC;
 	hints.ai_socktype = SOCK_STREAM;
@@ -441,6 +518,10 @@ static int connect_tcp(const struct dmbridge_host *h, const char *host,
 		fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
 		if (fd < 0)
 			continue;
+		setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+#ifdef TCP_MAXSEG
+		setsockopt(fd, IPPROTO_TCP, TCP_MAXSEG, &mss, sizeof(mss));
+#endif
 		if (!connect_within(fd, ai->ai_addr, ai->ai_addrlen, timeout))
 			break;
 		close(fd);
@@ -491,6 +572,7 @@ struct tcp_job {
 	char port[16];
 	char path[108];         /* a unix socket instead */
 	int timeout;            /* seconds the connect may take */
+	int rcvbuf;             /* the TCP connection's receive buffer */
 	int out;
 };
 
@@ -500,7 +582,8 @@ static void *tcp_thread(void *arg)
 {
 	struct tcp_job *j = arg;
 	int fd = *j->path ? connect_unix(j->h, j->path, j->timeout) :
-			    connect_tcp(j->h, j->host, j->port, j->timeout);
+			    connect_tcp(j->h, j->host, j->port, j->timeout,
+					j->rcvbuf);
 
 	if (send(j->out, &fd, sizeof(fd), MSG_NOSIGNAL) != (ssize_t)sizeof(fd) &&
 	    fd >= 0)
@@ -545,6 +628,7 @@ static int tcp_start(const struct dmbridge_host *h,
 	if (p->mode == DMBRIDGE_UNIX)
 		copy(j->path, p->path, sizeof(j->path));
 	j->timeout = p->timeout;
+	j->rcvbuf = DTE_BUF;
 	j->out = sv[1];
 	if (start_thread(h, tcp_thread, j)) {
 		close(sv[0]);
@@ -641,21 +725,6 @@ static int send_with_fd(int fd, const char *b, int len, int give)
 	return (int)sendmsg(fd, &m, MSG_NOSIGNAL);
 }
 
-/* the bytes the modem has yet to take from its DTE (what the server
-   wrote last); 0 where the system cannot say */
-static int dte_unread(int fd)
-{
-	int n = 0;
-
-#ifdef FIONREAD
-	if (ioctl(fd, FIONREAD, &n))
-		n = 0;
-#else
-	(void)fd;
-#endif
-	return n;
-}
-
 /* online, the server connected, the profile's handoff: the modem's DTE
    (the terminal of its pty) passed to the server with the header,
    then the connection kept only as the server's sign that the session
@@ -691,7 +760,7 @@ static enum dmbridge_event step_handoff(struct dmbridge_call *c)
 			 "the line handed to the server");
 	}
 	/* the rest of the header, if it did not all go at once */
-	relay(c->h, -1, c->fd, &c->to_fd);
+	relay(c->h, -1, c->fd, &c->to_fd, RELAY_ALL);
 	if (st->link != DMODEM_ONLINE)
 		return end(c, "REMOTE");
 	if (c->closing < 0) {
@@ -1018,6 +1087,12 @@ int dmbridge_call_start(struct dmbridge_call *c,
 	}
 	nonblock(c->dte[0]);
 	nonblock(c->dte[1]);
+	/* a small socketpair to the modem (DTE_SNDBUF) */
+	if (!p->handoff) {
+		int size = DTE_SNDBUF;
+		setsockopt(c->dte[1], SOL_SOCKET, SO_SNDBUF, &size,
+			   sizeof(size));
+	}
 	/* no echo, no result codes, no auto answer, no +++ escape; the call
 	   is there already: no dial tone to wait for */
 	/* (DSVD's and ASVD's voice to the extension: V.8 bis offering
@@ -1515,11 +1590,12 @@ enum dmbridge_event dmbridge_call_step(struct dmbridge_call *c, int n)
 	if (c->p->handoff)
 		return step_handoff(c);
 	control_poll(c);
-	relay(c->h, c->dte[1], c->fd, &c->to_fd);
+	relay(c->h, c->dte[1], c->fd, &c->to_fd, RELAY_ALL);
 	if (st->link != DMODEM_ONLINE)
 		return end(c, "REMOTE");
 	if (c->closing < 0) {
-		if (relay(c->h, c->fd, c->dte[1], &c->to_line) < 0) {
+		if (relay(c->h, c->fd, c->dte[1], &c->to_line,
+			  dte_cts(c)) < 0) {
 			log_line(c->h, c->call, DMBRIDGE_INFO,
 				 "the server or program ended the session");
 			c->closing = c->samples;
@@ -1528,7 +1604,7 @@ enum dmbridge_event dmbridge_call_step(struct dmbridge_call *c, int n)
 	}
 	/* the server is gone: once what it sent last is on the line, hang
 	   up */
-	relay(c->h, -1, c->dte[1], &c->to_line);
+	relay(c->h, -1, c->dte[1], &c->to_line, RELAY_ALL);
 	if ((!c->to_line.len && !st->tx_pending &&
 	     c->samples - c->closing > DMODEM_RATE) ||
 	    c->samples - c->closing > 30 * DMODEM_RATE) {

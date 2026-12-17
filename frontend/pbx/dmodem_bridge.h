@@ -267,6 +267,8 @@ struct dmbridge_call {
 	long long samples, deadline, closing;
 	long long connect_by;   /* the server connected by then (samples) */
 	int handed;             /* the DTE is the server's (handoff) */
+	int cts_off;            /* the modem's CTS is off: the bridge takes
+				   nothing from the server (dte_cts()) */
 	/* voice: the line listened to until then (samples; 0: not
 	   listening); the voice leg on; a DSVD or ASVD voice channel open
 	   and its change not yet told; its far end's speech (ear) and ours

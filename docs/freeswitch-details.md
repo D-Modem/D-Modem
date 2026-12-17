@@ -641,6 +641,38 @@ it gets the bytes from the remote modem, after V.42 and V.44 or V.42bis.
 A server in `mode` `unix` (a stream socket at `path`) gets exactly the
 same data as a server in `mode` `tcp`.
 
+The module does not let a server or program write far ahead of the
+line. It operates as a host on a serial port with RTS/CTS flow control,
+and the modem operates as a physical modem does. The modem has a DTE
+buffer of 4096 bytes. When 3968 bytes (97%) wait for the line, the
+modem sets CTS off, and the module stops reading from the server. The
+socket or pty then stops the writes of the server. When the buffer is
+half empty (2048 bytes), the modem sets CTS on again. The USRobotics
+Courier firmware uses the same percentages for its 16 KB buffer. At
+1200 bit/s, 4096 bytes are approximately 30 s of data. At 33600 bit/s,
+they are approximately 1 s.
+V.42 (LAPM) can also hold up to 1920 bytes in its window (15 frames of
+128 bytes), as in a physical modem.
+
+The send buffer of the server can also hold data, and the module cannot
+make this buffer smaller. Data in this buffer goes to the line before a
+cancel from the caller (for example, a ZMODEM cancel) has an effect.
+Thus, a server that sends much data (for example, files) must set a
+small `SO_SNDBUF` on its socket, for example 8 KB. Then the server sees
+the line rate, its idle timers operate correctly, and a cancel has an
+effect when the modem buffer is empty. Without this:
+
+- `mode` `tcp`: the module gives a small TCP window and asks for small
+  segments (536 bytes). This makes the send buffer of the server
+  smaller, but not small. In a test with the server on the same Linux
+  host, the buffer held approximately 130 KB (approximately 3 MB
+  without the small segments).
+- `mode` `unix`: the send buffer of the server is the system default (on
+  Linux, approximately 200 KB).
+
+With handoff, the server writes directly to the pty of the modem. The
+module does not limit this data.
+
 How the call stops:
 
 - When the server or program stops its side (closes the socket, or the
