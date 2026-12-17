@@ -93,6 +93,19 @@ Before we added this recovery, we sent INFO0d again only after the quick connect
 
 `DSP_V34_LOSE_INFO0=[a|c]` sends our first INFO0 with an incorrect CRC bit, on the two sides, or only on the answerer or the caller. It is for tests: `V34LoseInfo0` of pump_test, and `agere_34_lose_info0`, `pctel_v90_lose_info0` and `hsf_v90_lose_info0` in interop_test. The Agere, SM56, PCTel and HSF modems, and the original library as caller, all recover with us. The original library as answerer accepts no INFO0c after a bad one. Its log has "info0 CRC not received properly" for each.
 
+### Recovery of a lost INFO1c
+
+The analogue modem of a V.90 call (the V.34 answerer in phase 2) can lose our INFO1c (INFO1d). An iMac G3's internal Conexant modem (firmware V2.300) did this on most calls through a Linksys PAP2T. Then it sends INFOMARKSa: binary ones on its control channel, with a phase reversal at each symbol (10.1.2.3.6/V.34). We recover as 11.2.2/V.34 specifies (9.2.1.2.6 and 9.2.2.2.4/V.90, which V.92 keeps):
+
+- Our caller waits for INFO1a for 700 ms and one round trip after the end of our INFO1c. If INFO1a does not come and the remote sends INFOMARKSa (24 ones in a row), the caller sends tone B and INFO1c again (11.2.2.1.6/V.34). The log shows `INFOMARKSa, INFO1c again (n)`. The 2 symbols of tone B before INFO1c are its phase reference, as for the first INFO1c. After 3 tries, the caller retrains (11.5.1.1/V.34). The clause also permits this response.
+- The remote can use our second INFO1c as tone B and retrain (11.2.2.2.4 and 11.5.2.2/V.34). Thus, when tone A comes after the remote is silent, our caller retrains (11.5.1.2/V.34). The log shows `tone A after INFO1c again`. Without this gap, tone A is not a retrain, because the answerer sends tone A while it waits for INFO1c (11.2.1.2.8/V.34).
+- Our answerer waits for INFO1c for 2000 ms and two round trips after tone B (11.2.1.2.6/V.34). If INFO1c does not come, the answerer sends INFOMARKSa until INFO1c comes (11.2.2.2.4/V.34). The log shows `no INFO1c, INFOMARKSa`. Tone B for 267 ms during INFOMARKSa is a retrain from the caller (11.5.2.2/V.34). The clause specifies more than 50 ms. We wait longer, because the bits of an INFO1c can look like tone B to our detector.
+- A remote that loses each INFO1c retrains until the profile timeout stops the call. Thus, after 4 retrains in a row for a lost INFO1c, our modem stops the call, as for V.90 (`v90a_fail()`). The log shows `4 retrains for INFO1c, giving up`. An INFO1 from the remote sets the count to 0.
+
+`DSP_V34_INFO1_RESEND=0` disables the recovery on the two sides. Then the caller waits for INFO1a, and the answerer waits for INFO1c, until the call stops.
+
+`DSP_V34_LOSE_INFO1=[n][a|c]` sends our first n INFO1cs with an incorrect CRC bit. Without n, it is 1. Only the caller sends INFO1c. Thus `a` has no effect. It is for tests: `V34LoseInfo1` of pump_test, and `open_v90a_lose_info1` and `agere_v90_lose_info1` in interop_test. Our answerer (V.34, and V.90 as the analogue modem) sends INFOMARKSa, and the call connects after our second INFO1c. The Agere modem sends INFOMARKSa. It uses our second INFO1c as tone B and retrains. The call connects after the retrain. With `DSP_V34_INFO1_RESEND=0`, these calls do not connect. With n = 1000, the caller retrains 4 times and then stops the call (`V34LoseInfo1.RetrainsThenGivesUp`).
+
 ## Phases 3 and 4
 
 - **The sequences.** S, S-bar, PP, TRN, J, J', MP and E, as the original library sends them. TRN starts with a cleared scrambler, because the receiver of the original library trains on a copy of it.
