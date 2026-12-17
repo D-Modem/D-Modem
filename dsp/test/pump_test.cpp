@@ -765,6 +765,27 @@ TEST(V34LoseInfo1, RetrainsThenGivesUp)
 	EXPECT_FALSE(r.side[1].connected);
 }
 
+/* the first INFO1c and the 3 INFO1cs again lost: the caller retrains
+   (11.5.1.1/V.34: silence, then tone B), the answerer hears tone B
+   during its INFOMARKSa and responds to the retrain (11.2.2.2.4 and
+   11.5.2.2/V.34), and the INFO1c after the retrain connects */
+TEST(V34LoseInfo1, AnswererTakesToneBAsRetrain)
+{
+	std::string log;
+	LoopbackResult r = lose_info1("1", &log, "4c", 60);
+
+	EXPECT_NE(log.find("INFOMARKSa, INFO1c again (3)"), std::string::npos)
+		<< "no 3rd INFO1c again";
+	EXPECT_NE(log.find("(no INFO1a)"), std::string::npos)
+		<< "the caller did not retrain";
+	EXPECT_NE(log.find("(tone B for INFOMARKSa)"), std::string::npos)
+		<< "the answerer did not take tone B as a retrain";
+	EXPECT_EQ(log.find("giving up"), std::string::npos);
+	EXPECT_FALSE(r.dp_failed) << "a pump ended with an error";
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	EXPECT_TRUE(r.side[1].ok()) << r.side[1].text("answerer");
+}
+
 /* precoding (from a gain of 0.3 dB on, DSP_V34_PRECODE_MIN) on a line
    too noisy for the training to keep a good equalizer, and a
    renegotiation (DSP_V34_RENEG): the precoder's 1 + H(z) goes into the
