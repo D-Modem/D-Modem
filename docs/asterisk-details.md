@@ -649,6 +649,32 @@ Then it receives the bytes from the remote modem, after V.42 and V.44 or
 V.42bis. A server in `mode = unix` (a stream socket at `path`) receives
 exactly the same data as a server in `mode = tcp`.
 
+The module does not let a server or program write far ahead of the
+line. It takes the data of the server only while less than about 2 s of
+line data waits to go out (minimum 256 bytes). It uses the transmit rate
+of the connection for this limit. When the limit is full, the module
+stops reading from the server, and the socket or pty stops the writes of
+the server.
+
+The send buffer of the server can also hold data, and the module cannot
+make this buffer smaller. Data in this buffer goes to the line before a
+cancel from the caller (for example, a ZMODEM cancel) has an effect.
+Thus, a server that sends much data (for example, files) must set a
+small `SO_SNDBUF` on its socket, for example 8 KB. Then the server sees
+the line rate, its idle timers operate correctly, and a cancel has an
+effect in some seconds. Without this:
+
+- `mode = tcp`: the module gives a small TCP window and asks for small
+  segments (536 bytes). This makes the send buffer of the server
+  smaller, but not small. In a test with the server on the same Linux
+  host, the buffer held approximately 130 KB (approximately 3 MB
+  without the small segments).
+- `mode = unix`: the send buffer of the server is the system default (on
+  Linux, approximately 200 KB).
+
+With handoff, the server writes directly to the pty of the modem. The
+module does not limit this data.
+
 How the call ends:
 
 - When the server or program ends its side (it closes the socket, or the

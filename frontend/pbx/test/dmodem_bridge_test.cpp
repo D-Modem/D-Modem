@@ -28,6 +28,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -46,6 +49,12 @@
 #include "dmodem_bridge.h"
 
 #define FRAME 160               /* 20 ms */
+
+/* Linux: what a TCP socket has not sent yet (linux/sockios.h, which
+   older headers do not have) */
+#if defined(__linux__) && !defined(SIOCOUTQNSQ)
+#define SIOCOUTQNSQ 0x894B
+#endif
 
 /* V.22: online in under 6 s of line time, which runs here far faster
    than the wall's */
@@ -949,7 +958,8 @@ TEST_F(Bridge, ExecControlChannel)
 
 /* a caller's modem and the bridge's modem on one line, the bridge's
    server a program that writes nothing (exec, sleep): the test puts
-   the server's bytes in the bridge's DTE itself */
+   the server's bytes in the bridge's DTE itself.  With a path, the
+   server is a unix socket at path (no header) that the test serves */
 struct LinePair {
 	struct dmbridge_profile p;
 	struct dmbridge_call c;
@@ -960,18 +970,34 @@ struct LinePair {
 	bool cut = false;               /* the caller's audio gone */
 	enum dmbridge_event ev = DMBRIDGE_RUN;
 
-	/* the profile (init and answer as given), the two modems, the
-	   call started */
-	void start(const char *init_cmd, const char *answer)
+	/* the profile (init and answer as given; the server at
+	   127.0.0.1:port, at the unix socket path, or with neither the
+	   program), the two modems, the call started */
+	void start(const char *init_cmd, const char *answer,
+		   const char *path = nullptr, const char *port = nullptr)
 	{
 		struct dmodem_config cfg = {};
 		static char init[64];
 
 		dmbridge_profile_init(&p);
-		ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test", "mode",
-						    "exec"));
-		ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
-						    "command", "sleep 30"));
+		if (port) {
+			ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+							    "mode", "tcp"));
+			ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+							    "host", "127.0.0.1"));
+			ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+							    "port", port));
+		} else if (path) {
+			ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+							    "mode", "unix"));
+			ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+							    "path", path));
+		} else {
+			ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+							    "mode", "exec"));
+			ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
+							    "command", "sleep 30"));
+		}
 		ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test", "init",
 						    init_cmd));
 		ASSERT_TRUE(dmbridge_profile_option(&host, &p, "test",
@@ -1091,6 +1117,113 @@ TEST_F(Bridge, LinkDownDiscardsServerBytes)
 	char b;
 	EXPECT_EQ(read(l.c.dte[0], &b, 1), -1) << "bytes left in the DTE";
 }
+
+/* a TCP server on 127.0.0.1 (any port); its listening socket, the port
+   in port; -1 on failure */
+static int listen_tcp(std::string *port)
+{
+	struct sockaddr_in a = {};
+	socklen_t len = sizeof(a);
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof(a)) ||
+	    listen(fd, 1) || getsockname(fd, (struct sockaddr *)&a, &len)) {
+		if (fd >= 0)
+			close(fd);
+		return -1;
+	}
+	*port = std::to_string(ntohs(a.sin_port));
+	return fd;
+}
+
+/* a server that writes as fast as the bridge takes its bytes (a ZMODEM
+   sender, a file download), over a unix socket or TCP: the bridge takes
+   only what the line sends in about 2 s, so the server is held back
+   (the socket's flow control) and the caller's cancel stops the data
+   in a few seconds, not minutes; the data still goes at the line's
+   rate.  ahead: the bytes that the bridge took from the server and the
+   caller has not yet got.  With TCP, the bridge's small receive window
+   also keeps the bytes in the sockets few (issue #312) */
+class BridgeAhead : public Bridge,
+		    public testing::WithParamInterface<bool> {};
+
+TEST_P(BridgeAhead, ServerHeldToTheLineRate)
+{
+	bool tcp = GetParam();
+	std::string path = socket_path("ahead"), port;
+	LinePair l;
+	std::vector<char> block(4096);
+	long long wrote = 0, ahead, most = 0, sockets = 0;
+	size_t at_online = 0;
+	int ln = tcp ? listen_tcp(&port) : listen_at(path, 1), s = -1, t;
+	int queued, unsent;
+	unsigned x = 12345;
+
+#ifndef SIOCOUTQNSQ
+	if (tcp)
+		GTEST_SKIP() << "no SIOCOUTQNSQ: the server's TCP queue "
+				"cannot be told from the bridge's";
+#endif
+	ASSERT_GE(ln, 0) << strerror(errno);
+	nonblock(ln);
+	/* (bytes that do not compress: V.42bis sends them as they are) */
+	for (char &b : block) {
+		x = x * 1103515245u + 12345u;
+		b = (char)(x >> 16);
+	}
+	l.start(line_ms, "ATA", path.c_str(), tcp ? port.c_str() : nullptr);
+	for (t = 0; t < 60000 && s < 0 && l.ev != DMBRIDGE_END; t += 20) {
+		l.frame();
+		s = accept(ln, nullptr, nullptr);
+		if (s < 0)
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	ASSERT_GE(s, 0) << "the bridge did not connect";
+	nonblock(s);
+	at_online = l.got.size();
+	/* 30 s of line time, the server writing all it can */
+	for (t = 0; t < 30000 && l.ev != DMBRIDGE_END; t += 20) {
+		ssize_t n = write(s, block.data(), block.size());
+		if (n > 0)
+			wrote += n;
+		l.frame();
+		queued = unsent = 0;
+		ASSERT_EQ(ioctl(l.c.fd, FIONREAD, &queued), 0);
+#ifdef SIOCOUTQNSQ
+		/* (what the server's TCP has not sent yet: not the
+		   bridge's) */
+		if (tcp)
+			ASSERT_EQ(ioctl(s, SIOCOUTQNSQ, &unsent), 0);
+#endif
+		ahead = wrote - unsent - queued -
+			(long long)(l.got.size() - at_online);
+		if (ahead > most)
+			most = ahead;
+		if (queued > sockets)
+			sockets = queued;
+	}
+	close(s);
+	close(ln);
+	if (!tcp)
+		unlink(path.c_str());
+	ASSERT_EQ(l.ev, DMBRIDGE_RUN);
+	/* V.22, 1200 bit/s: 150 octets a second */
+	long long got = (long long)(l.got.size() - at_online);
+	EXPECT_LE(most, 2048) << "octets ahead of the line";
+	EXPECT_GE(got, 150 * 30 / 2) << "octets to the caller in 30 s";
+	/* (a unix socket's queue is the server's send buffer: the bridge
+	   cannot make it smaller) */
+	if (tcp) {
+		EXPECT_LE(sockets, 16384) << "octets in the bridge's socket";
+	}
+}
+
+INSTANTIATE_TEST_SUITE_P(Server, BridgeAhead, testing::Values(false, true),
+			 [](const testing::TestParamInfo<bool> &i) {
+				 return std::string(i.param ? "Tcp" : "Unix");
+			 });
 
 /* a profile whose init and answer set S2 to '+' (43): the bridge sets
    S2 to 255 again once online, thus the server's "+++" with guard
