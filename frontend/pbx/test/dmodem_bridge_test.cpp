@@ -1153,6 +1153,12 @@ class BridgeAhead : public Bridge,
 TEST_P(BridgeAhead, ServerHeldToTheLineRate)
 {
 	bool tcp = GetParam();
+	/* (before the LinePair: its end needs a call that started) */
+#ifndef SIOCOUTQNSQ
+	if (tcp)
+		GTEST_SKIP() << "no SIOCOUTQNSQ: the server's TCP queue "
+				"cannot be told from the bridge's";
+#endif
 	std::string path = socket_path("ahead"), port;
 	LinePair l;
 	std::vector<char> block(4096);
@@ -1162,11 +1168,6 @@ TEST_P(BridgeAhead, ServerHeldToTheLineRate)
 	int queued, unsent;
 	unsigned x = 12345;
 
-#ifndef SIOCOUTQNSQ
-	if (tcp)
-		GTEST_SKIP() << "no SIOCOUTQNSQ: the server's TCP queue "
-				"cannot be told from the bridge's";
-#endif
 	ASSERT_GE(ln, 0) << strerror(errno);
 	nonblock(ln);
 	/* (bytes that do not compress: V.42bis sends them as they are) */
