@@ -879,6 +879,7 @@ struct V34Retrain {
 	s16 reneg_to;           /* test: to this rate (N) */
 	void rt_tone(f32 x);
 	void retrain(const char *why, s16 by = RT_OURS);
+	void probe_rearm();
 	s16 reneg_rate(s16 up);
 	void renegotiate(const char *why, s16 n, bool remote = false);
 	s16 rt_step(s32 c);
@@ -1024,6 +1025,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 info1_gap;          /* the remote's silence after it */
 	s16 info1_retrains;     /* its retrains in a row */
 	s16 info1_retrain(const char *why, s16 by);
+	s16 info1_tone_b();
 	s32 tone_b_at;          /* phase 2: tone B after our L2 */
 	s16 lose_info1;         /* test: our next INFO1cs spoilt */
 	V92Up v92u;
@@ -4558,6 +4560,37 @@ s16 V34Pump::info1_retrain(const char *why, s16 by)
 	return DPSTAT_OK;
 }
 
+/* tone B during our INFOMARKSa (the answerer's lost INFO1c): V.90's
+   analogue modem goes on with tone A and from its reversal does phase 2
+   again (9.2.2.2.4, then 9.2.2.1.3/V.90), with no retrain; V.34's
+   answerer responds to a retrain (11.2.2.2.4 and 11.5.2.2/V.34); both
+   count towards INFO1_RETRAINS (DPSTAT_ERROR after them) */
+s16 V34Pump::info1_tone_b()
+{
+	if (!v90a_on)
+		return info1_retrain("tone B for INFOMARKSa", RT_REMOTE);
+	if (info1_retrains >= INFO1_RETRAINS) {
+		DSP_DBG("v34: %d retrains for INFO1c, giving up\n",
+			info1_retrains);
+		return DPSTAT_ERROR;
+	}
+	info1_retrains++;
+	DSP_DBG("v34: tone B for INFOMARKSa, phase 2 from tone A (%d)\n",
+		info1_retrains);
+	/* tone A without INFOMARKSa's reversals; the control channel and
+	   the probing as for a new phase 2 (the INFO0 sequences stand) */
+	cc_marks = 0;
+	cc_rev = 0;
+	cc_tone();
+	ccr.init(1200);
+	ccr.snap = 1;
+	ev_info1 = ev_rev = 0;
+	rtd = 0;
+	probe_rearm();
+	set_state(P2A_A);
+	return DPSTAT_OK;
+}
+
 /* V.90 phase 3: the remote's V.34 signals in, our PCM signals out */
 s16 V34Pump::v90_start()
 {
@@ -5151,6 +5184,41 @@ s16 V34Pump::clear_step()
 	return DPSTAT_OK;
 }
 
+/* phase 2's probing again, from the start: the tone and probe
+   detectors, the L1/L2 analysis cleared, and the timeout moved on for
+   the phases still to come (a retrain, and V.90's tone B during
+   INFOMARKSa: 9.2.2.2.4/V.90) */
+template <class P>
+void V34Retrain<P>::probe_rearm()
+{
+	P &self = static_cast<P &>(*this);
+	self.tone_g.init(self.caller ? 2400 : 1200, PROBE_PERIOD,
+		      self.srate);
+	self.probe_g[0].init(1050, PROBE_PERIOD, self.srate);
+	self.probe_g[1].init(3000, PROBE_PERIOD, self.srate);
+	self.tone_blocks = self.probe_blocks = 0;
+	self.pblock_e = self.pblock_eh = 0;
+	self.probe_hp_init(self.srate);
+	self.l1_start = 0;
+	zero(self.pacc);
+	zero(self.pprev);
+	self.ptotal = self.pdiff = 0;
+	self.pcount = 0;
+	zero(self.pspec);
+	zero(self.prot);
+	zero(self.ptacc);
+	zero(self.pbin_n);
+	self.pspec_e = self.pdc = self.ppair_e = 0;
+	zero(self.pturn);
+	self.pperiods = 0;
+	self.probe_offset_hz = 0;
+	/* V.90's phase 3 (Jd, the DIL) takes about 8 s more */
+	self.timeout = self.total +
+		ms2samples(self.pcm || self.v90a_on || self.k56_on ||
+			   self.k56c_on ? 30000 : 15000,
+			   self.srate);
+}
+
 /* a retrain: both modems go back to phase 2 at tones A and B
    (the INFO0 sequences stand), probe the line again and train the
    primary channel anew; whoever starts it with silence and its tone, the
@@ -5211,35 +5279,10 @@ void V34Retrain<P>::retrain(const char *why, s16 by)
 	self.info0_sent = self.info0_rep = self.info0_rec = 0;
 	self.info0_recovered = 0;
 	self.rtd = 0;
-	/* the probing */
-	self.tone_g.init(self.caller ? 2400 : 1200, PROBE_PERIOD,
-		      self.srate);
-	self.probe_g[0].init(1050, PROBE_PERIOD, self.srate);
-	self.probe_g[1].init(3000, PROBE_PERIOD, self.srate);
-	self.tone_blocks = self.probe_blocks = 0;
-	self.pblock_e = self.pblock_eh = 0;
-	self.probe_hp_init(self.srate);
-	self.l1_start = 0;
-	zero(self.pacc);
-	zero(self.pprev);
-	self.ptotal = self.pdiff = 0;
-	self.pcount = 0;
-	zero(self.pspec);
-	zero(self.prot);
-	zero(self.ptacc);
-	zero(self.pbin_n);
-	self.pspec_e = self.pdc = self.ppair_e = 0;
-	zero(self.pturn);
-	self.pperiods = 0;
-	self.probe_offset_hz = 0;
+	self.probe_rearm();
 	rt_blocks = rt_heard = 0;
 	rt_since = 0;
 	self.lost = bad = 0;
-	/* V.90's phase 3 (Jd, the DIL) takes about 8 s more */
-	self.timeout = self.total +
-		ms2samples(self.pcm || self.v90a_on || self.k56_on ||
-			   self.k56c_on ? 30000 : 15000,
-			   self.srate);
 	self.set_state(V34_RT_SILENCE);
 }
 
@@ -6947,8 +6990,7 @@ s16 V34Pump::handshake()
 		}
 		if (!ev_info1 && cc_marks &&
 		    tone_blocks >= CC_MARKS_TONE_B) {
-			if (info1_retrain("tone B for INFOMARKSa",
-					  RT_REMOTE) == DPSTAT_ERROR)
+			if (info1_tone_b() == DPSTAT_ERROR)
 				return DPSTAT_ERROR;
 			break;
 		}

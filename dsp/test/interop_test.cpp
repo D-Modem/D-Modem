@@ -541,6 +541,18 @@ std::vector<Call> calls()
 	      "INFO1a: V.90, upstream 3429 baud.*V.90 connect 56000/",
 	      "EXPECT_B=(?s)no INFO1c, INFOMARKSa.*phase 3 done.*"
 	      "B1d: 0 bit errors in 48 frames of 42 bits" });
+	/* the first INFO1d and the 3 INFO1ds again lost: the digital
+	   modem retrains (tone B, 9.5.1.1/V.90); the analogue modem hears
+	   it during INFOMARKSa and goes on with tone A and its reversal,
+	   with no retrain of its own (9.2.2.2.4, then 9.2.2.1.3/V.90) */
+	add("open", "open_v90a_lose_info1_tone_b", "open8", "open",
+	    "ATX3;AT+MS=90",
+	    { "NET=8000:9600:ulaw", "DSP_V34_LOSE_INFO1=4",
+	      "EXPECT_A=(?s)INFOMARKSa, INFO1c again \\(3\\).*"
+	      "retrain 1 \\(no INFO1a\\).*V.90 connect 56000/",
+	      "EXPECT_B=(?s)tone B for INFOMARKSa, phase 2 from tone A "
+	      "\\(1\\).*phase 3 done.*"
+	      "B1d: 0 bit errors in 48 frames of 42 bits" });
 	add("open", "open_v90a_nodil", "open", "open8", "ATX3;AT+MS=90",
 	    { "NET=9600:8000:ulaw", "DSP_V90A_DIL=0",
 	      "EXPECT_A=(?s)phase 3 done \\(no DIL\\).*CP: D 42 .*"
