@@ -75,6 +75,10 @@ A caller retrains on an INFO1a that asks for an item that its INFO0c did not all
 
 2400 bit/s is available only at 2400 baud (Table 10/V.34). The modem does not offer a symbol rate whose SNR cannot send 4800 bit/s. Thus, a very noisy line connects at 2400 baud, and does not fail.
 
+### Probe tones above 3300 Hz
+
+Some analogue modems use the level of the high L1/L2 tones to find if the line is digital. When the tones near 3750 Hz are too low, these modems request V.34 (INFO1a) or decline K56flex (INFO1c). Through a PAP2T, the L1 of the iMac G3's Conexant modem was 18 dB lower at 3750 Hz than at 3300 Hz. For an XP laptop's modem on the same PAP2T, the difference was 14 dB. The G3's modem always chose V.34. `DSP_V34_PROBE_HF_DB=<dB>` increases the tones above 3300 Hz, linearly in dB, to the given value at 3750 Hz. The total level does not change. With 6 dB, the G3's modem chooses V.90 (38666 bit/s on the same line where V.34 gave 33600 bit/s). This is not in the recommendations. The tones of L1 and L2 have the same amplitude (10.1.2.4 and Table 17/V.34), and V.90 uses them without change (8.2.4/V.90). The default is 0. `V34ProbeHf` of pump_test measures our L1 and L2 at the answerer with 12 dB. The 3750 Hz tone is 12 dB higher than the 3300 Hz tone, and the total level is the same as with 0 dB.
+
 ### Recovery of a lost INFO0
 
 When an INFO0 does not get through, the modem that did not receive it hears the tone of the other modem and repeats its own INFO0 (11.2.2/V.34, 9.2.1.2/V.90). In our code (`info0_resend()` and `info0_more()` in `dsp/dp_v34.cpp`):

@@ -836,6 +836,77 @@ TEST(PepAnswer, AfterAnswerTone)
 
 #include "v34.h"
 
+/* the caller's L1 and L2 as the answerer hears them on a flat line
+   (cfg.dump), with DSP_V34_PROBE_HF_DB=hf: the blocks of a probe period
+   that repeat the one before and have the 450 Hz tone; the 3750 Hz
+   tone over the 3300 Hz one, and the blocks' median power, in dB */
+static void probe_levels(const char *hf, f64 *tone_db, f64 *power_db)
+{
+	LoopbackConfig c = line(8, 50, 10);
+	c.flat = true;
+	c.dump = "probe_hf";
+	setenv("DSP_V34_PROBE_HF_DB", hf, 1);
+	loopback_run(c);
+	unsetenv("DSP_V34_PROBE_HF_DB");
+
+	std::vector<s16> x;
+	if (FILE *f = fopen("probe_hf.a", "rb")) {
+		s16 b[256];
+		size_t n;
+		while ((n = fread(b, sizeof(s16), 256, f)) > 0)
+			x.insert(x.end(), b, b + n);
+		fclose(f);
+	}
+	remove("probe_hf.a");
+	remove("probe_hf.c");
+
+	const int N = 64;
+	std::vector<f64> pw;
+	f64 t3300 = 0, t3750 = 0;
+	/* a tone's power at 150 * k Hz in the block at */
+	auto tone = [&x](size_t at, int k) {
+		f64 re = 0, im = 0;
+		for (int i = 0; i < N; i++) {
+			re += x[at + i] * cos(2 * M_PI * k * i / N);
+			im += x[at + i] * sin(2 * M_PI * k * i / N);
+		}
+		return (re * re + im * im) * 2 / (N * N);
+	};
+	for (size_t at = N; at + N <= x.size(); at += N) {
+		f64 e = 0, d = 0;
+		for (int i = 0; i < N; i++) {
+			f64 v = x[at + i], u = x[at + i - N];
+			e += v * v;
+			d += (v - u) * (v - u);
+		}
+		e /= N;
+		if (e <= 0 || d / N > e * 1e-3 || tone(at, 3) < e * 0.01)
+			continue;
+		t3300 += tone(at, 22);
+		t3750 += tone(at, 25);
+		pw.push_back(10 * log10(e));
+	}
+	ASSERT_GT(pw.size(), 20u) << "no L1 or L2";
+	std::sort(pw.begin(), pw.end());
+	*tone_db = 10 * log10(t3750 / t3300);
+	*power_db = pw[pw.size() / 2];
+}
+
+/* DSP_V34_PROBE_HF_DB=12: the 3750 Hz tone 12 dB up on the 3300 Hz one,
+   the probe's power the same */
+TEST(V34ProbeHf, HighTonesUp)
+{
+	f64 tone0 = 0, power0 = 0, tone12 = 0, power12 = 0;
+	probe_levels("0", &tone0, &power0);
+	probe_levels("12", &tone12, &power12);
+
+	printf("3750 Hz over 3300 Hz: %.1f dB, %.1f dB; power %.1f dB, "
+	       "%.1f dB\n", tone0, tone12, power0, power12);
+	EXPECT_NEAR(tone0, 0, 1);
+	EXPECT_NEAR(tone12 - tone0, 12, 1);
+	EXPECT_NEAR(power12, power0, 0.5);
+}
+
 /* the pre-emphasis filters (5.4/V.34) at every symbol rate and carrier:
    the magnitude over d/e - 0.45 to d/e + 0.45 of the symbol rate within
    the templates' 1 dB of their shape (Figures 1 and 2; the level is the
