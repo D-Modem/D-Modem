@@ -156,6 +156,11 @@ For each call that comes into the app, `dmodem-ari` does these steps:
    - Each packet that arrives is a block of the line. The answer of the
      modem goes back as a packet of the same length. Thus, the clock of
      the call controls the speed of the modem.
+   - The packets go to the modem in the order of their RTP timestamps,
+     not in the order that they arrive (`frontend/ari/playout.cpp`).
+     Thus, packet loss and reordering on the network do not move the
+     samples of the modem in time. Refer to
+     [Lost and reordered packets](#lost-and-reordered-packets).
    - After 200 ms without a packet, the modem continues alone, on
      silence.
    - A channel without a clock also operates, for example the two halves
@@ -175,6 +180,39 @@ For each call that comes into the app, `dmodem-ari` does these steps:
 6. **End.** At the end, it deletes the external media channel and
    the bridge, sets the variables, and continues the call in the
    dialplan.
+
+### Lost and reordered packets
+
+Do not put a jitter buffer in the Asterisk path
+([The channel](asterisk-details.md#the-channel)). Thus, `dmodem-ari`
+gets the packets as the network sends them. V.34 training and the echo
+canceller of the modem do not tolerate a time slip. For this reason,
+`dmodem-ari` puts each packet in its position by its RTP timestamp:
+
+- A packet for the next expected time goes to the modem at once.
+- A packet from after a gap waits for a maximum of 15 ms, one time for
+  each gap of up to 4 packets. The missing packets often arrive in this
+  time.
+- After the wait, each missing position goes to the modem as silence
+  (0xFF for u-law, 0xD5 for A-law). The modem also sends a block for
+  each silence block. Thus, the timeline of the modem does not slip in
+  either direction.
+- A packet for a time that was already played (late, or a repeat) is
+  dropped.
+- A new SSRC, a jump of more than 1 s, 3 late packets in a sequence,
+  or 200 ms with no packet start the timeline again from the next
+  packet.
+- The timestamp, not the sequence number, sets the position. The PBX
+  can number the packets again, and DTMF and CN packets have sequence
+  numbers but no audio.
+
+The cost is a maximum of 15 ms more delay for each gap. This is less
+than the 60 ms of the fixed jitter buffer of `dmodemd`.
+
+With `-v`, the log gives the counts of each line at the end of the call:
+the packets, the lost positions (played as silence), the late packets,
+the reordered packets, and the timeline restarts. Use these counts to
+find the cause when a call fails on a real line.
 
 ## Faxes
 

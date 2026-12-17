@@ -79,6 +79,7 @@
 #include "dmodem_bridge.h"
 #include "g711.h"
 #include "json.h"
+#include "playout.h"
 #include "sip.h"
 
 namespace {
@@ -301,6 +302,9 @@ struct Rtp {
 	u16 seq = 0;
 	u32 ts = 0, ssrc = 0;
 	bool first = true;
+	/* the received packets by their timestamps (next_block()) */
+	ari::Playout playout;
+	static const s16 RECV_OTHER = -2;
 
 	/* the socket closed */
 	~Rtp() { if (fd >= 0) close(fd); }
@@ -333,9 +337,12 @@ struct Rtp {
 		return inet_pton(AF_INET, addr.c_str(), &peer.sin_addr) == 1 &&
 			peer.sin_port;
 	}
-	/* a packet's payload into buf (its octets), within timeout_ms: >0
-	   the samples, 0 none came, -1 an error */
-	s16 recv(u8 *buf, s16 max, s16 timeout_ms)
+	/* Read a packet's payload into buf (its octets), within
+	   timeout_ms.  Return the number of samples (>0) and the packet's
+	   RTP timestamp and SSRC in *ts and *src.  Return 0 if no packet
+	   came, RECV_OTHER for a packet that is not the call's law (DTMF,
+	   CN, a bad packet), and -1 on an error. */
+	s16 recv_packet(u8 *buf, s16 max, s16 timeout_ms, u32 *ts, u32 *src)
 	{
 		struct pollfd p = { fd, POLLIN, 0 };
 		u8 pkt[12 + 60 + MAX_SAMPLES];
@@ -344,7 +351,7 @@ struct Rtp {
 			return r < 0 && errno != EINTR ? -1 : 0;
 		ssize_t n = ::recv(fd, pkt, sizeof(pkt), 0);
 		if (n < 12 || (pkt[0] >> 6) != 2)
-			return 0;
+			return RECV_OTHER;
 		/* past the CSRCs and an extension; the padding off */
 		size_t off = 12 + 4 * (pkt[0] & 0x0f);
 		if ((pkt[0] & 0x10) && static_cast<size_t>(n) >= off + 4)
@@ -353,12 +360,26 @@ struct Rtp {
 		if (pkt[0] & 0x20)
 			n -= pkt[n - 1];
 		if (static_cast<size_t>(n) <= off || (pkt[1] & 0x7f) != pt)
-			return 0;       /* (not the call's law: DTMF, CN) */
+			return RECV_OTHER;      /* (DTMF, CN) */
 		n -= off;
 		if (n > max)
 			n = max;
 		memcpy(buf, pkt + off, n);
+		*ts = static_cast<u32>(pkt[4]) << 24 | pkt[5] << 16 |
+			pkt[6] << 8 | pkt[7];
+		*src = static_cast<u32>(pkt[8]) << 24 | pkt[9] << 16 |
+			pkt[10] << 8 | pkt[11];
 		return static_cast<s16>(n);
+	}
+	/* Read a packet's payload into buf (its octets), within
+	   timeout_ms, in the order that the packets come.  Return the
+	   number of samples (>0), 0 if no packet of the call's law came,
+	   or -1 on an error. */
+	s16 recv(u8 *buf, s16 max, s16 timeout_ms)
+	{
+		u32 t, s;
+		s16 n = recv_packet(buf, max, timeout_ms, &t, &s);
+		return n == RECV_OTHER ? 0 : n;
 	}
 	/* n samples (octets) to Asterisk */
 	void send(const u8 *buf, s16 n)
@@ -424,18 +445,44 @@ enum dmodem_law call_law(const Call &c, enum dmodem_law law)
 		DMODEM_LAW_ALAW : DMODEM_LAW_ULAW;
 }
 
-/* the line's next block into in: a packet's samples, or silence once
-   IDLE_MS went by without one; 0 if the call has gone, -1 on an error */
+s64 now_us();
+
+/* Get the line's next block into in, in the order of the RTP
+   timestamps (ari::Playout: issue #309).  A lost packet's position is
+   silence after a short hold.  If IDLE_MS goes by without a packet, the
+   block is 160 samples of silence.  Return the number of samples, 0 if
+   the call has gone, or -1 on an error. */
 s16 next_block(Call &c, Rtp &rtp, enum dmodem_law law, u8 *in)
 {
+	u8 silence = law == DMODEM_LAW_ALAW ? 0xd5 : 0xff;
+	u8 pkt[MAX_SAMPLES];
+
 	if (c.hungup)
 		return 0;
-	s16 n = rtp.recv(in, MAX_SAMPLES, IDLE_MS);
-	if (n == 0) {
-		n = 160;
-		memset(in, law == DMODEM_LAW_ALAW ? 0xd5 : 0xff, n);
+	rtp.playout.silence(silence);
+	s64 idle_end = now_us() + IDLE_MS * 1000LL;
+	for (;;) {
+		s64 now = now_us(), wait;
+		s16 n = rtp.playout.take(in, MAX_SAMPLES, now, &wait);
+		if (n > 0)
+			return n;
+		if (wait < 0) {
+			if (now >= idle_end) {
+				memset(in, silence, 160);
+				rtp.playout.idle();
+				return 160;
+			}
+			wait = idle_end - now;
+		}
+		u32 ts, src;
+		n = rtp.recv_packet(pkt, MAX_SAMPLES,
+				    static_cast<s16>((wait + 999) / 1000),
+				    &ts, &src);
+		if (n == -1)
+			return -1;
+		if (n > 0)
+			rtp.playout.put(src, ts, pkt, n);
 	}
-	return n;
 }
 
 /* the fax settings of [general]: the built-in ones, then its own */
@@ -551,8 +598,6 @@ bool fax_options(const std::string &o, FaxRun *r)
 }
 
 std::atomic<int> fax_session_seq{0};    /* the last fax session's number */
-
-s64 now_us();
 
 /* a fax that runs, for the list that SIGUSR1 writes to the log */
 struct FaxSession {
@@ -1646,6 +1691,14 @@ bool open_line(Call &c, enum dmodem_law &law, Line &line, bool t38,
    bridge deleted, the leg forgotten; line empty after */
 void close_line(Line &line)
 {
+	const ari::Playout::Stats &st = line.rtp.playout.stats();
+	if (verbose >= 1 && st.packets)
+		say("%s: RTP in: %" PRIu32 " packets, %" PRIu32 " lost, %"
+		    PRIu32 " late, %" PRIu32 " reordered, %" PRIu32
+		    " timeline restarts",
+		    line.media.empty() ? "SIP leg" : line.media.c_str(),
+		    st.packets,
+		    st.lost, st.late, st.reordered, st.restarts);
 	if (!line.media.empty())
 		ari_call("DELETE", "channels/" + line.media);
 	if (!line.bridge.empty())
