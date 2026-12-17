@@ -371,10 +371,12 @@ static void drain(int fd)
 		;
 }
 
+/* relay()'s most: no limit but the room in the buffer */
+#define RELAY_ALL INT32_MAX
+
 /* move what is there from one fd to the other through b (from -1: only
    what b holds), reading at most most bytes (RELAY_ALL: as much as b
    has room for); -1 when the source is closed */
-#define RELAY_ALL INT32_MAX
 static int relay(const struct dmbridge_host *h, int from, int to,
 		 struct dmbridge_pipe *b, int most)
 {

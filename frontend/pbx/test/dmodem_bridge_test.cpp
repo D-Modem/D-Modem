@@ -1138,6 +1138,10 @@ static int listen_tcp(std::string *port)
 	return fd;
 }
 
+/* the server over a unix socket (false) or TCP (true) */
+class BridgeAhead : public Bridge,
+		    public testing::WithParamInterface<bool> {};
+
 /* a server that writes as fast as the bridge takes its bytes (a ZMODEM
    sender, a file download), over a unix socket or TCP: the bridge takes
    only what the line sends in about 2 s, so the server is held back
@@ -1146,9 +1150,6 @@ static int listen_tcp(std::string *port)
    rate.  ahead: the bytes that the bridge took from the server and the
    caller has not yet got.  With TCP, the bridge's small receive window
    also keeps the bytes in the sockets few (issue #312) */
-class BridgeAhead : public Bridge,
-		    public testing::WithParamInterface<bool> {};
-
 TEST_P(BridgeAhead, ServerHeldToTheLineRate)
 {
 	bool tcp = GetParam();
@@ -1194,8 +1195,9 @@ TEST_P(BridgeAhead, ServerHeldToTheLineRate)
 #ifdef SIOCOUTQNSQ
 		/* (what the server's TCP has not sent yet: not the
 		   bridge's) */
-		if (tcp)
+		if (tcp) {
 			ASSERT_EQ(ioctl(s, SIOCOUTQNSQ, &unsent), 0);
+		}
 #endif
 		ahead = wrote - unsent - queued -
 			(long long)(l.got.size() - at_online);
