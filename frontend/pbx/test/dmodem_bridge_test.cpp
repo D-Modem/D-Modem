@@ -968,6 +968,8 @@ struct LinePair {
 	short ab[FRAME] = { 0 }, ba[FRAME] = { 0 }, oa[FRAME], ob[FRAME];
 	std::string got;                /* what the caller's DTE received */
 	bool cut = false;               /* the caller's audio gone */
+	/* more of the caller's init (after line_ms), as "+DSZ=0" */
+	const char *caller_init = "";
 	enum dmbridge_event ev = DMBRIDGE_RUN;
 
 	/* the profile (init and answer as given; the server at
@@ -1007,7 +1009,8 @@ struct LinePair {
 		socketpair(AF_UNIX, SOCK_STREAM, 0, sa);
 		nonblock(sa[0]);
 		nonblock(sa[1]);
-		snprintf(init, sizeof(init), "ATE0Q1X3%s\r", line_ms);
+		snprintf(init, sizeof(init), "ATE0Q1X3%s%s\r", line_ms,
+			 caller_init);
 		cfg.init = init;
 		cfg.law = DMODEM_LAW_ULAW;
 		cfg.name = "caller";
@@ -1143,13 +1146,15 @@ class BridgeAhead : public Bridge,
 		    public testing::WithParamInterface<bool> {};
 
 /* a server that writes as fast as the bridge takes its bytes (a ZMODEM
-   sender, a file download), over a unix socket or TCP: the bridge takes
-   only what the line sends in about 2 s, so the server is held back
-   (the socket's flow control) and the caller's cancel stops the data
-   in a few seconds, not minutes; the data still goes at the line's
-   rate.  ahead: the bytes that the bridge took from the server and the
-   caller has not yet got.  With TCP, the bridge's small receive window
-   also keeps the bytes in the sockets few (issue #312) */
+   sender, a file download), over a unix socket or TCP: the bridge is
+   the modem's DTE as on a serial port with RTS/CTS, so it takes no more
+   than the modem's DTE buffer (4 KB) holds, CTS off when it is full
+   and on when it is half empty, as a modem's firmware does.  The
+   server is then held back (the socket's flow control), and a caller's
+   cancel stops the data in seconds, not minutes; the data still goes
+   at the line's rate.  ahead: the bytes that the bridge took from the
+   server and the caller has not yet got.  With TCP, the bridge's small
+   receive window also keeps the bytes in the sockets few (issue #312) */
 TEST_P(BridgeAhead, ServerHeldToTheLineRate)
 {
 	bool tcp = GetParam();
@@ -1175,6 +1180,9 @@ TEST_P(BridgeAhead, ServerHeldToTheLineRate)
 		x = x * 1103515245u + 12345u;
 		b = (char)(x >> 16);
 	}
+	/* the caller as a modem of the time: V.42bis, not D-Modem's
+	   zstd (whose encoder holds a block of its own) or V.44 */
+	l.caller_init = "+DSZ=0+DS44=0";
 	l.start(line_ms, "ATA", path.c_str(), tcp ? port.c_str() : nullptr);
 	for (t = 0; t < 60000 && s < 0 && l.ev != DMBRIDGE_END; t += 20) {
 		l.frame();
@@ -1214,7 +1222,10 @@ TEST_P(BridgeAhead, ServerHeldToTheLineRate)
 	ASSERT_EQ(l.ev, DMBRIDGE_RUN);
 	/* V.22, 1200 bit/s: 150 octets a second */
 	long long got = (long long)(l.got.size() - at_online);
-	EXPECT_LE(most, 2048) << "octets ahead of the line";
+	/* the modem's DTE buffer, and LAPM's window (15 frames of 128) */
+	EXPECT_LE(most, 4096 + 15 * 128) << "octets ahead of the line";
+	EXPECT_TRUE(logged("CTS off: "));
+	EXPECT_TRUE(logged("CTS on: "));
 	EXPECT_GE(got, 150 * 30 / 2) << "octets to the caller in 30 s";
 	/* (a unix socket's queue is the server's send buffer: the bridge
 	   cannot make it smaller) */

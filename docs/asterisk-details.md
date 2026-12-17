@@ -650,11 +650,17 @@ V.42bis. A server in `mode = unix` (a stream socket at `path`) receives
 exactly the same data as a server in `mode = tcp`.
 
 The module does not let a server or program write far ahead of the
-line. It takes the data of the server only while less than about 2 s of
-line data waits to go out (minimum 256 bytes). It uses the transmit rate
-of the connection for this limit. When the limit is full, the module
-stops reading from the server, and the socket or pty stops the writes of
-the server.
+line. It operates as a host on a serial port with RTS/CTS flow control,
+and the modem operates as a physical modem does. The modem has a DTE
+buffer of 4096 bytes. When 3968 bytes (97%) wait for the line, the
+modem sets CTS off, and the module stops reading from the server. The
+socket or pty then stops the writes of the server. When the buffer is
+half empty (2048 bytes), the modem sets CTS on again. The USRobotics
+Courier firmware uses the same percentages for its 16 KB buffer. At
+1200 bit/s, 4096 bytes are approximately 30 s of data. At 33600 bit/s,
+they are approximately 1 s.
+V.42 (LAPM) can also hold up to 1920 bytes in its window (15 frames of
+128 bytes), as in a physical modem.
 
 The send buffer of the server can also hold data, and the module cannot
 make this buffer smaller. Data in this buffer goes to the line before a
@@ -662,7 +668,7 @@ cancel from the caller (for example, a ZMODEM cancel) has an effect.
 Thus, a server that sends much data (for example, files) must set a
 small `SO_SNDBUF` on its socket, for example 8 KB. Then the server sees
 the line rate, its idle timers operate correctly, and a cancel has an
-effect in some seconds. Without this:
+effect when the modem buffer is empty. Without this:
 
 - `mode = tcp`: the module gives a small TCP window and asks for small
   segments (536 bytes). This makes the send buffer of the server

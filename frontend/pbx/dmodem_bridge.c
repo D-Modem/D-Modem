@@ -408,32 +408,30 @@ static int relay(const struct dmbridge_host *h, int from, int to,
  *    flow control: the server held to the line's rate
  */
 
-/* the server's bytes that the bridge lets wait for the line: about
-   AHEAD_MS of the transmit rate, AHEAD_MIN at least.  More would let a
-   server write minutes ahead of a slow line: its idle timers would
-   expire while its data still goes out, and a caller's cancel would
-   wait behind all of it (issue #312) */
-#define AHEAD_MS 2000
-#define AHEAD_MIN 256
-/* the send buffer of the bridge's end of the DTE's socketpair */
+/* The bridge is the DTE of its modem, as a host on a serial port with
+   RTS/CTS flow control.  A modem's firmware has a DTE buffer of a fixed
+   size, in bytes, and drops CTS when the buffer is almost full; it
+   raises CTS again only when the buffer is half empty.  The USRobotics
+   Courier's ROM, for example, has a 16 KB ring, CTS off at 15872 bytes
+   (97%) and on at 8192 (50%).  The bridge does the same with the
+   modem's own DTE buffer (the core's: 4096 bytes): it takes no more
+   from the server while CTS is off.  Without this the bridge took all
+   that the server wrote, and a server wrote minutes ahead of a slow
+   line: its idle timers expired while its data still went out, and a
+   caller's cancel waited behind all of it (issue #312) */
+#define DTE_BUF 4096                    /* the core's XMIT_SIZE */
+#define DTE_CTS_OFF (DTE_BUF * 31 / 32) /* 97%, as the Courier */
+#define DTE_CTS_ON (DTE_BUF / 2)        /* 50%, as the Courier */
+/* the send buffer of the bridge's end of the DTE's socketpair (the
+   serial line between): where FIONREAD cannot say what waits in it
+   (dte_cts()), it still cannot hold much of the server's data */
 #define DTE_SNDBUF 4096
-/* the least receive buffer of a TCP server's connection */
-#define TCP_RCVBUF_MIN 4096
 /* the TCP segment size that the bridge asks for: the server's TCP sizes
    its send buffer in segments, and a server on this host would else
    use 64 KiB segments (loopback) and have megabytes in that buffer, on
    their way to the line (more segments do not matter at a modem's
    rate) */
 #define BRIDGE_MSS 536
-
-/* the most bytes of the server's that may wait for the line at rate
-   (transmit bit/s; 0 if not known) */
-static int ahead_most(uint32_t rate)
-{
-	long long most = (long long)rate * AHEAD_MS / 8000;
-
-	return most < AHEAD_MIN ? AHEAD_MIN : (int)most;
-}
 
 /* the bytes the modem has yet to take from its DTE (what the server
    wrote last); 0 where the system cannot say */
@@ -450,16 +448,26 @@ static int dte_unread(int fd)
 	return n;
 }
 
-/* how many bytes the bridge may take from the server now: the room
-   below ahead_most(), less what waits in to_line, in the DTE's
-   socketpair and in the modem (st.tx_pending) */
-static int line_room(const struct dmbridge_call *c)
+/* the modem's CTS, from what waits for the line: in to_line, in the
+   DTE's socketpair and in the modem's DTE buffer (st.tx_pending); off
+   at DTE_CTS_OFF, on again at DTE_CTS_ON.  How many bytes the bridge
+   may take from the server now: 0 while CTS is off, else the room left
+   in DTE_BUF */
+static int dte_cts(struct dmbridge_call *c)
 {
-	long long most = ahead_most(c->st.tx_rate);
-	long long ahead = (long long)c->to_line.len +
-		dte_unread(c->dte[0]) + c->st.tx_pending;
+	int waiting = c->to_line.len + dte_unread(c->dte[0]) +
+		(int)c->st.tx_pending;
 
-	return ahead < most ? (int)(most - ahead) : 0;
+	if (!c->cts_off && waiting >= DTE_CTS_OFF) {
+		c->cts_off = 1;
+		log_line(c->h, c->call, DMBRIDGE_DEBUG,
+			 "CTS off: %d bytes wait for the line", waiting);
+	} else if (c->cts_off && waiting <= DTE_CTS_ON) {
+		c->cts_off = 0;
+		log_line(c->h, c->call, DMBRIDGE_DEBUG,
+			 "CTS on: %d bytes wait for the line", waiting);
+	}
+	return c->cts_off || waiting >= DTE_BUF ? 0 : DTE_BUF - waiting;
 }
 
 /*
@@ -602,10 +610,10 @@ static int start_thread(const struct dmbridge_host *h, void *(*fn)(void *),
 	return err ? -1 : 0;
 }
 
-/* the profile's connect started for a line at rate (transmit bit/s);
-   the descriptor its result comes on (tcp_done()), or -1 */
+/* the profile's connect started; the descriptor its result comes on
+   (tcp_done()), or -1 */
 static int tcp_start(const struct dmbridge_host *h,
-		     const struct dmbridge_profile *p, uint32_t rate)
+		     const struct dmbridge_profile *p)
 {
 	struct tcp_job *j = calloc(1, sizeof(*j));
 	int sv[2];
@@ -620,9 +628,7 @@ static int tcp_start(const struct dmbridge_host *h,
 	if (p->mode == DMBRIDGE_UNIX)
 		copy(j->path, p->path, sizeof(j->path));
 	j->timeout = p->timeout;
-	j->rcvbuf = ahead_most(rate);
-	if (j->rcvbuf < TCP_RCVBUF_MIN)
-		j->rcvbuf = TCP_RCVBUF_MIN;
+	j->rcvbuf = DTE_BUF;
 	j->out = sv[1];
 	if (start_thread(h, tcp_thread, j)) {
 		close(sv[0]);
@@ -1081,9 +1087,7 @@ int dmbridge_call_start(struct dmbridge_call *c,
 	}
 	nonblock(c->dte[0]);
 	nonblock(c->dte[1]);
-	/* a small socketpair to the modem: where FIONREAD cannot say what
-	   waits in it (line_room()), it still cannot hold much of the
-	   server's data */
+	/* a small socketpair to the modem (DTE_SNDBUF) */
 	if (!p->handoff) {
 		int size = DTE_SNDBUF;
 		setsockopt(c->dte[1], SOL_SOCKET, SO_SNDBUF, &size,
@@ -1591,7 +1595,7 @@ enum dmbridge_event dmbridge_call_step(struct dmbridge_call *c, int n)
 		return end(c, "REMOTE");
 	if (c->closing < 0) {
 		if (relay(c->h, c->fd, c->dte[1], &c->to_line,
-			  line_room(c)) < 0) {
+			  dte_cts(c)) < 0) {
 			log_line(c->h, c->call, DMBRIDGE_INFO,
 				 "the server or program ended the session");
 			c->closing = c->samples;
@@ -1639,7 +1643,7 @@ enum dmbridge_event dmbridge_call_serve(struct dmbridge_call *c,
 					const char *const *env)
 {
 	if (c->p->mode != DMBRIDGE_EXEC) {
-		c->connecting = tcp_start(c->h, c->p, c->st.tx_rate);
+		c->connecting = tcp_start(c->h, c->p);
 		if (c->connecting < 0)
 			return end(c, "ERROR");
 		/* a second more than the connect's own limit */
