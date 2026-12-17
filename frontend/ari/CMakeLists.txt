@@ -4,7 +4,7 @@
 # program of its own beside Asterisk (no module in it).  Its call is the
 # PBX modules' (frontend/pbx/dmodem_bridge.c) on libdmodem.
 
-add_executable(dmodem-ari dmodem_ari.cpp client.cpp json.cpp sip.cpp
+add_executable(dmodem-ari dmodem_ari.cpp client.cpp json.cpp playout.cpp sip.cpp
 	${DMODEM_PBX_DIR}/dmodem_bridge.c)
 target_include_directories(dmodem-ari PRIVATE ${DMODEM_PBX_DIR}
 	${PROJECT_SOURCE_DIR}/dsp)
@@ -22,7 +22,7 @@ install(TARGETS dmodem-ari RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 #   cmake --build build --target dmodem-ari-diag
 #   sudo cmake --install build --component dmodem-ari-diag
 add_executable(dmodem-ari-diag EXCLUDE_FROM_ALL dmodem_ari.cpp client.cpp
-	json.cpp sip.cpp ${DMODEM_PBX_DIR}/dmodem_bridge.c)
+	json.cpp playout.cpp sip.cpp ${DMODEM_PBX_DIR}/dmodem_bridge.c)
 target_include_directories(dmodem-ari-diag PRIVATE ${DMODEM_PBX_DIR}
 	${PROJECT_SOURCE_DIR}/dsp)
 target_compile_definitions(dmodem-ari-diag PRIVATE _GNU_SOURCE)
@@ -46,3 +46,13 @@ endif()
 # cmake --install:
 #   cmake --build build --target dmodem-ari
 #   sudo cmake --install build --component dmodem-ari
+
+# playout_test: the playout by RTP timestamp (playout.cpp, issue #309)
+# against a virtual RTP line with loss and reordering
+if(DMODEM_TESTS)
+	add_executable(ari_playout_test test/playout_test.cpp playout.cpp)
+	target_include_directories(ari_playout_test PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR})
+	dmodem_flags(ari_playout_test)
+	dmodem_gtest(ari_playout_test LABELS quick)
+endif()
