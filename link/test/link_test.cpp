@@ -2557,6 +2557,11 @@ struct Relay {
 	   SABME named zstd, and whether a SABME came */
 	int xids = 0;
 	bool zstd_read = false, sabme = false;
+	/* (scripted) the first XID without zstd gets two responses: one
+	   that agrees V.42bis split bits after it (as a late response to
+	   an earlier offer), then the true one after delay bits */
+	long split = 0;
+	bool split_done = false;
 
 	/* the two Links with their configurations */
 	Relay(const Config &cc, const Config &ca) : p(cc, ca) {
@@ -2614,6 +2619,13 @@ struct Relay {
 				p.la.set_online(true);
 		}
 	}
+	/* the frame f to the caller at time t, after the frames queued
+	   for an earlier time */
+	void queue(long t, const std::vector<uint8_t> &f) {
+		auto at = std::upper_bound(late.begin(), late.end(), t,
+			[](long v, const auto &e) { return v < e.first; });
+		late.emplace(at, t, f);
+	}
 	/* the scripted answerer's turn on the caller's frame f: an XID
 	   command that names zstd gets a response that agrees V.42bis both
 	   ways, one without zstd a response with no compression (delayed
@@ -2631,7 +2643,11 @@ struct Relay {
 		if (is_xid(f) && f[0] == 0x03 && !sabme) {
 			xids++;
 			zstd_read = names_set(f, "ZST");
-			late.emplace_back(now + delay, zstd_read ? v42bis : plain);
+			if (split && !zstd_read && !split_done) {
+				split_done = true;
+				queue(now + split, v42bis);
+			}
+			queue(now + delay, zstd_read ? v42bis : plain);
 		} else if (f.size() == 2 && f[0] == 0x03 && f[1] == 0x7f &&
 			   !sabme) {
 			sabme = true;
@@ -2712,6 +2728,39 @@ TEST(Link, LapmXidOfferChanges)
 			CHECK(c.comp == want && !c.v44 && !c.zstd,
 			      "%s: caller %d (V.44 %d, zstd %d), answerer %d",
 			      name, c.comp, c.v44, c.zstd, want);
+		}
+}
+
+/* (#310) the answerer ignores the XIDs with zstd's set, and the
+   first XID without it gets two responses: one round after it a
+   response that agrees V.42bis (a late response to an earlier offer),
+   40 rounds after it (or, the second case, later than T401) the true
+   response, with no compression.  The caller must not take the first
+   one: it has what the answerer agreed to last, with V.8 before the
+   call or not */
+TEST(Link, LapmXidTwoResponses)
+{
+	for (int far = 0; far < 2; far++)
+		for (long delay : { 40L * 48, 25000L }) {
+			rnd_state = 12345;
+			Config cc = lapm_config(3, false, true);
+			cc.fcs32 = false;
+			Relay r(cc, lapm_config(3));
+			r.scripted = true;
+			r.drop = drop_zstd_xid;
+			r.split = 48;
+			r.delay = delay;  /* T401: 20928 bits */
+			r.start(far);
+			r.run(9600 * 20);
+			char name[48];
+			snprintf(name, sizeof(name), "true one %ld bits%s", delay,
+				 far ? ", v.8" : "");
+			const Config &c = r.p.lc.config();
+			CHECK(r.split_done && r.sabme && r.p.dc.up &&
+			      r.p.lc.ec(), "%s: LAPM up (%d XIDs)", name, r.xids);
+			CHECK(c.comp == 0 && !c.v44 && !c.zstd,
+			      "%s: caller %d (V.44 %d, zstd %d), answerer 0",
+			      name, c.comp, c.v44, c.zstd);
 		}
 }
 

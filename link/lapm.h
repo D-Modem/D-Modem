@@ -103,6 +103,12 @@ private:
 	void xid_error();
 	void rx_break(const u8 *x, s16 n, u8 pf);
 	bool xid_stale(const Frame *f) const;
+	bool xid_unsure() const;
+	void rx_xid_rsp(Frame *f);
+	void xid_commit(Frame *f);
+	void xid_commit_held();
+	void establish();
+	void release(bool stop_t401);
 	void fcs_seen(const Frame *f, bool sabme);
 	s16 tx_info();
 	s16 reject_info();
@@ -138,6 +144,12 @@ private:
 	   remote's ADP (an older V.42 ignores an XID with the private
 	   set: the Courier) */
 	bool no_zstd_ = false;
+	/* after our offer changed (no_zstd_): the XIDs sent with the
+	   earlier offer (their responses can still come), the XID
+	   responses received since, and the last of them held
+	   (xid_unsure()) */
+	s16 xid_old_ = 0, xid_rsp_ = 0;
+	std::vector<u8> xid_held_;
 	/* the parameters are settled before the link is first up: by an
 	   XID that we could read, or by the defaults of V.42 */
 	bool xid_done_ = false;
