@@ -2081,10 +2081,13 @@ TEST(Link, Async)
 	transfer("async", p, 5000, 5000, 9600 * 10, false);
 }
 
-/* V.14: a sender whose DTE runs fast deletes a stop bit now and then (at
-   most one in 8 characters), so the next start bit comes where that stop
-   bit was; the answerer's DTE still gets every character */
-TEST(Link, AsyncDeletedStopBits)
+/* V.14: a sender whose DTE runs fast deletes a stop bit now and then,
+   so the next start bit comes where that stop bit was; the answerer's
+   DTE must still get every character. 400 characters go to an async
+   link; the stop bit of each character i with i % every == every - 1 is
+   deleted (none after the last); with extra, a character after a
+   deleted stop bit gets 2 stop bits (the NOTE of 7.2/V.14) */
+static void deleted_stop_bits(size_t every, bool extra)
 {
 	rnd_state = 12345;
 	Config c;
@@ -2094,20 +2097,50 @@ TEST(Link, AsyncDeletedStopBits)
 	CHECK(p.da.up, "async up");
 	p.da.got.clear();
 	std::vector<uint8_t> sent = text(400), line(96, 1), b(48);
+	bool deleted = false;
 	for (size_t i = 0; i < sent.size(); i++) {
 		line.push_back(0);
 		for (int k = 0; k < 8; k++)
 			line.push_back((sent[i] >> k) & 1);
-		if (i % 8 != 7 || i + 1 == sent.size())
+		if (i % every != every - 1 || i + 1 == sent.size()) {
 			line.push_back(1);
+			if (extra && deleted)
+				line.push_back(1);
+			deleted = false;
+		} else {
+			deleted = true;
+		}
 	}
 	line.resize((line.size() / 48 + 2) * 48, 1);
 	for (size_t k = 0; k < line.size(); k += 48) {
 		p.la.put_bits(1, line.data() + k, 48);
 		p.la.get_bits(1, b.data(), 48);
 	}
-	CHECK(p.da.got == sent, "deleted stop bits: %zu/%zu characters intact",
-	      p.da.got.size(), sent.size());
+	CHECK(p.da.got == sent,
+	      "1 stop bit in %zu deleted%s: %zu/%zu characters intact", every,
+	      extra ? " (2 after it)" : "", p.da.got.size(), sent.size());
+}
+
+/* the basic signalling rate range: at most 1 stop bit deleted in 8
+   characters (7.1.1/V.14) */
+TEST(Link, AsyncDeletedStopBits)
+{
+	deleted_stop_bits(8, false);
+}
+
+/* the extended signalling rate range: at most 1 stop bit deleted in 4
+   characters (7.1.2/V.14) */
+TEST(Link, AsyncDeletedStopBitsExtended)
+{
+	deleted_stop_bits(4, false);
+}
+
+/* a sender that deletes more often than 7.1.1 and 7.1.2/V.14 permit,
+   with an extra stop bit after each deleted one (the NOTE of 7.2/V.14):
+   1 stop bit in 2 */
+TEST(Link, AsyncDeletedStopBitsEveryOther)
+{
+	deleted_stop_bits(2, true);
 }
 
 /* the answerer offers LAPM, the caller does not (it sends no ODP): the
