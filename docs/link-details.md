@@ -85,8 +85,18 @@ It is C++, in `namespace dlink`.
     3. After that, it ignores an XID response that names zstd. That
        response is late, and answers an earlier XID. T401 continues for
        the response to the current XID.
-    4. A response that is more than two T401s late can still answer
-       the earlier offer. The originator cannot identify it.
+    4. The remote answers each XID command one time at most, and in
+       the sequence of the commands. Thus, of the responses after the
+       offer changes, only the first N can answer the earlier offer. N
+       is the number of XIDs with zstd that the originator sent (1, or
+       2 after V.8). The originator keeps such a response, but does
+       not use it. It sends the current XID again at once (this counts
+       against N400). The first response after the first N gives the
+       parameters (#310).
+    5. If no other response comes before N400 retransmissions, the
+       originator uses the response that it kept. This adds one round
+       trip for each XID with zstd (approximately 0.25 s at 9600
+       bit/s) to a call that got no answer to zstd.
   - USRobotics HST in the user data subfield of XID, as a Courier sends
     it (`Config::hst`, for `AT+MS=HST`): the set `HST` (PI 0xFF), the
     capability (PI 0xC0: options, then the forward rates as bits 2 to
@@ -266,7 +276,7 @@ are in [x2-upgrade-details.md](proprietary/x2-upgrade-details.md).
 | HST | `LapmHst`, `Hst` | a recorded Courier's XID command and response: the answerer's response with HST and its turn on the DM; the caller's DM (FCS-16) and its SABME first after HST is up; the start rate between two Links; without HST, LAPM as before; the HST link against a Courier's first frames, and between two Links, with the turns of the channels |
 | LAPM faults | `LapmBadFrames`, `LapmNrPastVs`, `LapmUnsolicitedDm`, `LapmBitErrors`, `LapmSlowDte`, `LapmCompressedSlowDte`, `LapmN400` | frames LAPM must drop; an N(R) past V(S) ignored; an unsolicited DM (F = 0) while idle, which asks for the link (8.8/V.42: an SABME, not the link up; ignored after a release); REJ and T401 recovery; a slow DTE (RNR); five retransmissions of an unanswered XID and five polls with the line cut, no more |
 | XID not agreed | `LapmSabmeWithoutXid`, `LapmBadXidThenSabme`, `LapmCallerXidNotAgreed`, `LapmXidOutOfRangeThenSabme` | an SABME with no XID, and an XID command with no general format, at the answerer; a DM (F = 0) to the first XID, a DM after the XID was sent again, and an XID response that LAPM cannot read, at the originator; an XID command with a V.44 parameter below its minimum, then an SABME, at the answerer: the defaults of V.42 (no compression, FCS-16) with the data unchanged each way, or the release |
-| XID offers that change | `LapmZstdIgnored`, `LapmXidResponseLate`, `LapmXidOfferChanges` | an answerer that ignores an XID with zstd (with and without V.8): the originator removes zstd and LAPM comes up; XID responses later than T401: the two ends agree on the same compression, and text and noise go through each way; an answerer that agrees V.42bis to the offer with zstd and no compression to the offer without it, with its responses later than T401: the originator has what the answerer agreed to |
+| XID offers that change | `LapmZstdIgnored`, `LapmXidResponseLate`, `LapmXidOfferChanges`, `LapmXidTwoResponses` | an answerer that ignores an XID with zstd (with and without V.8): the originator removes zstd and LAPM comes up; XID responses later than T401: the two ends agree on the same compression, and text and noise go through each way; an answerer that agrees V.42bis to the offer with zstd and no compression to the offer without it, with its responses later than T401: the originator has what the answerer agreed to; (`LapmXidTwoResponses`) two responses to the first XID without zstd, the first a late V.42bis response to the earlier offer: the originator has what the answerer agreed to last |
 | Detection and async | `DetectHangup`, `AdpCellular`, `Async`, `V14`, `OdpUnanswered`, `LapmCallerAsyncRemote` | a hangup during T400; an originator against a cellular answerer's ADPs, "EM" then "EC" (LAPM) or "EM" alone (async after T400); async; an answerer or caller that uses async after T400; a LAPM answerer with an async caller |
 | MNP | `MnpLr`, `MnpResponder`, `MnpResponderNoLr`, `Mnp`, `MnpIdleStart`, `MnpAfterOdp`, `MnpOctets`, `MnpBitErrors`, `MnpSlowDte`, `MnpRequired`, `MnpN400` | Refer to the list under the table |
 | MNP 5 | `Mnp5`, `MnpMnp5` | round trips (text, noise, runs, every value, flushes); the Agere modem's MNP 5 octets decoded and coded again; MNP with MNP 5 both ways |

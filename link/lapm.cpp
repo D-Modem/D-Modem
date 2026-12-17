@@ -256,6 +256,8 @@ void Lapm::init(Link *link, s16 tx_win, s16 rx_win, s16 tx_info,
 	v76_ = false;
 	fcs32_asked_ = fcs32_ = false;
 	no_zstd_ = false;
+	xid_old_ = xid_rsp_ = 0;
+	xid_held_.clear();
 	xid_done_ = false;
 	hayes_rx_ = false;
 	cmd_ud_.clear();
@@ -415,6 +417,7 @@ void Lapm::connect()
 void Lapm::configure()
 {
 	config_ = true;
+	xid_held_.clear();
 	if (state_ == DATA) {
 		busy_ = true;
 		tx_super(cmd_addr_, S_RNR, 1);
@@ -481,6 +484,8 @@ void Lapm::t401_timeout()
 		   set, T401 and N400 from the start */
 		if (zstd_last(rtx_count_)) {
 			no_zstd_ = true;
+			xid_old_ = static_cast<s16>(rtx_count_ + 1);
+			xid_rsp_ = 0;
 			link_->logf("ec: XID unanswered: offered without zstd.");
 			tx_xid(cmd_addr_);
 			timer_start();
@@ -497,6 +502,12 @@ void Lapm::t401_timeout()
 			tx_super(cmd_addr_, busy_ ? S_RNR : S_RR, 1);
 		link_->set_timer((config_ && zstd_last(rtx_count_) ? 2 : 1) *
 				 t401_bits(), Link::Timer::T401);
+		return;
+	}
+	/* a response held after our offer changed, and no other came:
+	   it is the last that the remote sent, and we take it */
+	if (config_ && !xid_held_.empty() && state_ == IDLE && !was_up_) {
+		xid_commit_held();
 		return;
 	}
 	rtx_count_ = 0;
@@ -1166,22 +1177,6 @@ void Lapm::rx_unnum_cmd(Frame *f)
 void Lapm::rx_unnum_rsp(Frame *f)
 {
 	const bool fin = f->buf[1] & PF;
-	/* the link's end: sequence reset, disconnected, Released */
-	auto release = [this](bool stop_t401) {
-		reset();
-		state_ = IDLE;
-		if (stop_t401)
-			timer_stop();
-		link_->logf("ec: released.");
-		link_->status(Status::Released);
-	};
-	/* L-ESTABLISH (8.3): SABME after a sequence reset, T401 for the UA */
-	auto establish = [this]() {
-		reset();
-		state_ = ESTAB;
-		tx_unnum(cmd_addr_, static_cast<u8>(U_SABME | PF));
-		timer_start();
-	};
 
 	switch (f->buf[1] & ~PF) {
 	case U_UA:
@@ -1224,51 +1219,7 @@ void Lapm::rx_unnum_rsp(Frame *f)
 			release(false);
 		break;
 	case U_XID:
-		if (!config_)
-			break;
-		/* the answer to an XID from before our offer changed: T401
-		   runs on for the answer to the current one */
-		if (xid_stale(f)) {
-			link_->logf("ec: XID response with zstd after our "
-				    "offer without it: ignored.");
-			break;
-		}
-		/* a response that we cannot read, before the link is first
-		   up: we do not know what the remote agreed */
-		if (!rx_xid(f, true) && state_ == IDLE && !was_up_ &&
-		    !v76_) {
-			config_ = false;
-			link_->logf("ec: XID response not read: release.");
-			release(true);
-			break;
-		}
-		if (xid_bad_) {
-			config_ = false;
-			xid_error();
-			break;
-		}
-		config_ = false;
-		timer_stop();
-		/* HST both ways: a DM (F 0) as the Courier sends, then HST,
-		   where the SABME goes */
-		if (mnp_agreed_) {
-			/* MNP 10 agreed: the LRs' confirmation next */
-			mnp_agreed_ = false;
-			link_->mnp_upgrade(true);
-			return;
-		}
-		if (state_ == IDLE && !was_up_ && link_->hst_rate()) {
-			/* (with the 16-bit FCS: the 32-bit one is from the
-			   SABME on) */
-			link_->hdlc().set_tx_fcs32(false);
-			tx_unnum(rsp_addr_, U_DM);
-			hst_pending_ = true;
-		} else if (state_ == IDLE)
-			establish();
-		else if (state_ == DATA) {
-			busy_ = false;
-			tx_super(cmd_addr_, S_RR, 0);
-		}
+		rx_xid_rsp(f);
 		break;
 	case U_UI:
 		if (state_ == DATA)
@@ -1279,6 +1230,131 @@ void Lapm::rx_unnum_rsp(Frame *f)
 	default:
 		log_frame("err: ec: unknown U frame", false, f);
 		break;
+	}
+}
+
+/* the link's end: sequence reset, disconnected, Released (T401 stopped
+   if stop_t401) */
+void Lapm::release(bool stop_t401)
+{
+	reset();
+	state_ = IDLE;
+	if (stop_t401)
+		timer_stop();
+	link_->logf("ec: released.");
+	link_->status(Status::Released);
+}
+
+/* L-ESTABLISH (8.3): SABME after a sequence reset, T401 for the UA */
+void Lapm::establish()
+{
+	reset();
+	state_ = ESTAB;
+	tx_unnum(cmd_addr_, static_cast<u8>(U_SABME | PF));
+	timer_start();
+}
+
+/* whether an XID response that comes now can answer an XID that we
+   sent before our offer changed (#310).  XID responses have no
+   sequence number, but the remote answers each XID command once at
+   most, and in the sequence of the commands: of the responses after
+   the change, only the first xid_old_ can answer an earlier offer.
+   Before the link is first up only */
+bool Lapm::xid_unsure() const
+{
+	return no_zstd_ && state_ == IDLE && !was_up_ && !v76_ &&
+		xid_rsp_ <= xid_old_;
+}
+
+/* the remote's XID response f to our XID.  One that names zstd after
+   our offer changed is stale: ignored.  One that can still answer the
+   earlier offer (xid_unsure()) is held, and our XID goes again at
+   once with T401 from the start (counted against N400): its response
+   comes after those to the earlier offer.  A later response replaces
+   the held one.  Else (or after N400 retransmissions) the response
+   settles the negotiation (xid_commit()) */
+void Lapm::rx_xid_rsp(Frame *f)
+{
+	if (!config_)
+		return;
+	if (no_zstd_ && state_ == IDLE && !was_up_)
+		xid_rsp_++;
+	/* the answer to an XID from before our offer changed: T401
+	   runs on for the answer to the current one */
+	if (xid_stale(f)) {
+		link_->logf("ec: XID response with zstd after our "
+			    "offer without it: ignored.");
+		return;
+	}
+	if (xid_unsure() && rtx_count_ < MAX_RTX && f->count >= 3 &&
+	    f->buf[2] == FI_GENERAL) {
+		xid_held_.assign(f->buf, f->buf + f->count);
+		link_->logf("ec: XID response %d after our offer changed "
+			    "(%d sent before): it can answer the earlier "
+			    "offer, held; XID sent again.", xid_rsp_, xid_old_);
+		rtx_count_++;
+		tx_xid(cmd_addr_);
+		link_->set_timer(t401_bits(), Link::Timer::T401);
+		return;
+	}
+	xid_commit(f);
+}
+
+/* the held XID response settles the negotiation (xid_commit()): no
+   later response came before N400 */
+void Lapm::xid_commit_held()
+{
+	std::vector<u8> held;
+	held.swap(xid_held_);
+	Frame h{};
+	h.buf = held.data();
+	h.count = h.size = static_cast<s16>(held.size());
+	link_->logf("ec: no other XID response: the held one taken.");
+	xid_commit(&h);
+}
+
+/* the XID response f settles our negotiation: read (rx_xid()), then
+   the establishment begins (or, in the data phase, our receiver is
+   free again); before the link is first up, one that we cannot read
+   ends the link */
+void Lapm::xid_commit(Frame *f)
+{
+	xid_held_.clear();
+	/* a response that we cannot read, before the link is first
+	   up: we do not know what the remote agreed */
+	if (!rx_xid(f, true) && state_ == IDLE && !was_up_ &&
+	    !v76_) {
+		config_ = false;
+		link_->logf("ec: XID response not read: release.");
+		release(true);
+		return;
+	}
+	if (xid_bad_) {
+		config_ = false;
+		xid_error();
+		return;
+	}
+	config_ = false;
+	timer_stop();
+	/* HST both ways: a DM (F 0) as the Courier sends, then HST,
+	   where the SABME goes */
+	if (mnp_agreed_) {
+		/* MNP 10 agreed: the LRs' confirmation next */
+		mnp_agreed_ = false;
+		link_->mnp_upgrade(true);
+		return;
+	}
+	if (state_ == IDLE && !was_up_ && link_->hst_rate()) {
+		/* (with the 16-bit FCS: the 32-bit one is from the
+		   SABME on) */
+		link_->hdlc().set_tx_fcs32(false);
+		tx_unnum(rsp_addr_, U_DM);
+		hst_pending_ = true;
+	} else if (state_ == IDLE)
+		establish();
+	else if (state_ == DATA) {
+		busy_ = false;
+		tx_super(cmd_addr_, S_RR, 0);
 	}
 }
 
