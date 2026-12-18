@@ -10,7 +10,8 @@
  *    The test pulls blocks as next_block() does, on a virtual clock, and
  *    checks that each block is in its correct time position (its own
  *    samples or silence).  The same line in arrival order (the old
- *    next_block()) shows the time slips of the issue.
+ *    next_block()) shows the time slips of the issue.  A gap with no
+ *    packets (the follow-up to the issue) must not slip either.
  *
  */
 #include <gtest/gtest.h>
@@ -25,7 +26,6 @@ namespace {
 
 const s16 FRAME = 160;
 const s64 PERIOD_US = 20000;
-const s64 IDLE_US = 200000;
 const u8 ULAW_SILENCE = 0xff;
 
 /* A small deterministic random number generator (xorshift64). */
@@ -54,6 +54,8 @@ struct LineCfg {
 	f64 reorder = 0;        /* the probability of an extra delay */
 	s64 reorder_us = 30000; /* the extra delay */
 	u64 seed = 1;
+	u32 gap_at = 0;         /* the first packet of a gap (0: no gap) */
+	u32 gap_packets = 0;    /* the number of packets in the gap */
 };
 
 /* Make the arrivals of the virtual line, in arrival order. */
@@ -64,6 +66,9 @@ std::vector<Pkt> make_line(const LineCfg &cfg)
 
 	/* (the first packet always comes first: it starts the timeline) */
 	for (u32 i = 0; i < cfg.packets; i++) {
+		if (cfg.gap_packets && i >= cfg.gap_at &&
+		    i < cfg.gap_at + cfg.gap_packets)
+			continue;
 		if (i && r.next() < cfg.loss)
 			continue;
 		s64 at = static_cast<s64>(i) * PERIOD_US + 5000;
@@ -91,6 +96,8 @@ struct Result {
 				   position */
 	u32 silence = 0;        /* silence blocks */
 	u32 blocks = 0;
+	u32 restarts = 0;       /* timeline restarts of the playout */
+	u32 gaps = 0;           /* gaps of the playout */
 };
 
 /* Check one block of the modem's input against its time position (in
@@ -112,7 +119,8 @@ void check_block(const u8 *b, s16 n, u64 pos, Result *res)
 }
 
 /* Run the virtual line through the playout, as next_block() does, on a
-   virtual clock. */
+   virtual clock.  Stop when the line has no more packets and the
+   playout has no block ready. */
 Result run_playout(const std::vector<Pkt> &line, u32 ssrc = 0x1234)
 {
 	ari::Playout po(ULAW_SILENCE);
@@ -122,37 +130,27 @@ Result run_playout(const std::vector<Pkt> &line, u32 ssrc = 0x1234)
 	u64 pos = 0;
 	u8 out[ari::Playout::MAX_SAMPLES], pkt[FRAME];
 
-	while (next < line.size()) {
-		s64 idle_end = now + IDLE_US;
-		for (;;) {
-			s64 wait;
-			s16 n = po.take(out, ari::Playout::MAX_SAMPLES, now,
-					&wait);
-			if (n > 0) {
-				check_block(out, n, pos, &res);
-				pos += static_cast<u64>(n);
-				break;
-			}
-			if (wait < 0) {
-				if (now >= idle_end) {
-					po.idle();
-					res.blocks++;
-					res.silence++;
-					break;
-				}
-				wait = idle_end - now;
-			}
-			if (next < line.size() && line[next].at <= now + wait) {
-				now = std::max(now, line[next].at);
-				fill(pkt, line[next].index);
-				po.put(ssrc, line[next].index * FRAME, pkt,
-				       FRAME);
-				next++;
-			} else {
-				now += wait;
-			}
+	for (;;) {
+		s64 wait;
+		s16 n = po.take(out, ari::Playout::MAX_SAMPLES, now, &wait);
+		if (n > 0) {
+			check_block(out, n, pos, &res);
+			pos += static_cast<u64>(n);
+			continue;
+		}
+		if (next >= line.size())
+			break;
+		if (line[next].at <= now + wait) {
+			now = std::max(now, line[next].at);
+			fill(pkt, line[next].index);
+			po.put(ssrc, line[next].index * FRAME, pkt, FRAME);
+			next++;
+		} else {
+			now += wait;
 		}
 	}
+	res.restarts = po.stats().restarts;
+	res.gaps = po.stats().gaps;
 	return res;
 }
 
@@ -233,6 +231,96 @@ TEST(Playout, LossAndReorder)
 	EXPECT_EQ(run_playout(make_line(cfg)).slips, 0u);
 }
 
+/* A 300 ms gap in a 60 s call (the follow-up to issue #309): the
+   timeline continues through the gap.  No block slips. */
+TEST(Playout, LongGapMakesNoSlips)
+{
+	LineCfg cfg;
+	cfg.gap_at = 1500;
+	cfg.gap_packets = 15;
+	Result r = run_playout(make_line(cfg));
+	EXPECT_EQ(r.slips, 0u);
+	EXPECT_EQ(r.restarts, 0u);
+	EXPECT_EQ(r.gaps, 1u);
+	EXPECT_EQ(r.blocks, 3000u);
+	EXPECT_EQ(r.silence, 15u);
+}
+
+/* Gaps of 1 s and 3 s (more than JUMP) with loss and reordering: the
+   timeline continues through each gap. */
+TEST(Playout, VeryLongGapsMakeNoSlips)
+{
+	for (u32 gap : {50u, 150u}) {
+		LineCfg cfg;
+		cfg.packets = 6000;
+		cfg.loss = 0.01;
+		cfg.reorder = 0.02;
+		cfg.gap_at = 2000;
+		cfg.gap_packets = gap;
+		Result r = run_playout(make_line(cfg));
+		EXPECT_EQ(r.slips, 0u) << gap;
+		EXPECT_EQ(r.restarts, 0u) << gap;
+		EXPECT_EQ(r.blocks, 6000u) << gap;
+	}
+}
+
+/* In a gap, the silence comes by the clock: none before IDLE_US, then
+   the frames that are GAP_LAG_US behind the clock at once, then one
+   frame each 20 ms. */
+TEST(Playout, GapSilenceByTheClock)
+{
+	ari::Playout po;
+	u8 p[FRAME], out[ari::Playout::MAX_SAMPLES];
+	s64 wait;
+
+	fill(p, 0);
+	po.put(1, 0, p, FRAME);
+	EXPECT_EQ(po.take(out, sizeof(out), 0, &wait), FRAME);
+	EXPECT_EQ(po.take(out, sizeof(out), 1000, &wait), 0);
+	EXPECT_EQ(wait, ari::Playout::IDLE_US - 1000);
+	s64 t = ari::Playout::IDLE_US;
+	s16 burst = 0;
+	while (po.take(out, sizeof(out), t, &wait) == FRAME) {
+		EXPECT_EQ(out[0], ULAW_SILENCE);
+		burst++;
+	}
+	EXPECT_EQ(burst, (ari::Playout::IDLE_US - ari::Playout::GAP_LAG_US) /
+		  PERIOD_US);
+	EXPECT_EQ(wait, PERIOD_US);
+	EXPECT_EQ(po.take(out, sizeof(out), t + PERIOD_US, &wait), FRAME);
+	EXPECT_EQ(po.take(out, sizeof(out), t + PERIOD_US, &wait), 0);
+	/* The packet for the next position after the silence plays in
+	   place, with no restart. */
+	fill(p, static_cast<u32>(burst + 2));
+	po.put(1, static_cast<u32>(burst + 2) * FRAME, p, FRAME);
+	EXPECT_EQ(po.take(out, sizeof(out), t + PERIOD_US, &wait), FRAME);
+	EXPECT_EQ(out[1], burst + 2);
+	EXPECT_EQ(po.stats().restarts, 0u);
+	EXPECT_EQ(po.stats().gaps, 1u);
+	EXPECT_EQ(po.stats().lost, static_cast<u32>(burst + 1));
+}
+
+/* A far end whose clock stopped in the gap: its first packet after the
+   gap is late, and it starts the timeline again at once. */
+TEST(Playout, StoppedClockRestartsAfterGap)
+{
+	ari::Playout po;
+	u8 p[FRAME], out[ari::Playout::MAX_SAMPLES];
+	s64 wait;
+
+	fill(p, 0);
+	po.put(1, 0, p, FRAME);
+	EXPECT_EQ(po.take(out, sizeof(out), 0, &wait), FRAME);
+	EXPECT_GT(po.take(out, sizeof(out), ari::Playout::IDLE_US, &wait), 0);
+	fill(p, 1);
+	po.put(1, FRAME, p, FRAME);
+	EXPECT_EQ(po.stats().restarts, 1u);
+	EXPECT_EQ(po.stats().late, 0u);
+	EXPECT_EQ(po.take(out, sizeof(out), ari::Playout::IDLE_US, &wait),
+		  FRAME);
+	EXPECT_EQ(out[1], 1);
+}
+
 /* A late packet and a repeat are dropped and counted. */
 TEST(Playout, LateAndRepeatDropped)
 {
@@ -250,7 +338,7 @@ TEST(Playout, LateAndRepeatDropped)
 	EXPECT_EQ(po.take(out, sizeof(out), 0, &wait), FRAME);
 	EXPECT_EQ(out[1], 1);
 	EXPECT_EQ(po.take(out, sizeof(out), 0, &wait), 0);
-	EXPECT_EQ(wait, -1);
+	EXPECT_EQ(wait, ari::Playout::IDLE_US);
 	EXPECT_EQ(po.stats().late, 2u);
 	EXPECT_EQ(po.stats().restarts, 0u);
 }
@@ -280,7 +368,7 @@ TEST(Playout, HoldThenSilence)
 }
 
 /* A new SSRC, a large jump and a run of late packets start the timeline
-   again. */
+   again.  (A late packet after a gap: StoppedClockRestartsAfterGap.) */
 TEST(Playout, Restarts)
 {
 	ari::Playout po;
@@ -301,11 +389,6 @@ TEST(Playout, Restarts)
 	EXPECT_EQ(po.stats().restarts, 3u);
 	EXPECT_EQ(po.take(out, sizeof(out), 0, &wait), FRAME);
 	EXPECT_EQ(po.take(out, sizeof(out), 0, &wait), 0);
-	/* the idle line */
-	po.idle();
-	po.put(2, 7, p, FRAME);
-	EXPECT_EQ(po.stats().restarts, 4u);
-	EXPECT_EQ(po.take(out, sizeof(out), 0, &wait), FRAME);
 }
 
 } /* namespace */

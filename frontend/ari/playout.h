@@ -18,8 +18,14 @@
  *      silence.  Thus the modem's timeline does not slip.
  *    - A packet for a time that was already played (late, or a repeat) is
  *      dropped.
- *    - A new SSRC, a large jump, a run of late packets or an idle line
- *      starts the timeline again from the next packet.
+ *    - If no packet comes for IDLE_US, the line has a gap.  The modem
+ *      gets silence by the clock, one frame each frame time, and the
+ *      timeline moves forward through the gap.  The silence stays
+ *      GAP_LAG_US behind the clock.  Thus the first packet after the gap
+ *      is still in time, and the timeline does not slip.
+ *    - A new SSRC, a large jump or a run of late packets starts the
+ *      timeline again from the next packet.  A late packet after a gap
+ *      starts it again at once (the far end's clock stopped in the gap).
  *
  *    The class has no socket and no clock.  The caller gives the time to
  *    each call.  Thus a test can run it against a virtual line.
@@ -52,6 +58,12 @@ public:
 	/* This number of late packets in a sequence starts the timeline
 	   again (the far end has a constant new delay). */
 	static constexpr s16 LATE_RUN = 3;
+	/* No block for this time (microseconds) is a gap on the line. */
+	static constexpr s64 IDLE_US = 200000;
+	/* In a gap, the silence stays this time (microseconds) behind the
+	   clock.  A packet after the gap with less jitter than this is
+	   still in time. */
+	static constexpr s64 GAP_LAG_US = 60000;
 
 	/* The counts of one call, for its log. */
 	struct Stats {
@@ -63,6 +75,8 @@ public:
 		u32 reordered = 0;      /* packets that came after a later
 					   packet, in time to play */
 		u32 restarts = 0;       /* timeline restarts */
+		u32 gaps = 0;           /* gaps of IDLE_US or more without a
+					   packet */
 	};
 
 	/* Set the octet that is silence in the call's law (0xff for u-law,
@@ -77,14 +91,11 @@ public:
 	void put(u32 ssrc, u32 ts, const u8 *p, s16 n);
 
 	/* Get the next block of samples into out (max octets) at the time
-	   now.  Return the number of samples.  Return 0 if the next block
-	   is not ready.  Then *wait is the time to wait for more packets
-	   (microseconds), or -1 if no packet is waiting here. */
+	   now.  Return the number of samples.  In a gap, the block is
+	   silence by the clock.  Return 0 if the next block is not ready.
+	   Then *wait is the time to wait for more packets (microseconds,
+	   more than 0). */
 	s16 take(u8 *out, s16 max, s64 now, s64 *wait);
-
-	/* Tell the playout that the line was idle and the modem got
-	   silence.  The next packet starts the timeline again. */
-	void idle() { restart_ = true; }
 
 	/* The counts of the call. */
 	const Stats &stats() const { return stats_; }
@@ -99,7 +110,6 @@ private:
 
 	u8 silence_;
 	bool started_ = false;  /* the timeline has a start */
-	bool restart_ = false;  /* start again with the next packet */
 	u32 ssrc_ = 0;
 	u32 next_ = 0;          /* the timestamp of the next sample to
 				   play */
@@ -108,6 +118,10 @@ private:
 	bool holding_ = false;  /* a gap waits until hold_end_ */
 	s64 hold_end_ = 0;
 	bool gap_seen_ = false; /* the current gap had its hold */
+	bool idle_ = false;     /* the line has a gap: silence by the
+				   clock */
+	s64 due_ = -1;          /* the time of the next gap silence block
+				   (-1: not set yet) */
 	Stats stats_;
 	Slot slots_[SLOTS];
 
@@ -119,6 +133,13 @@ private:
 	Slot *earliest();
 	/* Return the number of slots in use. */
 	s16 used() const;
+	/* Record that a block of the timeline was played at the time now:
+	   a gap starts IDLE_US after it. */
+	void played(s64 now);
+	/* Get a silence block into out if a gap block is due at the time
+	   now.  Move the timeline forward with it.  Return the number of
+	   samples, or 0 and the time to wait in *wait. */
+	s16 gap(u8 *out, s16 max, s64 now, s64 *wait);
 };
 
 } /* namespace ari */

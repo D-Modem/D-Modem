@@ -22,7 +22,6 @@ void Playout::restart(u32 ssrc, u32 ts)
 	for (Slot &s : slots_)
 		s.used = false;
 	started_ = true;
-	restart_ = false;
 	ssrc_ = ssrc;
 	next_ = ts;
 	late_run_ = 0;
@@ -63,7 +62,7 @@ void Playout::put(u32 ssrc, u32 ts, const u8 *p, s16 n)
 	if (n <= 0 || n > MAX_SAMPLES)
 		return;
 	stats_.packets++;
-	if (!started_ || restart_ || ssrc != ssrc_)
+	if (!started_ || ssrc != ssrc_)
 		restart(ssrc, ts);
 	d = static_cast<s32>(ts - next_);
 	if (d > JUMP || d < -JUMP) {
@@ -71,9 +70,11 @@ void Playout::put(u32 ssrc, u32 ts, const u8 *p, s16 n)
 		d = 0;
 	}
 	if (d + n <= 0) {
-		/* Its time was played.  A run of these is a new delay at the
-		   far end: then start again from this packet. */
-		if (++late_run_ < LATE_RUN) {
+		/* Its time was played.  After a gap, the far end's clock
+		   stopped in the gap: start again from this packet at once.
+		   Else a run of these is a new delay at the far end: then
+		   start again from this packet. */
+		if (!idle_ && ++late_run_ < LATE_RUN) {
 			stats_.late++;
 			return;
 		}
@@ -109,11 +110,13 @@ void Playout::put(u32 ssrc, u32 ts, const u8 *p, s16 n)
    number of samples, or 0 and the time to wait in *wait. */
 s16 Playout::take(u8 *out, s16 max, s64 now, s64 *wait)
 {
-	*wait = -1;
+	*wait = 0;
+	if (due_ < 0)
+		due_ = now + IDLE_US;
 	for (;;) {
 		Slot *s = started_ ? earliest() : nullptr;
 		if (!s)
-			return 0;
+			return gap(out, max, now, wait);
 		s32 d = static_cast<s32>(s->ts - next_);
 		if (d <= 0) {
 			/* The packet for the next time (or the part of it
@@ -135,6 +138,7 @@ s16 Playout::take(u8 *out, s16 max, s64 now, s64 *wait)
 				holding_ = false;
 				gap_seen_ = false;
 			}
+			played(now);
 			return n;
 		}
 		/* A gap of d samples before this packet */
@@ -156,8 +160,44 @@ s16 Playout::take(u8 *out, s16 max, s64 now, s64 *wait)
 		memset(out, silence_, static_cast<size_t>(n));
 		next_ += static_cast<u32>(n);
 		stats_.lost++;
+		played(now);
 		return n;
 	}
+}
+
+/* Record that a block of the timeline was played at the time now. */
+void Playout::played(s64 now)
+{
+	idle_ = false;
+	due_ = now + IDLE_US;
+}
+
+/* Get a silence block into out if a gap block is due at the time now.
+   Return the number of samples, or 0 and the time to wait in *wait. */
+s16 Playout::gap(u8 *out, s16 max, s64 now, s64 *wait)
+{
+	s64 period = static_cast<s64>(frame_) * 125;    /* 8000 Hz */
+
+	if (!idle_ && now >= due_) {
+		/* The gap starts.  Its silence starts GAP_LAG_US behind
+		   the clock: the first frame was due one period after the
+		   last block. */
+		idle_ = true;
+		due_ += period + GAP_LAG_US - IDLE_US;
+		stats_.gaps++;
+	}
+	if (now < due_) {
+		*wait = due_ - now;
+		return 0;
+	}
+	s16 n = std::min(frame_, max);
+	memset(out, silence_, static_cast<size_t>(n));
+	if (started_) {
+		next_ += static_cast<u32>(n);
+		stats_.lost++;
+	}
+	due_ += period;
+	return n;
 }
 
 } /* namespace ari */
