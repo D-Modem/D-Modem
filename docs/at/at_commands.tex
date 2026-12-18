@@ -3970,7 +3970,8 @@ The transmit level of the data and fax signals, in dB below 0~dBm0.
 The data pumps send at $-9$~dBm0, thus the values are from 9 to 30.
 A value below 9 gives 9, and a value above 30 gives 30.  The value 0
 gives the level of the country: $-10$~dBm0 in France, Spain, the Czech
-Republic and Australia, else $-9$~dBm0.  In Australia the level is
+Republic and Australia, else $-9$~dBm0.  \cmdl[Z]{ATZ} and
+\cmdl[ampF]{\&F} set the value 0.  In Australia the level is
 $-10$~dBm0 or lower (\std{AS/CA S002} 5.4.2.3).  In Spain and the
 Czech Republic the user cannot change the level (\std{ETS 300 001}
 4.4.2.2): the modem uses $-10$~dBm0.  The level does not change the
@@ -5498,7 +5499,7 @@ then makes a new pty (\cmd{/dev/ttyDM0} follows it).
   \sreg{29} and \sreg{30} are for the speaker (on other modems, the hook
   flash time and the inactivity timer).  \sreg{92} is the delay of the
   answer (on other modems, a fax transmit level).  The other registers
-  (\cmdr{S36}, \cmdr{S37}, \cmdr{S91} \ldots) are free.  The modem keeps
+  (\cmdr{S36}, \cmdr{S37} \ldots) are free.  The modem keeps
   the values that you write in them.  \sreg{7} and \sreg{11} start at 60
   and 100.
 \item There are no stored numbers or profiles.  \cmdr{\&Z} and

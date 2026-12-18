@@ -600,6 +600,13 @@ TEST(Core, NationalRules)
 	EXPECT_EQ(m->sreg(91), 9);
 	cmd(m, l, "ATE0S91=40\r");
 	EXPECT_EQ(m->sreg(91), 30);
+	/* ATZ and AT&F give the default again */
+	cmd(m, l, "ATS91=15\r");
+	cmd(m, l, "ATZ\r");
+	EXPECT_EQ(m->sreg(91), 9);
+	cmd(m, l, "ATE0S91=15\r");
+	cmd(m, l, "AT&F\r");
+	EXPECT_EQ(m->sreg(91), 9);
 	delete m;
 	/* France: -10 dBm0 by default, the user changes it; Spain and the
 	   Czech Republic: -10 dBm0, the user does not */
@@ -607,6 +614,9 @@ TEST(Core, NationalRules)
 	EXPECT_EQ(m->sreg(91), 10);
 	cmd(m, l, "ATE0S91=9\r");
 	EXPECT_EQ(m->sreg(91), 9);
+	/* (ATZ: the country's level again) */
+	cmd(m, l, "ATZ\r");
+	EXPECT_EQ(m->sreg(91), 10);
 	delete m;
 	for (const char *c : { "SPAIN", "CZECH_REPUBLIC" }) {
 		m = make(l, "fixed", c);
