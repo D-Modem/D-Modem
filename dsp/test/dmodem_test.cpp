@@ -1376,6 +1376,71 @@ TEST(DmodemCxx, TransmitLevel)
 	EXPECT_NEAR(20 * log10(rms[1] / rms[0]), -6, 0.2);
 }
 
+/* S91 leaves the exact PCM codes alone: the digital modem's V.90 and V.92
+   downstream goes out as the pump makes it, whatever S91 says.  A gain
+   on it moves every code (at S91=15, 6 dB down), and an analogue modem
+   that takes the codes INFO1a asked for at their word fails its
+   training.  Our analogue modem measures what came in its DIL: with
+   S91=15 at the digital modem, the same 0 dB pad as with the default
+   (in its log) and the same downstream rate */
+TEST(DmodemCxx, TransmitLevelPcm)
+{
+	unsigned rates[2][2] = {};
+	int k = 0;
+	for (const char *ms : { "+MS=V90", "+MS=V92" }) {
+		int j = 0;
+		for (const char *s91 : { "", "S91=15" }) {
+			dm::init();
+			log_lines.clear();
+			dm::set_log([](const char *l) {
+				log_lines.push_back(l);
+			});
+			dm::set_debug(2);
+			Dte da, db;
+			dm::Modem a = make("caller", da,
+				std::string("ATE0Q1X3S117=2") + ms + "\r");
+			dm::Modem b = make("answerer", db,
+				std::string("ATE0Q1X3S117=1") + s91 + ms +
+				"\r");
+			std::array<unsigned char, FRAME> ab, ba, oa, ob;
+			ab.fill(0xFF);
+			ba.fill(0xFF);
+			da.read_all();
+			db.read_all();
+			db.write_str("ATA\r");
+			da.write_str("ATD\r");
+			bool up = false;
+			for (int i = 0; i < 30 * 50 && !up; i++) {
+				a.process_g711(ba.data(), oa.data(), FRAME);
+				b.process_g711(ab.data(), ob.data(), FRAME);
+				ab = oa;
+				ba = ob;
+				a.poll_dte();
+				b.poll_dte();
+				up = a.online() && b.online();
+			}
+			dm::set_debug(getenv("DMODEM_DEBUG") ?
+				      atoi(getenv("DMODEM_DEBUG")) : 0);
+			dm::set_log(nullptr);
+			ASSERT_TRUE(up) << ms << s91;
+			rates[k][j] = a.status().rx_rate;
+			f32 pad = -1;
+			for (auto &l : log_lines) {
+				size_t at = l.find("v90a: DIL: pad ");
+				if (at != std::string::npos)
+					pad = strtof(l.c_str() + at + 15,
+						     nullptr);
+			}
+			EXPECT_FLOAT_EQ(pad, 0) << ms << s91;
+			a.hangup();
+			b.hangup();
+			j++;
+		}
+		EXPECT_EQ(rates[k][1], rates[k][0]) << ms;
+		k++;
+	}
+}
+
 /* ES 201 235-2 4.2.2: on a digital line (this library's), a DTMF digit
    of +VTS has its low tone at -6 dBm0 and its high tone at -4 dBm0
    (0 dBm0: an rms of 16024), thus -1.9 dBm0 together */

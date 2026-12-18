@@ -55,8 +55,8 @@ private:
 };
 
 /* the pump for modem m (the id, the side, the sample rate and the
-   block size make no difference): the core's DC removal turned off
-   while it runs; always 0 */
+   block size make no difference): the core's DC removal and its gains
+   (S91) turned off while it runs; always 0 */
 s16 DummyPump::start(struct modem *m, enum DP_ID, s16, s32, s32)
 {
 	core.modem = m;
@@ -64,17 +64,19 @@ s16 DummyPump::start(struct modem *m, enum DP_ID, s16, s32, s32)
 		modem_get_param(m, MDMPRM_DPRUNTIME));
 	if (rt) {
 		saved_pcm = rt->pcm;
-		rt->pcm = 1;
+		rt->pcm = rt->pcm_tx = 1;
 	}
 	DSP_DBG("dummy: start\n");
 	return 0;
 }
 
-/* gives the core its DC removal back as it was */
+/* gives the core its DC removal back as it was, and its gains */
 DummyPump::~DummyPump()
 {
-	if (rt)
+	if (rt) {
 		rt->pcm = saved_pcm;
+		rt->pcm_tx = 0;
+	}
 	DSP_DBG("dummy: end\n");
 }
 

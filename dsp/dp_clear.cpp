@@ -149,7 +149,7 @@ s16 ClearPump::start(struct modem *m, enum DP_ID, s16 caller_, s32 srate_,
 	alaw_ = rt && rt->law == 1 ? 0 : 1;
 	if (rt) {
 		saved_pcm_ = rt->pcm;
-		rt->pcm = 1;
+		rt->pcm = rt->pcm_tx = 1;
 		rt->v110_rate = 0;
 	}
 	set_state(ClearSt::SYNC);
@@ -175,11 +175,13 @@ s16 ClearPump::start(struct modem *m, enum DP_ID, s16 caller_, s32 srate_,
 	return 0;
 }
 
-/* gives the core its DC removal back as it was */
+/* gives the core its DC removal back as it was, and its gains */
 ClearPump::~ClearPump()
 {
-	if (rt)
+	if (rt) {
 		rt->pcm = saved_pcm_;
+		rt->pcm_tx = 0;
+	}
 }
 
 /* an octet of the link layer's bits, the first the most significant

@@ -57,6 +57,9 @@
    Smart Link's library (half_smartlink) has no such function, and then
    the samples are never PCM codes */
 extern "C" int dp_runtime_pcm(void *runtime) DCORE_WEAK;
+/* the pump's samples are exact PCM codes, which no gain may change
+   (dsplibs.h): weak as well */
+extern "C" int dp_runtime_pcm_tx(void *runtime) DCORE_WEAK;
 /* an analogue line for the pumps (dsplibs.h): weak as well */
 extern "C" void dp_runtime_set_analog(void *runtime, int analog)
 	DCORE_WEAK;
@@ -2893,10 +2896,17 @@ void Modem::run(s16 *in, s16 *out, s32 n)
 		if (etc_tx_ && !(dp_ && dp_->id == DP_CALLPROG))
 			etc_filter_.process(out, n);
 		{
-			/* (S91: the data pumps', not the dialling's) */
+			/* (S91: the data pumps', not the dialling's; none on
+			   exact PCM codes, the digital modem's V.90 and V.92
+			   downstream, V.91, a clear channel: a gain moves
+			   every code, and the analogue modem trains on the
+			   ones INFO1a asked for) */
 			f32 g = tx_gain_;
 			if (!(dp_ && dp_->id == DP_CALLPROG))
 				g *= level_gain_;
+			if (DCORE_HAS(dp_runtime_pcm_tx) && dp_runtime_ &&
+			    dp_runtime_pcm_tx(dp_runtime_))
+				g = 1;
 			if (g != 1)
 				for (s32 i = 0; i < n; i++)
 					out[i] = static_cast<s16>(

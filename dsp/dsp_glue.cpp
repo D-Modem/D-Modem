@@ -320,6 +320,13 @@ int dp_runtime_pcm(void *runtime)
 	return rt ? rt->pcm : 0;
 }
 
+/* 1 while a pump sends exact PCM codes (no gain on them), else 0 */
+int dp_runtime_pcm_tx(void *runtime)
+{
+	struct dp_runtime *rt = static_cast<dp_runtime*>(runtime);
+	return rt ? rt->pcm_tx : 0;
+}
+
 /* frees the runtime */
 void dp_runtime_delete(void *runtime)
 {

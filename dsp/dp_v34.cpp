@@ -1217,6 +1217,14 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	{
 		return state >= P3D_WAIT_JA && state <= P4D_TRAIN;
 	}
+	/* our samples are exact PCM codes (rt->pcm_tx): the digital
+	   modem's V.90 / K56flex / x2 from phase 3 on, V.91, V.92 and
+	   symmetric x2 */
+	s16 tx_codes() const
+	{
+		return pcm_tx || state == V91_RUN || state == V92_RUN ||
+			state == X2S_RUN;
+	}
 	s16 handshake();
 	f32 pump_tx_sample();
 	f32 pam_sample();
@@ -5393,7 +5401,7 @@ void V34Pump::v92_start()
 	}
 	v92u.link.modem = modem;
 	if (rt)
-		rt->pcm = 1;
+		rt->pcm = rt->pcm_tx = 1;
 	set_state(V92_RUN);
 }
 
@@ -5407,7 +5415,7 @@ void V34Pump::v91_start(s16 leased)
 	v91m.link.modem = modem;
 	v91m.stats = stats;
 	if (rt)
-		rt->pcm = 1;
+		rt->pcm = rt->pcm_tx = 1;
 	set_state(V91_RUN);
 }
 
@@ -5425,7 +5433,7 @@ void V34Pump::x2s_start()
 	x2s_hunt = 0;
 	xs.link.modem = modem;
 	if (rt)
-		rt->pcm = 1;
+		rt->pcm = rt->pcm_tx = 1;
 	set_state(X2S_RUN);
 }
 
@@ -5441,7 +5449,7 @@ s16 V34Pump::x2s_escape(const char *why)
 	/* (the start-up of V.34 from here: the time of a retrain's) */
 	timeout = total + ms2samples(30000, srate);
 	if (rt)
-		rt->pcm = 0;
+		rt->pcm = rt->pcm_tx = 0;
 	if (caller) {
 		set_state(P2C_INFO0);
 		cc.init(srate, 1200, CC_BAUD, 0.5f, 4, 1, V34_TONE_AMP);
@@ -5460,7 +5468,7 @@ s16 V34Pump::v91_escape()
 	DSP_DBG("v34: V.91 does not work, V.34\n");
 	v91_on = 0;
 	if (rt)
-		rt->pcm = 0;
+		rt->pcm = rt->pcm_tx = 0;
 	if (caller) {
 		set_state(P2C_INFO0);
 		cc.init(srate, 1200, CC_BAUD, 0.5f, 4, 1, V34_TONE_AMP);
@@ -8511,6 +8519,9 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 	   leaves the block unwritten */
 	std::fill_n(dst, cnt, 0);
 	stat_link();
+	/* (and from the sample on which they start, below) */
+	if (rt)
+		rt->pcm_tx = tx_codes();
 	for (i = 0; i < cnt; i++) {
 		/* symmetric x2's caller: the answerer's source instead of
 		   its tone A's reversal (x2-symmetric-details.md 10.2) */
@@ -8685,6 +8696,8 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 			   echo canceller */
 			f32 ref[2];
 			s16 m;
+			if (rt)
+				rt->pcm_tx = 1;
 			pcm_ = k56_on ? k56_sample() : x2_on ? x2_sample() :
 				v90tx.sample();
 			m = rs_ref.run(pcm_, ref);
@@ -9061,7 +9074,7 @@ void V34Pump::cleanup()
 		DSP_DBG("v34: aux channel: %" PRId32 " bits in, %" PRId32
 			" errors\n", aux_bits, aux_errs);
 	if (rt)
-		rt->pcm = 0;
+		rt->pcm = rt->pcm_tx = 0;
 	if (prx_on || hdx_on)
 		prx.release();
 	if (hcc_rx_init)

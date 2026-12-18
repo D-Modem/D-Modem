@@ -79,6 +79,10 @@ struct dp_runtime {
 				   16-bit linear samples (L16) */
 	s16 pcm;                /* V.91: the received codes as they are
 				   (no DC removal) */
+	s16 pcm_tx;             /* the pump sends exact PCM codes (the
+				   digital modem's V.90 and V.92, V.91,
+				   x2, a clear channel): no gain on them
+				   (dp_runtime_pcm_tx()) */
 	s16 analog;             /* an analogue line (dp_runtime_set_analog) */
 	s16 framed;             /* the link frames its bits
 				   (dp_runtime_set_framed) */
