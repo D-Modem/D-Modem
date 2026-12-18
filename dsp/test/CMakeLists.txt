@@ -86,6 +86,10 @@ dmodem_gtest(v92a_su_test LABELS quick)
 dmodem_test_exe(v34_reneg_test v34_reneg_test.cpp)
 target_link_libraries(v34_reneg_test PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_gtest(v34_reneg_test LABELS quick)
+# phase 2 without the remote's L1 after our B-bar: a retrain, not a wait
+dmodem_test_exe(v34_p2_l1_test v34_p2_l1_test.cpp)
+target_link_libraries(v34_p2_l1_test PRIVATE dmodem_loopback dmodem_dsp)
+dmodem_gtest(v34_p2_l1_test LABELS quick)
 # V.34 half-duplex back to back: V.8 to the control channel, its data
 # both ways, the primary channel's pages (its own core stubs)
 dmodem_test_exe(v34_hdx_test v34_hdx_test.cpp test_util.cpp)

@@ -110,6 +110,14 @@ The analogue modem of a V.90 call (the V.34 answerer in phase 2) can lose our IN
 
 `DSP_V34_LOSE_INFO1=[n][a|c]` sends our first n INFO1cs with an incorrect CRC bit. Without n, it is 1. Only the caller sends INFO1c. Thus `a` has no effect. It is for tests: `V34LoseInfo1` of pump_test, and `open_v90a_lose_info1` and `agere_v90_lose_info1` in interop_test. Our answerer (V.34, and V.90 as the analogue modem) sends INFOMARKSa, and the call connects after our second INFO1c. The Agere modem sends INFOMARKSa. It uses our second INFO1c as tone B and retrains. The call connects after the retrain. With `DSP_V34_INFO1_RESEND=0`, these calls do not connect. With n = 1000, the caller retrains 4 times and then stops the call (`V34LoseInfo1.RetrainsThenGivesUp`). With n = 4, the caller retrains after its third INFO1c again. Our answerer hears tone B during INFOMARKSa and responds to the retrain. The call connects after the retrain (`V34LoseInfo1.AnswererTakesToneBAsRetrain`). `open_v90a_lose_info1_tone_b` in interop_test does the same with V.90: our analogue modem does phase 2 again with no retrain, and the call connects with V.90.
 
+### No L1 after the reversals
+
+After the reversals of phase 2, the caller waits in `P2C_SILENCE` for the L1 of the answerer. The answerer waits in `P2A_SILENCE` for the L1 of the caller. If L1 does not come in 3 s (`P2_L1_WAIT_MS`), the modem retrains. The log shows `retrain 1 (phase 2: no L1)`. Before, the modem waited until the start-up timeout (S7). This limit is not in V.34.
+
+A USR 5637 caused this wait after the recovery of a lost INFO0, on a line with a round trip of 291 ms or more. Our caller took a reversal that came before one round trip for the answer of the USR. Then no L1 came. With a round trip of 220 ms, the same USR completed phase 2 after the recovery.
+
+`DSP_V34_NO_L1=1` makes the answerer of phase 2 send silence in place of its first L1 and L2. It is for tests: `V34Phase2` of `v34_p2_l1_test`. With V.34, the two modems retrain and connect. With V.90, V.90 fails after the retrain, and the call connects at V.34.
+
 ## Phases 3 and 4
 
 - **The sequences.** S, S-bar, PP, TRN, J, J', MP and E, as the original library sends them. TRN starts with a cleared scrambler, because the receiver of the original library trains on a copy of it.
