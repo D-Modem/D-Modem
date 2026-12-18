@@ -94,7 +94,7 @@ int udp_socket()
 	return fd;
 }
 
-const s16 IDLE_MS = 200;        /* no packet this long: go on alone */
+const s16 IDLE_MS = 200;        /* no packet this long: a gap on the line */
 const s16 MAX_SAMPLES = 1600;   /* in a packet, 200 ms */
 
 /*
@@ -449,31 +449,22 @@ s64 now_us();
 
 /* Get the line's next block into in, in the order of the RTP
    timestamps (ari::Playout: issue #309).  A lost packet's position is
-   silence after a short hold.  If IDLE_MS goes by without a packet, the
-   block is 160 samples of silence.  Return the number of samples, 0 if
-   the call has gone, or -1 on an error. */
+   silence after a short hold.  If no packet comes for
+   ari::Playout::IDLE_US, the blocks are silence by the clock, and the
+   timeline continues through the gap.  Return the number of samples, 0
+   if the call has gone, or -1 on an error. */
 s16 next_block(Call &c, Rtp &rtp, enum dmodem_law law, u8 *in)
 {
-	u8 silence = law == DMODEM_LAW_ALAW ? 0xd5 : 0xff;
 	u8 pkt[MAX_SAMPLES];
 
 	if (c.hungup)
 		return 0;
-	rtp.playout.silence(silence);
-	s64 idle_end = now_us() + IDLE_MS * 1000LL;
+	rtp.playout.silence(law == DMODEM_LAW_ALAW ? 0xd5 : 0xff);
 	for (;;) {
-		s64 now = now_us(), wait;
-		s16 n = rtp.playout.take(in, MAX_SAMPLES, now, &wait);
+		s64 wait;
+		s16 n = rtp.playout.take(in, MAX_SAMPLES, now_us(), &wait);
 		if (n > 0)
 			return n;
-		if (wait < 0) {
-			if (now >= idle_end) {
-				memset(in, silence, 160);
-				rtp.playout.idle();
-				return 160;
-			}
-			wait = idle_end - now;
-		}
 		u32 ts, src;
 		n = rtp.recv_packet(pkt, MAX_SAMPLES,
 				    static_cast<s16>((wait + 999) / 1000),
@@ -1695,10 +1686,10 @@ void close_line(Line &line)
 	if (verbose >= 1 && st.packets)
 		say("%s: RTP in: %" PRIu32 " packets, %" PRIu32 " lost, %"
 		    PRIu32 " late, %" PRIu32 " reordered, %" PRIu32
-		    " timeline restarts",
+		    " timeline restarts, %" PRIu32 " gaps",
 		    line.media.empty() ? "SIP leg" : line.media.c_str(),
 		    st.packets,
-		    st.lost, st.late, st.reordered, st.restarts);
+		    st.lost, st.late, st.reordered, st.restarts, st.gaps);
 	if (!line.media.empty())
 		ari_call("DELETE", "channels/" + line.media);
 	if (!line.bridge.empty())

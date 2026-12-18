@@ -162,7 +162,8 @@ For each call that comes into the app, `dmodem-ari` does these steps:
      samples of the modem in time. Refer to
      [Lost and reordered packets](#lost-and-reordered-packets).
    - After 200 ms without a packet, the modem continues alone, on
-     silence.
+     silence by the clock. Refer to
+     [Gaps without packets](#gaps-without-packets).
    - A channel without a clock also operates, for example the two halves
      of a Local channel with a `Stasis()` on each. The two sides control
      the speed of each other, faster than real time, as two `DModem()`
@@ -199,9 +200,8 @@ canceller of the modem do not tolerate a time slip. For this reason,
   either direction.
 - A packet for a time that was already played (late, or a repeat) is
   dropped.
-- A new SSRC, a jump of more than 1 s, 3 late packets in a sequence,
-  or 200 ms with no packet start the timeline again from the next
-  packet.
+- A new SSRC, a jump of more than 1 s, or 3 late packets in a sequence
+  start the timeline again from the next packet.
 - The timestamp, not the sequence number, sets the position. The PBX
   can number the packets again, and DTMF and CN packets have sequence
   numbers but no audio.
@@ -209,9 +209,26 @@ canceller of the modem do not tolerate a time slip. For this reason,
 The cost is a maximum of 15 ms more delay for each gap. This is less
 than the 60 ms of the fixed jitter buffer of `dmodemd`.
 
+### Gaps without packets
+
+If no packet arrives for 200 ms, the line has a gap. The timeline of the
+modem does not stop in the gap:
+
+- The modem gets silence by the clock, one frame (20 ms) each 20 ms. The
+  modem also sends a block for each silence block. Thus, the transmit
+  side continues at the correct rate.
+- The silence stays 60 ms behind the clock. At the start of the gap, the
+  modem gets 140 ms of silence at once, then one frame each 20 ms.
+- Each silence frame moves the timeline forward. When the packets come
+  again, the first packet goes to its correct position. The timeline
+  does not slip, also for a gap of more than 1 s.
+- If the first packet after the gap is late, the clock of the far end
+  stopped in the gap. Then the timeline starts again from this packet at
+  once.
+
 With `-v`, the log gives the counts of each line at the end of the call:
 the packets, the lost positions (played as silence), the late packets,
-the reordered packets, and the timeline restarts. Use these counts to
+the reordered packets, the timeline restarts, and the gaps. Use these counts to
 find the cause when a call fails on a real line.
 
 ## Faxes
