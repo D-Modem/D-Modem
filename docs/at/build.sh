@@ -3,7 +3,8 @@
 # Copyright (C) 2026 D-Modem Authors
 # build.sh: docs/at_commands.pdf (A5 pages) from at_commands.tex,
 # docs/at_commands-cover.pdf (the covers and the spine on an A3 sheet)
-# from at_commands_cover.tex, and docs/at_commands-booklet.pdf (the
+# from at_commands_cover.tex (with the table of countries of its
+# appendix from core/homolog_data.cpp, through countries.sh), and docs/at_commands-booklet.pdf (the
 # pages two to an A4 sheet, in booklet order, after the cover) from
 # at_commands_booklet.tex, and docs/at_commands-a3.pdf (the pages between
 # the covers in A3 sections of 8) from at_commands_a3.tex; pdflatex
@@ -28,6 +29,8 @@ date=$(git -C "$here" log -1 --format=%cd --date=format:'%B %Y' \
 	printf '\\newcommand{\\dmversion}{%s}\n' "${ver:-unknown}"
 	printf '\\newcommand{\\dmdate}{%s}\n' "$date"
 } > "$out/dmversion.tex"
+# the appendix's table of countries, from the table of the modem
+sh "$here/countries.sh" > "$out/dmcountries.tex"
 # the cover's spine: one leaf's thickness (DMODEM_LEAF, default 0.1mm)
 printf '\\newcommand{\\dmleaf}{%s}\n' "${DMODEM_LEAF:-0.1mm}" > "$out/dmcover.tex"
 # make name: latexmk on name.tex, its log's end on a failure

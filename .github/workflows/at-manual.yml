@@ -1,5 +1,6 @@
 # The AT command reference's PDFs (docs/at_commands.pdf, -booklet, -cover
-# and -a3), made from docs/at/*.tex by docs/at/build.sh.  A pull request
+# and -a3), made from docs/at/*.tex by docs/at/build.sh (its appendix of
+# countries from core/homolog_data.cpp).  A pull request
 # that changes the LaTeX builds them, to show it still compiles; on main
 # the PDFs are rebuilt and committed whenever the LaTeX changes, so they
 # never fall behind it.
@@ -7,9 +8,9 @@ name: AT manual
 on:
   push:
     branches: [main]
-    paths: ['docs/at/**', '.github/workflows/at-manual.yml']
+    paths: ['docs/at/**', 'core/homolog_data.cpp', '.github/workflows/at-manual.yml']
   pull_request:
-    paths: ['docs/at/**', '.github/workflows/at-manual.yml']
+    paths: ['docs/at/**', 'core/homolog_data.cpp', '.github/workflows/at-manual.yml']
   workflow_dispatch:
 permissions:
   contents: write
