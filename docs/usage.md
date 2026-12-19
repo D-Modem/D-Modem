@@ -116,6 +116,23 @@ By default, dmodemd accepts L16 when an offer has it first.
 `SIP_L16=yes` also puts L16 first in the offers of dmodemd.
 `SIP_L16=no` disables L16.
 
+`SIP_CODECS` limits the audio formats that dmodemd offers and accepts.
+Use it to find the cause of a problem on a trunk. Write the names with
+commas or spaces between them: `pcmu` (or `ulaw`, `g711u`), `pcma` (or
+`alaw`, `g711a`), `g711` (the two laws), `clearmode`, `l16` and `all`.
+By default, dmodemd offers and accepts all of them (`SIP_CLEARMODE` and
+`SIP_L16` control CLEARMODE and L16). Thus, the offers of dmodemd have
+PCMU and PCMA. Examples:
+
+- `SIP_CODECS=pcmu` offers and accepts only G.711 mu-law. An offer
+  without PCMU gets "488 Not Acceptable Here".
+- `SIP_CODECS=alaw,clearmode` offers only A-law, and CLEARMODE first for
+  `AT+MS=CLEAR`.
+
+When the list has no G.711 law, the offer has L16 or CLEARMODE first. If
+the list has a name that dmodemd does not know, dmodemd stops with an
+error.
+
 `SIP_V150=yes` adds the modem relay of V.150.1. On a data call with a gateway
 that has it, the gateway terminates the modulation of its modem. Then the data
 goes as bytes over SPRT, and SPRT sends lost data again. dmodemd
