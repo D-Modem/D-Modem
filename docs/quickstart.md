@@ -236,10 +236,13 @@ on Intel Macs.
 
     - **With an AT command.** Type `AT+GCI=` and the hexadecimal code of
       the country, for example `AT+GCI=B4` for the UK. `AT+GCI=?` shows the
-      codes. The `+GCI` command in the
-      [AT command reference](at_commands.pdf) tells more.
+      codes.
 
     `ATI7` shows the country that the modem uses now.
+
+    [Appendix A, Country Codes](at_commands.pdf#nameddest=section.app.A) of
+    the AT command reference gives each country with its `-c` name and its
+    `+GCI` code.
 
 2. **The G.711 law.** The telephone network uses one of two laws to code
    the audio:
