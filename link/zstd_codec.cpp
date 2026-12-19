@@ -716,6 +716,7 @@ s16 Zstd::init(s16 window_log, const u8 *dict, s32 dict_n, s32 block)
 	    block > MAX_BLOCK)
 		return -1;
 	window_ = 1 << window_log;
+	max_window_ = window_;
 	block_ = block;
 	dict_id_ = 0;
 	dict_tables_ = false;
@@ -749,6 +750,7 @@ s16 Zstd::init(s16 window_log, const u8 *dict, s32 dict_n, s32 block)
 void Zstd::exit()
 {
 	window_ = 0;
+	max_window_ = 0;
 	hist_.clear();
 	head_.clear();
 	chain_.clear();
@@ -1394,8 +1396,10 @@ s32 Zstd::literals(const u8 *p, s32 n, std::vector<u8> *lit)
 }
 
 /* the sequences section at p (the rest of the block) carried out with
-   the literals; 0, or -1 */
-s16 Zstd::sequences(const u8 *p, s32 n, const std::vector<u8> &lit)
+   the literals, room octets out at the most (a block's limit); 0, or
+   -1 */
+s16 Zstd::sequences(const u8 *p, s32 n, const std::vector<u8> &lit,
+		    u32 room)
 {
 	if (n < 1)
 		return -1;
@@ -1489,6 +1493,12 @@ s16 Zstd::sequences(const u8 *p, s32 n, const std::vector<u8> &lit)
 			}
 			if (in.over() || li + ll > lit.size())
 				return -1;
+			/* the block's output kept to its limit (RFC 8878
+			   3.1.1.2): ll and ml are each below 2^18, so their
+			   sum does not wrap */
+			if (ll + ml > room)
+				return -1;
+			room -= ll + ml;
 			for (u32 j = 0; j < ll; j++)
 				emit(lit[li++]);
 			u32 off = apply_offset(rep_, ov, ll);
@@ -1500,6 +1510,8 @@ s16 Zstd::sequences(const u8 *p, s32 n, const std::vector<u8> &lit)
 				emit(hist_[from + j]);
 		}
 	}
+	if (lit.size() - li > room)
+		return -1;
 	while (li < lit.size())
 		emit(lit[li++]);
 	return 0;
@@ -1526,6 +1538,7 @@ s16 Zstd::header(const u8 *p, s32 n)
 		win = wb + wb / 8 * man;
 	}
 	at += did;
+	frame_left_ = ~0ull;
 	if (fcs) {
 		u64 v = 0;
 		for (s16 k = 0; k < fcs; k++)
@@ -1534,35 +1547,54 @@ s16 Zstd::header(const u8 *p, s32 n)
 			v += 256;
 		if (single)
 			win = v;
+		frame_left_ = v;
 	}
-	if (win > (1ull << ZSTD_MAX_WINDOW_LOG))
+	/* the frame cannot take a window larger than init()'s (the one
+	   agreed in XID) */
+	if (win > static_cast<u64>(max_window_))
 		return -1;
 	window_ = static_cast<s32>(std::max<u64>(win, 1));
 	return 0;
 }
 
+/* see zstd_codec.h: Block_Maximum_Size (RFC 8878 3.1.1.2), or less
+   when the frame's content size has less left */
+u32 Zstd::block_room() const
+{
+	return static_cast<u32>(
+		std::min<u64>(static_cast<u64>(MAX_BLOCK), frame_left_));
+}
+
 /* a block's n octets (of type block_type_): 0, or -1 */
 s16 Zstd::block(const u8 *p, s32 n)
 {
+	u32 room = block_room();
+	size_t before = hist_.size();
 	switch (block_type_) {
 	case 0:
+		if (static_cast<u32>(n) > room)
+			return -1;
 		for (s32 k = 0; k < n; k++)
 			emit(p[k]);
 		break;
 	case 1:
+		if (static_cast<u32>(block_size_) > room)
+			return -1;
 		for (s32 k = 0; k < block_size_; k++)
 			emit(p[0]);
 		break;
 	case 2: {
 		std::vector<u8> lit;
 		s32 l = literals(p, n, &lit);
-		if (l < 0 || sequences(p + l, n - l, lit))
+		if (l < 0 || sequences(p + l, n - l, lit, room))
 			return -1;
 		break;
 	}
 	default:
 		return -1;
 	}
+	if (frame_left_ != ~0ull)
+		frame_left_ -= hist_.size() - before;
 	trim();
 	return 0;
 }

@@ -38,6 +38,11 @@ if(DMODEM_TESTS)
 	target_link_libraries(zcrypt_test PRIVATE dmodem_link)
 	dmodem_flags(zcrypt_test EXTRA)
 	dmodem_gtest(zcrypt_test LABELS quick)
+	# the zstd decoder's limits against frames made by hand
+	add_executable(zstd_bomb_test test/zstd_bomb_test.cpp)
+	target_link_libraries(zstd_bomb_test PRIVATE dmodem_link)
+	dmodem_flags(zstd_bomb_test EXTRA)
+	dmodem_gtest(zstd_bomb_test LABELS quick)
 	# G.729 Annex A; its vectors where docs/specs/fetch_g729.sh puts them
 	add_executable(g729a_test test/g729a_test.cpp)
 	target_link_libraries(g729a_test PRIVATE dmodem_link)

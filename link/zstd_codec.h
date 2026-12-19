@@ -14,7 +14,12 @@
  *    with predefined, RLE, FSE coded or repeated tables; the repeat
  *    offsets; a raw content or a formatted dictionary; skippable
  *    frames; the checksum skipped (the link has its FCS).  It takes
- *    octets as they come and decodes a block once it is all in.
+ *    octets as they come and decodes a block once it is all in.  A far
+ *    end controls these octets, so the decoder sets limits: a block
+ *    gives 128 kB at the most (Block_Maximum_Size), a frame gives no
+ *    more than its content size, and a frame's window is not larger
+ *    than init()'s (the window agreed in XID).  A frame that goes past
+ *    a limit is an error.
  *
  *    The encoder is small: a hash chain over the window with a lazy
  *    match, the repeat offsets, literals raw, RLE or Huffman coded (a
@@ -126,6 +131,8 @@ private:
 	s32 parse_dict(const u8 *d, s32 n);
 	void frame_start();
 	s32 window_ = 0;
+	s32 max_window_ = 0;            /* init()'s window: the decoder
+					   refuses a frame's larger one */
 	u32 rep_[3] = { 1, 4, 8 };
 	std::vector<u8> hist_;          /* the window's characters and those
 					   after it (the encoder's: not yet
@@ -169,13 +176,19 @@ private:
 	s32 block_size_ = 0;
 	s32 skip_ = 0;
 	bool checksum_ = false;
+	u64 frame_left_ = 0;            /* the frame's octets still to come
+					   (its content size; no limit:
+					   ~0) */
 	Huf huf_;
 	Fse ll_, of_, ml_;
 	bool have_ll_ = false, have_of_ = false, have_ml_ = false;
 	s16 header(const u8 *p, s32 n);
 	s16 block(const u8 *p, s32 n);
 	s32 literals(const u8 *p, s32 n, std::vector<u8> *lit);
-	s16 sequences(const u8 *p, s32 n, const std::vector<u8> &lit);
+	s16 sequences(const u8 *p, s32 n, const std::vector<u8> &lit,
+		      u32 room);
+	/* the octets that the next block can give at the most */
+	u32 block_room() const;
 	void emit(u8 c);
 	void trim();
 };
