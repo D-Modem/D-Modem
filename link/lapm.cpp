@@ -921,7 +921,9 @@ bool Lapm::nr_ok(u8 nr)
 /* the N(R) of an I, RR, RNR or REJ frame (8.4.3.2, nr_ok()): our I
    frames up to N(R) - 1 acknowledged and freed (after a go back, those
    waiting to be sent again too); out of timer recovery T401 stops when
-   some were, and starts again while others are outstanding; how many */
+   some were, and starts again while others are outstanding or the
+   remote is busy (its polls go on, 8.4.6: the RR that ends the busy
+   condition may be lost); how many */
 s16 Lapm::ack_info(u8 nr)
 {
 	const s16 sent = seq_diff(vs_, va_);
@@ -935,7 +937,7 @@ s16 Lapm::ack_info(u8 nr)
 	}
 	if (n && !rtx_count_) {
 		timer_stop();
-		if (vs_ != va_)
+		if (vs_ != va_ || peer_busy_)
 			timer_start();
 	}
 	return n;
@@ -957,10 +959,11 @@ s16 Lapm::reject_info()
 
 /* an I frame in the data phase (8.4.2, 8.4.7, 8.5.1): its N(R) first;
    discarded while we are busy (RNR when polled) or out of sequence (one
-   REJ until the frame comes); else its information to the DTE, what
-   it does not take kept (our receiver busy until push_rest() delivers
-   it), V(R) on, and an answer at its own address unless an I frame
-   about to go acknowledges it; 1 if it was taken */
+   REJ until the frame comes, and an RR to a poll meanwhile); else its
+   information to the DTE, what it does not take kept (our receiver
+   busy until push_rest() delivers it), V(R) on, and an answer at its
+   own address unless an I frame about to go acknowledges it; 1 if it
+   was taken */
 s16 Lapm::rx_info(Frame *f)
 {
 	const u8 ns = f->buf[1] >> 1, nr = f->buf[2] >> 1;
@@ -978,7 +981,8 @@ s16 Lapm::rx_info(Frame *f)
 		if (!reject_) {
 			tx_super(rsp_addr_, S_REJ, pf);
 			reject_ = true;
-		}
+		} else if (pf)
+			tx_super(rsp_addr_, S_RR, 1);
 		return 0;
 	}
 	reject_ = false;
@@ -994,11 +998,11 @@ s16 Lapm::rx_info(Frame *f)
 }
 
 /* an S command in the data phase: RR and REJ clear the remote's busy
-   condition, RNR sets it (8.4.6), all acknowledge; a REJ out of timer
-   recovery sends from its N(R) again (8.4.4 a; in it only the N(R)
-   counts, 8.4.4 c); a poll is answered with our receiver's state, and
-   an RR or REJ also when no I frame can go to acknowledge it; SREJ
-   was never agreed (8.4.5.1) */
+   condition, RNR sets it (8.4.6; T401 runs, so that we poll), all
+   acknowledge; a REJ out of timer recovery sends from its N(R) again
+   (8.4.4 a; in it only the N(R) counts, 8.4.4 c); a poll is answered
+   with our receiver's state, and an RR or REJ also when no I frame can
+   go to acknowledge it; SREJ was never agreed (8.4.5.1) */
 void Lapm::rx_super_cmd(Frame *f)
 {
 	const u8 nr = f->buf[2] >> 1;
@@ -1014,6 +1018,8 @@ void Lapm::rx_super_cmd(Frame *f)
 	case S_RNR:
 		peer_busy_ = true;
 		ack_info(nr);
+		if (!rtx_count_ && !link_->timer())
+			timer_start();
 		if (pf)
 			tx_super(rsp_addr_, busy_ ? S_RNR : S_RR, 1);
 		return;

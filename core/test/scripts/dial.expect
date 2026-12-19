@@ -10,85 +10,85 @@
     200 B: state 0, tx 0 rx 0, idle
     200 B< ATA\r
     200 A< ATD\r
-   8640 B: \r\n
-   8640 B: CONNECT 2400/LAPM/ZSTD\r\n
-   8720 A: 0\r1122\r\n
-   8720 A: 77\r\n
-   8720 A: 70\r\n
-   8720 until A '11\r': yes
-   8720 until B 'CONNECT': yes
-   8720 A: state 2, tx 2400 rx 2400, started
-   8720 B: state 2, tx 2400 rx 2400, started
-   8800 B: \r\n
-   8800 B: NO CARRIER\r\n
-   8800 until B 'NO CARRIER': yes
-   9300 A< ATV1&A0\r
-   9300 A: 11\r3\r\r\n
-   9300 A: OK\r\n
-   9300 A< ATDT5551234;A\r
-   9300 B< AT\\V0D\r
-  17740 A: \r\n
-  17740 A: CONNECT 2400\r\n
-  17820 B: \r\n
-  17820 B: CONNECT 2400\r\n
-  17820 until B 'CONNECT': yes
-  17820 until A 'CONNECT': yes
-  17820 A: state 2, tx 2400 rx 2400, started
-  17820 B: state 2, tx 2400 rx 2400, started
-  17900 A: \r\n
-  17900 A: NO CARRIER\r\n
-  17900 until A 'NO CARRIER': yes
-  17940 B: \r\n
-  17940 B: NO CARRIER\r\n
-  18400 A< ATD;\r
-  18420 A: \r\n
-  18420 A: OK\r\n
-  18420 until A 'OK': yes
-  18420 A< ATO\r
-  26440 A: \r\n
-  26440 A: NO ANSWER\r\n
-  26440 until A 'NO ANSWER': yes
-  26940 A< ATX4DT123;\r
-  28580 A: \r\n
-  28580 A: OK\r\n
-  28580 until A 'OK': yes
-  28580 A< ATDT45;\r
-  29000 A: \r\n
-  29000 A: OK\r\n
-  29000 until A 'OK': yes
-  29000 A< ATH\r
-  29000 A: \r\n
-  29000 A: OK\r\n
-  29020 A: \r\n
-  29020 A: NO CARRIER\r\n
-  29020 until A 'NO CARRIER': yes
-  29520 A< ATDT9W5;\r
-  33860 A: \r\n
-  33860 A: OK\r\n
-  33860 until A 'OK': yes
-  33860 A< ATH\r
-  33860 A: \r\n
-  33860 A: OK\r\n
-  33880 A: \r\n
-  33880 A: NO CARRIER\r\n
-  33880 until A 'NO CARRIER': yes
-  34380 A< ATDT9W5\r
-  43620 A: \r\n
-  43620 A: NO DIALTONE\r\n
-  43620 until A 'NO DIALTONE': yes
-  44120 A< ATS7=20DT9@5;\r
-  55460 A: \r\n
-  55460 A: OK\r\n
-  55460 until A 'OK': yes
-  55460 A< ATH\r
-  55460 A: \r\n
-  55460 A: OK\r\n
-  55480 A: \r\n
-  55480 A: NO CARRIER\r\n
-  55480 until A 'NO CARRIER': yes
-  55980 A< ATS7=8DT9@5\r
-  65220 A: \r\n
-  65220 A: NO ANSWER\r\n
-  65220 until A 'NO ANSWER': yes
-  65720 A: state 0, tx 2400 rx 2400, idle
-  65720 B: state 0, tx 2400 rx 2400, idle
+   8680 B: \r\n
+   8680 B: CONNECT 2400/LAPM/ZSTD\r\n
+   8740 A: 0\r1122\r\n
+   8740 A: 77\r\n
+   8740 A: 70\r\n
+   8740 until A '11\r': yes
+   8740 until B 'CONNECT': yes
+   8740 A: state 2, tx 2400 rx 2400, started
+   8740 B: state 2, tx 2400 rx 2400, started
+   8820 B: \r\n
+   8820 B: NO CARRIER\r\n
+   8820 until B 'NO CARRIER': yes
+   9320 A< ATV1&A0\r
+   9320 A: 11\r3\r\r\n
+   9320 A: OK\r\n
+   9320 A< ATDT5551234;A\r
+   9320 B< AT\\V0D\r
+  17800 A: \r\n
+  17800 A: CONNECT 2400\r\n
+  17860 B: \r\n
+  17860 B: CONNECT 2400\r\n
+  17860 until B 'CONNECT': yes
+  17860 until A 'CONNECT': yes
+  17860 A: state 2, tx 2400 rx 2400, started
+  17860 B: state 2, tx 2400 rx 2400, started
+  17940 A: \r\n
+  17940 A: NO CARRIER\r\n
+  17940 until A 'NO CARRIER': yes
+  17980 B: \r\n
+  17980 B: NO CARRIER\r\n
+  18440 A< ATD;\r
+  18460 A: \r\n
+  18460 A: OK\r\n
+  18460 until A 'OK': yes
+  18460 A< ATO\r
+  26480 A: \r\n
+  26480 A: NO ANSWER\r\n
+  26480 until A 'NO ANSWER': yes
+  26980 A< ATX4DT123;\r
+  28620 A: \r\n
+  28620 A: OK\r\n
+  28620 until A 'OK': yes
+  28620 A< ATDT45;\r
+  29040 A: \r\n
+  29040 A: OK\r\n
+  29040 until A 'OK': yes
+  29040 A< ATH\r
+  29040 A: \r\n
+  29040 A: OK\r\n
+  29060 A: \r\n
+  29060 A: NO CARRIER\r\n
+  29060 until A 'NO CARRIER': yes
+  29560 A< ATDT9W5;\r
+  33900 A: \r\n
+  33900 A: OK\r\n
+  33900 until A 'OK': yes
+  33900 A< ATH\r
+  33900 A: \r\n
+  33900 A: OK\r\n
+  33920 A: \r\n
+  33920 A: NO CARRIER\r\n
+  33920 until A 'NO CARRIER': yes
+  34420 A< ATDT9W5\r
+  43660 A: \r\n
+  43660 A: NO DIALTONE\r\n
+  43660 until A 'NO DIALTONE': yes
+  44160 A< ATS7=20DT9@5;\r
+  55500 A: \r\n
+  55500 A: OK\r\n
+  55500 until A 'OK': yes
+  55500 A< ATH\r
+  55500 A: \r\n
+  55500 A: OK\r\n
+  55520 A: \r\n
+  55520 A: NO CARRIER\r\n
+  55520 until A 'NO CARRIER': yes
+  56020 A< ATS7=8DT9@5\r
+  65260 A: \r\n
+  65260 A: NO ANSWER\r\n
+  65260 until A 'NO ANSWER': yes
+  65760 A: state 0, tx 2400 rx 2400, idle
+  65760 B: state 0, tx 2400 rx 2400, idle

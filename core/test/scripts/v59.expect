@@ -79,8 +79,8 @@
       0 A: OK\r\n
       0 B< ATA\r
       0 A< ATD123\r
-  13040 B: \r\n
-  13040 B: CONNECT 33600\r\n
+  13060 B: \r\n
+  13060 B: CONNECT 33600\r\n
   13120 A: \r\n
   13120 A: CONNECT 26400\r\n
   13120 until A 'CONNECT': yes
@@ -187,7 +187,7 @@
   20120 A< AT+TMO 0C\r
   20120 A: \r\n
   20120 A: 0C00{1}\r\n
-  20120 A: 0C45{-15.1dBm0}\r\n
+  20120 A: 0C45{-15.0dBm0}\r\n
   20120 A: 0C47{-15.1dBm0}\r\n
   20120 A: 0C48{1}\r\n
   20120 A: 0C49{1}\r\n
@@ -196,9 +196,9 @@
   20120 A: 0C4C{33600}\r\n
   20120 A: 0C4D{26400}\r\n
   20120 A: 0C4E{-14.8dBm0}\r\n
-  20120 A: 0C4F{-44.1dBm0}\r\n
-  20120 A: 0C51{-58.0dBm0}\r\n
-  20120 A: 0C52{-27.0dBm0}\r\n
+  20120 A: 0C4F{-44.3dBm0}\r\n
+  20120 A: 0C51{-57.8dBm0}\r\n
+  20120 A: 0C52{-27.1dBm0}\r\n
   20120 A: 0C53{38ms}\r\n
   20120 A: \r\n
   20120 A: OK\r\n
@@ -223,7 +223,7 @@
   20960 A< AT+TMO V34 All\r
   20960 A: \r\n
   20960 A: modeV34{1}\r\n
-  20960 A: initialTxPower{-15.1dBm0}\r\n
+  20960 A: initialTxPower{-15.0dBm0}\r\n
   20960 A: txPower{-15.1dBm0}\r\n
   20960 A: txSymbolRate{1}\r\n
   20960 A: rxSymbolRate{1}\r\n
@@ -232,8 +232,8 @@
   20960 A: txDataHistory{33600}\r\n
   20960 A: rxDataHistory{26400}\r\n
   20960 A: rxLevelEstimate{-14.8dBm0}\r\n
-  20960 A: noiseEstimate{-44.4dBm0}\r\n
-  20960 A: nearEchoEstimate{-57.5dBm0}\r\n
+  20960 A: noiseEstimate{-44.2dBm0}\r\n
+  20960 A: nearEchoEstimate{-57.4dBm0}\r\n
   20960 A: farEchoEstimate{-27.1dBm0}\r\n
   20960 A: roundTripDelay{38ms}\r\n
   20960 A: \r\n

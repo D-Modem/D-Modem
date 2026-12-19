@@ -18,8 +18,8 @@
       0 A: OK\r\n
       0 B< ATA\r
       0 A< ATD123\r
-  13040 B: \r\n
-  13040 B: CONNECT 33600\r\n
+  13060 B: \r\n
+  13060 B: CONNECT 33600\r\n
   13120 A: \r\n
   13120 A: CONNECT 26400\r\n
   13120 until A 'CONNECT': yes
@@ -140,15 +140,15 @@
   20120 A: Nonlinear Encoding (Tx/Rx)          OFF/OFF\r\n
   20120 A: Precoding (Tx/Rx)                   OFF/OFF\r\n
   20120 A: Shaping (Tx/Rx)                     ON/ON\r\n
-  20120 A: Estimated SNR (dB)                  29.4\r\n
-  20120 A: Estimated Noise Level (dBm0)        -44.1\r\n
+  20120 A: Estimated SNR (dB)                  29.5\r\n
+  20120 A: Estimated Noise Level (dBm0)        -44.3\r\n
   20120 A: Receive Signal Power Level (dBm0)   -14.8\r\n
   20120 A: Transmit Signal Power Level (dBm0)  -15.1\r\n
   20120 A: Round Trip Delay (ms)               38\r\n
-  20120 A: Near Echo Level (dBm0)              -58.0\r\n
-  20120 A: Far Echo Level (dBm0)               -27.0\r\n
-  20120 A: Carrier Frequency Offset (Hz)       0.0\r\n
-  20120 A: Timing Offset (ppm)                 1\r\n
+  20120 A: Near Echo Level (dBm0)              -57.8\r\n
+  20120 A: Far Echo Level (dBm0)               -27.1\r\n
+  20120 A: Carrier Frequency Offset (Hz)       0.1\r\n
+  20120 A: Timing Offset (ppm)                 -2\r\n
   20120 A: Characters Sent                     3003\r\n
   20120 A: Characters Received                 3000\r\n
   20120 A: Transmit Frame Count                7\r\n
@@ -284,10 +284,10 @@
   23960 B: Nonlinear Encoding (Tx/Rx)          OFF/OFF\r\n
   23960 B: Precoding (Tx/Rx)                   OFF/OFF\r\n
   23960 B: Shaping (Tx/Rx)                     ON/ON\r\n
-  23960 B: Estimated SNR (dB)                  46.5\r\n
-  23960 B: Estimated Noise Level (dBm0)        -61.5\r\n
+  23960 B: Estimated SNR (dB)                  46.1\r\n
+  23960 B: Estimated Noise Level (dBm0)        -61.2\r\n
   23960 B: Receive Signal Power Level (dBm0)   -15.1\r\n
-  23960 B: Transmit Signal Power Level (dBm0)  -15.1\r\n
+  23960 B: Transmit Signal Power Level (dBm0)  -15.0\r\n
   23960 B: Round Trip Delay (ms)               39\r\n
   23960 B: Carrier Frequency Offset (Hz)       0.0\r\n
   23960 B: Timing Offset (ppm)                 0\r\n
@@ -316,7 +316,7 @@
   23960 A: DIAG <2A4D3263 10=0F>\r\n
   23960 A: DIAG <2A4D3263 11=0F>\r\n
   23960 A: DIAG <2A4D3263 12=2C>\r\n
-  23960 A: DIAG <2A4D3263 13=04>\r\n
+  23960 A: DIAG <2A4D3263 13=05>\r\n
   23960 A: DIAG <2A4D3263 14=2A>\r\n
   23960 A: DIAG <2A4D3263 15=0C>\r\n
   23960 A: DIAG <2A4D3263 16=1E>\r\n
@@ -364,7 +364,7 @@
   23960 B: DIAG <2A4D3263 5="C14513942A0D">\r\n
   23960 B: DIAG <2A4D3263 10=0F>\r\n
   23960 B: DIAG <2A4D3263 11=0F>\r\n
-  23960 B: DIAG <2A4D3263 12=3E>\r\n
+  23960 B: DIAG <2A4D3263 12=3D>\r\n
   23960 B: DIAG <2A4D3263 13=00>\r\n
   23960 B: DIAG <2A4D3263 17=27>\r\n
   23960 B: DIAG <2A4D3263 18=00000800>\r\n

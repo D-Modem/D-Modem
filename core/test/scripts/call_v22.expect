@@ -4,54 +4,54 @@
       0 B: OK\r\n
       0 B< ATA\r
       0 A< ATD\r
-   8440 B: \r\n
-   8440 B: CONNECT 2400\r\n
-   8520 until A '11\r': yes
-   8520 until B 'CONNECT': yes
-   8520 A: state 2, tx 2400 rx 2400, started
-   8520 B: state 2, tx 2400 rx 2400, started
-   8900 A: ATE0V0X3+MS=122\r0\r11\rB0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 A: B0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 A: B0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 A: B0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 A: B0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 A: B0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 A: B0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 A: B0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 A: B0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
-   8900 B: A0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  12600 B: A0009 The quick brown fox jumps over the l\r\n
-  12600 B: NO CARRIER\r\n
-  12600 until B 'NO CARRIER': yes
-  13100 A: state 0, tx 2400 rx 2400, idle
-  13100 B: state 0, tx 2400 rx 2400, idle
-  13100 A< AT+MS=21,0\r
-  13100 until A '0\r': yes
-  13100 B< AT+MS=21,0\r
-  13100 B: \r\n
-  13100 B: OK\r\n
-  13100 B< ATA\r
-  13100 A< ATDT5551234\r
-  19180 B: \r\n
-  19180 B: CONNECT 300\r\n
-  19200 until A '9\r': yes
-  19200 until B 'CONNECT': yes
-  19200 A: state 2, tx 300 rx 300, started
-  19200 B: state 2, tx 300 rx 300, started
-  21300 B: A0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  22260 A: B0009 The quick brown fox jumps over the l3\r0\r9\rB0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  23360 B: A0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
-  24220 B: A0002 The quick brown fox\r\n
-  24220 B: NO CARRIER\r\n
-  25160 until A '3\r': yes
-  25660 A: state 0, tx 300 rx 300, idle
-  25660 B: state 0, tx 300 rx 300, idle
-  25660 A: B0001 The quick brown fox jumps over the lazy dog 012345678\x003\r
+   8480 B: \r\n
+   8480 B: CONNECT 2400\r\n
+   8540 until A '11\r': yes
+   8540 until B 'CONNECT': yes
+   8540 A: state 2, tx 2400 rx 2400, started
+   8540 B: state 2, tx 2400 rx 2400, started
+   8920 A: ATE0V0X3+MS=122\r0\r11\rB0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 A: B0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 A: B0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 A: B0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 A: B0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 A: B0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 A: B0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 A: B0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 A: B0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0002 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0003 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0004 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0005 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0006 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0007 The quick brown fox jumps over the lazy dog 0123456789\r\n
+   8920 B: A0008 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  12620 B: A0009 The quick brown fox jumps over the l\r\n
+  12620 B: NO CARRIER\r\n
+  12620 until B 'NO CARRIER': yes
+  13120 A: state 0, tx 2400 rx 2400, idle
+  13120 B: state 0, tx 2400 rx 2400, idle
+  13120 A< AT+MS=21,0\r
+  13120 until A '0\r': yes
+  13120 B< AT+MS=21,0\r
+  13120 B: \r\n
+  13120 B: OK\r\n
+  13120 B< ATA\r
+  13120 A< ATDT5551234\r
+  19200 B: \r\n
+  19200 B: CONNECT 300\r\n
+  19220 until A '9\r': yes
+  19220 until B 'CONNECT': yes
+  19220 A: state 2, tx 300 rx 300, started
+  19220 B: state 2, tx 300 rx 300, started
+  21320 B: A0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  22280 A: B0009 The quick brown fox jumps over the l3\r0\r9\rB0000 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  23380 B: A0001 The quick brown fox jumps over the lazy dog 0123456789\r\n
+  24240 B: A0002 The quick brown fox\r\n
+  24240 B: NO CARRIER\r\n
+  25180 until A '3\r': yes
+  25680 A: state 0, tx 300 rx 300, idle
+  25680 B: state 0, tx 300 rx 300, idle
+  25680 A: B0001 The quick brown fox jumps over the lazy dog 012345678\x003\r

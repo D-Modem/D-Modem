@@ -302,7 +302,7 @@ private:
 	u8 rx_pattern_[2] = {};
 	bool ec_enable_ = false;
 	bool refused_ = false;          /* ADP "E" NUL: no error correction */
-	u32 rx_chars_ = 0;              /* the last three characters */
+	u32 rx_chars_ = 0;              /* the last four characters */
 };
 
 } // namespace dlink

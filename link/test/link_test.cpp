@@ -2992,6 +2992,149 @@ TEST(Link, LapmBreak)
 	CHECK(d.up && !d.released, "destructive: still up");
 }
 
+/* the S frames that l sent since before at the address addr */
+static std::vector<std::vector<uint8_t>> supers(const Script &s,
+						size_t before, uint8_t addr)
+{
+	std::vector<std::vector<uint8_t>> v;
+	for (size_t i = before; i < s.out().size(); i++) {
+		const auto &f = s.out()[i];
+		if (f.size() == 3 && f[0] == addr && (f[1] & 3) == 1)
+			v.push_back(f);
+	}
+	return v;
+}
+
+/* the remote busy (8.4.6, 8.4.8/V.42): its RNR command acknowledges
+   all our I frames (or comes when none are outstanding), and the RR
+   that would end the busy condition is lost.  T401 runs on: our poll
+   (P 1) comes, and its answer (RR, F 1) lets the waiting I frame go */
+TEST(Link, LapmPeerBusyPoll)
+{
+	for (int idle = 0; idle < 2; idle++) {
+		Dte d("answerer");
+		Link l;
+		l.init(&d, false, lapm_config(0));
+		l.start(true, false);
+		Script s(l);
+		up_plain(s, l);
+		CHECK(d.up, "%d: up", idle);
+		const std::string a = "first", b = "second";
+		d.to_send.assign(a.begin(), a.end());
+		d.pos = 0;
+		s.rounds(6);
+		CHECK(info_of(s.out(), 0x01) ==
+		      std::vector<uint8_t>(a.begin(), a.end()),
+		      "%d: the first I frame", idle);
+		if (idle) {
+			s.send({ 0x03, 0x01, 0x02 });   /* RR, N(R) 1 */
+			s.rounds(4);
+		}
+		const size_t before = s.out().size();
+		s.send({ 0x03, 0x05, 0x02 });           /* RNR, N(R) 1 */
+		d.to_send.insert(d.to_send.end(), b.begin(), b.end());
+		s.rounds(80);
+		int polls = 0;
+		for (auto &f : supers(s, before, 0x01))
+			if (f[2] & 1)
+				polls++;
+		CHECK(polls >= 1, "%d: no poll while the remote is busy",
+		      idle);
+		CHECK(info_of(s.out(), 0x01).size() == a.size(),
+		      "%d: an I frame went to the busy remote", idle);
+		s.send({ 0x01, 0x01, 0x03 });           /* RR, F 1, N(R) 1 */
+		s.rounds(8);
+		const std::string ab = a + b;
+		CHECK(info_of(s.out(), 0x01) ==
+		      std::vector<uint8_t>(ab.begin(), ab.end()),
+		      "%d: the waiting I frame did not go", idle);
+	}
+}
+
+/* out of sequence after our REJ (8.4.2, 8.4.4/V.42): I frame N(S) 1
+   (0 lost) gets the REJ; N(S) 2 with P 1 gets an RR with F 1 and
+   N(R) 0, not a second REJ; N(S) 0 again is taken */
+TEST(Link, LapmRejectPoll)
+{
+	Dte d("answerer");
+	Link l;
+	l.init(&d, false, lapm_config(0));
+	l.start(true, false);
+	Script s(l);
+	up_plain(s, l);
+	CHECK(d.up, "up");
+	const size_t before = s.out().size();
+	s.send({ 0x03, 0x02, 0x00, 'b' });      /* N(S) 1 */
+	s.rounds(4);
+	s.send({ 0x03, 0x04, 0x01, 'c' });      /* N(S) 2, P 1 */
+	s.rounds(4);
+	auto v = supers(s, before, 0x03);
+	CHECK(v.size() == 2, "%zu S responses", v.size());
+	if (v.size() == 2) {
+		CHECK(v[0] == std::vector<uint8_t>({ 0x03, 0x09, 0x00 }),
+		      "REJ: %02x %02x", v[0][1], v[0][2]);
+		CHECK(v[1] == std::vector<uint8_t>({ 0x03, 0x01, 0x01 }),
+		      "the poll's answer: %02x %02x", v[1][1], v[1][2]);
+	}
+	s.send({ 0x03, 0x00, 0x00, 'a' });      /* N(S) 0 */
+	s.rounds(4);
+	CHECK(d.got == std::vector<uint8_t>({ 'a' }), "%zu octets",
+	      d.got.size());
+}
+
+/* the detection phase decides on two adjacent patterns (7.2/V.42): at
+   the originator, a host's banner with one "EC" in it ("CONNECTED")
+   is no ADP, nor one "EC" alone; two are */
+TEST(Link, AdpTwoAdjacent)
+{
+	rnd_state = 12345;
+	Pair p(lapm_config(0), Config());
+	detect_against(p, { { "\r\nCONNECTED\r\n", 3 } });
+	CHECK(p.dc.detected && !p.lc.ec(), "a banner: no LAPM");
+
+	Pair q(lapm_config(0), Config());
+	detect_against(q, { { "EC", 1 }, { "\r\nlogin: ", 2 } });
+	CHECK(q.dc.detected && !q.lc.ec(), "one EC: no LAPM");
+
+	Pair r(lapm_config(0), Config());
+	detect_against(r, { { "EC", 2 } });
+	CHECK(r.dc.detected && r.lc.ec(), "two: LAPM");
+}
+
+/* at the answerer, odps ODPs, then "AT\r": the characters it sent */
+static std::vector<uint8_t> odp_answer(int odps)
+{
+	Pair p(Config(), lapm_config(0));
+	p.la.start(true, true);
+	std::vector<uint8_t> line(64 * 8, 1), b(48), out;
+	for (int i = 0; i < odps; i++)
+		for (uint8_t c : { (uint8_t)0x11, (uint8_t)0x91 }) {
+			char_bits(line, { c });
+			line.insert(line.end(), 9, 1);
+		}
+	char_bits(line, { 'A', 'T', '\r' });
+	line.resize(line.size() + 9600, 1);
+	for (size_t k = 0; k + 48 <= line.size(); k += 48) {
+		p.la.put_bits(1, line.data() + k, 48);
+		p.la.get_bits(1, b.data(), 48);
+		out.insert(out.end(), b.begin(), b.end());
+	}
+	return line_chars(out);
+}
+
+/* the answerer answers two adjacent ODPs with ADPs, one alone not */
+TEST(Link, OdpTwoAdjacent)
+{
+	rnd_state = 12345;
+	const uint8_t adp[] = { 'E', 'C' };
+	auto one = odp_answer(1), two = odp_answer(2);
+	CHECK(std::search(one.begin(), one.end(), adp, adp + 2) ==
+	      one.end(), "one ODP answered");
+	CHECK(std::search(two.begin(), two.end(), adp, adp + 2) !=
+	      two.end(), "two ODPs not answered (%zu characters)",
+	      two.size());
+}
+
 /* LAPM up again in the data phase (a SABME, 8.3.2.1): V.44 starts
    again too (C-INIT on L-ESTABLISH, 7.5/V.44).  The remote's encoder
    is new after the SABME; the answerer's decoder must be new too */
