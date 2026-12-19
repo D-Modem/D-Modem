@@ -1044,7 +1044,11 @@ void T30::start_page_rx()
 	rx_page_on = 1;
 	doc_rx.clear();
 	if (ecm_on) {
-		/* the blocks of the page */
+		/* the blocks of the page; the frames' buffer also when the
+		   session became the receiver after it started (polling, or
+		   a procedure interrupt and t30_restart()) */
+		if (ecm_rx.empty())
+			ecm_rx.assign(static_cast<size_t>(ECM_FRAMES) * ECM_SIZE, 0);
 		ecm_block = 0;
 		ecm_rx_frames = -1;
 		ecm_rx_redo = 0;
@@ -1143,7 +1147,7 @@ void T30::tcf_done()
 /* the coding of the DCS's pages (with ECM): a binary file (bit 53),
    T.44 (bits 92-94, its layers' coders as the other bits say, bit
    119 its image layers in YCC), T.42 (bit 68), T.43 (bit 36), T.85
-   (bit 78), else MH or MR */
+   (bit 78; not when cfg.no_t43), else MH or MR */
 void T30::dcs_coding(const unsigned char *fif, s16 len)
 {
 	s16 mode = get_bit(fif, len, 92) | get_bit(fif, len, 93) << 1 |
@@ -1157,7 +1161,7 @@ void T30::dcs_coding(const unsigned char *fif, s16 len)
 	jpeg = jpeg_ycc ? 2 : ecm_on && !bft && !mrc && get_bit(fif, len, 68) ?
 		1 + get_bit(fif, len, 69) : 0;
 	jpeg_bits = jpeg && !jpeg_ycc && get_bit(fif, len, 71) ? 12 : 8;
-	t43 = ecm_on && !bft && !mrc && !jpeg && get_bit(fif, len, 36) ?
+	t43 = ecm_on && !bft && !mrc && !jpeg && !cfg.no_t43 && get_bit(fif, len, 36) ?
 		1 + get_bit(fif, len, 69) : 0;
 	t85 = ecm_on && !bft && !mrc && dcs_t85(fif, len);
 	mmr = ecm_on && !bft && !mrc && !jpeg && !t43 && !t85 && get_bit(fif, len, 31);
@@ -2584,13 +2588,17 @@ void T30::ecm_block_end()
 	start_timer(T2_MS);
 }
 
-/* a frame off the fast modulation, FCS checked */
+/* a frame off the fast modulation, FCS checked; an FCD frame is kept
+   only when the session has the block's buffer */
 void T30::ecm_frame_in(const unsigned char *d, s16 len)
 {
 	if (d[0] != HDLC_ADDR || len < 3)
 		return;
 	if ((d[2] & 0xfe) == FCF_FCD && len >= 5) {
 		s16 fn = d[3], n = len - 4;
+		/* (no buffer: not a page we receive in ECM) */
+		if (ecm_rx.empty())
+			return;
 		/* (longer than the DCS said: broken, as below) */
 		if (n > ecm_size) {
 			DSP_DBG("t30: ECM frame %d of %d octets\n", fn, n);

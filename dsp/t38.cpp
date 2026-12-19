@@ -452,13 +452,18 @@ static bool have(const UdptlRx *rx, u16 s)
 }
 
 /* FEC message i of f (from the packet of sequence number seq) in order
-   is the exclusive OR of the packets it covers, which rx has all of */
+   is the exclusive OR of the packets it covers, which rx has all of;
+   false for a message longer than an IFP packet */
 static bool fec_matches(const UdptlRx *rx, u16 seq, const Fec &f, s16 i,
 			s16 order)
 {
 	unsigned char x[UDPTL_IFP_MAX] = {};
 	s16 longest = 0;
 
+	/* (no IFP packet is longer than x[]: nor can a message be that
+	   makes one again) */
+	if (f.len[i] < 0 || f.len[i] > UDPTL_IFP_MAX)
+		return false;
 	for (s16 j = 0; j < f.n; j++) {
 		u16 s = fec_covers(seq, f, i, j, order);
 		s16 w = s & (UDPTL_RX_WINDOW - 1);

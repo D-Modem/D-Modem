@@ -194,3 +194,63 @@ TEST(V92ASu, CpdWith128TapsParses)
 		EXPECT_EQ(d.coef[2][j], c.coef[2][j]) << "tap " << j;
 	EXPECT_EQ(d.lc[0], 56);
 }
+
+namespace {
+
+/* a CPd that the analogue modem can take: drn 19 (K = 72), one
+   constellation of 128 positive points, M = 64 on every symbol */
+V92Cpd cpd_good()
+{
+	V92Cpd c{};
+	c.drn = 19;
+	c.trellis = 0;
+	c.g = 1;
+	c.ncon = 1;
+	c.lc[0] = 128;
+	for (s16 i = 0; i < 12; i++)
+		c.M[i] = 64;
+	for (s16 j = 0; j < c.lc[0]; j++)
+		c.pts[0][j] = 15 + 60 * j;
+	return c;
+}
+
+} // namespace
+
+/* a far end's CPd with fields out of range (Table 30/V.92) is
+   refused before V92ATx uses it: drn above 19 makes K larger than
+   the frame buffer, trellis 3 has no code, a constellation index past
+   ncon reads past pts[], and M above LC on a trellis frame's 4th
+   symbol gives a class with no point */
+TEST(V92ACpd, Bounds)
+{
+	V92Cpd c = cpd_good();
+	EXPECT_EQ(v92a_cpd_ok(c), 1);
+
+	c = cpd_good();
+	c.drn = 20;
+	EXPECT_EQ(v92a_cpd_ok(c), 0);
+	c.drn = 30;
+	c.M[0] = 255;
+	EXPECT_EQ(v92a_cpd_ok(c), 0);
+
+	c = cpd_good();
+	c.trellis = 3;
+	EXPECT_EQ(v92a_cpd_ok(c), 0);
+
+	c = cpd_good();
+	c.con[2] = 1;
+	EXPECT_EQ(v92a_cpd_ok(c), 0);
+
+	c = cpd_good();
+	c.g = 0;
+	EXPECT_EQ(v92a_cpd_ok(c), 0);
+
+	/* 2 LC on symbols other than 3, 7 and 11; LC at most on those */
+	for (s16 i = 0; i < 12; i++) {
+		c = cpd_good();
+		c.M[i] = 129;
+		EXPECT_EQ(v92a_cpd_ok(c), i % 4 != 3) << "symbol " << i;
+		c.M[i] = 257;
+		EXPECT_EQ(v92a_cpd_ok(c), 0) << "symbol " << i;
+	}
+}

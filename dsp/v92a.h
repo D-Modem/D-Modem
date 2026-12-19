@@ -38,6 +38,9 @@ namespace dsp {
 #define V92A_P          64      /* its table's points a symbol */
 #define V92A_RING       64      /* symbols kept (a power of 2, past 2
 				   V92A_SPAN + 2) */
+/* a data frame's most bits: K = 2 (drn + 17) with drn at most 19
+   (Table 30/V.92) */
+#define V92A_K_MAX      72
 #define V92A_BITS       2800    /* Ja's DIL descriptor, or CPt */
 #define V92A_SU_CUT     3200    /* Hz: the cut of Su's and Su-bar's
 				   pulse */
@@ -72,6 +75,11 @@ enum {
 	V92A_D_E2U,
 	V92A_D_FB1U,
 };
+
+/* a CPd (Table 30/V.92) the analogue modem's transmitter can take:
+   1 when its fields stay within their ranges and within the buffers
+   that V92ATx uses, 0 when not */
+s16 v92a_cpd_ok(const V92Cpd &d);
 
 struct V92ATx {
 	s32 rate;               /* the line's, 9600 or 8000 */

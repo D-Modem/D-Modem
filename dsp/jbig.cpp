@@ -1062,6 +1062,11 @@ s16 decode_progressive(const unsigned char *data, size_t len, size_t hdr, u32 ma
 	ProgParams pp = {(s16)((options & JBG_LRLTWO) != 0), (s16)((options & JBG_TPBON) != 0),
 			 (s16)((options & JBG_TPDON) != 0), (s16)((options & JBG_DPON) != 0), dp_table,
 			 l0};
+	/* D at most JBIG_MAX_LAYERS and a top-layer stripe of L0 2^D
+	   lines that fits in 32 bits: then no shift below goes past 63
+	   bits and no stripe height is 0 */
+	if (layers > JBIG_MAX_LAYERS || ((u64)l0 << layers) > UINT32_MAX)
+		return -1;
 	SdeOrder ord;
 	if (!ord.init(order, (u32)layers + 1, (u32)planes))
 		return -1;
@@ -1175,6 +1180,15 @@ s16 decode_progressive(const unsigned char *data, size_t len, size_t hdr, u32 ma
 	xs[layers] = xd;
 	for (s16 d = layers; d > 0; d--)
 		xs[d - 1] = (xs[d] + 1) / 2;
+	/* each layer's bitmap and the one of the layer below it are kept
+	   at once: at most JBIG_MAX_PELS pels for the two */
+	for (s16 d = 0; d <= layers; d++) {
+		u64 pels = (u64)xs[d] * stripe_line(need, (u64)l0 << d, ys[d]);
+		if (d)
+			pels += (u64)xs[d - 1] * stripe_line(need, (u64)l0 << (d - 1), ys[d - 1]);
+		if (pels > JBIG_MAX_PELS)
+			return -1;
+	}
 	img->bits.assign(planes, std::vector<unsigned char>());
 	std::vector<unsigned char> row(stride);
 	for (s16 i = 0; i < planes; i++) {

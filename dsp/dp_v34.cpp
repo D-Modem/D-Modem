@@ -1186,7 +1186,6 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	s16 v92a_cpt();
 	s16 v92a_up_fail(const char *why);
 	s16 v92a_next_seq(s16 fpe = 0);
-	s16 v92a_cpd_ok(const V92Cpd &d);
 	void v92a_fpe(s16 who, const char *why = "");
 	void v92a_reneg(s16 who, const char *why);
 	void v90a_reneg_ours(const char *why);
@@ -4392,20 +4391,6 @@ void V34Pump::v92a_reneg(s16 who, const char *why)
 	patx.fpe_req = 0;
 	patx.ru_req = 1;
 	set_state(P4U_RN);
-}
-
-/* see v92a_reneg(): a CPd our transmitter can take (its moduli enough
-   for its bits, each class within its points) */
-s16 V34Pump::v92a_cpd_ok(const V92Cpd &d)
-{
-	f64 lm = 0;
-	s16 i, ok = d.drn >= 1 && d.ncon >= 1 && d.g > 0;
-	for (i = 0; i < 12 && ok; i++) {
-		ok = d.M[i] >= 1 && d.lc[d.con[i % 6]] > 0 &&
-			d.M[i] <= 2 * d.lc[d.con[i % 6]];
-		lm += log2(static_cast<f64>(d.M[i]));
-	}
-	return ok && lm >= 2 * (d.drn + 17) - 1e-9;
 }
 
 /* a fast parameter exchange (9.9.2/V.92): who 1 the digital modem's

@@ -303,6 +303,27 @@ struct Wide {
 };
 }
 
+/* see v92a.h. Table 30/V.92:
+   drn 1 to 19 (K at most V92A_K_MAX), trellis 0 to 2; each interval's
+   constellation one the CPd has, its moduli enough for its bits and
+   each class within its points: on a trellis frame's 4th symbol (3, 7
+   and 11) the classes are 2 M apart, thus M at most LC there */
+s16 v92a_cpd_ok(const V92Cpd &d)
+{
+	f64 lm = 0;
+	s16 i, ok = d.drn >= 1 && d.drn <= 19 && d.trellis >= 0 &&
+		d.trellis <= 2 && d.ncon >= 1 && d.ncon <= 6 && d.g > 0;
+	for (i = 0; i < 6 && ok; i++)
+		ok = d.con[i] >= 0 && d.con[i] < d.ncon;
+	for (i = 0; i < 12 && ok; i++) {
+		const s16 lc = d.lc[d.con[i % 6]];
+		ok = d.M[i] >= 1 && lc > 0 &&
+			d.M[i] <= (i % 4 == 3 ? lc : 2 * lc);
+		lm += log2(static_cast<f64>(d.M[i]));
+	}
+	return ok && lm >= 2 * (d.drn + 17) - 1e-9;
+}
+
 /* B1u's start (8.7.1/V.92): the scrambler, the modulus encoder, the
    trellis code, the precoder and the prefilter from zero, B1u in data
    frame interval 0 */
@@ -310,6 +331,9 @@ void V92ATx::data_reset()
 {
 	scr = 0;
 	K = 2 * (cpd.drn + 17);
+	/* (v92a_cpd_ok() refuses a larger drn; never past b[]) */
+	if (K > V92A_K_MAX)
+		K = V92A_K_MAX;
 	frames = 0;
 	dprev = 0;
 	tstate = 0;
@@ -329,7 +353,7 @@ void V92ATx::data_frame()
 	/* Table 25 and 26/V.92: RM's Ki, 1 for M - 1 */
 	static const char rm[12] = { 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0 };
 	static const char rmp[12] = { 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0 };
-	unsigned char b[80];
+	unsigned char b[V92A_K_MAX];
 	Wide R, Mt, R2, M1;
 	s16 j, s;
 

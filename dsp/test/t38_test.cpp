@@ -963,3 +963,47 @@ TEST(T38Sdp, UdpEc)
 	EXPECT_EQ(t38_udp_ec_tx("t38UDPNoEC"), T38_EC_NONE);
 	EXPECT_EQ(t38_udp_ec_tx(nullptr), T38_EC_NONE);
 }
+
+/* a UDPTL packet of sequence number seq, a primary IFP packet of one
+   octet, then FEC of one packet a message and two messages of len
+   octets each (a length of 128 or more in two octets, X.691 10.9) */
+static Bytes fec_packet(int seq, int len)
+{
+	Bytes b = { (unsigned char)(seq >> 8), (unsigned char)seq, 1,
+		    (unsigned char)seq, 0x80, 0x01, 0x01, 0x02 };
+	for (int m = 0; m < 2; m++) {
+		if (len < 128) {
+			b.push_back((unsigned char)len);
+		} else {
+			b.push_back((unsigned char)(0x80 | len >> 8));
+			b.push_back((unsigned char)len);
+		}
+		b.insert(b.end(), (size_t)len, (unsigned char)(0x55 + m));
+	}
+	return b;
+}
+
+/* a FEC message longer than an IFP packet (GHSA-9v4x-q444-4332) is
+   not compared with the packets it covers (a read past the stack
+   buffer before), and makes no packet again */
+TEST(T38Udptl, FecLongerThanAPacket)
+{
+	UdptlRx rx;
+	Got g;
+	int k;
+
+	rx.init();
+	for (k = 0; k < 10; k++) {
+		Bytes b = fec_packet(k, 1);
+		ASSERT_EQ(rx.packet(b.data(), (int)b.size(), got, &g), 0);
+	}
+	EXPECT_EQ(rx.fec_order, 0);
+	Bytes b = fec_packet(10, 1500);
+	ASSERT_EQ(rx.packet(b.data(), (int)b.size(), got, &g), 0);
+	b = fec_packet(12, UDPTL_IFP_MAX + 1);
+	ASSERT_EQ(rx.packet(b.data(), (int)b.size(), got, &g), 0);
+	EXPECT_EQ(rx.recovered, 0);
+	EXPECT_EQ(rx.fec_order, 0);
+	ASSERT_EQ(g.ifp.size(), 13u);
+	EXPECT_TRUE(g.ifp[11].empty());
+}

@@ -63,6 +63,13 @@ struct QmDec {
 #define JBG_DPPRIV      0x02    /* a private DP table */
 #define JBG_DPLAST      0x01    /* ... the one last used */
 
+/* the decoder's limits for a progressive BIE from the far end: D at
+   most 31 differential layers, and at most 64 Mi pels in a layer's
+   bitmap and the one of the layer below it (8192 by 4800 lines, a
+   T.43 page at its longest, is less than 48 Mi for the two) */
+#define JBIG_MAX_LAYERS 31
+#define JBIG_MAX_PELS   (UINT64_C(64) << 20)
+
 /* T.82 Table 17, the resolution reduction: bit 7 - (i & 7) of byte
    i >> 3 is the low resolution pixel for index i */
 extern const unsigned char jbig_rr_table[512];

@@ -963,15 +963,20 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
 		     const std::function<void(T30 *, T30 *, const struct t30_status &,
 					      const struct t30_status &)> &step,
 		     struct t30_status *sa, struct t30_status *sb, int ecm = 0,
-		     int a_dup = 0, int b_dup = 0)
+		     int a_dup = 0, int b_dup = 0, const std::string &swap_out = "")
 {
 	Doc tx, rx;
 	struct t30_config c = {};
 	short ab[160] = { 0 }, ba[160] = { 0 }, oa[160], ob[160];
+	const bool swap = !swap_out.empty();
 
 	debug_level();
 	ASSERT_EQ(tx.in.open(in.c_str()), 0);
 	ASSERT_EQ(rx.out.open(out.c_str()), 0);
+	if (swap) {
+		ASSERT_EQ(tx.out.open(swap_out.c_str()), 0);
+		ASSERT_EQ(rx.in.open(in.c_str()), 0);
+	}
 	c.srate = 8000;
 	c.max_bps = 14400;
 	c.no_t85 = 1;
@@ -982,6 +987,8 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
 	c.interrupts = static_cast<s16>(a_int);
 	c.ecm = static_cast<s16>(ecm);
 	c.duplex = static_cast<s16>(a_dup);
+	if (swap)
+		c.page_received = page_received;
 	T30 *a = t30_create(&c);
 	c = {};
 	c.srate = 8000;
@@ -993,6 +1000,8 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
 	c.interrupts = static_cast<s16>(b_int);
 	c.ecm = static_cast<s16>(ecm);
 	c.duplex = static_cast<s16>(b_dup);
+	if (swap)
+		c.next_page = next_page;
 	T30 *b = t30_create(&c);
 	*sa = {};
 	*sb = {};
@@ -1011,6 +1020,10 @@ static void pri_call(const std::string &in, const std::string &out, int a_int, i
 	}
 	rx.out.close();
 	tx.in.close();
+	if (swap) {
+		tx.out.close();
+		rx.in.close();
+	}
 	t30_free(a);
 	t30_free(b);
 }
@@ -1073,6 +1086,42 @@ TEST(T30Pri, SenderAsks)
 		EXPECT_EQ(sa.interrupt, 0) << mode;
 		EXPECT_TRUE(same_pages(in, out)) << mode;
 	}
+}
+
+/* the roles swap at a procedure interrupt (T.32 8.3.2.4: +FVO, then
+   ATA on the side that sent): the first sender answers and receives
+   in ECM.  It was made as a sender, without the ECM block's buffer;
+   it gets one for the page, and the pages come
+   (GHSA-9v4x-q444-4332) */
+TEST(T30Pri, RolesSwapWithEcm)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	std::string back = fax_file("back.tif");
+	ASSERT_TRUE(write_test_doc(in, true));
+	struct t30_status sa, sb;
+	bool asked = false, stopped = false;
+	pri_call(in, out, 0, 1, [&](T30 *a, T30 *b, const struct t30_status &xa,
+				     const struct t30_status &xb) {
+		if (!asked) {
+			t30_interrupt(a);
+			asked = true;
+		}
+		if (xb.waiting == T30_WAIT_RESPONSE) {
+			t30_interrupt(b);
+			t30_resume(b);
+		}
+		if (!stopped && xa.waiting == T30_WAIT_RESUME &&
+		    xb.waiting == T30_WAIT_RESUME) {
+			stopped = true;
+			t30_restart(a, 1);
+			t30_restart(b, 0);
+		}
+	}, &sa, &sb, 1, 0, 0, back);
+	EXPECT_TRUE(stopped);
+	EXPECT_EQ(sa.ecm, 1);
+	EXPECT_EQ(sa.result, T30_OK) << t30_result_text(sa.result);
+	EXPECT_EQ(sb.result, T30_OK) << t30_result_text(sb.result);
+	EXPECT_GE(sa.pages, 1);
 }
 
 /* T.30 bits 113 and 114 (Notes 66 to 68): double-sided pages.  The

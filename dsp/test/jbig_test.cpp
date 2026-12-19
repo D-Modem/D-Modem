@@ -693,3 +693,48 @@ TEST(Jbig, SequentialStats)
 	EXPECT_EQ(st.tp_pixels + st.coded_pixels, 1960L * 1951);
 	EXPECT_EQ(st.tp_pixels, st.tp_lines * 1960);
 }
+
+/* a progressive BIE from the far end with a header the decoder can't
+   take (GHSA-9v4x-q444-4332): D above JBIG_MAX_LAYERS (a shift past
+   63 bits), L0 2^D past 32 bits (a stripe height of 0 and a divide by
+   0), and a bitmap of terabytes; each is refused, not run.  The valid
+   BIE still decodes */
+TEST(Jbig, ProgressiveHeaderLimits)
+{
+	auto put32 = [](std::vector<unsigned char> *b, size_t at, u32 v) {
+		for (s16 i = 0; i < 4; i++)
+			(*b)[at + i] = (unsigned char)(v >> (24 - 8 * i));
+	};
+	JbigImage img = random_image(64, 48, 1, 5);
+	JbigOptions opt;
+	opt.layers = 2;
+	opt.l0 = 4;
+	std::vector<unsigned char> bie;
+	jbig_encode_image(img, opt, &bie);
+	JbigImage out;
+	ASSERT_EQ(jbig_decode_image(bie.data(), bie.size(), 10000, 1, &out, nullptr), 0);
+
+	std::vector<unsigned char> b = bie;
+	b[1] = 33;
+	put32(&b, 12, 0x80000000u);
+	EXPECT_EQ(jbig_decode_image(b.data(), b.size(), 10000, 1, &out, nullptr), -1);
+
+	b = bie;
+	b[1] = 64;
+	EXPECT_EQ(jbig_decode_image(b.data(), b.size(), 10000, 1, &out, nullptr), -1);
+
+	b = bie;
+	b[1] = JBIG_MAX_LAYERS + 1;
+	EXPECT_EQ(jbig_decode_image(b.data(), b.size(), 10000, 1, &out, nullptr), -1);
+
+	b = bie;
+	b[1] = 2;
+	put32(&b, 12, 0x40000000u);
+	EXPECT_EQ(jbig_decode_image(b.data(), b.size(), 10000, 1, &out, nullptr), -1);
+
+	b = bie;
+	put32(&b, 4, 8192);
+	put32(&b, 8, 0xffffffffu);
+	put32(&b, 12, 0x08000000u);
+	EXPECT_EQ(jbig_decode_image(b.data(), b.size(), 0xffffffffu, 1, &out, nullptr), -1);
+}
