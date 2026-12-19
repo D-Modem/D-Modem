@@ -62,6 +62,8 @@ file.
     make `/dev/ttyDM0`. Then it shows the name of the device to use, for
     example `/dev/pts/3`. Use that name in the subsequent steps.
 
+**Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
+
 ### macOS binary
 
 The binary operates on macOS 11 (Big Sur) and later, on Apple silicon and
@@ -90,6 +92,8 @@ on Intel Macs.
 
 [D-Modem on macOS](macos.md) gives more information.
 
+**Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
+
 ### Windows binary
 
 1. Download one file:
@@ -116,6 +120,8 @@ on Intel Macs.
 
 To use the modem as a COM port or as a modem in Device Manager, refer to
 [D-Modem on Windows](windows.md).
+
+**Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
 
 ## Build from the source
 
@@ -149,6 +155,8 @@ the build options.
 
     The notes in step 2 of the [Linux binary](#linux-binary) also apply here.
 
+**Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
+
 ### macOS build
 
 1. Install the command line tools of Apple and CMake:
@@ -169,6 +177,8 @@ the build options.
         sudo mkdir -p /var/lib/dmodem
         export SIP_LOGIN=username:password@sip.example.com
         sudo -E ./build/dmodemd/dmodemd
+
+**Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
 
 ### Docker
 
@@ -191,7 +201,9 @@ the build options.
 
         docker exec -it dmodem sh -c 'apk add picocom && picocom -b 115200 /dev/ttyDM0'
 
-    Then start at step 2 of [Make your first call](#make-your-first-call).
+    In [Make your first call](#make-your-first-call), start at step 2.
+
+**Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
 
 ## Set the country and the G.711 law
 
@@ -207,7 +219,7 @@ at all.
         sudo -E ./build/dmodemd/dmodemd -c UK
 
     `dmodemd --countrylist` shows the names. On Windows, use
-    `dmodemd-win7-x64.exe -c UK`. You can also use the AT command `AT+GCI`.
+    `dmodemd-win7-x64.exe -c UK`. With Docker, add `-c UK` after `-d1`. You can also use the AT command `AT+GCI`.
     `ATI7` shows the country that the modem uses.
 
 2. **The G.711 law.** The telephone network uses one of two laws to code
@@ -224,6 +236,8 @@ at all.
     Do not let the provider or the PBX change one law to the other
     (transcoding). V.90 and V.92 cannot operate through transcoding, and
     V.34 can become slower.
+
+**Next:** go to [Make your first call](#make-your-first-call).
 
 ## Make your first call
 
