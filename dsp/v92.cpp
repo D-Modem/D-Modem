@@ -612,21 +612,25 @@ f32 V92Up::equalize(s32 s)
 void V92Up::adapt(s32 s, f32 err, f32 mu)
 {
 	s32 base = eqL + s - V92_EQ_PRE;
-	f32 g = mu / (V92_EQ_F * pr + 1);
+	f64 ge;
 	s16 i;
 
+	/* the step times the error, in f64 once per symbol: the f64 taps
+	   take each product, and the loops then do one multiply a tap */
 	if (pf_on) {
-		g = mu / (V92_PF_F * pr + 1);
+		ge = static_cast<f64>(mu) / (V92_PF_F * pr + 1) * err;
 		for (i = 0; i < V92_PF_F; i++)
-			pf_f[i] += g * err *
-				pf_sample(s + pf_d + i - V92_PF_F / 2);
+			pf_f[i] += ge * pf_sample(s + pf_d + i - V92_PF_F / 2);
 		return;
 	}
+	ge = static_cast<f64>(mu) / (V92_EQ_F * pr + 1) * err;
 	for (i = 0; i < V92_EQ_F; i++)
-		f[i] += g * err * at(buf, base + i);
-	if (!b_frozen)
+		f[i] += ge * at(buf, base + i);
+	if (!b_frozen) {
+		ge = static_cast<f64>(mu) / V92_EQ_B * err;
 		for (i = 0; i < V92_EQ_B; i++)
-			b[i] -= static_cast<f64>(mu / V92_EQ_B * err) * dh[i];
+			b[i] -= ge * dh[i];
+	}
 }
 
 /* t into the past decisions, newest first */
