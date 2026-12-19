@@ -2278,12 +2278,17 @@ directions, if \p{max\_rx} is not given (the modem sends it in its
 \std{MP} sequences).
 \begin{syntax}
 \item +MS=[\p{mod}][,[\p{automode}][,[\p{min}][,[\p{max}][,[\p{min\_rx}][,[\p{max\_rx}]]]]]]
-\item +MS? (gives \rc{92,1,300,56000}.  \cmd{200,1,300,56000} at 48000
-  Hz or more)
+\item +MS? (gives \rc{92,1,300,56000,300,56000}.
+  \rc{200,1,300,56000,300,56000} at 48000 Hz or more).  The last two
+  values are \p{min\_rx} and \p{max\_rx}.  \p{min\_rx} is always
+  \p{min}.  \p{max\_rx} is \p{max} if you did not give a receive
+  limit.
 \item +MS=?\\
   gives \rc{(21,22,23,26,126,226,27,29,229,122,32,132,232,168,}\allowbreak
 \rc{128,61,33,34,103,18,45,110,5,12,212,201,202,208,}\allowbreak
 \rc{56,90,91,92,150,200,255,64),(0,1),}\allowbreak
+\rc{(300-56000),}\allowbreak
+\rc{(300-56000),}\allowbreak
 \rc{(300-56000),}\allowbreak
 \rc{(300-56000)}:
   the modulations of the program

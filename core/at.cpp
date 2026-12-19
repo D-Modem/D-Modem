@@ -1577,8 +1577,11 @@ s16 Modem::at_MS(char *p, s16 *len)
 	if (upper(p[2]) != 'S')
 		return -1;
 	if (*q == '?') {
+		/* V.250 6.4: all six; <min_rx> is <min> (not kept) */
 		puts(dec(sregs_[SREG_DP]) + "," + dec(sregs_[SREG_AUTOMODE]) +
-		     "," + dec(min_rate_) + "," + dec(max_rate_));
+		     "," + dec(min_rate_) + "," + dec(max_rate_) + "," +
+		     dec(min_rate_) + "," +
+		     dec(max_rx_rate_ ? max_rx_rate_ : max_rate_));
 		crlf();
 		*len = static_cast<s16>(q + 1 - p);
 		return 0;
@@ -1593,7 +1596,8 @@ s16 Modem::at_MS(char *p, s16 *len)
 					dec(static_cast<s16>(d->id));
 		const std::string rates = "(" + dec(MODEM_MIN_RATE) + "-" +
 			dec(MODEM_MAX_RATE) + ")";
-		puts(line + "),(0,1)," + rates + "," + rates);
+		puts(line + "),(0,1)," + rates + "," + rates + "," + rates +
+		     "," + rates);
 		crlf();
 		*len = static_cast<s16>(q + 1 - p);
 		return 0;

@@ -838,7 +838,7 @@ struct FakeModem {
 	{
 		std::string r = "\r\nOK\r\n";
 		if (l == "AT+MS?")
-			r = "\r\n92,1,300,56000\r\n\r\nOK\r\n";
+			r = "\r\n92,1,300,56000,300,56000\r\n\r\nOK\r\n";
 		else if (l.compare(0, 3, "ATD") == 0) {
 			r = "\r\nCONNECT 64000\r\n";
 			online = true;

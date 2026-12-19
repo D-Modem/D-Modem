@@ -227,7 +227,7 @@ try:
         check("%s ATE0" % m.n, m.cmd(b"ATE0"))
         check("%s ATI3: pico-serial WB" % m.n,
               m.cmd(b"ATI3", rb"pico-serial WB \(TLV320AIC3204\)\r\n(\r\n)?OK\r\n"))
-        check("%s +MS?: V.wb (200)" % m.n, m.cmd(b"AT+MS?", rb"200,\d+,\d+,\d+\r\n(\r\n)?OK\r\n"))
+        check("%s +MS?: V.wb (200)" % m.n, m.cmd(b"AT+MS?", rb"200,\d+,\d+,\d+,\d+,\d+\r\n(\r\n)?OK\r\n"))
     check("1002 a leased line, answering by itself", b.cmd(b"AT&L1S0=1S7=10"))
     check("1001 a leased line", a.cmd(b"AT&L1"))
 
