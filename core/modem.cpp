@@ -98,7 +98,8 @@ extern "C" int FAX2_command(void *obj, unsigned cmd, unsigned param,
 extern "C" void FAX2_info(void *obj, struct fax2_info *i) DCORE_WEAK;
 extern "C" int FAX2_t38_start(void *obj,
 			      void (*tx)(void *ctx, const void *ifp),
-			      void *ctx, int max_data) DCORE_WEAK;
+			      void *ctx, int max_data, int local_tcf)
+	DCORE_WEAK;
 extern "C" void FAX2_t38_stop(void *obj) DCORE_WEAK;
 extern "C" void FAX2_t38_rx(void *obj, const void *ifp) DCORE_WEAK;
 
@@ -5700,7 +5701,8 @@ s16 Modem::fax_start()
 			FAX_v34(fax_, f34_[0], f34_[1], f34_[2]);
 	}
 	if (fax_ && t38_ &&
-	    (fax2_ ? FAX2_t38_start(fax_, fax_t38_send, this, t38_max_) :
+	    (fax2_ ? FAX2_t38_start(fax_, fax_t38_send, this, t38_max_,
+				    t38_local_tcf_) :
 	     FAX_t38_start(fax_, fax_t38_send, this, t38_max_)) < 0)
 		t38_ = false;
 	later_ = Later::None;
@@ -5994,7 +5996,7 @@ void Modem::fax_t38_send(void *ctx, const void *ifp)
 
 /* the call's fax goes over T.38, now or as its engine starts; 0, or -1
    outside fax mode or if the engine cannot */
-s16 Modem::t38_start(s32 max_data)
+s16 Modem::t38_start(s32 max_data, bool local_tcf)
 {
 	/* adaptive answer: a far end that goes over to T.38 is a fax */
 	if (mode_ != MODEM_MODE_FAX && adaptive_answering())
@@ -6002,11 +6004,13 @@ s16 Modem::t38_start(s32 max_data)
 	if (mode_ != MODEM_MODE_FAX)
 		return -1;
 	t38_max_ = max_data;
+	t38_local_tcf_ = local_tcf;
 	if (fax_ && (fax2_ ? FAX2_t38_start(fax_, fax_t38_send, this,
-					    max_data) :
+					    max_data, local_tcf) :
 		     FAX_t38_start(fax_, fax_t38_send, this, max_data)) < 0)
 		return -1;
-	logf("T.38 on, %d octets of data a packet\n", max_data);
+	logf("T.38 on, %d octets of data a packet%s\n", max_data,
+	     local_tcf ? ", local TCF" : "");
 	t38_ = true;
 	/* a call we dialled, its call progress still waiting for the
 	   answer tone: the far end, going over to T.38, has answered (it

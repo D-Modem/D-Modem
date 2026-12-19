@@ -1701,6 +1701,7 @@ struct Pair {
 	Modem *a, *b;
 	std::vector<int16_t> ia, ib, oa, ob;
 	std::string got_a, got_b;       /* what each DTE received */
+	std::vector<int> inds_a;        /* the T.38 indicators A sent */
 	PpDte pp_a, pp_b;               /* their packet receivers */
 	static const int BLOCK = 160;
 	/* two modems, ATE0X3 and the modulation command ms; the
@@ -1740,10 +1741,13 @@ struct Pair {
 			Modem *to = k ? a : b;
 			for (const std::string &pkt : from.t38) {
 				struct dsp::t38_ifp ifp;
-				if (!dsp::t38_ifp_decode(&ifp, 1,
+				if (dsp::t38_ifp_decode(&ifp, 1,
 						(const unsigned char *)pkt.data(),
 						pkt.size()))
-					to->t38_rx(&ifp);
+					continue;
+				if (!k && !ifp.data)
+					inds_a.push_back(ifp.type);
+				to->t38_rx(&ifp);
 			}
 			from.t38.clear();
 		}
@@ -2725,6 +2729,7 @@ struct Fax2Case {
 	int t38;                /* 1: on T.38 from the start, 2: from the
 				   DIS on */
 	int v34;                /* +FIS's br 13: V.34 half-duplex */
+	bool local_tcf = false; /* T.38 with local TCF (method 1) */
 };
 
 /* octet c, its bits the other way round */
@@ -2875,15 +2880,15 @@ TEST_P(CoreFax2, TwoPages)
 	p.a->dte_input("ATD\r", 4);
 	p.step();
 	if (c.t38 == 1) {
-		EXPECT_EQ(p.a->t38_start(300), 0);
-		EXPECT_EQ(p.b->t38_start(300), 0);
+		EXPECT_EQ(p.a->t38_start(300, c.local_tcf), 0);
+		EXPECT_EQ(p.b->t38_start(300, c.local_tcf), 0);
 	}
 	ASSERT_TRUE(until([&] { return has(p.got_a, "OK\r\n"); }, 30000))
 		<< "A [" << p.got_a << "]";
 	if (c.t38 == 2) {
 		/* (B waits for the DCS, A for +FDT) */
-		EXPECT_EQ(p.a->t38_start(300), 0);
-		EXPECT_EQ(p.b->t38_start(300), 0);
+		EXPECT_EQ(p.a->t38_start(300, c.local_tcf), 0);
+		EXPECT_EQ(p.b->t38_start(300, c.local_tcf), 0);
 	}
 	EXPECT_EQ(br(p.got_a), "+" + nm("FCON", "FCO") + "\r\n+" +
 		  nm("FCSI", "FCI") + ":\"Fax B 222\"\r\n+" + nm("FDIS", "FIS") +
@@ -2962,6 +2967,12 @@ TEST_P(CoreFax2, TwoPages)
 	/* (the pages went as T.38's packets, or as audio) */
 	EXPECT_EQ(p.la.t38_sent > 100 && p.lb.t38_sent > 20, c.t38 != 0)
 		<< p.la.t38_sent << " " << p.lb.t38_sent;
+	/* (on T.38 A's TCF, V.17 with the long training, went over it;
+	   with local TCF none did) */
+	if (c.t38)
+		EXPECT_EQ(std::count(p.inds_a.begin(), p.inds_a.end(),
+				     (int)dsp::T38_IND_V17_14400_LONG),
+			  c.local_tcf ? 0 : 1);
 	p.a->dte_input("AT+FHS?\r", 8);
 	p.step();
 	EXPECT_EQ(p.got_a, "\r\n" + std::string(c2 ? "0" : "00") +
@@ -2974,13 +2985,16 @@ INSTANTIATE_TEST_SUITE_P(
 			Fax2Case{ "2.0", 1, 2, 0, 0 }, Fax2Case{ "2.0", 0, 0, 1, 0 },
 			Fax2Case{ "2", 0, 2, 1, 0 }, Fax2Case{ "2.0", 0, 2, 2, 0 },
 			Fax2Case{ "2.0", 0, 2, 0, 1 },
-			Fax2Case{ "2", 1, 2, 0, 1 }),
+			Fax2Case{ "2", 1, 2, 0, 1 },
+			Fax2Case{ "2.0", 0, 0, 1, 0, true },
+			Fax2Case{ "2", 0, 2, 2, 0, true }),
 	[](const testing::TestParamInfo<Fax2Case> &i) {
 		return std::string(i.param.cls[1] ? "class20" : "class2") +
 			"_bo" + std::to_string(i.param.bo) + "_ec" +
 			std::to_string(i.param.ec) +
 			(i.param.t38 == 1 ? "_t38" :
 			 i.param.t38 == 2 ? "_t38_after_dis" : "") +
+			(i.param.local_tcf ? "_local_tcf" : "") +
 			(i.param.v34 ? "_v34" : "");
 	});
 

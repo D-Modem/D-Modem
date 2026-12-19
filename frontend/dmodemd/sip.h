@@ -295,6 +295,9 @@ struct T38 {
 	bool redundancy;                /* UDPTL: T38FaxUdpEC
 					   t38UDPRedundancy */
 	bool fec;                       /* UDPTL: T38FaxUdpEC t38UDPFEC */
+	bool local_tcf;                 /* T38FaxRateManagement localTCF
+					   (method 1: no TCF over T.38),
+					   else transferredTCF */
 };
 /* the current call's T.38 into t, while it is on; false if it is not */
 bool t38(T38 *t);

@@ -405,9 +405,11 @@ public:
 	   the call (the line went over to it): the fax engine's packets to
 	   Host::t38_send, max_data data octets in one at most (0: 300),
 	   process() still its time (its audio silence); t38_rx(): a packet
-	   that came.  0, or -1 when the modem is not in fax mode (or its fax
-	   has no T.38).  t38_stop(): back to the audio */
-	s16 t38_start(s32 max_data);
+	   that came.  local_tcf: T.38's data rate management method 1
+	   (localTCF), no TCF over T.38 (class 2 and 2.0; class 1's DTE
+	   has its TCF as it is).  0, or -1 when the modem is not in fax
+	   mode (or its fax has no T.38).  t38_stop(): back to the audio */
+	s16 t38_start(s32 max_data, bool local_tcf = false);
 	void t38_stop();
 	void t38_rx(const void *ifp);
 	/* the fax is over T.38 (t38_start() until t38_stop()) */
@@ -1404,9 +1406,11 @@ private:
 	int pp_state_ = 0;
 	u64 pp_since_ = 0;
 	std::string pp_wire_;
-	/* the call's fax over T.38 (its data octets in a packet) */
+	/* the call's fax over T.38 (its data octets in a packet, local
+	   TCF) */
 	bool t38_ = false;
 	s32 t38_max_ = 0;
+	bool t38_local_tcf_ = false;
 
 	/* the configurator that has the DTE (AT!C), null none */
 	Config *conf_ = nullptr;

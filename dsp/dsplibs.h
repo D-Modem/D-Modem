@@ -240,9 +240,10 @@ int FAX2_command(void *obj, unsigned cmd, unsigned param,
 /* the session and the hangup status, into *i */
 void FAX2_info(void *obj, struct fax2_info *i);
 /* T.38 for the class 2 engine, as FAX_t38_start(), FAX_t38_stop() and
-   FAX_t38_rx() for class 1's; and a packet lost */
+   FAX_t38_rx() for class 1's (local_tcf: T.38's data rate management
+   method 1, localTCF: no TCF over T.38); and a packet lost */
 int FAX2_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
-		   void *ctx, int max_data);
+		   void *ctx, int max_data, int local_tcf);
 void FAX2_t38_stop(void *obj);
 void FAX2_t38_rx(void *obj, const void *ifp);
 void FAX2_t38_lost(void *obj);

@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <deque>
 #include <string>
 #include <vector>
@@ -566,6 +567,7 @@ struct Side {
 	/* the V.8 and V.34 packets it sent, as text: the indicator, or the
 	   data type and its fields */
 	std::vector<std::string> v34_log;
+	std::vector<int> inds;          /* the indicators it sent */
 	std::deque<Bytes> *line;        /* to the other side */
 	/* instead of the TIFF files (if not null): the pages and files to
 	   send, those received */
@@ -607,6 +609,8 @@ static void side_tx(void *ctx, const struct t38_ifp *p)
 	int n = t38_ifp_encode(p, s->version, ifp, sizeof(ifp)), m;
 	bool lost;
 	ASSERT_GT(n, 0);
+	if (!p->data)
+		s->inds.push_back(p->type);
 	if (p->type >= (p->data ? (int)T38_DATA_V8 : (int)T38_IND_V8_ANSAM)) {
 		std::string t = (p->data ? "d" : "i") + std::to_string(p->type);
 		for (int k = 0; k < p->nfields; k++) {
@@ -944,6 +948,102 @@ TEST(T38Pair, SendsFiles)
 	}
 	EXPECT_TRUE(got[1].file.empty());
 	EXPECT_GT(got[1].rows, 0);
+}
+
+/* T38FaxRateManagement (clause 8), a page at 14400 bit/s without ECM:
+   with transferredTCF (method 2) the sender's TCF goes over T.38 (V.17
+   with the long training, the page with the short one); with localTCF
+   (method 1), on UDPTL and on TPKT, no TCF goes and the receiver has
+   its CFR without one.  The page comes at 14400 bit/s (no FTT) */
+TEST(T38Pair, RateManagement)
+{
+	for (int k = 0; k < 3; k++) {
+		const bool local = k > 0;
+		const int transport = k == 2 ? TPKT : UDPTL;
+		SCOPED_TRACE(local ? transport == TPKT ? "localTCF, TPKT" :
+			     "localTCF" : "transferredTCF");
+		std::deque<Bytes> ab, ba;
+		std::deque<T4Page> list;
+		std::vector<T4Page> got;
+		Side a, b;
+		struct t30_config c = {};
+		struct t30_status sa = {}, sb = {};
+		T4Page page;
+
+		test_page(&page, 0, 4, 20);
+		list.push_back(std::move(page));
+		for (Side *s : { &a, &b }) {
+			s->version = transport == TPKT ? 2 : 0;
+			s->lose = s->sent = 0;
+			s->depth = s->burst = s->fast = s->losing = 0;
+			s->relay = false;
+			s->transport = transport;
+			s->tpkt_rx.init();
+			s->tx.init(T38_EC_NONE, 0);
+			s->rx.init();
+		}
+		a.line = &ab;
+		b.line = &ba;
+		a.list = &list;
+		b.got = &got;
+		c.srate = 8000;
+		c.max_bps = 14400;
+		c.t38 = 1;
+		c.t38_tx = side_tx;
+		c.t38_local_tcf = local;
+		c.sending = 1;
+		c.ident = "+1 555 0100";
+		c.next_page = side_next_page;
+		c.ctx = &a;
+		a.t30 = t30_create(&c);
+		c.sending = 0;
+		c.ident = "+1 555 0199";
+		c.next_page = NULL;
+		c.page_received = side_page_received;
+		c.ctx = &b;
+		b.t30 = t30_create(&c);
+		for (long n = 0; n < 8000L * 300; n += 160) {
+			std::deque<Bytes> to_b, to_a;
+			to_b.swap(ab);
+			to_a.swap(ba);
+			for (const Bytes &p : to_b)
+				side_in(&b, p);
+			for (const Bytes &p : to_a)
+				side_in(&a, p);
+			t30_t38_time(a.t30, 160);
+			t30_t38_time(b.t30, 160);
+			t30_get_status(a.t30, &sa);
+			t30_get_status(b.t30, &sb);
+			if (sa.done && sb.done)
+				break;
+		}
+		t30_free(a.t30);
+		t30_free(b.t30);
+		EXPECT_EQ(sa.result, T30_OK) << t30_result_text(sa.result);
+		EXPECT_EQ(sb.result, T30_OK) << t30_result_text(sb.result);
+		EXPECT_EQ(sb.pages, 1);
+		EXPECT_EQ(sa.bps, 14400);
+		EXPECT_EQ(sb.bps, 14400);
+		EXPECT_EQ(std::count(a.inds.begin(), a.inds.end(),
+				     (int)T38_IND_V17_14400_LONG), local ? 0 : 1);
+		EXPECT_EQ(std::count(a.inds.begin(), a.inds.end(),
+				     (int)T38_IND_V17_14400_SHORT), 1);
+	}
+}
+
+/* T38FaxRateManagement (Annex D): localTCF, method 1, in any case;
+   transferredTCF, method 2; none or another value, method 1 on TCP
+   (clause 8) and method 2 on UDP */
+TEST(T38Sdp, RateManagement)
+{
+	EXPECT_TRUE(t38_local_tcf("localTCF", false));
+	EXPECT_TRUE(t38_local_tcf("LOCALtcf", false));
+	EXPECT_FALSE(t38_local_tcf("transferredTCF", false));
+	EXPECT_FALSE(t38_local_tcf("transferredTCF", true));
+	EXPECT_FALSE(t38_local_tcf(nullptr, false));
+	EXPECT_FALSE(t38_local_tcf("", false));
+	EXPECT_TRUE(t38_local_tcf(nullptr, true));
+	EXPECT_TRUE(t38_local_tcf("other", true));
 }
 
 /* T38FaxUdpEC (Annex D.2.3, Table D.2): an answer gives the offered

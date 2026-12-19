@@ -1127,20 +1127,27 @@ void T30::page_done()
 }
 
 /* the end of the TCF: CFR if half of it (750 ms) came as zeros in a
-   row, else FTT.  FTT also when the DCS chose a modem that the
-   configuration does not permit (the DIS can not always tell: V.17 is
-   only offered with V.29 and V.27ter), so that the sender steps down */
+   row, else FTT; on T.38 with local TCF (none came) CFR.  FTT also
+   when the DCS chose a modem that the configuration does not permit
+   (the DIS can not always tell: V.17 is only offered with V.29 and
+   V.27ter), so that the sender steps down */
 void T30::tcf_done()
 {
 	s32 bps = rates[rate].bps;
-	s16 ok = max_zero_run >= bps * 3 / 4;        /* 750 ms */
+	s16 local = cfg.t38 && cfg.t38_local_tcf;
+	s16 ok = local || max_zero_run >= bps * 3 / 4;        /* 750 ms */
 	if (!modem_ok(family_modem(rates[rate].family))) {
 		DSP_DBG("t30: DCS on a modem not permitted (%" PRId32
 			" bit/s): FTT\n", bps);
 		ok = 0;
 	}
-	DSP_DBG("t30: TCF: %" PRId32 " zeros in a row (of %" PRId32 "): %s\n",
-		max_zero_run, bps * 3 / 2, ok ? "ok" : "failed");
+	if (local)
+		DSP_DBG("t30: TCF: local, none over T.38: %s\n",
+			ok ? "ok" : "failed");
+	else
+		DSP_DBG("t30: TCF: %" PRId32 " zeros in a row (of %" PRId32
+			"): %s\n", max_zero_run, bps * 3 / 2,
+			ok ? "ok" : "failed");
 	stop_fast();
 	new_frames();
 	add_frame(ok ? FCF_CFR : FCF_FTT, nullptr, 0);
@@ -1247,6 +1254,12 @@ void T30::got_dcs(const unsigned char *fif, s16 len)
 	DSP_DBG("t30: DCS: %" PRId32 " bit/s, %s, %s%s\n", rates[k].bps,
 		fine ? "fine" : "standard",
 		coding_name(), ecm_on ? ", ECM" : "");
+	/* T.38 with local TCF (method 1, T.38 clause 8): none comes, the
+	   far gateway checked it on its own line: CFR now */
+	if (cfg.t38 && cfg.t38_local_tcf) {
+		tcf_done();
+		return;
+	}
 	/* the training check follows on the fast modulation */
 	zero_run = max_zero_run = tcf_trained = 0;
 	zero(mem);
@@ -1719,8 +1732,11 @@ void T30::send_dcs()
 	if (cfg.pwd && *cfg.pwd && get_bit(dis, dis_len, 50))
 		add_frame(FCF_SID, id, put_ident(id, cfg.pwd));
 	add_frame(FCF_DCS, fif, len);
-	/* the TCF after a gap; none on V.34 (its CFR comes at once) */
-	send_frames(v34_on ? S_WAIT_CFR : S_TCF);
+	/* the TCF after a gap; none on V.34 (its CFR comes at once), nor
+	   on T.38 with local TCF (method 1, T.38 clause 8: the far
+	   gateway makes it on its own line) */
+	send_frames(v34_on || (cfg.t38 && cfg.t38_local_tcf) ?
+		    S_WAIT_CFR : S_TCF);
 }
 
 /* the page on the fast modulation (V.17 with the short training) */
@@ -4333,12 +4349,14 @@ void t30_resume(T30 *t)
 }
 
 /* (t30.h) T.38 from now on, or the audio again */
-void t30_set_t38(T30 *t, s16 on, s32 max_data)
+void t30_set_t38(T30 *t, s16 on, s32 max_data, s16 local_tcf)
 {
 	s16 was_fast = t->fast_on;
 
-	if (on)
+	if (on) {
 		t->cfg.t38_max_data = max_data;
+		t->cfg.t38_local_tcf = local_tcf;
+	}
 	if ((on != 0) == (t->cfg.t38 != 0))
 		return;
 	if (t->hdx) {
@@ -4363,7 +4381,11 @@ void t30_set_t38(T30 *t, s16 on, s32 max_data)
 			t->send_frames(t->after_tx);
 			break;
 		case S_TCF:
-			t->send_tcf();
+			/* (local TCF: none on T.38, the CFR next) */
+			if (on && local_tcf)
+				t->tx_done();
+			else
+				t->send_tcf();
 			break;
 		case S_PAGE:
 			t->send_page();

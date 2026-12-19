@@ -311,6 +311,7 @@ and `+FCS:` give the V.34 rate as br 6 to 13.
 - `Classes/CoreFax2.TwoPages/*` sends two pages between two modems in
   class 2.0, class 2, class 2.0 with ECM and the other bit order, on T.38
   from the start and from the DIS, and on V.34, and compares the bitmaps.
+  The `_local_tcf` cases use local TCF on T.38: no TCF goes over T.38.
 - `Core.Fax2Poll` polls a page, and `Fax2PollV34` does the same on V.34.
 - `Core.Fax2Abort` ends a call with `+FKS`.
 
@@ -770,6 +771,16 @@ no-signal indicator marks the end of the carrier. `t30_t38_time()` tells
 the machine how much time has gone by. The timers are the same as on
 audio.
 
+### The TCF over T.38
+
+The TCF goes over T.38 as T.4 data (data rate management method 2,
+`transferredTCF`). With `t30_config.t38_local_tcf` (method 1,
+`localTCF`, T.38 clause 8), no TCF goes over T.38. The gateways at the
+two ends of the line make and check the TCF. The sender sends no TCF
+after the DCS and waits for the CFR. The receiver answers the DCS with
+CFR, or with FTT if the DCS selects a modem that the configuration does
+not permit. T.38 over TCP uses method 1.
+
 ### Packet encodings and UDPTL
 
 The IFP packets use one of these encodings:
@@ -863,6 +874,10 @@ after the preamble.
     are longer than the redundancy can cover, and a relay that gives new
     numbers to the packets. With ECM, the bursts can cause four PPRs for
     a block. Then the rate after the CTC is lower.
+  - `T38Pair.RateManagement`: with `transferredTCF` the TCF goes over
+    T.38, and with `localTCF` (on UDPTL and TPKT) no TCF goes and the
+    receiver sends CFR. `T38Sdp.RateManagement` reads the
+    `T38FaxRateManagement` of SDP.
 - The `Calls/T38Spandsp.*` cases of `spandsp_test` operate ours against
   the T.38 terminal of spandsp in the two directions.
 - [Fax (class 1)](#class-1-over-t38) includes class 1 over T.38 (of
