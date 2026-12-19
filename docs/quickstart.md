@@ -17,7 +17,8 @@ Build from the source:
 - [macOS](#macos-build)
 - [Docker](#docker)
 
-Then, do the steps in [Make your first call](#make-your-first-call).
+Then, do the steps in [Set the country and the G.711 law](#set-the-country-and-the-g711-law)
+and [Make your first call](#make-your-first-call).
 
 ## Before you start
 
@@ -192,6 +193,38 @@ the build options.
 
     Then start at step 2 of [Make your first call](#make-your-first-call).
 
+## Set the country and the G.711 law
+
+Do these two steps before your first call. If they do not agree with the
+telephone network (PSTN) of the far end, the modem can connect slowly or not
+at all.
+
+1. **The country.** The country sets the tones, the dial pause and the
+   other rules of the line. The default is the USA. To set a different
+   country, add `-c` and the name of the country to the start command.
+   For example:
+
+        sudo -E ./build/dmodemd/dmodemd -c UK
+
+    `dmodemd --countrylist` shows the names. On Windows, use
+    `dmodemd-win7-x64.exe -c UK`. You can also use the AT command `AT+GCI`.
+    `ATI7` shows the country that the modem uses.
+
+2. **The G.711 law.** The telephone network uses one of two laws to code
+   the audio:
+
+    | Law | SIP codec | Where |
+    |---|---|---|
+    | u-law | PCMU (G.711u) | North America and Japan |
+    | A-law | PCMA (G.711a) | Europe and most other countries |
+
+    dmodemd offers the two codecs on each call, and it uses the codec that
+    the call gets. Thus, set the law on your SIP provider or your PBX. Use
+    only the codec of the PSTN where the call goes to the telephone network.
+    Do not let the provider or the PBX change one law to the other
+    (transcoding). V.90 and V.92 cannot operate through transcoding, and
+    V.34 can become slower.
+
 ## Make your first call
 
 1. In a second terminal, open the modem device at 115200 bit/s. For
@@ -229,7 +262,7 @@ your SIP provider and answers when you type `ATA`, or by itself with
 |---|---|
 | `NO DIALTONE` | Type `ATX3` before you dial. |
 | `NO CARRIER` immediately | Make sure that `SIP_LOGIN` is correct. With `SIP_LOGIN=anonymous`, dial a SIP URI, not a number. |
-| `NO CARRIER` after the modem sounds | The SIP path can change the audio. Select a slower modulation, for example `AT+MS=132,0,4800,9600` (V.32bis, 4800 to 9600 bit/s), and dial again. |
+| `NO CARRIER` after the modem sounds | Make sure that the country and the G.711 law agree with the PSTN of the far end. Then select a slower modulation, for example `AT+MS=132,0,4800,9600` (V.32bis, 4800 to 9600 bit/s), and dial again. |
 | You must have more data | Start the modem with `-d9`. Set `SIP_LOG_LEVEL=5` for more SIP data. |
 
 [Known issues](known-issues.md) gives more problems and their solutions.

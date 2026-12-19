@@ -33,9 +33,10 @@ answers calls through Asterisk, FreeSWITCH or FreePBX.
         export SIP_LOGIN=username:password@sip.example.com
         sudo -E ./build/dmodemd/dmodemd   # or the dmodemd that you downloaded
 
-3. Open `/dev/ttyDM0` in a terminal program at 115200 bit/s.
-4. Type `ATX3`. (SIP has no dial tone.)
-5. Dial with `ATDT`.
+3. Set your country with `-c` (for example `-c UK`; the default is the USA). Set your SIP provider or PBX to the G.711 law of the PSTN: PCMU (u-law) in North America and Japan, PCMA (A-law) in most other countries, with no transcoding.
+4. Open `/dev/ttyDM0` in a terminal program at 115200 bit/s.
+5. Type `ATX3`. (SIP has no dial tone.)
+6. Dial with `ATDT`.
 
 The [quick start guide](docs/quickstart.md) gives each step for each system: first the binary downloads (Linux, macOS, Windows), then the source builds (Linux, macOS, Docker). It also tells what to do if the call does not connect. CI builds the nightly release from `main` each night. It is not a stable release and it is not signed.
 
