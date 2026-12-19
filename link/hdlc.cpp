@@ -285,19 +285,21 @@ bool Detector::tx_fill()
 
 /* the characters received: SYN DLE STX at an answerer that may take
    MNP hands the rest over at once; two HDLC flags in a row mean V.42
-   and end the phase 36 bits on (armed once); else the patterns: an ADP
-   decides at the originator ('E' then 'C': V.42, 'E' then NUL:
-   refused), an ODP at the answerer (answered with ADPs for 16 patterns
-   when it has V.42, passed over without), anything else starts the
-   search again */
+   and end the phase 36 bits on (armed once); else the patterns, each
+   only when the same pattern came just before it (two adjacent,
+   7.2/V.42: one "EC" in a host's banner such as "CONNECTED" is no
+   ADP): an ADP decides at the originator ('E' then 'C': V.42, 'E' then
+   NUL: refused), an ODP at the answerer (answered with ADPs for 16
+   patterns when it has V.42, passed over without), anything else
+   starts the search again */
 void Detector::rx_scan()
 {
 	u8 ch;
 
 	while (take_char(rx_, ch, false)) {
 		link_->logf("detect: rx 0x%02x.", ch);
-		rx_chars_ = (rx_chars_ << 8 | ch) & 0xffffff;
-		if (rx_chars_ == MNP_START && !link_->caller() &&
+		rx_chars_ = rx_chars_ << 8 | ch;
+		if ((rx_chars_ & 0xffffff) == MNP_START && !link_->caller() &&
 		    link_->asked().mnp) {
 			link_->mnp_lr_seen(rx_);
 			return;
@@ -322,6 +324,15 @@ void Detector::rx_scan()
 			break;
 		case RX_FIRST:
 			rx_count_ = RX_NONE;
+			if (ch != DC1_ODD && ch != ADP_NUL && ch != ADP_C) {
+				if (ch == rx_pattern_[0])
+					rx_count_ = RX_FIRST;
+				break;
+			}
+			/* (the first of two: the next decides) */
+			if ((rx_chars_ >> 16 & 0xffff) !=
+			    static_cast<u32>(rx_pattern_[0] << 8 | ch))
+				break;
 			if (ch == DC1_ODD) {
 				if (link_->caller() || !link_->asked().ec)
 					break;

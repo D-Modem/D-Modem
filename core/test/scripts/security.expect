@@ -19,10 +19,10 @@
       0 A: OK\r\n
       0 B< ATA\r
       0 A< ATD\r
-   9600 B: \r\n
-   9600 B: CONNECT 14400\r\n
-   9640 A: \r\n
-   9640 A: CONNECT 14400\r\n
+   9620 B: \r\n
+   9620 B: CONNECT 14400\r\n
+   9660 A: \r\n
+   9660 A: CONNECT 14400\r\n
    9660 until A 'PassWord:': yes
    9660 A< xyz\r
    9780 A: PassWord:***\r\n
@@ -54,10 +54,10 @@
   14140 until A 'OK': yes
   14640 B< ATA\r
   14640 A< ATD\r
-  24240 B: \r\n
-  24240 B: CONNECT 14400\r\n
-  24280 A: \r\n
-  24280 A: CONNECT 14400\r\n
+  24260 B: \r\n
+  24260 B: CONNECT 14400\r\n
+  24300 A: \r\n
+  24300 A: CONNECT 14400\r\n
   24300 until A 'PassWord:': yes
   24300 A< one\r
   24420 A: PassWord:***\r\n
@@ -87,10 +87,10 @@
   24720 B: Carrier Frequency (Hz, Tx/Rx)       1800/1800\r\n
   24720 B: Protocol Negotiation Result         LAPM\r\n
   24720 B: Data Compression Result             ZSTD\r\n
-  24720 B: Estimated SNR (dB)                  35.4\r\n
-  24720 B: Estimated Noise Level (dBm0)        -53.3\r\n
+  24720 B: Estimated SNR (dB)                  35.0\r\n
+  24720 B: Estimated Noise Level (dBm0)        -52.9\r\n
   24720 B: Receive Signal Power Level (dBm0)   -17.9\r\n
-  24720 B: Transmit Signal Power Level (dBm0)  -18.0\r\n
+  24720 B: Transmit Signal Power Level (dBm0)  -17.9\r\n
   24720 B: Carrier Frequency Offset (Hz)       0.0\r\n
   24720 B: Timing Offset (ppm)                 6\r\n
   24720 B: Characters Sent                     84\r\n
@@ -112,10 +112,10 @@
   25220 B: OK\r\n
   25220 B< ATA\r
   25220 A< ATD\r
-  34820 B: \r\n
-  34820 B: CONNECT 14400\r\n
-  34860 A: \r\n
-  34860 A: CONNECT 14400\r\n
+  34840 B: \r\n
+  34840 B: CONNECT 14400\r\n
+  34880 A: \r\n
+  34880 A: CONNECT 14400\r\n
   34880 until A 'PassWord:': yes
   34880 A< Secret\r
   35000 A: PassWord:******\r\n
@@ -127,87 +127,87 @@
   35100 until A 'NO CARRIER': yes
   35100 until B 'NO CARRIER': yes
   35100 A< ATA\r
-  44700 A: \r\n
-  44700 A: CONNECT 14400\r\n
-  44740 B: \r\n
-  44740 B: CONNECT 14400\r\n
-  44740 until B 'CONNECT': yes
-  44740 until A 'CONNECT': yes
-  44740 A: state 2, tx 14400 rx 14400, started
-  44740 B: state 2, tx 14400 rx 14400, started
-  44740 B< +++
-  45240 B: \r\n
-  45240 B: OK\r\n
-  45940 B< ATH\r
-  45940 B: \r\n
-  45940 B: OK\r\n
-  46000 A: +++\r\n
-  46000 A: NO CARRIER\r\n
-  46000 B: \r\n
-  46000 B: NO CARRIER\r\n
-  46000 until A 'NO CARRIER': yes
-  46500 B< AT*G5\r
-  46500 B: \r\n
-  46500 B: OK\r\n
-  46500 B< ATA\r
-  46500 A< ATD\r
-  56100 B: \r\n
-  56100 B: CONNECT 14400\r\n
-  56140 A: \r\n
-  56140 A: CONNECT 14400\r\n
-  56160 until A 'PassWord:': yes
-  56160 A< abc\r
-  56280 A: PassWord:***\r\n
-  56280 until A 'number:': yes
-  56280 A< 5559\x0888\r
-  56480 A: Call back phone number:5559\x0888\r\n
-  56480 A: NO CARRIER\r\n
-  56480 B: \r\n
-  56480 B: NO CARRIER\r\n
-  56480 until A 'NO CARRIER': yes
-  56480 until B 'NO CARRIER': yes
-  56480 A< ATA\r
-  66080 A: \r\n
-  66080 A: CONNECT 14400\r\n
-  66120 B: \r\n
-  66120 B: CONNECT 14400\r\n
-  66120 until B 'CONNECT': yes
-  66120 until A 'CONNECT': yes
-  66120 A: state 2, tx 14400 rx 14400, started
-  66120 B: state 2, tx 14400 rx 14400, started
-  66120 B< +++
-  66620 B: \r\n
-  66620 B: OK\r\n
-  67320 B< ATH\r
-  67320 B: \r\n
-  67320 B: OK\r\n
-  67380 A: +++\r\n
-  67380 A: NO CARRIER\r\n
-  67380 B: \r\n
-  67380 B: NO CARRIER\r\n
-  67380 until A 'NO CARRIER': yes
-  67880 B< AT*HS=boss\r
-  67880 B: \r\n
-  67880 B: OK\r\n
-  67880 B< AT*V\r
-  67880 B: \r\n
-  67880 B: ERROR\r\n
-  67880 B< AT*V=boss\r
-  67880 B: \r\n
-  67880 B: *G5\r\n
-  67880 B: 0: abc \r\n
-  67880 B: 1: Secret 5551234\r\n
-  67880 B: \r\n
-  67880 B: OK\r\n
-  67880 B< AT*H2=pw\r
-  67880 B: \r\n
-  67880 B: ERROR\r\n
-  67880 B< AT*H2=boss,pw\r
-  67880 B: \r\n
-  67880 B: OK\r\n
-  67880 B< AT*H1\r
-  67880 B: \r\n
-  67880 B: OK\r\n
-  67880 B< ATDS9\r
-  67880 B: \r\n
-  67880 B: ERROR\r\n
+  44720 A: \r\n
+  44720 A: CONNECT 14400\r\n
+  44760 B: \r\n
+  44760 B: CONNECT 14400\r\n
+  44760 until B 'CONNECT': yes
+  44760 until A 'CONNECT': yes
+  44760 A: state 2, tx 14400 rx 14400, started
+  44760 B: state 2, tx 14400 rx 14400, started
+  44760 B< +++
+  45260 B: \r\n
+  45260 B: OK\r\n
+  45960 B< ATH\r
+  45960 B: \r\n
+  45960 B: OK\r\n
+  46020 A: +++\r\n
+  46020 A: NO CARRIER\r\n
+  46020 B: \r\n
+  46020 B: NO CARRIER\r\n
+  46020 until A 'NO CARRIER': yes
+  46520 B< AT*G5\r
+  46520 B: \r\n
+  46520 B: OK\r\n
+  46520 B< ATA\r
+  46520 A< ATD\r
+  56140 B: \r\n
+  56140 B: CONNECT 14400\r\n
+  56180 A: \r\n
+  56180 A: CONNECT 14400\r\n
+  56180 until A 'PassWord:': yes
+  56180 A< abc\r
+  56300 A: PassWord:***\r\n
+  56300 until A 'number:': yes
+  56300 A< 5559\x0888\r
+  56500 A: Call back phone number:5559\x0888\r\n
+  56500 A: NO CARRIER\r\n
+  56500 B: \r\n
+  56500 B: NO CARRIER\r\n
+  56500 until A 'NO CARRIER': yes
+  56500 until B 'NO CARRIER': yes
+  56500 A< ATA\r
+  66120 A: \r\n
+  66120 A: CONNECT 14400\r\n
+  66160 B: \r\n
+  66160 B: CONNECT 14400\r\n
+  66160 until B 'CONNECT': yes
+  66160 until A 'CONNECT': yes
+  66160 A: state 2, tx 14400 rx 14400, started
+  66160 B: state 2, tx 14400 rx 14400, started
+  66160 B< +++
+  66660 B: \r\n
+  66660 B: OK\r\n
+  67360 B< ATH\r
+  67360 B: \r\n
+  67360 B: OK\r\n
+  67420 A: +++\r\n
+  67420 A: NO CARRIER\r\n
+  67420 B: \r\n
+  67420 B: NO CARRIER\r\n
+  67420 until A 'NO CARRIER': yes
+  67920 B< AT*HS=boss\r
+  67920 B: \r\n
+  67920 B: OK\r\n
+  67920 B< AT*V\r
+  67920 B: \r\n
+  67920 B: ERROR\r\n
+  67920 B< AT*V=boss\r
+  67920 B: \r\n
+  67920 B: *G5\r\n
+  67920 B: 0: abc \r\n
+  67920 B: 1: Secret 5551234\r\n
+  67920 B: \r\n
+  67920 B: OK\r\n
+  67920 B< AT*H2=pw\r
+  67920 B: \r\n
+  67920 B: ERROR\r\n
+  67920 B< AT*H2=boss,pw\r
+  67920 B: \r\n
+  67920 B: OK\r\n
+  67920 B< AT*H1\r
+  67920 B: \r\n
+  67920 B: OK\r\n
+  67920 B< ATDS9\r
+  67920 B: \r\n
+  67920 B: ERROR\r\n

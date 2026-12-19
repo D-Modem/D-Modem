@@ -3082,6 +3082,59 @@ TEST(Link, LapmRejectPoll)
 	      d.got.size());
 }
 
+/* the detection phase decides on two adjacent patterns (7.2/V.42): at
+   the originator, a host's banner with one "EC" in it ("CONNECTED")
+   is no ADP, nor one "EC" alone; two are */
+TEST(Link, AdpTwoAdjacent)
+{
+	rnd_state = 12345;
+	Pair p(lapm_config(0), Config());
+	detect_against(p, { { "\r\nCONNECTED\r\n", 3 } });
+	CHECK(p.dc.detected && !p.lc.ec(), "a banner: no LAPM");
+
+	Pair q(lapm_config(0), Config());
+	detect_against(q, { { "EC", 1 }, { "\r\nlogin: ", 2 } });
+	CHECK(q.dc.detected && !q.lc.ec(), "one EC: no LAPM");
+
+	Pair r(lapm_config(0), Config());
+	detect_against(r, { { "EC", 2 } });
+	CHECK(r.dc.detected && r.lc.ec(), "two: LAPM");
+}
+
+/* at the answerer, odps ODPs, then "AT\r": the characters it sent */
+static std::vector<uint8_t> odp_answer(int odps)
+{
+	Pair p(Config(), lapm_config(0));
+	p.la.start(true, true);
+	std::vector<uint8_t> line(64 * 8, 1), b(48), out;
+	for (int i = 0; i < odps; i++)
+		for (uint8_t c : { (uint8_t)0x11, (uint8_t)0x91 }) {
+			char_bits(line, { c });
+			line.insert(line.end(), 9, 1);
+		}
+	char_bits(line, { 'A', 'T', '\r' });
+	line.resize(line.size() + 9600, 1);
+	for (size_t k = 0; k + 48 <= line.size(); k += 48) {
+		p.la.put_bits(1, line.data() + k, 48);
+		p.la.get_bits(1, b.data(), 48);
+		out.insert(out.end(), b.begin(), b.end());
+	}
+	return line_chars(out);
+}
+
+/* the answerer answers two adjacent ODPs with ADPs, one alone not */
+TEST(Link, OdpTwoAdjacent)
+{
+	rnd_state = 12345;
+	const uint8_t adp[] = { 'E', 'C' };
+	auto one = odp_answer(1), two = odp_answer(2);
+	CHECK(std::search(one.begin(), one.end(), adp, adp + 2) ==
+	      one.end(), "one ODP answered");
+	CHECK(std::search(two.begin(), two.end(), adp, adp + 2) !=
+	      two.end(), "two ODPs not answered (%zu characters)",
+	      two.size());
+}
+
 /* LAPM up again in the data phase (a SABME, 8.3.2.1): V.44 starts
    again too (C-INIT on L-ESTABLISH, 7.5/V.44).  The remote's encoder
    is new after the SABME; the answerer's decoder must be new too */

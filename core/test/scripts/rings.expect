@@ -11,69 +11,69 @@
    7000 A< ATD\r
    7000 B: \r\n
    7000 B: RING\r\n
-  16600 B: \r\n
-  16600 B: CONNECT 14400\r\n
-  16600 until B 'CONNECT': yes
-  16640 A: \r\n
-  16640 A: CONNECT 14400\r\n
-  16640 until A 'CONNECT': yes
-  16640 A: state 2, tx 14400 rx 14400, started
-  16640 B: state 2, tx 14400 rx 14400, started
-  17640 B< +++
-  18140 B: \r\n
-  18140 B: OK\r\n
-  18640 B< ATH\r
-  18640 B: \r\n
-  18640 B: OK\r\n
-  18700 A: +++\r\n
-  18700 A: NO CARRIER\r\n
-  18700 B: \r\n
-  18700 B: NO CARRIER\r\n
-  18700 until A 'NO CARRIER': yes
-  19700 B< ATS0=0\r
-  19700 B: \r\n
-  19700 B: OK\r\n
-  22220 B: \r\n
-  22220 B: RING\r\n
-  27420 B: \r\n
-  27420 B: RING\r\n
-  30100 B< ATS1?\r
-  30100 B: \r\n
-  30100 B: 002\r\n
-  30100 B: \r\n
-  30100 B: OK\r\n
-  38100 B< ATS1?\r
-  38100 B: \r\n
-  38100 B: 000\r\n
-  38100 B: \r\n
-  38100 B: OK\r\n
-  40620 B: \r\n
-  40620 B: RING\r\n
-  48800 B< ATS1?\r
-  48800 B: \r\n
-  48800 B: 000\r\n
-  48800 B: \r\n
-  48800 B: OK\r\n
-  48800 B< ATS0=2\r
-  48800 B: \r\n
-  48800 B: OK\r\n
-  51320 B: \r\n
-  51320 B: RING\r\n
-  54000 A< ATD\r
-  56520 B: \r\n
-  56520 B: RING\r\n
-  66120 B: \r\n
-  66120 B: CONNECT 14400\r\n
-  66120 until B 'CONNECT': yes
-  66160 A: \r\n
-  66160 A: CONNECT 14400\r\n
-  66160 until A 'CONNECT': yes
-  66160 A: state 2, tx 14400 rx 14400, started
-  66160 B: state 2, tx 14400 rx 14400, started
-  66220 A: \r\n
-  66220 A: NO CARRIER\r\n
-  66220 B: \r\n
-  66220 B: NO CARRIER\r\n
-  66220 until B 'NO CARRIER': yes
-  66720 A: state 0, tx 14400 rx 14400, idle
-  66720 B: state 0, tx 14400 rx 14400, idle
+  16620 B: \r\n
+  16620 B: CONNECT 14400\r\n
+  16620 until B 'CONNECT': yes
+  16660 A: \r\n
+  16660 A: CONNECT 14400\r\n
+  16660 until A 'CONNECT': yes
+  16660 A: state 2, tx 14400 rx 14400, started
+  16660 B: state 2, tx 14400 rx 14400, started
+  17660 B< +++
+  18160 B: \r\n
+  18160 B: OK\r\n
+  18660 B< ATH\r
+  18660 B: \r\n
+  18660 B: OK\r\n
+  18720 A: +++\r\n
+  18720 A: NO CARRIER\r\n
+  18720 B: \r\n
+  18720 B: NO CARRIER\r\n
+  18720 until A 'NO CARRIER': yes
+  19720 B< ATS0=0\r
+  19720 B: \r\n
+  19720 B: OK\r\n
+  22240 B: \r\n
+  22240 B: RING\r\n
+  27440 B: \r\n
+  27440 B: RING\r\n
+  30120 B< ATS1?\r
+  30120 B: \r\n
+  30120 B: 002\r\n
+  30120 B: \r\n
+  30120 B: OK\r\n
+  38120 B< ATS1?\r
+  38120 B: \r\n
+  38120 B: 000\r\n
+  38120 B: \r\n
+  38120 B: OK\r\n
+  40640 B: \r\n
+  40640 B: RING\r\n
+  48820 B< ATS1?\r
+  48820 B: \r\n
+  48820 B: 000\r\n
+  48820 B: \r\n
+  48820 B: OK\r\n
+  48820 B< ATS0=2\r
+  48820 B: \r\n
+  48820 B: OK\r\n
+  51340 B: \r\n
+  51340 B: RING\r\n
+  54020 A< ATD\r
+  56540 B: \r\n
+  56540 B: RING\r\n
+  66160 B: \r\n
+  66160 B: CONNECT 14400\r\n
+  66160 until B 'CONNECT': yes
+  66200 A: \r\n
+  66200 A: CONNECT 14400\r\n
+  66200 until A 'CONNECT': yes
+  66200 A: state 2, tx 14400 rx 14400, started
+  66200 B: state 2, tx 14400 rx 14400, started
+  66260 A: \r\n
+  66260 A: NO CARRIER\r\n
+  66260 B: \r\n
+  66260 B: NO CARRIER\r\n
+  66260 until B 'NO CARRIER': yes
+  66760 A: state 0, tx 14400 rx 14400, idle
+  66760 B: state 0, tx 14400 rx 14400, idle
