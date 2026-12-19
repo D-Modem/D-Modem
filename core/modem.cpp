@@ -492,6 +492,8 @@ void Modem::sregs_init()
 		{ SREG_MNP10, 3 }, { SREG_MNP_V42BIS, 0 },
 		{ SREG_ZYX_PEER, 0 }, { SREG_ETC, 0 }, { SREG_PCM_END, 0 }, { SREG_ZYX_DES, 0 },
 		{ SREG_HAYES_PROTOCOL, 0 },
+		/* (0: the country's data transmit level, sreg()) */
+		{ SREG_TX_LEVEL, 0 },
 	};
 	for (const auto &d : defaults)
 		sregs_[d.reg] = d.val;
