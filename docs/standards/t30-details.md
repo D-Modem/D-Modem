@@ -114,7 +114,7 @@ machine disconnects (T.30/2005 § 5.4.2).
 | Coding | MH and MR; with ECM, also MMR, T.85, T.42, T.43, T.44 and T.434 |
 | Recording length | The DIS offers an unlimited length, or A4 or B4 (`rec_length`). The DCS selects the longest length in the DIS. `t30_status` gives the length of the session and the longest length of the remote. |
 | Timers | T1 35 s, T2 6 s, T3 8 s, T4 3 s, T5 60 s. Three tries for a command. |
-| ECM | 256-frame blocks, 64 or 256 octets, PPR, CTC after four PPRs, RNR and RR |
+| ECM | 256-frame blocks, 64 or 256 octets, PPR, RNR and RR. After four PPRs, CTC with the next lower rate, or EOR at the lowest rate (and on V.34). |
 | T.38 | The same procedure on IFP packets |
 | Addresses | SUB and SID with the DCS, SEP and PWD with the DTC. The machine sends them only if the DIS bits 49, 47 and 50 are set. It sets those bits for the frames that it accepts. |
 | Non-standard frames | NSF with the DIS, NSC with the DTC, NSS with the DCS, if the host gives a FIF (90 octets at most). The machine keeps the last received NSF, NSS and NSC for the host. |

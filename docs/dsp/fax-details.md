@@ -331,8 +331,14 @@ of 256 octets:
 2. A PPS follows on V.21, with the page and block counters.
 3. The receiver answers MCF, or PPR with a map of the frames to send
    again.
-4. After four PPRs for one block, the sender sends CTC (and gets CTR) and
-   continues.
+4. After four PPRs for one block, the sender sends CTC with the next
+   lower rate (the same sequence as after FTT), and gets CTR. Then it
+   sends the frames again with the long training, at that rate. If there
+   is no lower rate (or on V.34), it sends EOR in place of CTC. The
+   receiver answers ERR, and the sender continues with the next block or
+   page. The frames that the receiver did not get are lost. At the end of
+   the document, the result of the sender is `T30_ERR_PAGE`, not
+   `T30_OK`.
 
 The sender answers RNR with RR. The receiver answers RR, CTC and EOR as
 T.30 tells.
@@ -718,10 +724,17 @@ V.17).
   directions, with and without ECM, and with line hits.
 - The `Mcf/T30Lost.*` cases of `fax_test` lose the MCF of the receiver to
   an EOM, an MPS and the EOP of the last page.
+- `T30.PprEndsInEor` of `fax_test` operates a sender on V.29 against an
+  ECM receiver that answers PPR to each PPS (`DSP_T30_PPR`). For each
+  page, the sender sends CTC at 7200 bit/s, then EOR. The result of the
+  sender is `T30_ERR_PAGE`.
 
 `DSP_T30_LOSE=<fcf in hex>[:<n>]` sends the nth message (by default the
 first) whose last frame has that type as silence, as if the line lost it.
 It keeps its timing (`8c` is MCF).
+
+`DSP_T30_PPR` makes an ECM receiver answer PPR to each PPS: it does not
+keep frame 0 of the block.
 
 ## T.38
 
@@ -848,7 +861,8 @@ after the preamble.
   - Two machines over T.38 (`Nets/T38Pair.*`): versions 0 to 3, 14400 to
     4800 bit/s, with and without ECM, each fifth packet lost, bursts that
     are longer than the redundancy can cover, and a relay that gives new
-    numbers to the packets.
+    numbers to the packets. With ECM, the bursts can cause four PPRs for
+    a block. Then the rate after the CTC is lower.
 - The `Calls/T38Spandsp.*` cases of `spandsp_test` operate ours against
   the T.38 terminal of spandsp in the two directions.
 - [Fax (class 1)](#class-1-over-t38) includes class 1 over T.38 (of
