@@ -1355,6 +1355,72 @@ TEST(Core, CallerIdAfterLineReversal)
 	delete m;
 }
 
+/* caller ID after the first ring listens until 5 s after that ring's
+   end, or until the next ring: the FSK 2 s after a 2 s ring (EN 300
+   659-1 6.1.1 T5's latest; North America's 2 s on and 4 s off, the FSK
+   4 s from the ring's start), and 0.5 s after it (the earliest); with
+   no message, the next ring ends the listening, and with no next ring,
+   5 s after the ring's end */
+TEST(Core, CallerIdAfterFirstRing)
+{
+	using namespace cidline;
+	Line l;
+	Modem *m = make(l, "cidring");
+	std::vector<s16> x = fsk(mdmf({ { 0x02, "5551000" },
+					{ 0x07, "BOB" } }), 1200, 2200);
+	const std::string want = "\r\nRING\r\n"
+		"\r\nNMBR = 5551000\r\nNAME = BOB\r\n";
+	/* ms of the line: ringing (a pulse each 60 ms), or silence with x
+	   from ms from (x's FSK 50 ms after); 20 ms at a time, to the
+	   modem while it has the line started */
+	auto run = [&](int ms, bool ring, int from = -1) {
+		int16_t in[160], out[160];
+		for (int t = 0; t < ms; t += 20) {
+			now += 20;
+			if (ring && t % 60 == 0)
+				m->ring();
+			for (int i = 0; i < 160; i++) {
+				size_t k = static_cast<size_t>(
+					(t - from) * 8 + i);
+				in[i] = from >= 0 && t >= from &&
+					k < x.size() ? x[k] : 0;
+			}
+			if (m->started())
+				m->process(in, out, 160);
+			m->poll();
+		}
+	};
+
+	EXPECT_EQ(cmd(m, l, "ATE0+VCID=1\r"), "ATE0+VCID=1\r\r\nOK\r\n");
+	run(2000, false);
+	for (int late : { 1950, 450 }) {
+		l.out.clear();
+		run(2000, true);
+		EXPECT_TRUE(m->started());
+		EXPECT_EQ(l.last_hook, MODEM_HOOK_SNOOPING);
+		run(4000, false, late);
+		EXPECT_EQ(l.out, want) << late;
+		EXPECT_FALSE(m->started()) << late;
+		run(10000, false);
+	}
+	/* no message: the second ring ends it, at its first pulse */
+	l.out.clear();
+	run(2000, true);
+	run(3980, false);
+	EXPECT_TRUE(m->started());
+	run(40, true);
+	EXPECT_FALSE(m->started());
+	EXPECT_EQ(l.out, "\r\nRING\r\n");
+	run(10000, false);
+	/* no second ring: 5 s after the first ring's last pulse */
+	run(1000, true);
+	run(4900, false);
+	EXPECT_TRUE(m->started());
+	run(200, false);
+	EXPECT_FALSE(m->started());
+	delete m;
+}
+
 /* Type II caller ID in voice mode on the call: the CPE alerting signal
    (2130 + 2750 Hz, 80 ms), our DTMF A after it, then the FSK message,
    reported as a <DLE>X packet; the line's audio to the DTE silent

@@ -64,7 +64,7 @@ The status values are the same as on the
 | 4.1.5.3 Levels and twist | The level in dBV depends on the DAA | Not measured |
 | 4.1.6.1 Start, after a first ring | The receiver starts at the first ring pulse (`Modem::ring()`) | Obeys |
 | 4.1.6.1 Start, after a DT-AS | No DT-AS detector on hook. The receiver runs all the time on a host that gives the idle audio, and after a line reversal. | Partly |
-| 4.1.6.2 to 4.1.6.5 End and timeouts | The receiver stops at the end of a message, or after 4 s (after a ring) or 5 s (after a line reversal). It does not stop 2.15 s after the alerting signal. | Partly (longer timeouts; no effect on the line) |
+| 4.1.6.2 to 4.1.6.5 End and timeouts | The receiver stops at the end of a message, 5 s after the end of the first ring or at the second ring (after a ring), or after 5 s (after a line reversal). It does not stop 2.15 s after the alerting signal. | Partly (longer timeouts; no effect on the line) |
 | 4.1.6.6 A ring signal | The receiver continues during the ring signal | Not measured |
 | 4.2.3.2 RP-AS | A ring pulse of 200 ms starts the receiver | Not measured |
 | 5.1, 5.2 Channel seizure and mark signal | Not necessary: the receiver needs 10 mark bits before the first start bit | Obeys |

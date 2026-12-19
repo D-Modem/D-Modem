@@ -1055,6 +1055,9 @@ private:
 	void list_attempts(national::CallAttempts::Verdict v);
 	u16 cid_requested_ = 0;
 	void *cid_ = nullptr;
+	/* cid_ listens after the first ring, its window kept by that ring's
+	   pulses (ring()) */
+	bool cid_ring_ = false;
 	/* idle_audio()'s receiver */
 	void *idle_cid_ = nullptr;
 	/* caller_id()'s MDMF message, until the first RING */

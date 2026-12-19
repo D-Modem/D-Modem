@@ -471,7 +471,7 @@ tests this core alone:
 | ETC | `EtcFilter`, `EtcSettings`, `EtcCall`, `EtcToneDetector`, `EtcLandPlainCaller` ([link-details.md](link-details.md#etc-enhanced-throughput-cellular)) |
 | ZyXEL | `ZyxelSecurity`, `ZyxelAtck`, `ZfaxCommands`, `ZfaxRingCadence`, `ZfaxPoll`, `CoreZfax.TwoPages` |
 | V.80 | `V80`, `V80Retrain` |
-| Dialling and caller ID | `PulseDialling`, `CallerIdBeforeRing`, `CallerIdAfterLineReversal`, `CallerIdOnTheCall`, `CallerIdFromLine` |
+| Dialling and caller ID | `PulseDialling`, `CallerIdBeforeRing`, `CallerIdAfterLineReversal`, `CallerIdAfterFirstRing`, `CallerIdOnTheCall`, `CallerIdFromLine` |
 | Answering | `AdaptiveAnswer`, `VoiceFaxCall`, `VoiceDataCallingTone` |
 | Voice | `VoiceLineGone`, `VoiceHashDialect`, `LocalPhone`, `VoiceHandset`, `VoiceEvents` |
 | Class 2 fax | `CoreFax2.TwoPages`, `Fax2Abort`, `Fax2Poll`, `Fax2PollV34` |
