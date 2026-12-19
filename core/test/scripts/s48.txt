@@ -1,0 +1,32 @@
+# S48 at the values of Rockwell's and Conexant's init strings (7, 128:
+# their V.42 negotiation), on V.22bis calls with no error correction to
+# a modem with no V.13: only S48=1 sends V.13's simulated carrier, so the
+# far end gets the data as it went in, and no idle pattern between it
+# (the octets after the data are the line after A hangs up)
+A ATE0X3+MS=122\\N0S48=7\r
+B ATE0+MS=122,0\\N0\r
+B ATA\r
+A ATD\r
+until A CONNECT 30000
+until B CONNECT 2000
+run 1000
+A hello world\r\n
+run 1500
+B ping\r\n
+run 1500
+hangup A
+until B NO CARRIER 10000
+run 500
+A ATS48=128\r
+B ATA\r
+A ATD\r
+until A CONNECT 30000
+until B CONNECT 2000
+run 1000
+A hello world\r\n
+run 1500
+hangup A
+until B NO CARRIER 10000
+run 500
+A ATS48?\r
+run 200

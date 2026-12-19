@@ -1886,8 +1886,10 @@ void Modem::update_status(Status s)
 		}
 		test_.set_plain(link_->plain());
 		test_.set_rate(static_cast<u32>(tx_rate_));
-		/* V.13 (S48=1) on a call with no error correction */
-		sim_on_ = sregs_[SREG_SIM_CARRIER] && link_->plain();
+		/* V.13 (S48=1) on a call with no error correction.  Only 1:
+		   Rockwell's and Conexant's init strings set S48=7 or 128
+		   (their V.42 negotiation), which must not turn it on */
+		sim_on_ = sregs_[SREG_SIM_CARRIER] == 1 && link_->plain();
 		if (sim_on_)
 			logf("V.13: simulated carrier control\n");
 		set_state(ONLINE);

@@ -3929,7 +3929,10 @@ The setting of \cmdl[ampL]{\&L}: 0 a dialed line, 1 a 2-wire leased line,
 \sregdef{48}{Simulated Carrier Control}
 1: the simulated carrier control of \std{V.13} on a leased line, on a call
 with no error correction (\cmdl[ampL]{\&L}).  \cmdl[Z]{ATZ} does not
-change it.
+change it.  The modem takes any value from 0 to 255, but only 1 turns the
+simulated carrier on: the init strings of Rockwell and Conexant modems
+set S48 to 7 or 128 (their \std{V.42} negotiation), and these values do
+nothing here.
 \facts{0, 1}{0}{none}
 
 \sregdef{49}{Point of Sale Fast Connect}
