@@ -1,0 +1,26 @@
+# command lines and data in one write from the DTE: ATO and the data
+# after it (the data goes to the far end, not to the interpreter); two
+# +VTS and ATI0 (each tone runs to its OK, then the next line)
+A ATE1X3+MS=122\r
+B ATE0+MS=122,0\r
+B ATA\r
+A ATD\r
+until A CONNECT 30000
+until B CONNECT 2000
+run 1500
+A +++
+run 2500
+A ATO\rHELLO WORLD DATA\r\n
+run 3000
+B pong\r\n
+run 1500
+hangup A
+until B NO CARRIER 10000
+run 500
+A AT+FCLASS=8\r
+A AT+VLS=1\r
+run 100
+A AT+VTS=[933,0,50]\rAT+VTS=[1400,0,50]\rATI0\r
+run 2000
+A AT\r
+run 200

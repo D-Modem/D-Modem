@@ -470,13 +470,16 @@ bool in_bounds(u32 v, u16 lo, u16 hi)
 
 /* the DTE's characters waiting in the buffer as command text, one at a
    time: echoed, edited, made into lines, and each line run when it
-   ends; a line that hands the DTE's characters to the fax engine stops
-   it there */
+   ends; a line that hands the DTE's characters to something else stops
+   it there: ATO (the rest is data), the voice engine (+VTS, +VTX, +VRX:
+   the rest waits for the OK, or is its data) or the fax engine */
 void Modem::at_process()
 {
 	/* the line ends: blanks out, a command line runs (its result), any
-	   other is blanked out on the DTE's screen; true if the fax engine
-	   now has the DTE's characters */
+	   other is blanked out on the DTE's screen; true if the line ATO,
+	   the voice engine or the fax engine now has the DTE's characters
+	   (not ATD or ATA: what follows them, such as the LF of a CR LF,
+	   stays command text, as before) */
 	auto line_end = [this]() {
 		bool echo = sregs_[SREG_ECHO] != 0 && !pp_on();
 		char cmd[LINE_CHARS + 1];
@@ -524,7 +527,9 @@ void Modem::at_process()
 		else if (ret < 0)
 			report(Result::Error);
 		line_ebc_ = -1;
-		return ret > 0 && ((!command_ && fax_) || conf_);
+		return ret > 0 && ((!command_ &&
+				    (fax_ || voice_ || state_ == ONLINE)) ||
+				   conf_);
 	};
 	char c;
 
