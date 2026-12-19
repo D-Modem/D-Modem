@@ -1,0 +1,46 @@
+      0 A< ATE1X3+MS=122\r
+      0 A: ATE1X3+MS=122\r\r\n
+      0 A: OK\r\n
+      0 B< ATE0+MS=122,0\r
+      0 B: ATE0+MS=122,0\r\r\n
+      0 B: OK\r\n
+      0 B< ATA\r
+      0 A< ATD\r
+   8440 B: \r\n
+   8440 B: CONNECT 2400\r\n
+   8520 A: ATD\r\r\n
+   8520 A: CONNECT 2400\r\n
+   8520 until A 'CONNECT': yes
+   8520 until B 'CONNECT': yes
+  10020 A< +++
+  10520 A: \r\n
+  10520 A: OK\r\n
+  12520 A< ATO\rHELLO WORLD DATA\r\n
+  12520 A: ATO\r\r\n
+  12520 A: CONNECT 2400\r\n
+  12680 B: +++HELLO WORLD DATA\r\n
+  15520 B< pong\r\n
+  15660 A: pong\r\n
+  17100 B: \r\n
+  17100 B: NO CARRIER\r\n
+  17100 until B 'NO CARRIER': yes
+  17140 A: \r\n
+  17140 A: NO CARRIER\r\n
+  17600 A< AT+FCLASS=8\r
+  17600 A: AT+FCLASS=8\r\r\n
+  17600 A: OK\r\n
+  17600 A< AT+VLS=1\r
+  17620 A: AT+VLS=1\r\r\n
+  17620 A: OK\r\n
+  17700 A< AT+VTS=[933,0,50]\rAT+VTS=[1400,0,50]\rATI0\r
+  18200 A: AT+VTS=[933,0,50]\r\r\n
+  18200 A: OK\r\n
+  18700 A: AT+VTS=[1400,0,50]\r\r\n
+  18700 A: OK\r\n
+  18700 A: ATI0\r\r\n
+  18700 A: D-Modem\r\n
+  18700 A: \r\n
+  18700 A: OK\r\n
+  19700 A< AT\r
+  19700 A: AT\r\r\n
+  19700 A: OK\r\n

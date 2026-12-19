@@ -1895,7 +1895,9 @@ handshake of the calling modem (as \cmdl[D]{ATD}).  \cmdl[O]{O1} and
 \cmdl[O]{O3} operate in \std{V.34}, \std{V.90}, \std{V.92}, \std{V.32bis}
 and \std{V.32terbo} calls (\cmdl[O]{O3} of \std{V.32} retrains).  In the
 other calls, they only go back online.  \cmdl[I]{ATI11} counts a retrain
-or a renegotiation from this command as one of the local modem.
+or a renegotiation from this command as one of the local modem.  The
+characters that the \std{DTE} sends after the end of the command line,
+also in the same write, are data for the far end.
 \begin{results}
 \res{\rc{CONNECT}}{When the modem is back online.}
 \res{\rc{ERROR}}{When there is no call, or for \p{n} = 2 or more than 3.}
