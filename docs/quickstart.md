@@ -212,15 +212,28 @@ telephone network (PSTN) of the far end, the modem can connect slowly or not
 at all.
 
 1. **The country.** The country sets the tones, the dial pause and the
-   other rules of the line. The default is the USA. To set a different
-   country, add `-c` and the name of the country to the start command.
-   For example:
+   other rules of the line. The default is the USA. You can set the country
+   in two ways:
 
-        sudo -E ./build/dmodemd/dmodemd -c UK
+    - **On the command line.** Add `-c` and the name of the country to the
+      start command. For example:
 
-    `dmodemd --countrylist` shows the names. On Windows, use
-    `dmodemd-win7-x64.exe -c UK`. With Docker, add `-c UK` after `-d1`. You can also use the AT command `AT+GCI`.
-    `ATI7` shows the country that the modem uses.
+            sudo -E ./build/dmodemd/dmodemd -c UK
+
+        On Windows, use `dmodemd-win7-x64.exe -c UK`. With Docker, add
+        `-c UK` after `-d1`. `dmodemd --countrylist` shows the names and
+        their codes.
+
+    - **With an AT command.** Type `AT+GCI=` and the hexadecimal code of
+      the country, for example `AT+GCI=B4` for the UK. `AT+GCI=?` shows the
+      codes. The `+GCI` command in the
+      [AT command reference](at_commands.pdf) tells more.
+
+    `ATI7` shows the country that the modem uses now.
+
+    `AT&W` does not save the country. When the modem starts again, the
+    country is the country of `-c`, or the USA. Thus, to keep a country,
+    put `-c` in the start command.
 
 2. **The G.711 law.** The telephone network uses one of two laws to code
    the audio:
