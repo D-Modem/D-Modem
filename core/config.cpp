@@ -157,6 +157,8 @@ const struct {
 	  "S4: follows S3 in responses (10 is LF)", 127 },
 	{ 5, "bs-char", "Backspace character",
 	  "S5: erases a character (8 is BS)", 127 },
+	{ 91, "tx-level", "Data transmit level (dB below 0 dBm0)",
+	  "S91: 9 to 30, 0 for the country's level", 30 },
 };
 
 } // namespace
@@ -389,13 +391,14 @@ std::vector<Setting> Config::model(const Modem &m)
 			   "+PMHT=%s", 0, 13));
 	v.back().get = [](const Modem &md) { return dec(md.moh_timer_); };
 
-	/* the timers and characters */
+	/* the timers, the characters and the data transmit level */
 	for (const auto &r : plain_sregs) {
 		std::string form = "S" + dec(r.reg) + "=%s";
-		v.push_back(number(r.key, (r.reg == 2 || r.reg == 12 ||
-				    (r.reg >= 3 && r.reg <= 5)) ?
-				   "Characters" : "Timers", r.label, r.help,
-				   "", 0, r.hi));
+		const char *group = r.reg == SREG_TX_LEVEL ? "Line" :
+			(r.reg == 2 || r.reg == 12 ||
+			 (r.reg >= 3 && r.reg <= 5)) ? "Characters" : "Timers";
+		v.push_back(number(r.key, group, r.label, r.help, "", 0,
+				   r.hi));
 		v.back().form = form;
 		v.back().get = reg(r.reg);
 	}

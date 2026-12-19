@@ -498,6 +498,53 @@ TEST(Core, Nvram)
 	delete m;
 }
 
+/* ATZ and AT&F set S0, S49 and S50 to their defaults (0) when there is
+   no stored profile; AT&W stores S91, and ATZ sets it again from the
+   stored profile; with no S91 in the profile, ATZ gives the level of
+   the country */
+TEST(Core, SregDefaultsAndS91Profile)
+{
+	Line l;
+	Modem *m = make(l, "sd");
+	for (const char *z : { "ATZ\r", "AT&F\r" }) {
+		cmd(m, l, "ATE0S0=2S49=1S50=40S91=15\r");
+		EXPECT_EQ(m->sreg(0), 2);
+		cmd(m, l, z);
+		EXPECT_EQ(m->sreg(0), 0) << z;
+		EXPECT_EQ(m->sreg(SREG_FAST_CONNECT), 0) << z;
+		EXPECT_EQ(m->sreg(SREG_FAST_ANS_TONE), 0) << z;
+		EXPECT_EQ(m->sreg(SREG_TX_LEVEL), 9) << z;
+	}
+	delete m;
+
+	MemNvram nv;
+	m = make(l, "sd");
+	m->set_nvram(&nv);
+	EXPECT_EQ(cmd(m, l, "ATE0S91=15&W\r"), "ATE0S91=15&W\r\r\nOK\r\n");
+	EXPECT_NE(nv.text.find("S91=15"), std::string::npos);
+	cmd(m, l, "ATS91=20\r");
+	cmd(m, l, "ATZ\r");
+	EXPECT_EQ(m->sreg(SREG_TX_LEVEL), 15);
+	/* AT&F: the country's level, the stored profile as it was */
+	cmd(m, l, "AT&F\r");
+	EXPECT_EQ(m->sreg(SREG_TX_LEVEL), 9);
+	delete m;
+	/* the power-on: the stored level */
+	m = make(l, "sd");
+	m->set_nvram(&nv);
+	EXPECT_EQ(m->sreg(SREG_TX_LEVEL), 15);
+	/* the default (0) is not stored: ATZ gives the country's level */
+	cmd(m, l, "ATE0S91=0&W\r");
+	EXPECT_EQ(nv.text.find("S91"), std::string::npos);
+	delete m;
+	m = make(l, "fr", "FRANCE");
+	m->set_nvram(&nv);
+	cmd(m, l, "ATE0S91=20\r");
+	cmd(m, l, "ATZ\r");
+	EXPECT_EQ(m->sreg(SREG_TX_LEVEL), 10);
+	delete m;
+}
+
 /* the country by the table's name, the ITU list's of the same country
    (UNITED_KINGDOM: UK), or one only the list has (Fiji: the USA's line
    settings, its own tones) */

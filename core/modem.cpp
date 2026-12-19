@@ -494,6 +494,10 @@ void Modem::sregs_init()
 		{ SREG_HAYES_PROTOCOL, 0 },
 		/* (0: the country's data transmit level, sreg()) */
 		{ SREG_TX_LEVEL, 0 },
+		/* (0: no auto-answer; 0: no fast connect; 0: its answer
+		   tone 400 ms) */
+		{ SREG_RINGS_TO_AUTO_ANSWER, 0 }, { SREG_FAST_CONNECT, 0 },
+		{ SREG_FAST_ANS_TONE, 0 },
 	};
 	for (const auto &d : defaults)
 		sregs_[d.reg] = d.val;
