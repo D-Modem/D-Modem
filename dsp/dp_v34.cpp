@@ -78,6 +78,10 @@ namespace dsp {
 #define ANSAM_AMP       3200.0f
 #define PROBE_PERIOD    64      /* L1/L2 repeat at 150 Hz */
 #define RT_TIMEOUTS     2       /* retrains after one that timed out */
+/* phase 2: the remote's L1 at most this long into our silence after our
+   reversal (a round trip of 1 s, its reversal 40 ms after ours and 10 ms
+   of its tone leave a margin of 2 s), else a retrain */
+#define P2_L1_WAIT_MS   3000
 #define PROBE_HP_HZ     200     /* the high pass of the probe's samples */
 /* the high pass of the primary channel's receiver: the lowest band edge
    is 244 Hz (3429 baud); with 220 Hz the calls on a noisy line failed */
@@ -1198,6 +1202,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 				   (DSP_V90A_RENEG=<ms>[a|c]) */
 	void v90a_reneg(s16 who, const char *why = "");
 	s16 v90a_v34;           /* V.90 failed: V.34 after the next retrain */
+	s16 test_no_l1;         /* DSP_V34_NO_L1: no L1 and L2, once */
 	s16 v90a_fail(s16 no_pcm);
 	f64 v90a_limit, v90a_cpt_pw;	/* Table 15's, CPt's power */
 	s16 primary_start();
@@ -6944,6 +6949,11 @@ s16 V34Pump::handshake()
 		if (rev_on_line() >= ms2samples(10, srate)) {
 			set_state(P2A_L1);
 			start_probe();
+			if (test_no_l1) {
+				DSP_DBG("v34: test: no L1 and L2\n");
+				test_no_l1 = 0;
+				txm = TXM_SILENCE;
+			}
 		}
 		break;
 	case P2A_L1:
@@ -6985,7 +6995,11 @@ s16 V34Pump::handshake()
 		    ms2samples(465, srate)) {
 			set_state(P2A_A2);
 			cc_tone();
+			break;
 		}
+		/* no L1 from the caller: a retrain (as P2C_SILENCE) */
+		if (!l1_start && c >= ms2samples(P2_L1_WAIT_MS, srate))
+			retrain("phase 2: no L1");
 		break;
 	case P2A_A2:
 		/* no INFO1c 2000 ms and two round trips after tone B
@@ -7167,7 +7181,17 @@ s16 V34Pump::handshake()
 			set_state(P2C_B2);
 			cc_tone();
 			ev_rev = 0;
+			break;
 		}
+		/* no L1: phase 2 again (a retrain), not a wait until the
+		   start-up's timeout (S7).  The remote's L1 comes a round
+		   trip and 50 ms after our B-bar; the reversal that we took
+		   for its answer may not be one (a USR 5637 after phase 2's
+		   INFO0 recovery, with a round trip of 290 ms or more: a
+		   reversal 250 ms after its first, before our B-bar could
+		   reach it) */
+		if (!l1_start && c >= ms2samples(P2_L1_WAIT_MS, srate))
+			retrain("phase 2: no L1");
 		break;
 	case P2C_B2:
 		if (ev_rev) {
@@ -8968,6 +8992,10 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	/* test: DSP_V90A_V34=1: as the analogue modem, V.34 in the first
 	   INFO1a after V.8 agreed V.90 (as after V.90 failed) */
 	v90a_v34 = env_set_on("DSP_V90A_V34") ? 1 : 0;
+	/* test: DSP_V34_NO_L1=1: as phase 2's answerer, silence in place
+	   of the first L1 and L2 (no L1 comes, as from a USR 5637 after
+	   phase 2's INFO0 recovery) */
+	test_no_l1 = env_set_on("DSP_V34_NO_L1") ? 1 : 0;
 	/* test: DSP_V34_PRECODE_MIN=<dB>: ask for precoding from that gain
 	   on (V34_PRECODE_MIN) */
 	precode_min = static_cast<f32>(env_double("DSP_V34_PRECODE_MIN",
