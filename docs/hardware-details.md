@@ -997,7 +997,8 @@ The ALSA line is `frontend/dmodemd/alsa_line.cpp`:
   All countries of the list of the ITU ring in this way
   (`ring_tones_test`, [interop-details.md](interop-details.md#the-line-rung)).
 - **Caller ID.** At the first ring, the core runs its caller ID receiver
-  (`AT#CID`) on the samples of the monitor for 4 s.
+  (`AT#CID`) on the samples of the monitor until 5 s after the end of
+  that ring, or until the second ring.
 - **Dialling.** The modem itself dials the number, in DTMF, or in
   pulses with `ATP` or `ATDP`. A `P` or `T` in the dial string changes
   the method for the remainder of the string. With `ATX4` (the default),

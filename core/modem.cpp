@@ -130,8 +130,12 @@ static const u32 ESCAPE_MS = 500;
 /* after a data call that the DTE did not end: the DTE's characters
    are discarded until it sends none for this long (dte_hold()) */
 static const u32 DTE_QUIET_MS = 100;
-/* caller ID listens this long after the first ring */
-static const u32 CID_MS = 4000;
+/* caller ID after the first ring listens until this long after that
+   ring's end (its last pulse), or until the next ring: the FSK starts
+   up to 2 s after the ring (EN 300 659-1 6.1.1, T5; GR-30: 0.5 s or
+   more after it, ending 0.2 s or more before the next), then a
+   message of up to 255 octets takes 2.6 s */
+static const u32 CID_MS = 5000;
 /* caller ID before the ring, after a line reversal (ETSI EN 300 659-1:
    the message within 3.5 s of it; BT SIN 227: within about 1 s) */
 static const u32 CID_PRE_MS = 5000;
@@ -1025,6 +1029,7 @@ s16 Modem::stop_call()
 		CID_delete(cid_);
 		cid_ = nullptr;
 	}
+	cid_ring_ = false;
 	if (voice_) {
 		VOICE_delete(voice_);
 		voice_ = nullptr;
@@ -4933,10 +4938,23 @@ void Modem::events(u16 ev)
 /* a pulse of a ring signal (idle only): a burst's first one, if it comes
    late enough after the last pulse (or, the signal on all along, late
    enough after the last burst's first, or the start), has the burst
-   checked later (and starts caller ID before the first ring) */
+   checked later; the first ring's first pulse starts caller ID, which
+   listens until CID_MS after that ring's last pulse, and the next
+   ring's first pulse ends it (the FSK over 200 ms before it:
+   EN 300 659-1 6.1.1, T6) */
 void Modem::ring()
 {
 	u32 now = static_cast<u32>(host_.now_ms());
+	auto cid_window = [this](bool next) {
+		if (!cid_ring_)
+			return;
+		if (next)
+			cid_ring_ = false;
+		/* (at the next ring it ends with the line's next samples,
+		   where a timed end comes too) */
+		later(Later::CallerIdStop, next ? 1 :
+		      static_cast<u32>(srate_) * CID_MS / 1000);
+	};
 
 	if (cadence_) {
 		/* a burst starts: the time with no ring */
@@ -4957,17 +4975,21 @@ void Modem::ring()
 		    static_cast<s32>(now - ring_first_) <
 			    static_cast<s32>(RING_AGAIN_MS)) {
 			ring_last_ = now;
+			cid_window(false);
 			return;
 		}
 		ring_first_ = now;
 		if (!sregs_[SREG_RING_COUNTER])
 			call_ring_ms_ = now;
 		schedule_event(EV_RING_CHECK, RING_CHECK_MS);
-		if (!sregs_[SREG_RING_COUNTER] && cid_requested_)
-			cid_start(CID_MS);
+		if (sregs_[SREG_RING_COUNTER])
+			cid_window(true);
+		else if (cid_requested_ && !cid_start(CID_MS))
+			cid_ring_ = true;
 	}
 	ring_last_ = now;
 	ring_count_++;
+	cid_window(false);
 }
 
 /* #B3, ZyXEL's ring cadence meter (U-1496S 0x89622): its two lines,

@@ -116,7 +116,7 @@ The status values are the same as on the
 | 1/5.2 Channel seizure and mark signal | The receiver waits for 10 mark bits, then a start bit. It does not need the channel seizure. | Obeys |
 | 1/5.2 Message length | Up to 255 octets (`CID_MAX_MSG` 258) | Obeys |
 | 1/5.2 Checksum | Checked. A message with a bad checksum is dropped. | Obeys |
-| 1/6.1.1 During the ring signal | The receiver listens for 4 s from the first ring pulse (`CID_MS`) | Obeys |
+| 1/6.1.1 During the ring signal | The receiver starts at the first ring pulse. It listens until 5 s after the last pulse of the first ring (`CID_MS`: the latest T5 of 2 s, and a message of 255 octets), or until the second ring starts. Test `Core.CallerIdAfterFirstRing`. | Obeys |
 | 1/6.1.2 b RP-AS | The RP-AS is a ring pulse. The receiver starts at its first pulse. | Not measured |
 | 1/6.1.2 c Line reversal and DT-AS | On a host that reports a line reversal, the receiver listens for 5 s (`CID_PRE_MS`) | Obeys |
 | 1/6.1.2 a DT-AS alone | On a host that gives the audio of the idle line (`idle_audio()`), the receiver listens all the time, so it receives the message with no DT-AS detector. A host that gives no audio on hook cannot hear the DT-AS either; it must report a line reversal or a ring. | Obeys (hosts with the audio of the idle line) |
