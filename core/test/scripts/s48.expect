@@ -1,0 +1,46 @@
+      0 A< ATE0X3+MS=122\\N0S48=7\r
+      0 A: ATE0X3+MS=122\N0S48=7\r\r\n
+      0 A: OK\r\n
+      0 B< ATE0+MS=122,0\\N0\r
+      0 B: ATE0+MS=122,0\N0\r\r\n
+      0 B: OK\r\n
+      0 B< ATA\r
+      0 A< ATD\r
+   7180 B: \r\n
+   7180 B: CONNECT 2400\r\n
+   7280 A: \r\n
+   7280 A: CONNECT 2400\r\n
+   7280 until A 'CONNECT': yes
+   7280 until B 'CONNECT': yes
+   8280 A< hello world\r\n
+   8380 B: hello world\r\n
+   9780 B< ping\r\n
+   9860 A: ping\r\n
+  11300 A: \r\n
+  11300 A: NO CARRIER\r\n
+  12080 B: $0\xcf9j\xb6{\xde\xb2\xb3\r\n
+  12080 B: NO CARRIER\r\n
+  12080 until B 'NO CARRIER': yes
+  12580 A< ATS48=128\r
+  12580 A: \r\n
+  12580 A: OK\r\n
+  12580 B< ATA\r
+  12580 A< ATD\r
+  19760 B: \r\n
+  19760 B: CONNECT 2400\r\n
+  19860 A: \r\n
+  19860 A: CONNECT 2400\r\n
+  19860 until A 'CONNECT': yes
+  19860 until B 'CONNECT': yes
+  20860 A< hello world\r\n
+  20960 B: hello world\r\n
+  22380 A: \r\n
+  22380 A: NO CARRIER\r\n
+  23160 B: \xe5.\x9bsx\xb6{\xde\xf2\xb1\r\n
+  23160 B: NO CARRIER\r\n
+  23160 until B 'NO CARRIER': yes
+  23660 A< ATS48?\r
+  23660 A: \r\n
+  23660 A: 128\r\n
+  23660 A: \r\n
+  23660 A: OK\r\n
