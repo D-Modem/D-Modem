@@ -311,7 +311,7 @@
 \renewcommand{\cftsecfont}{\bfseries\color{dmnavy}}
 \renewcommand{\cftsecpagefont}{\bfseries\color{dmnavy}}
 \renewcommand{\cfttoctitlefont}{\large\bfseries\color{dmnavy}}
-\setlength{\cftbeforesecskip}{0.45ex}
+\setlength{\cftbeforesecskip}{0.3ex}
 % every entry dotted to its page number, the dots grey and close together
 \renewcommand{\cftsecleader}{{\color{dmmuted}\cftdotfill{\cftdotsep}}}
 \renewcommand{\cftsubsecleader}{{\color{dmmuted}\cftdotfill{\cftdotsep}}}
@@ -413,6 +413,10 @@
   \setcounter{section}{0}%
   \renewcommand{\thesection}{\arabic{section}}%
   \renewcommand{\theHsection}{\arabic{section}}}
+% the appendixes, after the main matter: sections A, B ...
+\newcommand{\dmappendix}{\clearpage\setcounter{section}{0}%
+  \renewcommand{\thesection}{\Alph{section}}%
+  \renewcommand{\theHsection}{app.\Alph{section}}}
 \makeatother
 \newcommand{\backcover}{%
   \thispagestyle{empty}%
@@ -2236,6 +2240,8 @@ The countries of the table have their own dialing settings.  The other
 countries use the settings of the USA (\cmdl[I]{ATI7}: \rc{Country: FIJI
 (USA line)}).  All countries have their own busy and congestion tones.
 \cmdl[Z]{ATZ} does not change the country.
+\hyperref[sec:countries]{Appendix~\ref*{sec:countries}} gives the
+countries and their codes.
 \begin{syntax}
 \item +GCI=\p{h}
 \item +GCI? (gives \rc{+GCI:b5})
@@ -5676,6 +5682,39 @@ names of \cmdl[plusMS]{+MS} for modulations that the modem does not have
 \textbf{\stdb{XON}, \stdb{XOFF}} & Transmit On and Transmit Off.  The characters (DC1 and DC3) that start and stop the flow of data. \\ \hline
 \textbf{zstd} & Zstandard.  A modern compression that D-Modem offers between two D-Modem modems (\cmdl[plusDSZ]{+DSZ}). \\ \hline
 \end{longtable}}
+
+\dmappendix
+\section{Country Codes}\label{sec:countries}
+This appendix gives the countries of the table of the modem.  For each
+country, it gives:
+\begin{itemize}
+\item The code for \cmdl[plusGCI]{+GCI}, in hexadecimal.  It is the code
+  that \cmd{AT+GCI?} gives.
+\item The name for the \cmd{-c} option of \texttt{dmodemd}.
+\item The country that has the same line settings (dial pause, hook
+  flash, pulse dialing and tones).  \emph{Own} tells that the country
+  has its own line settings.
+\end{itemize}
+
+To set the country, send \cmd{AT+GCI=}\p{h} with the code of the
+table.  For example, \cmd{AT+GCI=b4} sets the United Kingdom.  You can
+write the code in capital letters or in small letters, and with or
+without zeros before it (\cmd{AT+GCI=0B4} is also the United Kingdom).
+\cmd{AT+GCI=?} gives all the codes.
+
+The codes \cmd{0} to \cmd{ff} are the country codes of \std{T.35}.
+Other modems use the same codes.  The codes \cmd{100} to \cmd{108} are
+codes of D-Modem only.  Other modems do not know them.
+
+Some countries are not in this table.  For one of the 192 countries of
+the list of the \std{ITU} (\std{E.180}), use \cmd{dmodemd -c} with its
+name (\cmdl[plusGCI]{+GCI}).  That country uses the line settings of
+the United States, and \cmd{AT+GCI?} gives \rc{+GCI:b5}.
+
+\begin{vtable}{4}{|L{0.27\textwidth}|C{0.09\textwidth}|T{0.27\textwidth}|L{0.23\textwidth}|}{Countries and Their \cmd{+GCI} Codes}
+  {\thd{Country} & \thd{+GCI} & \thd{dmodemd -c} & \thd{Line settings}}
+\input{dmcountries.tex}
+\end{vtable}
 
 \dmnotes
 \backcover
