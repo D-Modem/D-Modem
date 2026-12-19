@@ -31,6 +31,18 @@
 
 namespace sip {
 
+/* the audio formats that the codec list (Config::codecs, $SIP_CODECS)
+   can hold, one bit each; the bit of a call's law (1 PCMU .. 4 L16) is
+   1 << (law - 1) */
+enum Codec : u8 {
+	CODEC_PCMU = 1,         /* G.711 mu-law (PCMU/8000) */
+	CODEC_PCMA = 2,         /* G.711 A-law (PCMA/8000) */
+	CODEC_CLEARMODE = 4,    /* RFC 4040's CLEARMODE/8000 */
+	CODEC_L16 = 8,          /* RFC 3551's L16/8000 */
+	CODEC_G711 = CODEC_PCMU | CODEC_PCMA,
+	CODEC_ALL = CODEC_G711 | CODEC_CLEARMODE | CODEC_L16
+};
+
 struct Config {
 	const char *user;       /* account (SIP_LOGIN=user:password@domain);
 				   NULL or "" with no domain: anonymous,
@@ -62,6 +74,14 @@ struct Config {
 				   the samples as the data: 0 ("no") never,
 				   1 (unset) taken when an offer has it
 				   first, 2 ("yes") also offered first */
+	u8 codecs = CODEC_ALL;  /* $SIP_CODECS: the audio formats (Codec
+				   bits) that we offer and accept, for
+				   tests and fault isolation.  A format
+				   not in it is not offered, and an
+				   offer's format not in it is not
+				   taken.  clearmode false and l16 0
+				   also remove theirs.  Nothing left:
+				   start() fails */
 	s16 srtp = 1;           /* $SIP_SRTP: SRTP (RFC 3711, its keys in
 				   SDP's a=crypto, RFC 4568): 0 ("no")
 				   never, an RTP/SAVP line declined; 1
@@ -147,6 +167,13 @@ struct Config {
 					   (dcore::log_set_hook()), else to
 					   stderr */
 };
+
+/* the codec list of text ($SIP_CODECS: names separated by commas or
+   spaces, case ignored: pcmu, ulaw, g711u, pcma, alaw, g711a, g711 (both
+   laws), clearmode, l16, all) into *codecs (Codec bits); false if a name
+   is not known (it goes into *bad if bad is not NULL) or the list is
+   empty.  *codecs changes only on success */
+bool parse_codecs(const char *text, u8 *codecs, std::string *bad = nullptr);
 
 /* $SIP_LOGIN and friends into cfg; false (with a message) if unusable */
 bool config_from_env(Config &cfg, bool listen);

@@ -855,9 +855,16 @@ bool is_vbd(const SdpMedia &m, const std::string &f)
 	return false;
 }
 
-/* the first G.711 format of audio line m, or CLEARMODE (RFC 4040)
-   unless $SIP_CLEARMODE is "no", or L16/8000 unless $SIP_L16 is "no",
-   its law into *law (1 mu-law, 2 A-law, 3 CLEARMODE, 4 L16); with V.152 on, a G.711 format marked for voice band
+/* true if the codec list (start()'s cfg_.codecs, $SIP_CODECS, without
+   CLEARMODE for $SIP_CLEARMODE=no and L16 for $SIP_L16=no) has law
+   (1 PCMU, 2 PCMA, 3 CLEARMODE, 4 L16) */
+bool codec_on(s16 law)
+{
+	return (cfg_.codecs & (1u << (law - 1))) != 0;
+}
+
+/* the first format of audio line m that the codec list has (codec_on():
+   PCMU, PCMA, CLEARMODE of RFC 4040, L16/8000), its law into *law (1 mu-law, 2 A-law, 3 CLEARMODE, 4 L16); with V.152 on, a G.711 format marked for voice band
    data rather than the first (unless that is CLEARMODE); -1 if it has
    none, or its security is not what we take (secure_ok()) */
 s16 g711_pt(const SdpMedia &m, s16 *law)
@@ -887,13 +894,13 @@ s16 g711_pt(const SdpMedia &m, s16 *law)
 			l = 1;
 		else if (enc.compare(0, 9, "pcma/8000") == 0)
 			l = 2;
-		else if (cfg_.clearmode &&
-			 enc.compare(0, 14, "clearmode/8000") == 0)
+		else if (enc.compare(0, 14, "clearmode/8000") == 0)
 			l = 3;
-		else if (cfg_.l16 && (enc == "l16/8000" ||
-				      enc == "l16/8000/1"))
+		else if (enc == "l16/8000" || enc == "l16/8000/1")
 			l = 4;
 		else
+			continue;
+		if (!codec_on(l))
 			continue;
 		if (first < 0) {
 			first = static_cast<s16>(pt);
@@ -2826,19 +2833,41 @@ struct Call {
 					std::string te = std::to_string(TE_PT);
 					std::string cl = std::to_string(CLEAR_PT);
 					std::string se = std::to_string(l.sse);
-					bool clear = want_clear_ && cfg_.clearmode;
+					/* CLEARMODE first when the modem
+					   wants a clear channel, or when the
+					   codec list has nothing else */
+					bool clear = codec_on(3) &&
+						(want_clear_ ||
+						 !(cfg_.codecs &
+						   (CODEC_G711 | CODEC_L16)));
+					/* $SIP_L16=yes: L16 first, for
+					   V.ARC/L16; also when the codec list
+					   has no G.711 law */
+					bool l16 = !clear && codec_on(4) &&
+						(cfg_.l16 == 2 ||
+						 !(cfg_.codecs & CODEC_G711));
+					/* the G.711 laws in the codec list:
+					   A-law first after CLEARMODE (its
+					   octets are A-law's), else mu-law */
+					std::vector<s16> laws;
+					for (s16 law : { clear ? 2 : 1,
+							 clear ? 1 : 2 })
+						if (codec_on(law))
+							laws.push_back(law);
 					/* RFC 2198's redundancy, a format
-					   for each of ours */
+					   for each of ours (none for L16) */
 					std::string reds, red_maps;
 					if (cfg_.red > 0) {
 						std::vector<std::pair<s16, s16>> rv;
 						if (clear)
 							rv.push_back({ RED_CLEAR_PT,
 								       CLEAR_PT });
-						rv.push_back({ RED_PCMA_PT, 8 });
-						rv.push_back({ RED_PCMU_PT, 0 });
-						if (!clear)
-							std::swap(rv[0], rv[1]);
+						for (s16 law : laws)
+							rv.push_back(law == 1 ?
+								std::make_pair(RED_PCMU_PT,
+									       s16(0)) :
+								std::make_pair(RED_PCMA_PT,
+									       s16(8)));
 						for (const auto &r : rv) {
 							std::string x =
 								std::to_string(r.first);
@@ -2851,34 +2880,40 @@ struct Call {
 								"\r\n";
 						}
 					}
-					/* $SIP_L16=yes: L16 first, for
-					   V.ARC/L16 */
-					bool l16 = !clear && cfg_.l16 == 2;
 					std::string l16s = std::to_string(L16_PT);
 					/* $SIP_NSE (not "no"): Cisco's NSE,
 					   for an IOS gateway's modem
 					   passthrough */
 					std::string ns = std::to_string(NSE_PT);
-					m += (clear ? cl + " 8 0 " : l16 ?
-					      l16s + " 0 8 " : "0 8 ") + te +
+					std::string fmts = clear ? cl + " " :
+						l16 ? l16s + " " : "";
+					for (s16 law : laws)
+						fmts += law == 1 ? "0 " : "8 ";
+					m += fmts + te +
 						(cfg_.nse ? " " + ns : "") +
 						(l.sse >= 0 ? " " + se : "") +
 						reds + "\r\n";
 					if (cfg_.v152)
-						m += maxmptime(clear || l16 ? 3 : 2,
+						m += maxmptime(static_cast<int>(
+								       laws.size()) +
+							       (clear || l16),
 							       1 + cfg_.nse +
 							       (l.sse >= 0) +
 							       (cfg_.red > 0 ?
-								(clear ? 3 : 2) : 0));
+								static_cast<int>(
+									laws.size()) +
+								clear : 0));
 					if (clear)
 						m += "a=rtpmap:" + cl +
 							" CLEARMODE/8000\r\n";
 					if (l16)
 						m += "a=rtpmap:" + l16s +
 							" L16/8000\r\n";
-					m += "a=rtpmap:0 PCMU/8000\r\n"
-						"a=rtpmap:8 PCMA/8000\r\n"
-						"a=rtpmap:" + te +
+					if (codec_on(1))
+						m += "a=rtpmap:0 PCMU/8000\r\n";
+					if (codec_on(2))
+						m += "a=rtpmap:8 PCMA/8000\r\n";
+					m += "a=rtpmap:" + te +
 						" telephone-event/8000\r\n"
 						"a=fmtp:" + te +
 						(l.sse >= 0 ? " 0-16,32-35\r\n" :
@@ -2895,8 +2930,11 @@ struct Call {
 							" v150fw/8000\r\n";
 					m += red_maps;
 					if (cfg_.v152)
-						m += "a=gpmd:0 vbd=yes\r\n"
-							"a=gpmd:8 vbd=yes\r\n";
+						for (s16 law : { 1, 2 })
+							if (codec_on(law))
+								m += law == 1 ?
+									"a=gpmd:0 vbd=yes\r\n" :
+									"a=gpmd:8 vbd=yes\r\n";
 					if (srtp)
 						m += crypto_line(1, suites[0]) +
 							crypto_line(2,
@@ -4377,6 +4415,50 @@ void queue(s16 id, Request *r)
 } // namespace
 
 /* see sip.h */
+bool parse_codecs(const char *text, u8 *codecs, std::string *bad)
+{
+	static const struct {
+		const char *name;
+		u8 bits;
+	} names[] = {
+		{ "pcmu", CODEC_PCMU }, { "ulaw", CODEC_PCMU },
+		{ "g711u", CODEC_PCMU }, { "pcma", CODEC_PCMA },
+		{ "alaw", CODEC_PCMA }, { "g711a", CODEC_PCMA },
+		{ "g711", CODEC_G711 }, { "clearmode", CODEC_CLEARMODE },
+		{ "l16", CODEC_L16 }, { "all", CODEC_ALL },
+	};
+	std::string_view s = text ? text : "";
+	u8 bits = 0;
+
+	while (!s.empty()) {
+		size_t at = s.find_first_not_of(", \t");
+		if (at == std::string_view::npos)
+			break;
+		s.remove_prefix(at);
+		size_t end = std::min(s.find_first_of(", \t"), s.size());
+		std::string_view one = s.substr(0, end);
+		s.remove_prefix(end);
+		u8 found = 0;
+		for (const auto &n : names)
+			if (dcore::same_nocase(one, n.name))
+				found = n.bits;
+		if (!found) {
+			if (bad)
+				*bad = std::string(one);
+			return false;
+		}
+		bits |= found;
+	}
+	if (!bits) {
+		if (bad)
+			bad->clear();
+		return false;
+	}
+	*codecs = bits;
+	return true;
+}
+
+/* see sip.h */
 bool config_from_env(Config &cfg, bool listen)
 {
 	static std::string user, password, domain, record, dns;
@@ -4384,6 +4466,7 @@ bool config_from_env(Config &cfg, bool listen)
 	const char *port = getenv("SIP_PORT");
 	const char *rec_base = getenv("DMODEM_REC");
 	const char *t38 = getenv("SIP_T38");
+	const char *codecs = getenv("SIP_CODECS");
 	const char *clearmode = getenv("SIP_CLEARMODE");
 	const char *l16 = getenv("SIP_L16");
 	const char *srtp = getenv("SIP_SRTP");
@@ -4443,6 +4526,17 @@ bool config_from_env(Config &cfg, bool listen)
 		dcore::same_nocase(l16, "no") || std::string_view(l16) == "0" ||
 		dcore::same_nocase(l16, "off") ||
 		dcore::same_nocase(l16, "false") ? 0 : 1;
+	cfg.codecs = CODEC_ALL;
+	if (codecs && *codecs) {
+		std::string bad;
+		if (!parse_codecs(codecs, &cfg.codecs, &bad)) {
+			fprintf(stderr, "error: SIP_CODECS: `%s' is not one of "
+				"pcmu (ulaw, g711u), pcma (alaw, g711a), "
+				"g711, clearmode, l16, all\n",
+				bad.c_str());
+			return false;
+		}
+	}
 	cfg.srtp = 1;
 	if (srtp && (dcore::same_nocase(srtp, "no") ||
 		     std::string_view(srtp) == "0" ||
@@ -4501,6 +4595,18 @@ int start(const Config &cfg)
 	cfg_ = cfg;
 	cfg_.red = std::clamp<s16>(cfg_.red, 0, RED_MAX);
 	cfg_.jitter_ms = std::clamp<s16>(cfg_.jitter_ms, JB_MIN_MS, JB_MAX_MS);
+	/* the codec list without the formats that their own settings
+	   turn off; at least one format must stay */
+	cfg_.codecs &= CODEC_ALL;
+	if (!cfg_.clearmode)
+		cfg_.codecs &= static_cast<u8>(~CODEC_CLEARMODE);
+	if (!cfg_.l16)
+		cfg_.codecs &= static_cast<u8>(~CODEC_L16);
+	if (!cfg_.codecs) {
+		say(1, "SIP_CODECS: no audio format is left (SIP_CLEARMODE=no "
+		    "or SIP_L16=no removed the only ones)");
+		return -1;
+	}
 	user_ = cfg.user ? cfg.user : "";
 	password_ = cfg.password ? cfg.password : "";
 	domain_ = cfg.domain ? cfg.domain : "";

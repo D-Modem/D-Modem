@@ -562,6 +562,14 @@ if(DMODEM_DMODEMD)
 			$<TARGET_FILE:dmodemd>)
 		set_tests_properties(dmodemd_l16 PROPERTIES LABELS quick
 			TIMEOUT 60)
+		# the codec list (SIP_CODECS): both G.711 laws offered by
+		# default, only the listed formats offered and taken, an
+		# unknown name refused, against the script's own SIP peer
+		dmodem_add_test(dmodemd_codecs ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/test/codecs_test.py
+			$<TARGET_FILE:dmodemd>)
+		set_tests_properties(dmodemd_codecs PROPERTIES LABELS quick
+			TIMEOUT 60)
 		# RFC 3261 18.1.1: a request over 1300 octets on TCP, on UDP
 		# when TCP is refused (the fork's libre only: an installed
 		# libre does not do it)
