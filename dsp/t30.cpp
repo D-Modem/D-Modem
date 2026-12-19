@@ -346,10 +346,16 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	s16 ecm_last;                   /* the block ends the page */
 	unsigned char ecm_send[32];     /* frames to (re)send */
 	s16 ppr_count, rnr_count;
+	s16 ecm_eor;                    /* EOR sent for the block: ERR to
+					   come, not MCF */
+	s16 ecm_lost;                   /* a block given up (EOR): the
+					   document not whole */
 	s64 clock;              /* samples since the start */
 	s64 t5_start;           /* the first RNR (T5) */
 	bool rnr_test;          /* test: our ECM receiver answers RNR
 				   always ($DSP_T30_RNR) */
+	bool ppr_test;          /* test: ... PPR always, frame 0 never
+				   kept ($DSP_T30_PPR) */
 	s16 etx_frame, etx_rcp;         /* the next frame to look at, RCPs */
 	/* receiving */
 	std::vector<unsigned char> ecm_rx;      /* the block's frames */
@@ -441,6 +447,7 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	void pri_response();
 	void suspend();
 	s16 choose();
+	s16 fallback_rate() const;
 	/* one of the modems in mask is permitted (cfg.modems; 0: all) */
 	s16 modem_ok(u16 mask) const
 	{
@@ -465,8 +472,10 @@ struct T30 : HdlcTx<T30, FRAME_MAX, HdlcV21>,
 	void start_ecm_page();
 	void start_ecm_block();
 	void send_ecm_burst();
+	s16 block_command() const;
 	void send_pps();
 	void send_ctc();
+	void send_eor();
 	void send_rr();
 	s16 hdlc_tx_next(HdlcEcm, unsigned char *buf, s16 max);
 	void start_ecm_rx();
@@ -1816,6 +1825,19 @@ s16 T30::choose()
 	return 0;
 }
 
+/* the rate after this one in rates[] that the remote has (not below
+   min_bps, on a permitted modem), -1 if none: after FTT, and with the
+   CTC of ECM */
+s16 T30::fallback_rate() const
+{
+	for (s16 k = rate + 1; k < NRATES; k++)
+		if (rates[k].bps >= cfg.min_bps &&
+		    modem_ok(family_modem(rates[k].family)) &&
+		    dis_rate_ok(dis, dis_len, &rates[k]))
+			return k;
+	return -1;
+}
+
 /* the next page (if any) becomes the one to send */
 void T30::next_page_or_end()
 {
@@ -1925,14 +1947,8 @@ void T30::sender_message()
 		} else if (fcf == FCF_FTT) {
 			/* a lower rate the remote has (not below
 			   min_bps) */
-			s16 k;
-			for (k = rate + 1; k < NRATES; k++)
-				if (rates[k].bps >= cfg.min_bps &&
-				    modem_ok(family_modem(
-					    rates[k].family)) &&
-				    dis_rate_ok(dis, dis_len, &rates[k]))
-					break;
-			if (k == NRATES) {
+			s16 k = fallback_rate();
+			if (k < 0) {
 				send_dcn(T30_ERR_TRAINING);
 				break;
 			}
@@ -2038,11 +2054,19 @@ void T30::sender_message()
 		}
 		if (fcf == FCF_PIP)
 			fcf = FCF_MCF;  /* (an interrupt we do not take) */
+		if (fcf == FCF_ERR && ecm_eor) {
+			/* our EOR taken: on as after MCF, the frames it
+			   still lacks lost (T.30 Annex A) */
+			DSP_DBG("t30: ERR: block %d given up\n", ecm_block);
+			ecm_lost = 1;
+			fcf = FCF_MCF;
+		}
 		if (fcf == FCF_MCF)
 			pri_sent = 0;
 		if (fcf == FCF_MCF) {
 			tries = 0;
 			rnr_count = 0;
+			ecm_eor = 0;
 			if (!ecm_last) {
 				/* the next block of the page */
 				ecm_doc_pos += static_cast<size_t>(ecm_frames) *
@@ -2063,7 +2087,7 @@ void T30::sender_message()
 			host_event(T30_EV_PAGE_SENT, last_post == FCF_MPS ? 0 :
 				   last_post == FCF_EOM ? 1 : 2);
 			if (last_post == FCF_EOP) {
-				send_dcn(T30_OK);
+				send_dcn(ecm_lost ? T30_ERR_PAGE : T30_OK);
 			} else if (last_post == FCF_EOM) {
 				cng = 0;
 				set_state(S_CNG);
@@ -2073,7 +2097,7 @@ void T30::sender_message()
 				gap_then(RESPONSE_GAP_MS,
 					 &T30::start_ecm_page);
 			}
-		} else if (fcf == FCF_PPR) {
+		} else if (fcf == FCF_PPR && !ecm_eor) {
 			s16 k, any = 0;
 			const unsigned char *map = msg[nmsg - 1] + 3;
 			s16 map_len = msg_len[nmsg - 1] - 3;
@@ -2091,7 +2115,19 @@ void T30::sender_message()
 				/* nothing it lacks: ask again */
 				gap_then(RESPONSE_GAP_MS, &T30::send_pps);
 			} else if (++ppr_count >= ECM_PPRS) {
-				gap_then(RESPONSE_GAP_MS, &T30::send_ctc);
+				/* the fourth PPR for the block (T.30 Annex
+				   A): CTC at the next rate down, as after
+				   FTT; at the lowest EOR (and on V.34,
+				   whose rate is not CTC's) */
+				s16 k = v34_on ? -1 : fallback_rate();
+				if (k >= 0) {
+					rate = k;
+					gap_then(RESPONSE_GAP_MS,
+						 &T30::send_ctc);
+				} else {
+					gap_then(RESPONSE_GAP_MS,
+						 &T30::send_eor);
+				}
 			} else {
 				gap_then(RESPONSE_GAP_MS,
 					 &T30::send_ecm_burst);
@@ -2107,7 +2143,8 @@ void T30::sender_message()
 			} else
 				gap_then(1000, &T30::send_rr);
 		} else if (fcf == FCF_CRP) {
-			gap_then(RESPONSE_GAP_MS, &T30::send_pps);
+			gap_then(RESPONSE_GAP_MS, ecm_eor ? &T30::send_eor :
+				 &T30::send_pps);
 		} else if (fcf == FCF_RTN || fcf == FCF_PIN) {
 			/* not an ECM receiver after all */
 			send_dcn(T30_ERR_PAGE);
@@ -2429,6 +2466,7 @@ void T30::start_ecm_block()
 		ecm_send[k / 8] |= 1 << (k % 8);
 	ppr_count = 0;
 	rnr_count = 0;
+	ecm_eor = 0;
 	send_ecm_burst();
 }
 
@@ -2508,6 +2546,15 @@ void T30::send_ecm_burst()
 		ecm_block, ecm_frames, ppr_count ? " (again)" : "");
 }
 
+/* the post-message command of PPS and EOR: the page's (with PRI-Q for
+   the host's interrupt) at its last block, else NULL */
+s16 T30::block_command() const
+{
+	if (!ecm_last)
+		return FCF_NULL;
+	return (pri_sent ? pri_of(last_post) : last_post) | x_bit;
+}
+
 /* PPS: the command after the block, the page and block counters, the
    frames in the block less one (T.30 A.4.3) */
 void T30::send_pps()
@@ -2527,9 +2574,7 @@ void T30::send_pps()
 			pri_req = 0;
 		}
 	}
-	fif[0] = ecm_last ? static_cast<unsigned char>((pri_sent ? pri_of(last_post) : last_post) |
-						       x_bit) :
-			    FCF_NULL;
+	fif[0] = static_cast<unsigned char>(block_command());
 	fif[1] = static_cast<unsigned char>(ecm_page);
 	fif[2] = static_cast<unsigned char>(ecm_block);
 	fif[3] = static_cast<unsigned char>(ecm_frames - 1);
@@ -2538,8 +2583,8 @@ void T30::send_pps()
 	send_frames(S_WAIT_PPS_RESP);
 }
 
-/* continue to correct, at the same rate: the frames still missing after
-   CTR */
+/* continue to correct at the rate now (DCS bits 11-14): the frames
+   still missing after CTR, the first burst with the long training */
 void T30::send_ctc()
 {
 	unsigned char fif[2];
@@ -2548,6 +2593,20 @@ void T30::send_ctc()
 	new_frames();
 	add_frame(FCF_CTC, fif, 2);
 	send_frames(S_WAIT_CTR);
+}
+
+/* EOR: the end of retransmission, the block's frames still missing
+   given up; with the PPS's command (T.30 Annex A).  ERR to come, as
+   MCF to the PPS */
+void T30::send_eor()
+{
+	unsigned char fif[1];
+	fif[0] = static_cast<unsigned char>(block_command());
+	DSP_DBG("t30: EOR for block %d\n", ecm_block);
+	ecm_eor = 1;
+	new_frames();
+	add_frame(FCF_EOR, fif, 1);
+	send_frames(S_WAIT_PPS_RESP);
 }
 
 /* RR: is the receiver ready now (after its RNR) */
@@ -3083,6 +3142,9 @@ void T30::got_pps(const unsigned char *fif, s16 len)
 	   burst's on the later ones */
 	if (n > ecm_rx_frames)
 		ecm_rx_frames = n;
+	/* (test: frame 0 never comes) */
+	if (ppr_test)
+		ecm_rx_len[0] = -1;
 	zero(map);
 	for (k = 0; k < ecm_rx_frames; k++) {
 		/* a frame of the block is the DCS's size, but for the last
@@ -3801,7 +3863,8 @@ void T30::on_timeout()
 		if (++tries >= TRIES)
 			send_dcn(T30_ERR_NO_RESPONSE);
 		else
-			gap_then(0, rnr_count ? &T30::send_rr : &T30::send_pps);
+			gap_then(0, rnr_count ? &T30::send_rr :
+				 ecm_eor ? &T30::send_eor : &T30::send_pps);
 		break;
 	case S_WAIT_CTR:
 		if (++tries >= TRIES)
@@ -4122,6 +4185,7 @@ T30 *t30_create(const struct t30_config *cfg)
 			t->lose_fcf = 0;
 	}
 	t->rnr_test = !cfg->sending && env("DSP_T30_RNR") != nullptr;
+	t->ppr_test = !cfg->sending && env("DSP_T30_PPR") != nullptr;
 	if (!cfg->sending && cfg->ecm)
 		t->ecm_rx.assign(static_cast<size_t>(ECM_FRAMES) * ECM_SIZE, 0);
 	t->restart_v21();

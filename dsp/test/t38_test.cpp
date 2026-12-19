@@ -675,7 +675,8 @@ class T38Pair : public testing::TestWithParam<Net> {};
 /* the document from a sender to a receiver over T.38 (10 minutes at
    most, the packets one 20 ms tick late): both OK, 2 pages, the same;
    lost packets the redundancy has back don't matter, and ECM frames
-   that lost some of their data are asked for again */
+   that lost some of their data are asked for again (after four PPRs
+   for a block, at a lower rate) */
 TEST_P(T38Pair, SendsTheDocument)
 {
 	const Net &net = GetParam();
@@ -756,8 +757,14 @@ TEST_P(T38Pair, SendsTheDocument)
 	EXPECT_TRUE(sa.done && sb.done);
 	EXPECT_EQ(sa.pages, 2);
 	EXPECT_EQ(sb.pages, 2);
-	EXPECT_EQ(sa.bps, net.v34 == 3 ? 33600 : net.bps);
-	EXPECT_EQ(sb.bps, net.v34 == 3 ? 33600 : net.bps);
+	if (net.ecm && net.burst && net.v34 != 3) {
+		/* (four PPRs for a block: CTC at a lower rate) */
+		EXPECT_LE(sa.bps, net.bps);
+		EXPECT_EQ(sb.bps, sa.bps);
+	} else {
+		EXPECT_EQ(sa.bps, net.v34 == 3 ? 33600 : net.bps);
+		EXPECT_EQ(sb.bps, net.v34 == 3 ? 33600 : net.bps);
+	}
 	EXPECT_EQ(!!sa.v34, net.v34 == 3);
 	EXPECT_EQ(!!sb.v34, net.v34 == 3);
 	/* clause 10: answering, the ANSam, the JM (ACK), the rate and the

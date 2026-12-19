@@ -1234,6 +1234,81 @@ TEST(T30, T5EndsTheBusyReceiver)
 		  std::string::npos);
 }
 
+/* T.30 Annex A: an ECM receiver that answers PPR to every PPS
+   ($DSP_T30_PPR: frame 0 never comes) gets CTC after the fourth PPR
+   for a block, at the next rate down (V.29 9600 to 7200), and after
+   four more EOR, there being no rate below; its ERR moves the sender
+   on to the next page (each of the two a block) and the call ends, in
+   T30_ERR_PAGE: the pages did not go whole.  It used to send CTC at the
+   same rate for ever */
+TEST(T30, PprEndsInEor)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	std::string log;
+	Doc tx, rx;
+	struct t30_config c = {};
+	struct t30_status sa = {}, sb = {};
+	short ab[160] = { 0 }, ba[160] = { 0 }, oa[160], ob[160];
+	long n;
+
+	ASSERT_TRUE(write_test_doc(in, true));
+	ASSERT_EQ(tx.in.open(in.c_str()), 0);
+	ASSERT_EQ(rx.out.open(out.c_str()), 0);
+	setenv("DSP_T30_PPR", "1", 1);
+	dsplibs_debug_level = 2;
+	testing::internal::CaptureStderr();
+	c.srate = 8000;
+	c.max_bps = 9600;
+	c.modems = T30_MODEM_V29;
+	c.ecm = 1;
+	c.sending = 1;
+	c.next_page = next_page;
+	c.ctx = &tx;
+	T30 *a = t30_create(&c);
+	c.sending = 0;
+	c.next_page = NULL;
+	c.page_received = page_received;
+	c.ctx = &rx;
+	T30 *b = t30_create(&c);
+	for (n = 0; n < 8000L * 600; n += 160) {
+		t30_process(a, ba, oa, 160);
+		t30_process(b, ab, ob, 160);
+		for (int i = 0; i < 160; i++) {
+			ab[i] = g711_ulaw(oa[i]);
+			ba[i] = g711_ulaw(ob[i]);
+		}
+		t30_get_status(a, &sa);
+		t30_get_status(b, &sb);
+		if (sa.result != T30_RUNNING && sb.result != T30_RUNNING)
+			break;
+	}
+	log = testing::internal::GetCapturedStderr();
+	unsetenv("DSP_T30_PPR");
+	dsplibs_debug_level = 0;
+	debug_level();
+	printf("the end at %.1f s\n", n / 8000.0);
+	if (getenv("T30_LOG"))
+		fputs(log.c_str(), stdout);
+	EXPECT_EQ(sa.result, T30_ERR_PAGE) << t30_result_text(sa.result);
+	EXPECT_NE(sb.result, T30_RUNNING) << t30_result_text(sb.result);
+	EXPECT_EQ(sb.pages, 0);
+	EXPECT_EQ(sa.bps, 7200);
+	EXPECT_EQ(sb.bps, 7200);        /* (CTC's rate taken) */
+	/* CTC (13) and EOR (cf) once a page */
+	size_t ctc = 0, eor = 0, i;
+	for (i = 0; (i = log.find("fcf 13\n", i)) != std::string::npos; i++)
+		ctc++;
+	for (i = 0; (i = log.find("fcf cf\n", i)) != std::string::npos; i++)
+		eor++;
+	EXPECT_EQ(ctc, 2u);
+	EXPECT_EQ(eor, 2u);
+	EXPECT_NE(log.find("ERR: block 0 given up"), std::string::npos);
+	t30_free(a);
+	t30_free(b);
+	rx.out.close();
+	tx.in.close();
+}
+
 class T30Pair : public testing::TestWithParam<Session> {};
 
 /* the session's two machines over the line, a document of two test
