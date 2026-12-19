@@ -24,27 +24,26 @@ answers calls through Asterisk, FreeSWITCH or FreePBX.
 
 ## Quick start
 
-On Linux, with CMake, git and a C++17 compiler, do these steps:
-
-1. Build the modem and start it as root. (dmodemd makes the link `/dev/ttyDM0`, and then it runs as `nobody`.)
+1. Get `dmodemd`. Download the binary for Linux, macOS or Windows from the [nightly release](https://github.com/D-Modem/D-Modem/releases/tag/nightly), or build it from the source with CMake, git and a C++17 compiler:
 
         cmake -B build && cmake --build build
+
+2. Set your SIP account and start the modem as root. (dmodemd makes the link `/dev/ttyDM0`, and then it runs as `nobody`.)
+
         export SIP_LOGIN=username:password@sip.example.com
-        sudo -E ./build/dmodemd/dmodemd
+        sudo -E ./build/dmodemd/dmodemd   # or the dmodemd that you downloaded
 
-2. Open `/dev/ttyDM0` in a terminal program at 115200 bit/s.
-3. Type `ATX3`. (SIP has no dial tone.)
-4. Dial with `ATDT`.
+3. Open `/dev/ttyDM0` in a terminal program at 115200 bit/s.
+4. Type `ATX3`. (SIP has no dial tone.)
+5. Dial with `ATDT`.
 
-The [quick start guide](docs/quickstart.md) gives each step in more detail. It also tells how to use the nightly release, Docker and Windows, and what to do if the call does not connect.
-
-To use D-Modem without a build, download the files of the [nightly release](https://github.com/D-Modem/D-Modem/releases/tag/nightly). CI builds them from `main` each night. They are not a stable release and they are not signed.
+The [quick start guide](docs/quickstart.md) gives each step for each system: first the binary downloads (Linux, macOS, Windows), then the source builds (Linux, macOS, Docker). It also tells what to do if the call does not connect. CI builds the nightly release from `main` each night. It is not a stable release and it is not signed.
 
 ## Documentation
 
 The documentation is also a website, [d-modem.github.io/D-Modem](https://d-modem.github.io/D-Modem/). The website has reference pages that a script makes from the code.
 
-- [Quick start guide](docs/quickstart.md): your first call on Linux, Docker or Windows
+- [Quick start guide](docs/quickstart.md): your first call on Linux, macOS or Windows
 - [Building](docs/building.md): Linux, Windows, macOS, Haiku, the tests
 - [Using dmodemd](docs/usage.md): the SIP account, dialing, answering, fax, voice, SRTP, hardware
 - [What the modem does](docs/features.md): all of the standards, in one location

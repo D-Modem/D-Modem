@@ -1,12 +1,21 @@
 # Quick start
 
 This guide gives the minimum steps to make your first call with D-Modem.
-Select one method:
+Select one method. A binary download is the fastest method. Build from the
+source only if you want to change the code or if there is no binary for your
+system.
 
-- [Linux, from the source](#linux-from-the-source)
-- [Linux, from the nightly release](#linux-from-the-nightly-release)
+Download a binary:
+
+- [Linux](#linux-binary)
+- [macOS](#macos-binary)
+- [Windows](#windows-binary)
+
+Build from the source:
+
+- [Linux](#linux-build)
+- [macOS](#macos-build)
 - [Docker](#docker)
-- [Windows](#windows)
 
 Then, do the steps in [Make your first call](#make-your-first-call).
 
@@ -24,7 +33,96 @@ You must have these items:
 D-Modem puts the modem on a SIP call. Thus, you do not need modem
 hardware.
 
-## Linux, from the source
+## Download a binary
+
+The binaries are in the
+[nightly release](https://github.com/D-Modem/D-Modem/releases/tag/nightly).
+CI builds them from `main` each night. They are not a stable release and
+they are not signed. `SHA256SUMS` in the release gives the checksum of each
+file.
+
+### Linux binary
+
+1. Download `dmodem-linux-x86_64.tar.gz` and extract it. On Alpine (musl),
+   use `dmodem-linux-musl-x86_64.tar.gz`.
+
+        curl -LO https://github.com/D-Modem/D-Modem/releases/download/nightly/dmodem-linux-x86_64.tar.gz
+        tar xzf dmodem-linux-x86_64.tar.gz
+
+2. Set your SIP account and start the modem as root:
+
+        export SIP_LOGIN=username:password@sip.example.com
+        sudo -E ./dmodem-linux-x86_64/dmodemd
+
+    The modem makes the link `/dev/ttyDM0` and then runs as the user
+    `nobody`. Keep this terminal open. To stop the modem, push Ctrl+C.
+
+    If you start the modem as a user that is not root, the modem cannot
+    make `/dev/ttyDM0`. Then it shows the name of the device to use, for
+    example `/dev/pts/3`. Use that name in the subsequent steps.
+
+### macOS binary
+
+The binary operates on macOS 11 (Big Sur) and later, on Apple silicon and
+on Intel Macs.
+
+1. In Terminal, download `dmodemd-macos-universal.tar.gz` and extract it:
+
+        curl -LO https://github.com/D-Modem/D-Modem/releases/download/nightly/dmodemd-macos-universal.tar.gz
+        tar xzf dmodemd-macos-universal.tar.gz
+
+    If you download the file with a web browser, macOS can refuse to start
+    the program, because it is not signed. Then use
+    `xattr -d com.apple.quarantine dmodemd-macos-universal/dmodemd`.
+
+2. Make the data folder one time:
+
+        sudo mkdir -p /var/lib/dmodem
+
+3. Set your SIP account and start the modem as root:
+
+        export SIP_LOGIN=username:password@sip.example.com
+        sudo -E ./dmodemd-macos-universal/dmodemd
+
+    If macOS does not let the modem make `/dev/ttyDM0`, use the device
+    name that the modem shows when it starts.
+
+[D-Modem on macOS](macos.md) gives more information.
+
+### Windows binary
+
+1. Download one file:
+
+    | File | Windows versions |
+    |---|---|
+    | `dmodemd-win7-x64.exe` | Windows 7 and later, 64 bit |
+    | `dmodemd-win98.exe` | Windows 98 SE and later, 32 bit |
+    | `dmodemd-win95.exe` | Windows 95, NT 4.0 and later, 32 bit |
+
+2. Open a Command Prompt in the folder of the file. Set your SIP account
+   and start the modem:
+
+        set SIP_LOGIN=username:password@sip.example.com
+        dmodemd-win7-x64.exe -d1
+
+    The Windows firewall asks one time if the modem can use the network.
+    Let it use the network.
+
+3. The modem waits for a TCP connection on `127.0.0.1` port `2323`. In
+   [Make your first call](#make-your-first-call), use a raw TCP connection
+   to this address in place of the serial device. For example, use PuTTY
+   (connection type "Raw") or `telnet 127.0.0.1 2323`.
+
+To use the modem as a COM port or as a modem in Device Manager, refer to
+[D-Modem on Windows](windows.md).
+
+## Build from the source
+
+The build downloads libre (the SIP library) and Mbed TLS. Thus, the
+computer must have internet access. [Building](building.md) gives all of
+the build options.
+
+### Linux build
 
 1. Install the tools. On Debian and Ubuntu, use this command:
 
@@ -43,42 +141,37 @@ hardware.
         cmake -B build
         cmake --build build --target dmodemd
 
-    The build downloads libre (the SIP library) and Mbed TLS. Thus, the
-    computer must have internet access.
-
 3. Set your SIP account and start the modem as root:
 
         export SIP_LOGIN=username:password@sip.example.com
         sudo -E ./build/dmodemd/dmodemd
 
-    The modem makes the link `/dev/ttyDM0` and then runs as the user
-    `nobody`. Keep this terminal open. To stop the modem, push Ctrl+C.
+    The notes in step 2 of the [Linux binary](#linux-binary) also apply here.
 
-    If you start the modem as a user that is not root, the modem cannot
-    make `/dev/ttyDM0`. Then it shows the name of the device to use, for
-    example `/dev/pts/3`. Use that name in the subsequent steps.
+### macOS build
 
-## Linux, from the nightly release
+1. Install the command line tools of Apple and CMake:
 
-1. Download `dmodem-linux-x86_64.tar.gz` from the
-   [nightly release](https://github.com/D-Modem/D-Modem/releases/tag/nightly).
-   On Alpine (musl), download `dmodem-linux-musl-x86_64.tar.gz`.
-2. Extract the file:
+        xcode-select --install
+        brew install cmake
 
-        tar xzf dmodem-linux-x86_64.tar.gz
+2. Get the source and build `dmodemd`:
 
-3. Set your SIP account and start the modem as root:
+        git clone https://github.com/D-Modem/D-Modem.git
+        cd D-Modem
+        cmake -B build
+        cmake --build build --target dmodemd
 
+3. Make the data folder one time, then set your SIP account and start the
+   modem as root:
+
+        sudo mkdir -p /var/lib/dmodem
         export SIP_LOGIN=username:password@sip.example.com
-        sudo -E ./dmodem-linux-x86_64/dmodemd
+        sudo -E ./build/dmodemd/dmodemd
 
-CI builds the nightly release from `main` each night. It is not a stable
-release and it is not signed. `SHA256SUMS` in the release gives the
-checksum of each file.
+### Docker
 
-## Docker
-
-1. Build the image from the source:
+1. Build the image:
 
         git clone https://github.com/D-Modem/D-Modem.git
         cd D-Modem
@@ -98,34 +191,6 @@ checksum of each file.
         docker exec -it dmodem sh -c 'apk add picocom && picocom -b 115200 /dev/ttyDM0'
 
     Then start at step 2 of [Make your first call](#make-your-first-call).
-
-## Windows
-
-1. Download one file from the
-   [nightly release](https://github.com/D-Modem/D-Modem/releases/tag/nightly):
-
-    | File | Windows versions |
-    |---|---|
-    | `dmodemd-win7-x64.exe` | Windows 7 and later, 64 bit |
-    | `dmodemd-win98.exe` | Windows 98 SE and later, 32 bit |
-    | `dmodemd-win95.exe` | Windows 95, NT 4.0 and later, 32 bit |
-
-2. Open a Command Prompt in the folder of the file. Set your SIP account
-   and start the modem:
-
-        set SIP_LOGIN=username:password@sip.example.com
-        dmodemd-win7-x64.exe -d1
-
-    The Windows firewall asks one time if the modem can use the network.
-    Let it use the network.
-
-3. The modem waits for a TCP connection on `127.0.0.1` port `2323`. In the
-   next section, use a raw TCP connection to this address in place of the
-   serial device. For example, use PuTTY (connection type "Raw") or
-   `telnet 127.0.0.1 2323`.
-
-To use the modem as a COM port or as a modem in Device Manager, refer to
-[Windows](windows.md).
 
 ## Make your first call
 
@@ -173,8 +238,7 @@ your SIP provider and answers when you type `ATA`, or by itself with
 
 - [Using dmodemd](usage.md): fax, voice, SRTP, T.38 and the settings of the
   SIP line.
-- [Building](building.md): all of the build options, macOS, Haiku and the
-  tests.
+- [Building](building.md): all of the build options, Haiku and the tests.
 - [The PBX modules](modules.md): use D-Modem with Asterisk, FreePBX or
   FreeSWITCH.
 - [The AT command reference](at_commands.pdf) (PDF).
