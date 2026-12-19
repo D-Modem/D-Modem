@@ -76,6 +76,11 @@ long dp_runtime_loop2(void *runtime, int cmd, int grant);
 /* 1 while a pump takes the line's exact PCM codes (V.91), when the core
    must not remove DC from them; else 0 */
 int dp_runtime_pcm(void *runtime);
+/* 1 while the pump's samples are exact PCM codes (the digital modem's
+   V.90 and V.92 downstream, V.91, x2, a clear channel), when the core
+   must not change their level (S91, MNP 10's and ETC's gains): a gain
+   moves every code; else 0 */
+int dp_runtime_pcm_tx(void *runtime);
 
 /* a DC remover for the received samples */
 void *dcr_create(void);
