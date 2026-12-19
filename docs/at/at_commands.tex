@@ -2266,14 +2266,20 @@ This command sets these items:
   K56flex (56) and x2 (57) then do not offer \std{V.90}.
 \item The rates at which the modem can connect, \p{min} to \p{max}
   bit/s.
+\item The rates at which the modem can receive, \p{min\_rx} to
+  \p{max\_rx} bit/s (the last two parameters of \std{V.250}).  0 or no
+  value: \p{min} and \p{max} also limit the receive rate.  The modem
+  uses \p{max\_rx}, and \p{min} as the lowest rate in the two
+  directions: it checks \p{min\_rx} but does not keep it.
 \end{itemize}
 \p{mod} is a number or its \std{V.250} name, in upper case or lower case
 (\cmdl[plusMS]{AT+MS=V34} is \cmdl[plusMS]{AT+MS=34}).  If you do not
 give a parameter, it keeps its value: \cmdl[plusMS]{AT+MS=,0} only sets
 automode off.  In \std{V.34}, \p{max} is the limit of the rates in the two
-directions (the modem sends it in its \std{MP} sequences).
+directions, if \p{max\_rx} is not given (the modem sends it in its
+\std{MP} sequences).
 \begin{syntax}
-\item +MS=[\p{mod}][,[\p{automode}][,[\p{min}][,[\p{max}]]]]
+\item +MS=[\p{mod}][,[\p{automode}][,[\p{min}][,[\p{max}][,[\p{min\_rx}][,[\p{max\_rx}]]]]]]
 \item +MS? (gives \rc{92,1,300,56000}.  \cmd{200,1,300,56000} at 48000
   Hz or more)
 \item +MS=?\\
@@ -2286,7 +2292,7 @@ directions (the modem sends it in its \std{MP} sequences).
 \end{syntax}
 \begin{results}
 \res{\rc{OK}}{Always.}
-\res{\rc{ERROR}}{For a modulation that the modem does not have, \p{automode} more than 1, \p{min} more than \p{max}, or a rate outside \std{300} to \std{56000}.}
+\res{\rc{ERROR}}{For a modulation that the modem does not have, \p{automode} more than 1, \p{min} more than \p{max}, \p{min\_rx} more than \p{max\_rx}, \p{max\_rx} less than \p{min}, or a rate outside \std{300} to \std{56000}.}
 \end{results}
 \begin{vtable}{4}{|R{0.06\textwidth}|T{0.2\textwidth}|L{0.17\textwidth}|L{0.34\textwidth}|}{+MS Modulations\label{tab:ms}}
   {\thd{\p{mod}} & \thd{Name} & \thd{Standard} & \thd{Description}}

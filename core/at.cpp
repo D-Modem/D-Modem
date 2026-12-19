@@ -1560,16 +1560,19 @@ s16 Modem::at_ampV(char *p, s16 *len)
  *    extended commands
  */
 
-/* +MS?, +MS=?, +MS=[<mod>][,[<automode>][,[<min>][,[<max>]]]]: the
-   modulation (a pump's number or a carrier's name), automode and the
-   rates; an item left out stays as it is */
+/* +MS?, +MS=?, +MS=[<mod>][,[<automode>][,[<min>][,[<max>][,[<min_rx>]
+   [,[<max_rx>]]]]]]: the modulation (a pump's number or a carrier's
+   name), automode and the rates; an item left out stays as it is.
+   V.250 6.4's <min_rx> and <max_rx> (0 or left out: <min> and <max>
+   hold for receiving too): <max_rx> limits the receive rate (not below
+   <min>), <min_rx> is checked and not kept (<min> holds both ways). */
 s16 Modem::at_MS(char *p, s16 *len)
 {
 	const char *q = p + 3, *e;
 	u32 mod = sregs_[SREG_DP], automode = sregs_[SREG_AUTOMODE];
 	/* a 2W name; a number or another name: not */
 	bool two_wire = ms_two_wire_;
-	u32 min = min_rate_, max = max_rate_, v;
+	u32 min = min_rate_, max = max_rate_, min_rx = 0, max_rx = 0, v;
 
 	if (upper(p[2]) != 'S')
 		return -1;
@@ -1634,20 +1637,34 @@ s16 Modem::at_MS(char *p, s16 *len)
 				if (e != q)
 					max = v;
 				q = e;
-				if (*q == ',')
-					q++;
+				if (*q == ',') {
+					v = number(++q, &e);
+					if (e != q)
+						min_rx = v;
+					q = e;
+					if (*q == ',') {
+						v = number(++q, &e);
+						if (e != q)
+							max_rx = v;
+						q = e;
+					}
+				}
 			}
 		}
 	}
 	if ((mod != sregs_[SREG_DP] && !ms_choosable(mod)) || automode > 1 ||
 	    min > max || min < MODEM_MIN_RATE || max > MODEM_MAX_RATE)
 		return -1;
+	if ((min_rx && (min_rx < MODEM_MIN_RATE || min_rx > MODEM_MAX_RATE)) ||
+	    (max_rx && (max_rx < MODEM_MIN_RATE || max_rx > MODEM_MAX_RATE)) ||
+	    (min_rx && max_rx && min_rx > max_rx) || (max_rx && max_rx < min))
+		return -1;
 	sregs_[SREG_DP] = static_cast<unsigned char>(mod);
 	sregs_[SREG_AUTOMODE] = static_cast<unsigned char>(automode);
 	ms_two_wire_ = two_wire;
 	min_rate_ = min;
 	max_rate_ = max;
-	max_rx_rate_ = 0;
+	max_rx_rate_ = max_rx;
 	*len = static_cast<s16>(q - p);
 	return 0;
 }

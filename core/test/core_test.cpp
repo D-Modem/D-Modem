@@ -2611,6 +2611,23 @@ TEST(Core, V34MaxRate)
 		<< p.a->tx_rate() << "/" << p.a->rx_rate();
 }
 
+/* +MS's sixth parameter (V.250 6.4's <max_rx_rate>) limits only the
+   receive rate: A receives at 21600 at most and sends faster */
+TEST(Core, V34MaxRxRate)
+{
+	Pair p("+MS=34");
+	const std::string ms = "AT+MS=34,1,2400,33600,2400,21600\r";
+	p.a->dte_input(ms.data(), ms.size());
+	EXPECT_EQ(p.la.out, "\r\nOK\r\n");
+	EXPECT_EQ(p.b->answer(), 0);
+	EXPECT_EQ(p.a->dial(""), 0);
+	ASSERT_TRUE(p.run_until([](Pair &q) {
+		return q.a->link_state() == LinkState::Online &&
+			q.b->link_state() == LinkState::Online; }, 40000));
+	EXPECT_TRUE(p.a->rx_rate() <= 21600 && p.a->tx_rate() > 21600)
+		<< p.a->tx_rate() << "/" << p.a->rx_rate();
+}
+
 INSTANTIATE_TEST_SUITE_P(Pumps, CoreCall, testing::Values(
 	Call{ "+MS=132", 14400, 20000 },
 	Call{ "+MS=34", 28800, 40000 },
