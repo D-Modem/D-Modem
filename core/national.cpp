@@ -43,17 +43,18 @@ constexpr Rules answer_min(Rules r, u32 ms)
 }
 
 /* ETS 300 001 table 5.6.7.1 (t10 in s, t11 in minutes as s) and the
-   national notes; table 6.3.1 (t1) */
+   national notes; table 6.3.1 (t1).  TBR 21 4.8.3's 5 s is the least:
+   Denmark's t10 and t11 (2 s) and Sweden's t10 (3 s) are below it. */
 constexpr Rules R_5_60 = tbr21(5, 60);
 constexpr Rules R_AT = tbr21(5, 30);
 constexpr Rules R_BE = answer_min(R_5_60, 4000);
 constexpr Rules R_CY = answer_min(R_5_60, 6000);
 constexpr Rules R_IT = answer_min(R_5_60, 6000);
 constexpr Rules R_LU = answer_min(R_5_60, 5000);
-constexpr Rules R_DK = tbr21(2, 2);
+constexpr Rules R_DK = tbr21(5, 5);
 constexpr Rules R_PL = tbr21(5, 120);
 constexpr Rules R_PT = tbr21(60, 60);
-constexpr Rules R_SE = tbr21(3, 60);
+constexpr Rules R_SE = tbr21(5, 60);
 /* Germany: 30 s between attempts */
 constexpr Rules R_DE = tbr21(30, 30);
 
