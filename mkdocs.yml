@@ -18,6 +18,7 @@ extra:
 nav:
   - Home: index.md
   - Getting started:
+    - Quick start: quickstart.md
     - Building: building.md
     - Using dmodemd: usage.md
     - What the modem does: features.md
