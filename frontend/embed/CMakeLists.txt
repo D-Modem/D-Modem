@@ -74,4 +74,12 @@ if(DMODEM_TESTS AND NOT WIN32)
 		# (append: dmodem_add_test gives a flaky test the label flaky)
 		set_property(TEST dmodem_embed APPEND PROPERTY LABELS quick)
 	endif()
+	# test/embed_two.c: one modem at a time in the process (a second
+	# start at once after the first is refused), and stop then start
+	add_executable(embed_two test/embed_two.c)
+	target_link_libraries(embed_two PRIVATE dmodem_embed)
+	set_target_properties(embed_two PROPERTIES LINKER_LANGUAGE CXX)
+	dmodem_add_test(dmodem_embed_one $<TARGET_FILE:embed_two>)
+	set_tests_properties(dmodem_embed_one PROPERTIES TIMEOUT 120)
+	set_property(TEST dmodem_embed_one APPEND PROPERTY LABELS quick)
 endif()

@@ -62,7 +62,8 @@ std::string str(const char *s)
 	return s ? s : "";
 }
 
-/* the modem whose log the core's hook gives (one for each process) */
+/* the modem of the process, whose log the core's hook gives: taken by
+   dmodem_embed_start(), given up at the end of its thread */
 std::mutex hook_mu;
 dmodem_embed *hook_owner;
 
@@ -103,6 +104,14 @@ struct dmodem_embed {
 };
 
 namespace {
+
+/* the modem of the process given up by e, if e has it */
+void give_up(dmodem_embed *e)
+{
+	std::lock_guard<std::mutex> lk(hook_mu);
+	if (hook_owner == e)
+		hook_owner = nullptr;
+}
 
 /* a line of the core's log to the owner's callback (the core's hook) */
 void log_hook(const char *line)
@@ -184,10 +193,6 @@ void run(dmodem_embed *e, EmbedConfig cfg, int dte_fd)
 
 	dcore::log_level = cfg.log_level > 0 ?
 		static_cast<u32>(cfg.log_level) : 0;
-	{
-		std::lock_guard<std::mutex> lk(hook_mu);
-		hook_owner = e;
-	}
 	dcore::log_set_hook(log_hook);
 	/* (the pumps' level follows log_level; no binary log) */
 	dcore::log_open(NAME);
@@ -326,12 +331,9 @@ void run(dmodem_embed *e, EmbedConfig cfg, int dte_fd)
 	prop_dp_exit();
 	dcore::log_close();
 	dmd::fd_close(dte_fd);
-	{
-		std::lock_guard<std::mutex> lk(hook_mu);
-		if (hook_owner == e)
-			hook_owner = nullptr;
-	}
+	/* (the hook removed first: the next modem sets it) */
 	dcore::log_set_hook(nullptr);
+	give_up(e);
 	{
 		std::lock_guard<std::mutex> lk(e->mu);
 		e->active = false;
@@ -462,13 +464,6 @@ int dmodem_embed_start(dmodem_embed *e, const dmodem_embed_config *c)
 		t.join();
 		lk.lock();
 	}
-	{
-		std::lock_guard<std::mutex> hk(hook_mu);
-		if (hook_owner && hook_owner != e) {
-			e->error = "another modem runs in this program";
-			return -1;
-		}
-	}
 	close_wake(e);
 
 	EmbedConfig cfg;
@@ -513,9 +508,20 @@ int dmodem_embed_start(dmodem_embed *e, const dmodem_embed_config *c)
 		e->error = "an ISDN line needs its card";
 		return -1;
 	}
+	/* the modem of the process taken here, not in the thread: a second
+	   start at once is refused (given up again if this start fails) */
+	{
+		std::lock_guard<std::mutex> hk(hook_mu);
+		if (hook_owner && hook_owner != e) {
+			e->error = "another modem runs in this program";
+			return -1;
+		}
+		hook_owner = e;
+	}
 
 	if (dmd::socketpair_cloexec(AF_UNIX, SOCK_STREAM, 0, sv) < 0) {
 		e->error = std::string("socketpair: ") + strerror(errno);
+		give_up(e);
 		return -1;
 	}
 	if (dmd::socketpair_cloexec(AF_UNIX, SOCK_STREAM, 0, e->wake) < 0) {
@@ -523,6 +529,7 @@ int dmodem_embed_start(dmodem_embed *e, const dmodem_embed_config *c)
 		dmd::fd_close(sv[0]);
 		dmd::fd_close(sv[1]);
 		e->wake[0] = e->wake[1] = -1;
+		give_up(e);
 		return -1;
 	}
 	dmd::set_nonblocking(sv[1]);
@@ -536,6 +543,7 @@ int dmodem_embed_start(dmodem_embed *e, const dmodem_embed_config *c)
 		dmd::fd_close(sv[0]);
 		dmd::fd_close(sv[1]);
 		close_wake(e);
+		give_up(e);
 		return -1;
 	}
 	e->error.clear();
