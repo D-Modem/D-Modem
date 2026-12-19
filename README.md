@@ -38,7 +38,10 @@ answers calls through Asterisk, FreeSWITCH or FreePBX.
 5. Type `ATX3`. (SIP has no dial tone.)
 6. Dial with `ATDT`.
 
-The [quick start guide](docs/quickstart.md) gives each step for each system: first the binary downloads (Linux, macOS, Windows), then the source builds (Linux, macOS, Docker). It also tells what to do if the call does not connect. CI builds the nightly release from `main` each night. It is not a stable release and it is not signed.
+The [quick start guide](docs/quickstart.md) gives each step for each system: first the binary downloads (Linux, macOS, Windows), then the source builds (Linux, macOS, Docker). It also tells what to do if the call does not connect.
+
+> [!WARNING]
+> CI builds the nightly release from `main` each night. It is not a stable release and it is not signed.
 
 ## Documentation
 

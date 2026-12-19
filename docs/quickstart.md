@@ -31,16 +31,19 @@ You must have these items:
 - **A number to dial.** For example, a BBS, a dial-up server or the modem
   of a friend.
 
-D-Modem puts the modem on a SIP call. Thus, you do not need modem
-hardware.
+> [!NOTE]
+> D-Modem puts the modem on a SIP call. Thus, you do not need modem
+> hardware.
 
 ## Download a binary
 
 The binaries are in the
 [nightly release](https://github.com/D-Modem/D-Modem/releases/tag/nightly).
-CI builds them from `main` each night. They are not a stable release and
-they are not signed. `SHA256SUMS` in the release gives the checksum of each
-file.
+`SHA256SUMS` in the release gives the checksum of each file.
+
+> [!WARNING]
+> CI builds the binaries from `main` each night. They are not a stable
+> release and they are not signed.
 
 ### Linux binary
 
@@ -58,9 +61,10 @@ file.
     The modem makes the link `/dev/ttyDM0` and then runs as the user
     `nobody`. Keep this terminal open. To stop the modem, push Ctrl+C.
 
-    If you start the modem as a user that is not root, the modem cannot
-    make `/dev/ttyDM0`. Then it shows the name of the device to use, for
-    example `/dev/pts/3`. Use that name in the subsequent steps.
+> [!NOTE]
+> If you start the modem as a user that is not root, the modem cannot
+> make `/dev/ttyDM0`. Then it shows the name of the device to use, for
+> example `/dev/pts/3`. Use that name in the subsequent steps.
 
 **Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
 
@@ -74,10 +78,6 @@ on Intel Macs.
         curl -LO https://github.com/D-Modem/D-Modem/releases/download/nightly/dmodemd-macos-universal.tar.gz
         tar xzf dmodemd-macos-universal.tar.gz
 
-    If you download the file with a web browser, macOS can refuse to start
-    the program, because it is not signed. Then use
-    `xattr -d com.apple.quarantine dmodemd-macos-universal/dmodemd`.
-
 2. Make the data folder one time:
 
         sudo mkdir -p /var/lib/dmodem
@@ -87,10 +87,15 @@ on Intel Macs.
         export SIP_LOGIN=username:password@sip.example.com
         sudo -E ./dmodemd-macos-universal/dmodemd
 
-    If macOS does not let the modem make `/dev/ttyDM0`, use the device
-    name that the modem shows when it starts.
+> [!TIP]
+> If you download the file with a web browser, macOS can refuse to start
+> the program, because it is not signed. Then use
+> `xattr -d com.apple.quarantine dmodemd-macos-universal/dmodemd`.
 
-[D-Modem on macOS](macos.md) gives more information.
+> [!NOTE]
+> If macOS does not let the modem make `/dev/ttyDM0`, use the device name
+> that the modem shows when it starts. [D-Modem on macOS](macos.md) gives
+> more information.
 
 **Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
 
@@ -118,16 +123,19 @@ on Intel Macs.
    to this address in place of the serial device. For example, use PuTTY
    (connection type "Raw") or `telnet 127.0.0.1 2323`.
 
-To use the modem as a COM port or as a modem in Device Manager, refer to
-[D-Modem on Windows](windows.md).
+> [!TIP]
+> To use the modem as a COM port or as a modem in Device Manager, refer to
+> [D-Modem on Windows](windows.md).
 
 **Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
 
 ## Build from the source
 
-The build downloads libre (the SIP library) and Mbed TLS. Thus, the
-computer must have internet access. [Building](building.md) gives all of
-the build options.
+[Building](building.md) gives all of the build options.
+
+> [!IMPORTANT]
+> The build downloads libre (the SIP library) and Mbed TLS. Thus, the
+> computer must have internet access.
 
 ### Linux build
 
@@ -153,7 +161,8 @@ the build options.
         export SIP_LOGIN=username:password@sip.example.com
         sudo -E ./build/dmodemd/dmodemd
 
-    The notes in step 2 of the [Linux binary](#linux-binary) also apply here.
+> [!NOTE]
+> The notes of the [Linux binary](#linux-binary) also apply here.
 
 **Next:** go to [Set the country and the G.711 law](#set-the-country-and-the-g711-law).
 
@@ -207,9 +216,10 @@ the build options.
 
 ## Set the country and the G.711 law
 
-Do these two steps before your first call. If they do not agree with the
-telephone network (PSTN) of the far end, the modem can connect slowly or not
-at all.
+> [!IMPORTANT]
+> Do these two steps before your first call. If they do not agree with the
+> telephone network (PSTN) of the far end, the modem can connect slowly or
+> not at all.
 
 1. **The country.** The country sets the tones, the dial pause and the
    other rules of the line. The default is the USA. You can set the country
@@ -231,10 +241,6 @@ at all.
 
     `ATI7` shows the country that the modem uses now.
 
-    `AT&W` does not save the country. When the modem starts again, the
-    country is the country of `-c`, or the USA. Thus, to keep a country,
-    put `-c` in the start command.
-
 2. **The G.711 law.** The telephone network uses one of two laws to code
    the audio:
 
@@ -246,9 +252,16 @@ at all.
     dmodemd offers the two codecs on each call, and it uses the codec that
     the call gets. Thus, set the law on your SIP provider or your PBX. Use
     only the codec of the PSTN where the call goes to the telephone network.
-    Do not let the provider or the PBX change one law to the other
-    (transcoding). V.90 and V.92 cannot operate through transcoding, and
-    V.34 can become slower.
+
+> [!WARNING]
+> `AT&W` does not save the country. When the modem starts again, the
+> country is the country of `-c`, or the USA. Thus, to keep a country, put
+> `-c` in the start command.
+
+> [!CAUTION]
+> Do not let the provider or the PBX change one law to the other
+> (transcoding). V.90 and V.92 cannot operate through transcoding, and V.34
+> can become slower.
 
 **Next:** go to [Make your first call](#make-your-first-call).
 
@@ -279,9 +292,10 @@ at all.
    mode, wait one second, type `+++` and wait one second again. To hang
    up, type `ATH`.
 
-To answer calls, start the modem with `-L`. The modem then registers with
-your SIP provider and answers when you type `ATA`, or by itself with
-`ATS0=1`.
+> [!TIP]
+> To answer calls, start the modem with `-L`. The modem then registers with
+> your SIP provider and answers when you type `ATA`, or by itself with
+> `ATS0=1`.
 
 ## If the call does not connect
 
