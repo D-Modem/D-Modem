@@ -37,6 +37,8 @@ The library has the same lines as `dmodemd`:
   For example, `sip_accept_from` has the hosts that can call, as
   `SIP_ACCEPT_FROM` has them for dmodemd. If a program does not set it,
   the library does not read `SIP_ACCEPT_FROM`.
+- An ISDN card on a mu-law line (North America and Japan) needs
+  `misdn_ulaw = 1`, as `dmodemd --misdn-ulaw`. The default is A-law.
 - Each process can run one modem at a time. While one modem runs,
   `dmodem_embed_start()` of another modem returns -1. After
   `dmodem_embed_stop()`, another modem can start.

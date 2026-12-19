@@ -83,6 +83,7 @@ struct EmbedConfig {
 	std::string usb, alsa, alsa_ctl, misdn, misdn_msn;
 	unsigned rate = 0;
 	bool misdn_flip = true;
+	bool misdn_ulaw = false;
 };
 
 struct dmodem_embed {
@@ -309,7 +310,8 @@ void run(dmodem_embed *e, EmbedConfig cfg, int dte_fd)
 			dcore::Modem m(misdn, mo);
 			if (!m.ok() || !misdn.open(cfg.misdn.c_str(),
 					cfg.misdn_msn.empty() ? nullptr :
-					cfg.misdn_msn.c_str(), cfg.misdn_flip))
+					cfg.misdn_msn.c_str(), cfg.misdn_flip,
+					cfg.misdn_ulaw))
 				break;
 			serve(m, [&] {
 				return run_line(m, misdn, dte, e->wake[0],
@@ -496,6 +498,7 @@ int dmodem_embed_start(dmodem_embed *e, const dmodem_embed_config *c)
 	cfg.misdn = str(c->misdn);
 	cfg.misdn_msn = str(c->misdn_msn);
 	cfg.misdn_flip = c->misdn_flip != 0;
+	cfg.misdn_ulaw = c->misdn_ulaw != 0;
 	if (cfg.rate && !dmd::line_rate_ok(static_cast<long>(cfg.rate))) {
 		e->error = "the rate is not 8000, 9600, 48000, 96000 or 192000";
 		return -1;
