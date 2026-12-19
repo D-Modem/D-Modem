@@ -109,6 +109,7 @@ private:
 	void xid_commit_held();
 	void establish();
 	void release(bool stop_t401);
+	void rx_frmr(const Frame *f);
 	void fcs_seen(const Frame *f, bool sabme);
 	s16 tx_info();
 	s16 reject_info();

@@ -3178,6 +3178,107 @@ TEST(Link, LapmReestablishCInit)
 	      (const char *)d.got.data());
 }
 
+/* an FRMR in the data phase (8.5.6/V.42): the connection terminates
+   (8.4.9.2), a protocol failure, and the remote's I frames go nowhere
+   after it; before the link is up an FRMR is ignored */
+TEST(Link, LapmFrmr)
+{
+	/* the rejected control field 0x0f00 (W: undefined), V(S) 0,
+	   V(R) 0 */
+	for (uint8_t ctrl : { 0x87, 0x97 }) {
+		const std::vector<uint8_t> frmr = { 0x01, ctrl, 0x0f, 0x00,
+						    0x00, 0x00, 0x01 };
+		Dte d("answerer");
+		Link l;
+		l.init(&d, false, lapm_config(0));
+		l.start(true, false);
+		Script s(l);
+		s.send(frmr);                   /* disconnected: ignored */
+		s.rounds(4);
+		CHECK(!d.released && s.out().empty(),
+		      "%02x before the link: released %d, %zu frames", ctrl,
+		      d.released, s.out().size());
+		up_plain(s, l);
+		CHECK(d.up, "%02x: up", ctrl);
+		s.send(frmr);
+		s.rounds(4);
+		CHECK(d.released && l.stats().failed,
+		      "%02x: released %d, failed %d", ctrl, d.released,
+		      l.stats().failed);
+		const std::string t = "after the FRMR";
+		std::vector<uint8_t> i = { 0x03, 0x00, 0x00 };
+		i.insert(i.end(), t.begin(), t.end());
+		s.send(i);
+		s.rounds(4);
+		CHECK(d.got.empty(), "%02x: %zu octets to the DTE after it",
+		      ctrl, d.got.size());
+	}
+}
+
+/* an XID command after the link is up (8.10/V.42): the response has
+   what was agreed (V.44 both ways), and the compression goes on as it
+   was at both ends, the dictionaries kept, whether the XID has no
+   compression at all (Table 11b note 3: what is absent stays) or the
+   same V.44 again: the remote's encoder, never reset, goes on in its
+   I frames, and the DTE gets its characters */
+TEST(Link, LapmXidDataPhase)
+{
+	const std::vector<uint8_t> xids[] = {
+		{ 0x03, 0xaf, 0x82 },   /* the general format, no groups */
+		v44_xid(),              /* V.44 again, the defaults */
+	};
+	for (size_t k = 0; k < 2; k++) {
+		Dte d("answerer");
+		Link l;
+		l.init(&d, false, lapm_config(3));
+		l.start(true, false);
+		Script s(l);
+		s.send(v44_xid());      /* the defaults: 1024, 255, 3072 */
+		s.rounds(4);
+		s.send({ 0x03, 0x7f });
+		s.rounds(4);
+		l.set_online(true);
+		CHECK(d.up && l.config().v44 && l.config().comp == 3,
+		      "%zu: up with V.44", k);
+		/* the remote's encoder for the whole call */
+		V44 e;
+		e.init(1024, 255, 3072);
+		auto frame = [&e](const std::string &t, int ns) {
+			std::vector<uint8_t> f = { 0x03, (uint8_t)(ns << 1),
+						   0x00 };
+			for (char c : t)
+				e.encode((uint8_t)c);
+			e.flush_encoder();
+			uint8_t buf[512];
+			int n;
+			while ((n = e.out(buf, sizeof(buf))) > 0)
+				f.insert(f.end(), buf, buf + n);
+			return f;
+		};
+		const std::string a = "the line the line the line of the modem";
+		const std::string b = "the line of the modem, the line again";
+		s.send(frame(a, 0));
+		s.rounds(6);
+		const size_t before = s.out().size();
+		s.send(xids[k]);
+		s.rounds(4);
+		bool rsp = false;
+		for (size_t i = before; i < s.out().size(); i++)
+			if (s.out()[i][0] == 0x03 && is_xid(s.out()[i]))
+				rsp = names_set(s.out()[i], "V44");
+		CHECK(rsp, "%zu: no XID response with V.44", k);
+		CHECK(l.config().v44 && l.config().comp == 3 && d.up &&
+		      !d.released, "%zu: compression %d (V.44 %d)", k,
+		      l.config().comp, l.config().v44);
+		s.send(frame(b, 1));
+		s.rounds(6);
+		const std::string ab = a + b;
+		CHECK(d.got == std::vector<uint8_t>(ab.begin(), ab.end()),
+		      "%zu: %zu octets to the DTE: %.*s", k, d.got.size(),
+		      (int)d.got.size(), (const char *)d.got.data());
+	}
+}
+
 /* a compression parameter less than its minimum is a procedural error
    (5.1/V.42bis, 7.4/V.44): the connection stops.  An answerer with
    such an XID command sends no response; a caller with such an XID
