@@ -29,6 +29,15 @@ A AT+MS=99\r
 A AT+MS=132,2\r
 A AT+MS=132,1,9600,4800\r
 A AT+MS=132,1,100\r
+# V.250 6.4's six parameters: <min_rx> and <max_rx> (0: as <min> and
+# <max>); out of range, <min_rx> over <max_rx>, <max_rx> under <min>
+A AT+MS=V90,1,300,33600,300,48000\r
+A AT+MS=34,1,2400,33600,0,0\r
+A AT+MS=34,1,300,33600,300,100\r
+A AT+MS=34,1,300,33600,9600,4800\r
+A AT+MS=34,1,9600,33600,300,4800\r
+A AT+MS=34,1,300,33600,300,48000,1\r
+A AT+MS=132,1,1200,14400\r
 A AT+MS=56\r
 A AT+MS?\r
 # V.cvm: +MS=VCVM, +CVM, S44 and S45 (read only)
