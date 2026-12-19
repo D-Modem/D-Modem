@@ -13,7 +13,8 @@
  *    pty, no /dev/ttyDM0 link and no root.
  *
  *    Each process has one modem at a time: the core has one log and one
- *    set of tables for each process.
+ *    set of tables for each process.  dmodem_embed_start() of a second
+ *    modem fails until the thread of the first has ended.
  *
  *    The callbacks occur on the thread of the modem.  They must not call
  *    dmodem_embed_stop() or dmodem_embed_free().
