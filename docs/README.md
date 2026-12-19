@@ -3,6 +3,7 @@
 The main [README](../README.md) gives the overview of the project. These pages
 give more information:
 
+- [Quick start](quickstart.md): how to make your first call.
 - [Building](building.md): how to build D-Modem.
 - [Using dmodemd](usage.md): how to use it.
 - [What the modem does](features.md): all the standards that it implements.
