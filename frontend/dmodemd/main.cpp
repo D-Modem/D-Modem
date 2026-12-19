@@ -400,7 +400,7 @@ int main(int argc, char *argv[])
 	/* the card's D-channel opened as root (the device list's socket
 	   needs CAP_NET_RAW) */
 	if (opt.misdn && !misdn.open(opt.misdn, opt.misdn_msn,
-				     opt.misdn_flip))
+				     opt.misdn_flip, opt.misdn_ulaw))
 		exit(-1);
 #endif
 	/* the keeper an ordinary process, forked before any thread */

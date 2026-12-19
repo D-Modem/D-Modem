@@ -947,6 +947,7 @@ The PCI modems of Smart Link are of two types:
 | `--misdn=<dev>` | The line is an ISDN basic rate interface through the mISDN of Linux (its number, or its name, for example `hfc-pci.1`), not SIP ([isdn.md](isdn.md)). |
 | `--misdn-msn=<msn>` | With `--misdn`: accept calls only for this MSN, and send it as our number. |
 | `--misdn-noflip` | With `--misdn`: use the octets of the B-channel as the card gives them, not bit reversed. |
+| `--misdn-ulaw` | With `--misdn`: the line is mu-law (North America, Japan), not A-law. Calls out ask for mu-law, and a call in whose bearer gives no law uses mu-law. |
 | `--usb-leds` | Control the carrier and data LEDs of a SmartUSB56 (GPIO 6 and 13), as on the Modem Blaster of Creative. Only for a board that has them. |
 | `--usb-wake` | Let a ring wake the computer: arm the USB remote wakeup of the SmartUSB56 (and on Linux, as root, enable the `power/wakeup` of the kernel for it). |
 | `--usb-handset` | Use the handset detector of the SmartUSB56 (GPIO 2): the phone on its PHONE jack off or on hook gives `<DLE>H` and `<DLE>h` in voice mode. |

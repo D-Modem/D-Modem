@@ -82,6 +82,18 @@ Msg setup(u8 cr, const std::string &called, u8 b, Msg bc)
 const Msg AUDIO = { 0x04, 3, 0x90, 0x90, 0xA3 };
 const Msg UDI = { 0x04, 2, 0x88, 0x90 };
 
+/* the law of the call a SETUP with bearer bc offers on a line of law
+   (0: the default), -1 for none */
+s16 offered_law(const Msg &bc, s16 law = 0)
+{
+	User u;
+	Q931 q(u);
+	if (law)
+		q.set_law(law);
+	rx(q, setup(0x01, "4711", 1, bc));
+	return u.offered.empty() ? -1 : u.offered[0].law;
+}
+
 } // namespace
 
 /* our call, answered: SETUP with the bearer, any channel, the numbers
@@ -219,6 +231,43 @@ TEST(Q931, Incoming)
 	EXPECT_EQ(u.sent.back(), msg(0x85, Q931::RELEASE, cause(16)));
 	rx(q, msg(0x05, Q931::RELEASE_COMPLETE));
 	EXPECT_EQ(q.state(), Q931::U0);
+}
+
+/* the law of a call: its bearer's octet 5 (4.5.5/Q.931), mu-law's
+   0xA2 or A-law's 0xA3, after octet 4.1 with the multirate; with none,
+   the line's: A-law unless set_law() gives mu-law */
+TEST(Q931, IncomingLaw)
+{
+	EXPECT_EQ(offered_law({ 0x04, 3, 0x90, 0x90, 0xA2 }), 1);
+	EXPECT_EQ(offered_law({ 0x04, 3, 0x80, 0x90, 0xA2 }), 1);
+	EXPECT_EQ(offered_law({ 0x04, 4, 0x90, 0x98, 0x81, 0xA2 }), 1);
+	EXPECT_EQ(offered_law(AUDIO), 2);
+	EXPECT_EQ(offered_law(AUDIO, 1), 2);
+	EXPECT_EQ(offered_law({ 0x04, 2, 0x90, 0x90 }), 2);
+	EXPECT_EQ(offered_law({ 0x04, 2, 0x90, 0x90 }, 1), 1);
+	EXPECT_EQ(offered_law(UDI, 1), 1);
+}
+
+/* our audio call's bearer in the line's law: A-law's 0xA3 unless
+   set_law() gives mu-law's 0xA2; unrestricted digital names none */
+TEST(Q931, DialLaw)
+{
+	User u;
+	Q931 q(u);
+	ASSERT_EQ(q.dial("1", Q931::Bearer::Audio, 0), 0);
+	EXPECT_EQ(Msg(u.sent.back().begin() + 4, u.sent.back().begin() + 9),
+		  AUDIO);
+	q.hangup(0);
+	rx(q, msg(0x81, Q931::RELEASE));
+	q.set_law(1);
+	ASSERT_EQ(q.dial("1", Q931::Bearer::Audio, 0), 0);
+	EXPECT_EQ(Msg(u.sent.back().begin() + 4, u.sent.back().begin() + 9),
+		  (Msg{ 0x04, 3, 0x90, 0x90, 0xA2 }));
+	q.hangup(0);
+	rx(q, msg(0x82, Q931::RELEASE));
+	ASSERT_EQ(q.dial("1", Q931::Bearer::Udi, 0), 0);
+	EXPECT_EQ(Msg(u.sent.back().begin() + 4, u.sent.back().begin() + 8),
+		  UDI);
 }
 
 /* calls not for us are left alone: another MSN, no B-channel, a bearer

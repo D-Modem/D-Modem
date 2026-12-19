@@ -53,7 +53,7 @@ enum {
 	OPT_ALSA, OPT_ALSA_CTL, OPT_USB, OPT_USB_LEDS, OPT_USB_WAKE,
 	OPT_USB_HANDSET, OPT_USB_INTERNATIONAL, OPT_USB_VOICE_CODEC, OPT_USB_RHOM, OPT_USB_BUZZER,
 	OPT_USB_WB_TX_GAIN, OPT_USB_WB_RX_GAIN, OPT_MISDN, OPT_MISDN_MSN,
-	OPT_MISDN_NOFLIP, OPT_RATE, OPT_SPEAKER, OPT_NVRAM,
+	OPT_MISDN_NOFLIP, OPT_MISDN_ULAW, OPT_RATE, OPT_SPEAKER, OPT_NVRAM,
 #ifndef _WIN32
 	OPT_DSVD_AUDIO,
 #endif
@@ -139,6 +139,10 @@ const Option OPTIONS[OPT_COUNT] = {
 	{ 0, "misdn-noflip", Takes::Nothing, false,
 	  "--misdn: the B-channel's octets as the card gives them, not bit "
 	  "reversed", nullptr, false },
+	{ 0, "misdn-ulaw", Takes::Nothing, false,
+	  "--misdn: a mu-law line (North America's, Japan's): the law our "
+	  "audio calls ask for, and a call's whose bearer names none; else "
+	  "A-law", nullptr, false },
 	{ 'r', "rate", Takes::Number, true,
 	  "the codec's rate with -a or --usb (8000 or 9600; 48000, 96000 or "
 	  "192000 for the wideband mode, AT+MS=VWB: a pico-serial WB's "
@@ -188,7 +192,7 @@ bool posix_only(s16 i)
 #ifdef _WIN32
 	return i == OPT_GROUP || i == OPT_PERM || i == OPT_ALSA ||
 		i == OPT_ALSA_CTL || i == OPT_MISDN || i == OPT_MISDN_MSN ||
-		i == OPT_MISDN_NOFLIP;
+		i == OPT_MISDN_NOFLIP || i == OPT_MISDN_ULAW;
 #else
 	(void)i;
 	return false;
@@ -488,6 +492,8 @@ void CommandLine::apply(Options &opt) const
 		opt.misdn_msn = o[OPT_MISDN_MSN].value;
 	if (o[OPT_MISDN_NOFLIP].given)
 		opt.misdn_flip = false;
+	if (o[OPT_MISDN_ULAW].given)
+		opt.misdn_ulaw = true;
 	if ((opt.alsa != nullptr) + (opt.usb != nullptr) +
 	    (opt.misdn != nullptr) > 1) {
 		fprintf(stderr, "%s: one of -a, --usb and --misdn\n", prog_);

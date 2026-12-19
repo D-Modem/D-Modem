@@ -69,10 +69,12 @@ struct Options {
 	/* or an ISDN basic rate interface through Linux's mISDN (--misdn:
 	   the device's number or name), calls for an MSN alone
 	   (--misdn-msn), the B-channel's octets as they come, not bit
-	   reversed (--misdn-noflip) */
+	   reversed (--misdn-noflip), a mu-law line, not A-law
+	   (--misdn-ulaw) */
 	const char *misdn = nullptr;
 	const char *misdn_msn = nullptr;
 	bool misdn_flip = true;
+	bool misdn_ulaw = false;
 	/* (-r; given: by -r, else the default, which a pico-serial WB
 	   makes 96000) */
 	u32 rate = 9600;

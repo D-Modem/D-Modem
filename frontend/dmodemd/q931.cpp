@@ -87,6 +87,30 @@ Q931::Bearer bearer_of(const u8 *p, s16 n)
 	}
 }
 
+/* the bearer capability's user information layer 1 protocol, octet 5
+   after octets 3 and 4 (each to the last of its extensions) and 4.1
+   with the multirate (4.5.5/Q.931): 1 G.711 mu-law, 2 A-law, 0 none or
+   another */
+s16 law_of(const u8 *p, s16 n)
+{
+	s16 i = 0;
+	while (i < n && !(p[i] & 0x80))
+		i++;
+	const s16 o4 = ++i;
+	while (i < n && !(p[i] & 0x80))
+		i++;
+	i++;
+	if (o4 < n && (p[o4] & 0x1F) == 0x18)
+		i++;
+	if (i >= n || (p[i] & 0x60) != 0x20)
+		return 0;
+	switch (p[i] & 0x1F) {
+	case 0x02: return 1;
+	case 0x03: return 2;
+	default: return 0;
+	}
+}
+
 } // namespace
 
 /* see q931.h: codeset 0's elements (a locking shift's others skipped,
@@ -120,6 +144,7 @@ bool Q931::parse(const u8 *msg, s16 n, s16 off, Info &info)
 		case IE_BEARER:
 			info.bearer = true;
 			info.bc = bearer_of(p, len);
+			info.law = law_of(p, len);
 			break;
 		case IE_CAUSE: {
 			s16 i = 0;
@@ -175,13 +200,15 @@ s16 Q931::dial(const char *number, Bearer b, u64 now)
 	*p++ = next_cr_;
 	*p++ = SETUP;
 	/* the bearer: unrestricted digital information, 64 kbit/s; or
-	   3.1 kHz audio, 64 kbit/s, G.711 A-law */
+	   3.1 kHz audio, 64 kbit/s, G.711 in the line's law (octet 5:
+	   0xA2 mu-law, 0xA3 A-law) */
 	if (b == Bearer::Udi) {
 		static const u8 udi[] = { IE_BEARER, 2, 0x88, 0x90 };
 		memcpy(p, udi, sizeof(udi));
 		p += sizeof(udi);
 	} else {
-		static const u8 audio[] = { IE_BEARER, 3, 0x90, 0x90, 0xA3 };
+		const u8 audio[] = { IE_BEARER, 3, 0x90, 0x90,
+				     static_cast<u8>(law_ == 1 ? 0xA2 : 0xA3) };
 		memcpy(p, audio, sizeof(audio));
 		p += sizeof(audio);
 	}
@@ -693,6 +720,7 @@ void Q931::setup(u8 cr, const Info &info)
 	c.withheld = info.withheld;
 	c.called = info.called_number;
 	c.channel = channel_;
+	c.law = info.law ? info.law : law_;
 	user_.q931_offered(c);
 }
 

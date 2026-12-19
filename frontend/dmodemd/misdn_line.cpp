@@ -184,22 +184,26 @@ MisdnLine::~MisdnLine()
 }
 
 /* see misdn_line.h */
-bool MisdnLine::open(const char *dev, const char *msn, bool flip)
+bool MisdnLine::open(const char *dev, const char *msn, bool flip,
+		     bool ulaw)
 {
 	DevInfo info;
 	if (!find_device(dev, info))
 		return false;
 	dev_ = static_cast<u8>(info.id);
 	flip_ = flip;
+	law_ = call_law_ = ulaw ? 1 : 2;
 	q931_.set_msn(msn ? msn : "");
+	q931_.set_law(law_);
 	d_ = misdn_socket(SOCK_DGRAM, ISDN_P_LAPD_TE, dev_, 0, GROUP_TEI);
 	if (d_ < 0) {
 		fprintf(stderr, "error: --misdn: %s's D-channel: %s\n",
 			info.name, strerror(errno));
 		return false;
 	}
-	DBG("%s (%u): %u B-channels, MSN %s\n", info.name, info.id,
-	    info.nrbchan, msn && *msn ? msn : "any");
+	DBG("%s (%u): %u B-channels, MSN %s, %s\n", info.name, info.id,
+	    info.nrbchan, msn && *msn ? msn : "any",
+	    ulaw ? "mu-law" : "A-law");
 	return true;
 }
 
@@ -235,6 +239,7 @@ s16 MisdnLine::start(dcore::Modem &m)
 	const u64 now = now_ms();
 	if (m.caller()) {
 		udi_ = m.sreg(SREG_DP) == DP_CLEAR;
+		call_law_ = law_;
 		connected_ = false;
 		DBG("dialling %s (%s)\n", m.dial_string(),
 		    udi_ ? "unrestricted digital" : "3.1 kHz audio");
@@ -324,6 +329,7 @@ void MisdnLine::q931_offered(const Q931::Call &c)
 	if (!m_)
 		return;
 	udi_ = c.bearer == Q931::Bearer::Udi;
+	call_law_ = c.law;
 	connected_ = false;
 	m_->caller_id("", c.withheld ? nullptr : c.calling.c_str(), "");
 	ringing_ = true;
@@ -474,10 +480,12 @@ void MisdnLine::b_receive()
 				DBG("B%d active\n", channel_);
 				b_active_ = true;
 				/* (20 ms ahead: what the card takes before
-				   our answers to its octets come) */
+				   our answers to its octets come; G.711's
+				   silence, mu-law's 0xFF, A-law's 0xD5) */
 				u8 idle[160];
-				memset(idle, udi_ ? 0xFF :
-				       flip_ ? flipped(0xD5) : 0xD5,
+				const u8 quiet = udi_ || call_law_ == 1 ?
+					0xFF : 0xD5;
+				memset(idle, flip_ ? flipped(quiet) : quiet,
 				       sizeof(idle));
 				send(b_, PH_DATA_REQ, idle, sizeof(idle));
 			}
@@ -497,8 +505,9 @@ void MisdnLine::b_receive()
 	}
 }
 
-/* see misdn_line.h: the octets as A-law samples, while the modem has
-   the line */
+/* see misdn_line.h: the octets as G.711 samples in the call's law
+   (A-law's on the clear channel, as dmodem.cpp has it), while the
+   modem has the line */
 void MisdnLine::b_data(const u8 *data, s32 n)
 {
 	if (!m_ || !m_->started() || n <= 0)
@@ -506,9 +515,10 @@ void MisdnLine::b_data(const u8 *data, s32 n)
 	u8 in[MAX_DATA], out[MAX_DATA];
 	for (s32 i = 0; i < n; i++)
 		in[i] = flip_ ? flipped(data[i]) : data[i];
-	m_->set_line_law(2);
+	const s16 law = udi_ ? 2 : call_law_;
+	m_->set_line_law(law);
 	dcore::Modem &m = *m_;
-	dmodem_g711_blocks(1, in, out, n,
+	dmodem_g711_blocks(law == 2, in, out, n,
 			   [&m](const s16 *li, s16 *lo, s16 k) {
 				   m.process(li, lo, k);
 			   });

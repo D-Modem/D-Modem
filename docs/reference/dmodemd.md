@@ -37,6 +37,7 @@ This page gives all the options of `dmodemd`, from its option table (`frontend/d
 | `--misdn` | text | `none` | not Windows | The line an ISDN basic rate interface through Linux's mISDN (the device's number or name), not SIP. |
 | `--misdn-msn` | text | `any` | not Windows | --misdn: take calls for this MSN alone (and send it as ours) |
 | `--misdn-noflip` |  |  | not Windows | --misdn: the B-channel's octets as the card gives them, not bit reversed. |
+| `--misdn-ulaw` |  |  | not Windows | --misdn: a mu-law line (North America's, Japan's): the law our audio calls ask for, and a call's whose bearer names none; else A-law. |
 | `-r`, `--rate` | number | `9600` |  | The codec's rate with -a or --usb (8000 or 9600; 48000, 96000 or 192000 for the wideband mode, AT+MS=VWB: a pico-serial WB's 96000 unless given) |
 | `--speaker` | text | `none` |  | The modem's speaker (ATM, ATL) on a sound device: the call's audio; Linux an ALSA PCM (default, plughw:0), Windows a waveOut device (default, its number or a part of its name), Haiku default. |
 | `--nvram` | text | `<name>.nvram` |  | The file of the stored profile (AT&amp;W, ATZ), or none for no NVRAM; this option wins over DMODEM_NVRAM; the default is &lt;name&gt;.nvram in ~/.config/d-modem, on Windows in %APPDATA%/D-Modem. |
