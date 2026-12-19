@@ -98,4 +98,7 @@ details](../link-details.md).
 | Break, received | BRKACK. The link logs the break, because the DTE interface has no break signal. A destructive break discards the data, resets the sequence variables and starts the compression again. |
 | Break, sent | Never: the DTE interface has no break signal |
 | Re-establishment | V.42 bis or V.44 starts again (C-INIT) |
+| FRMR, received | In the data phase, the connection ends (V.42/2002 § 8.5.6, 8.4.9.2): no DISC, a protocol failure. At other times, ignored. |
+| FRMR, sent | Never. A frame that LAPM cannot use is ignored. |
+| XID in the data phase | Only k and N401 can change. The response names the compression that was agreed, and the compression continues with its dictionaries. |
 | MNP (Annex A of the 1996 edition) | `link/mnp.cpp` |

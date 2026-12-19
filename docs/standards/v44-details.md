@@ -127,7 +127,7 @@ errors:
 | C0 | N = 0: negotiation in XID |
 | Parameters for each direction | Our encoder uses our P1T and the P1R of the far modem. Our decoder uses our P1R and the P1T of the far modem. The same for P2 and P3. |
 | A parameter that the XID does not have | The default of Table 10 |
-| A parameter less than its minimum | A procedural error. LAPM stops the connection. |
+| A parameter less than its minimum | A procedural error. LAPM stops the connection. In an XID after the link is up, ignored: the compression stays as agreed. |
 | String matching | A hash of the first two characters, not the tree of 6.2. The result is the same: the longest string. |
 | Compressibility test | The bits of the codes for the last 256 characters, against 8 bits for each character. Transparent mode above 2080 bits, compressed mode below 1984 bits. The mode stays for 512 characters after a change. FLUSH and EID count in the test. |
 | FLUSH | When the DTE has no more data for now |

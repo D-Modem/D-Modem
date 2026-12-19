@@ -62,8 +62,17 @@ It is C++, in `namespace dlink`.
   - When LAPM is up again in the data phase (an SABME), V.42bis or V.44
     starts again from its initial state, as at the other end (C-INIT,
     5.2/V.42bis, 7.5/V.44: `Link::comp_restart()`).
+  - An FRMR in the data phase ends the connection (8.5.6/V.42): LAPM
+    logs its information field, is released without a DISC (8.4.9.2),
+    and the call ends with a protocol failure (`Lapm::rx_frmr()`). At
+    other times LAPM ignores an FRMR.
   - Parameter negotiation in XID, with the private parameters of V.42bis
     (and the zstd set after them) and the user data subfield of V.44.
+  - After the link is first up, an XID command changes only k and N401.
+    The compression stays as agreed, and the dictionaries stay as they
+    are. The XID response names the compression that was agreed. A
+    parameter that is not in the XID keeps its value (Note 3 of Table
+    11b/V.42).
   - If no XID is agreed before the link is first up, the two ends use
     the defaults of V.42: no compression, no Hayes sets, no MNP 10,
     FCS-16, k = 15 and N401 = 128 (`Lapm::xid_defaults()`). This
@@ -280,9 +289,9 @@ are in [x2-upgrade-details.md](proprietary/x2-upgrade-details.md).
 |---|---|---|
 | Compression | `V44`, `V44Preset`, `Zstd`, `ZstdDict`, `V42bis`, `V42bisStepup` | V.42bis, V.44 and zstd round trips (text, noise, escape characters, repeats, small dictionaries, flushes); V.44's transparent mode (the encoder's test and the decoder; EPM an error); V.cvm's preset dictionary and zstd dictionary; two V.42bis STEPUPs taken and a third a C-ERROR |
 | HDLC | `Hdlc`, `HdlcFcs32`, `BitsMasked` | 200 frames through a bit error; CRC-32's check value, frames with an FCS-32 (runs of 1s among them) to receivers that take FCS-32, FCS-16 or both, and one with a bit error dropped; every item to the pump `nbits` wide with nothing above it, in every mode |
-| LAPM | `Lapm`, `LapmDirections`, `LapmZstd`, `LapmFcs32`, `LapmV42bis`, `LapmNoCompression`, `LapmOneDirection`, `LapmV42bisParameters`, `LapmV44Directions`, `LapmV44Defaults`, `LapmXidOutOfRange`, `LapmBreak`, `LapmReestablishCInit` | Refer to the list under the table |
+| LAPM | `Lapm`, `LapmDirections`, `LapmZstd`, `LapmFcs32`, `LapmV42bis`, `LapmNoCompression`, `LapmOneDirection`, `LapmV42bisParameters`, `LapmV44Directions`, `LapmV44Defaults`, `LapmXidOutOfRange`, `LapmBreak`, `LapmReestablishCInit`, `LapmXidDataPhase` | Refer to the list under the table |
 | HST | `LapmHst`, `Hst` | a recorded Courier's XID command and response: the answerer's response with HST and its turn on the DM; the caller's DM (FCS-16) and its SABME first after HST is up; the start rate between two Links; without HST, LAPM as before; the HST link against a Courier's first frames, and between two Links, with the turns of the channels |
-| LAPM faults | `LapmBadFrames`, `LapmNrPastVs`, `LapmUnsolicitedDm`, `LapmBitErrors`, `LapmSlowDte`, `LapmCompressedSlowDte`, `LapmN400`, `LapmPeerBusyPoll`, `LapmRejectPoll` | frames LAPM must drop; an N(R) past V(S) ignored; an unsolicited DM (F = 0) while idle, which asks for the link (8.8/V.42: an SABME, not the link up; ignored after a release); REJ and T401 recovery; a slow DTE (RNR); five retransmissions of an unanswered XID and five polls with the line cut, no more; polls while the remote is busy, after the RR that ends it is lost; an RR with F = 1 to a poll after a REJ |
+| LAPM faults | `LapmBadFrames`, `LapmNrPastVs`, `LapmUnsolicitedDm`, `LapmBitErrors`, `LapmSlowDte`, `LapmCompressedSlowDte`, `LapmN400`, `LapmPeerBusyPoll`, `LapmRejectPoll`, `LapmFrmr` | frames LAPM must drop; an N(R) past V(S) ignored; an unsolicited DM (F = 0) while idle, which asks for the link (8.8/V.42: an SABME, not the link up; ignored after a release); REJ and T401 recovery; a slow DTE (RNR); five retransmissions of an unanswered XID and five polls with the line cut, no more; polls while the remote is busy, after the RR that ends it is lost; an RR with F = 1 to a poll after a REJ; an FRMR (F = 0 and F = 1) ignored before the link is up, and in the data phase the release with a protocol failure |
 | XID not agreed | `LapmSabmeWithoutXid`, `LapmBadXidThenSabme`, `LapmCallerXidNotAgreed`, `LapmXidOutOfRangeThenSabme` | an SABME with no XID, and an XID command with no general format, at the answerer; a DM (F = 0) to the first XID, a DM after the XID was sent again, and an XID response that LAPM cannot read, at the originator; an XID command with a V.44 parameter below its minimum, then an SABME, at the answerer: the defaults of V.42 (no compression, FCS-16) with the data unchanged each way, or the release |
 | XID offers that change | `LapmZstdIgnored`, `LapmXidResponseLate`, `LapmXidOfferChanges`, `LapmXidTwoResponses` | an answerer that ignores an XID with zstd (with and without V.8): the originator removes zstd and LAPM comes up; XID responses later than T401: the two ends agree on the same compression, and text and noise go through each way; an answerer that agrees V.42bis to the offer with zstd and no compression to the offer without it, with its responses later than T401: the originator has what the answerer agreed to; (`LapmXidTwoResponses`) two responses to the first XID without zstd, the first a late V.42bis response to the earlier offer: the originator has what the answerer agreed to last |
 | Detection and async | `DetectHangup`, `AdpCellular`, `AdpTwoAdjacent`, `OdpTwoAdjacent`, `Async`, `V14`, `OdpUnanswered`, `LapmCallerAsyncRemote` | a hangup during T400; an originator against a cellular answerer's ADPs, "EM" then "EC" (LAPM) or "EM" alone (async after T400); one "EC" in a banner, or one ODP, not enough (two adjacent patterns); async; an answerer or caller that uses async after T400; a LAPM answerer with an async caller |
@@ -305,6 +314,7 @@ are in [x2-upgrade-details.md](proprietary/x2-upgrade-details.md).
 - V.44's parameters for each direction, its defaults, and a parameter less than its minimum (the connection stops).
 - BRK and BRKACK, a destructive break.
 - V.44 new again after a second SABME.
+- An XID command in the data phase (with no compression, and with V.44 again): the response names V.44, and the V.44 data of the remote continues with the same dictionary.
 
 **MNP:**
 
@@ -350,8 +360,9 @@ have different values.
   of Table 10/V.44: 1024 codewords, strings of 255, a history of 3 × P1.
 - A value less than the minimum (256 codewords, strings of 32, a history
   of 512) is a procedural error. LAPM stops the connection: no XID
-  response, no SABME, or DISC in the data phase. A V.42bis N2 less than
-  512 or N7 less than 6 is also a procedural error. Refer to [V.44:
+  response and no SABME. After the link is first up, XID does not change
+  the compression, so LAPM ignores these parameters. A V.42bis N2 less
+  than 512 or N7 less than 6 is also a procedural error. Refer to [V.44:
   technical details](standards/v44-details.md).
 
 **Coding.** The two sides start in compressed mode, with codewords from

@@ -1102,9 +1102,11 @@ void Lapm::rx_super_rsp(Frame *f)
 /* a U command, in any state: SABME (re-)establishes and is always
    accepted (8.3.2.1, 8.4.9.1); DISC releases (8.7.2), or gets a DM
    while disconnected (8.8); an XID is answered with what was agreed
-   (8.10); a UI in the data phase is a break (BRK, 8.13) or goes to the
-   USRobotics remote feature upgrade (usr_feature.h), as a Courier sends
-   its answers in UI commands; TEST (loop-back) is not implemented */
+   (8.10; once the link has been up, the compression stays as it is,
+   rx_xid()); a UI in the data phase is a break (BRK, 8.13) or goes to
+   the USRobotics remote feature upgrade (usr_feature.h), as a Courier
+   sends its answers in UI commands; TEST (loop-back) is not
+   implemented */
 void Lapm::rx_unnum_cmd(Frame *f)
 {
 	const u8 pf = f->buf[1] & PF;
@@ -1178,8 +1180,8 @@ void Lapm::rx_unnum_cmd(Frame *f)
    this call (8.8, Table 9), and ends the data phase (8.4.9.1); the
    XID answering ours ends the negotiation, then the establishment
    begins (or, in the data phase, our receiver is free again); a UI
-   goes to the remote feature upgrade as a command's does; FRMR is
-   ignored */
+   goes to the remote feature upgrade as a command's does; FRMR ends
+   the data phase (8.5.6, rx_frmr()) and is ignored at other times */
 void Lapm::rx_unnum_rsp(Frame *f)
 {
 	const bool fin = f->buf[1] & PF;
@@ -1232,6 +1234,8 @@ void Lapm::rx_unnum_rsp(Frame *f)
 			link_->usr_rx(f->buf + 2, static_cast<s16>(f->count - 2));
 		break;
 	case U_FRMR:
+		if (state_ == DATA)
+			rx_frmr(f);
 		break;
 	default:
 		log_frame("err: ec: unknown U frame", false, f);
@@ -1249,6 +1253,24 @@ void Lapm::release(bool stop_t401)
 		timer_stop();
 	link_->logf("ec: released.");
 	link_->status(Status::Released);
+}
+
+/* an FRMR f in the data phase: the remote found a frame of ours that
+   sending again cannot mend (8.2.4.12), and the connection terminates
+   (8.5.6, 8.4.9.2: disconnected, no DISC), a protocol failure.  Its
+   information field (Figure 10: the rejected control field, V(S),
+   V(R) and W, X, Y, Z) is logged */
+void Lapm::rx_frmr(const Frame *f)
+{
+	char hex[5 * 3 + 1] = "";
+	const s16 n = std::min<s16>(static_cast<s16>(f->count - 2), 5);
+
+	for (s16 i = 0; i < n; i++)
+		snprintf(hex + 3 * i, sizeof(hex) - 3 * i, " %02x",
+			 f->buf[2 + i]);
+	link_->logf("err: ec: FRMR%s: release.", hex);
+	link_->stats().failed = true;
+	release(true);
 }
 
 /* L-ESTABLISH (8.3): SABME after a sequence reset, T401 for the UA */
@@ -1560,6 +1582,18 @@ bool Lapm::rx_xid(Frame *f, bool response)
 		}
 	}
 	r.fcs32 = response ? fcs32_ : hdlc32;
+	/* once the link has been up, k and N401 only: the compression
+	   stays as agreed, as our response says, and the coders at the
+	   two ends go on as they are (Table 11b note 3: a parameter
+	   absent after the establishment keeps its value) */
+	if (was_up_) {
+		xid_bad_ = false;
+		link_->logf("ec: XID %s after the link was up: k %u/%u, "
+			    "N401 %u/%u, the compression as agreed.",
+			    response ? "response" : "command", tx_win_,
+			    rx_win_, tx_info_, rx_info_);
+		return true;
+	}
 	link_->logf("ec: XID %s: compression %d%s, k %u/%u, N401 %u/%u%s.",
 		    response ? "response" : "command", r.comp,
 		    r.zstd ? (r.v44 ? " (zstd, V.44)" : " (zstd)") :
@@ -1629,19 +1663,16 @@ void Lapm::rx_break(const u8 *x, s16 n, u8 pf)
 	f->size = 3;
 }
 
-/* a procedural error in the remote's XID (a compression parameter less
-   than its minimum, 5.1/V.42bis, 7.4/V.44): the connection stops.  In
-   the data phase DISC; before it, no response and no SABME, and V.42's
-   defaults for a SABME that comes after it */
+/* a procedural error in the remote's XID before the link is first up
+   (a compression parameter less than its minimum, 5.1/V.42bis,
+   7.4/V.44; later the compression stays as agreed, rx_xid()): the
+   connection stops, no response and no SABME, and V.42's defaults for
+   a SABME that comes after it */
 void Lapm::xid_error()
 {
 	xid_bad_ = false;
 	link_->logf("err: ec: XID with a compression parameter out of "
 		    "range: procedural error, release.");
-	if (state_ == DATA) {
-		disconnect();
-		return;
-	}
 	/* no XID agreed: if a SABME comes after all, the link has no
 	   compression (V.42's defaults), not what we asked for */
 	if (!was_up_ && !v76_)

@@ -98,6 +98,6 @@ character of the string that follows it.
 | RESET | We never send it. We obey it from the far modem. |
 | Escape character | 0, plus 51 at each occurrence, in the two modes |
 | C-FLUSH | When the DTE has no more data for now |
-| P1 less than 512, P2 less than 6 | A procedural error. LAPM stops the connection. |
+| P1 less than 512, P2 less than 6 | A procedural error. LAPM stops the connection. In an XID after the link is up, ignored: the compression stays as agreed. |
 | P2 more than 250 | We use the lower value (our 34). We do not stop the connection. |
 | A parameter that the XID does not have | The default: 512 or 6 |
