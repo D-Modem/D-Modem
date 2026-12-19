@@ -617,6 +617,21 @@ TEST(Core, NationalRules)
 		  std::string::npos);
 	delete m;
 
+	/* Denmark and Sweden: 5 s at least too (TBR 21 4.8.3), not
+	   ETS 300 001's 2 s and 3 s */
+	for (const char *c : { "DENMARK", "SWEDEN" }) {
+		m = make(l, "dk-se", c);
+		now += 600000;
+		EXPECT_NE(cmd(m, l, "ATE0X4D123\r").find("NO CARRIER"),
+			  std::string::npos) << c;
+		now += 4000;
+		EXPECT_EQ(cmd(m, l, "ATD123\r"), "\r\nDELAYED\r\n") << c;
+		now += 1000;
+		EXPECT_NE(cmd(m, l, "ATD123\r").find("NO CARRIER"),
+			  std::string::npos) << c;
+		delete m;
+	}
+
 	m = make(l, "us");
 	for (int i = 0; i < 20; i++)
 		EXPECT_NE(cmd(m, l, "ATE0X4D123\r").find("NO CARRIER"),
