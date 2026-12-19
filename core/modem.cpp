@@ -5703,7 +5703,8 @@ s16 Modem::fax_start()
 	if (fax_ && t38_ &&
 	    (fax2_ ? FAX2_t38_start(fax_, fax_t38_send, this, t38_max_,
 				    t38_local_tcf_) :
-	     FAX_t38_start(fax_, fax_t38_send, this, t38_max_)) < 0)
+	     FAX_t38_start(fax_, fax_t38_send, this, t38_max_,
+			   t38_local_tcf_)) < 0)
 		t38_ = false;
 	later_ = Later::None;
 	run_ = fax_ ? Run::Fax : Run::None;
@@ -6007,7 +6008,8 @@ s16 Modem::t38_start(s32 max_data, bool local_tcf)
 	t38_local_tcf_ = local_tcf;
 	if (fax_ && (fax2_ ? FAX2_t38_start(fax_, fax_t38_send, this,
 					    max_data, local_tcf) :
-		     FAX_t38_start(fax_, fax_t38_send, this, max_data)) < 0)
+		     FAX_t38_start(fax_, fax_t38_send, this, max_data,
+				   local_tcf)) < 0)
 		return -1;
 	logf("T.38 on, %d octets of data a packet%s\n", max_data,
 	     local_tcf ? ", local TCF" : "");

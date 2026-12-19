@@ -3932,8 +3932,14 @@ void T30::tx_done()
 			gap_then(RESPONSE_GAP_MS, &T30::send_dis);
 		} else {
 			set_state(after_tx);
+			/* (the CFR after a DCS with local TCF: T4 after the
+			   time the TCF would have had, which the far
+			   gateway's own TCF takes) */
 			start_timer(after_tx == S_WAIT_DCN ? T2_MS :
-				    after_tx == S_WAIT_DCS ? T4_MS : T4_MS);
+				    after_tx == S_WAIT_CFR && !v34_on ?
+				    T4_MS + RESPONSE_GAP_MS +
+				    rates[rate].long_train_ms + 1500 :
+				    T4_MS);
 		}
 		break;
 	case S_TCF:

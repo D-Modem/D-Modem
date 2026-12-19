@@ -20,7 +20,10 @@
  *    given still tell.  The fast modulations' data is T.4 data, or the
  *    DTE's own HDLC (error correction mode: fax software frames the ECM
  *    blocks itself), which goes as HDLC frames: taken out of the DTE's
- *    bits, and put into the bits it is given.
+ *    bits, and put into the bits it is given.  With local TCF (T.38's
+ *    method 1, clause 8) no TCF goes over T.38, as a gateway has it for
+ *    its fax machine: the DTE's +FTM after its DCS goes in its time but
+ *    is not sent, and its +FRM after a DCS gets 1.5 s of zeros made here.
  *
  *    Class 1.0 (FAX_v34()): V.8 and V.34 half-duplex (T.30 Annex F) from
  *    the start of the call, ANSam for CED and CM for CNG; then +F34: and
@@ -235,6 +238,18 @@ struct Fax : HdlcTx<Fax, HDLC_MAX - 2, HdlcV21>,
 	s16 t38_eover;
 	s16 t38_hdlc_out;               /* FRM: the DTE has had flags */
 	s16 t38_ones;                   /* FRM: ones in a row to the DTE */
+	/* T.38's data rate management method 1 (localTCF, T.38 clause 8):
+	   no TCF over T.38, the engine is the DTE's gateway for it */
+	s16 t38_local_tcf;
+	s16 t38_dcs_out;                /* FTH: the DTE's last frame a DCS */
+	s16 t38_mute;                   /* FTM: the DTE's TCF, none of it
+					   sent */
+	s16 t38_dcs_in;                 /* FRH: the last frame to the DTE
+					   a DCS */
+	s32 tcf_wait;                   /* FRM: a TCF made here, its
+					   training's samples left, */
+	s32 tcf_bits;                   /* its zeros left (0: none), */
+	s32 tcf_acc;                    /* their bit time, in 1/srate */
 
 	/* class 1.0: V.34 half-duplex */
 	V34Hdx *hdx;
@@ -307,6 +322,7 @@ struct Fax : HdlcTx<Fax, HDLC_MAX - 2, HdlcV21>,
 	void t38_rx_fast(const struct t38_ifp *p);
 	void t38_v21_end();
 	void t38_fast_end();
+	void t38_tcf_sample();
 	void out_bit(s16 bit);
 	void out_flag();
 	void out_hdlc_frame(const u8 *d, s16 n, s16 ok);
@@ -708,7 +724,7 @@ void Fax::t38_ind(s16 ind)
 {
 	struct t38_ifp p;
 
-	if (ind == t38_last_ind)
+	if (t38_mute || ind == t38_last_ind)
 		return;
 	t38_last_ind = ind;
 	zero(p);
@@ -724,6 +740,8 @@ void Fax::t38_data(s16 ftype, const u8 *d, s16 n, s16 end)
 {
 	struct t38_ifp p;
 
+	if (t38_mute)
+		return;
 	zero(p);
 	p.data = 1;
 	p.type = t38_kind == TK_V21 ? T38_DATA_V21 : mod_t38_data(t38_mod);
@@ -744,7 +762,12 @@ void Fax::t38_data(s16 ftype, const u8 *d, s16 n, s16 end)
    its time; the V.21 receiver off */
 void Fax::t38_tx_start(enum t38_kind kind, enum fax_mod mod, s16 long_train)
 {
-	t38_rx_v21 = 0;
+	/* (local TCF: the FTM after a DCS is the DTE's TCF, which goes in
+	   its time but not over T.38; the far end's frames are taken
+	   meanwhile, as its CFR may come before the TCF's end) */
+	t38_mute = kind == TK_FAST && t38_local_tcf && t38_dcs_out;
+	t38_dcs_out = 0;
+	t38_rx_v21 = t38_mute;
 	t38_kind = kind;
 	t38_mod = kind == TK_V21 ? FM_V21 : mod;
 	t38_long = long_train;
@@ -767,6 +790,7 @@ void Fax::t38_tx_stop()
 	if (t38_kind != TK_NONE)
 		t38_ind(T38_IND_NO_SIGNAL);
 	t38_kind = TK_NONE;
+	t38_mute = 0;
 }
 
 /* the data is over: ms of tail, then no-signal and the OK */
@@ -800,6 +824,7 @@ void Fax::t38_tx_sample()
 		if (--t38_wait <= 0) {
 			t38_ind(T38_IND_NO_SIGNAL);
 			t38_kind = TK_NONE;
+			t38_mute = 0;
 			if (state == C1_FTH || state == C1_FTM) {
 				set_state(C1_IDLE);
 				report_status(FAX_STATUS_OK);
@@ -832,6 +857,8 @@ void Fax::t38_flush_v21()
 				t38_hlen = hlen;
 				flip_octets(t38_hbuf, hframe, hlen);
 				t38_final = hlen >= 2 && (hframe[1] & 0x10);
+				t38_dcs_out = hlen >= 3 &&
+					(hframe[2] & 0xfe) == 0x82;
 				hready = 0;
 				hlen = 0;
 				t38_hpos = 0;
@@ -984,7 +1011,7 @@ void Fax::t38_v21_end()
 void Fax::t38_fast_end()
 {
 	t38_sig = 0;
-	if (state != C1_FRM || !rx_trained)
+	if (state != C1_FRM || !rx_trained || tcf_bits)
 		return;
 	if (t38_hdlc_out) {
 		out_flag();
@@ -1050,7 +1077,7 @@ void Fax::t38_rx_fast(const struct t38_ifp *p)
 
 	for (k = 0; k < p->nfields; k++) {
 		const struct t38_field *fl = &p->field[k];
-		s16 take = state == C1_FRM;
+		s16 take = state == C1_FRM && !tcf_bits;
 		if (take && !rx_trained && fl->type != T38_HDLC_SIG_END &&
 		    fl->type != T38_T4_SIG_END) {
 			rx_trained = 1;
@@ -1105,6 +1132,33 @@ void Fax::t38_rx_fast(const struct t38_ifp *p)
 			break;
 		}
 	}
+}
+
+/* a sample's time of the TCF made here (+FRM after a DCS, local TCF):
+   the training's time, the CONNECT, its zeros to the DTE at the
+   modulation's rate for 1.5 s, then the carrier's end (NO CARRIER) */
+void Fax::t38_tcf_sample()
+{
+	if (tcf_wait > 0) {
+		if (--tcf_wait > 0)
+			return;
+		rx_trained = 1;
+		t38_rx_v21 = 0;
+		rbyte = rbitn = 0;
+		report_status(FAX_STATUS_CONNECT);
+		return;
+	}
+	for (tcf_acc += fax_mod_bps(rx_mod); tcf_acc >= srate && tcf_bits > 0;
+	     tcf_acc -= srate) {
+		out_bit(0);
+		tcf_bits--;
+	}
+	if (tcf_bits > 0)
+		return;
+	out_end();
+	set_state(C1_IDLE);
+	report_status(FAX_STATUS_NOCARRIER);
+	rx_trained = 0;
 }
 
 /* an IFP packet that came: the signals on and off, V.21 frames into
@@ -1230,6 +1284,8 @@ void Fax::set_state(enum c1_state s)
 	state = s;
 	count = 0;
 	dte_idle = 0;
+	if (s != C1_FRM)
+		tcf_bits = 0;           /* (no TCF made here) */
 }
 
 /* +FTH waits for the DTE's next frame: none being built, none to go,
@@ -1311,7 +1367,19 @@ s16 Fax::begin_frm(enum fax_mod mod, s16 short_train)
 	stop_tx();
 	set_state(C1_FRM);
 	rbyte = rbitn = 0;
-	return frm_listen(mod, short_train);
+	if (frm_listen(mod, short_train))
+		return -1;
+	/* T.38 with local TCF (method 1, T.38 clause 8): the +FRM after a
+	   DCS is its TCF, which no packet brings: made here, as a gateway
+	   makes it for its fax machine */
+	if (t38 && t38_local_tcf && t38_dcs_in) {
+		DSP_DBG("fax: local TCF to the DTE\n");
+		tcf_wait = ms2samples(mod_train_ms(mod, 1), srate);
+		tcf_bits = fax_mod_bps(mod) * 3 / 2;
+		tcf_acc = 0;
+	}
+	t38_dcs_in = 0;
+	return 0;
 }
 
 /* +FRM's receivers: mod's, and V.21 channel 2's for its flags until the
@@ -1464,17 +1532,19 @@ int FAX_class1_command(void *obj, unsigned cmd, unsigned param)
    again on it (the frame or data not yet out), the receiver on its
    packets */
 int FAX_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
-		  void *ctx, int max_data)
+		  void *ctx, int max_data, int local_tcf)
 {
 	Fax *f = static_cast<Fax*>(obj);
 	s16 was_tx;
 
 	if (!f)
 		return -1;
-	DSP_DBG("fax: T.38 from now on, state %d\n", f->state);
+	DSP_DBG("fax: T.38 from now on, state %d%s\n", f->state,
+		local_tcf ? ", local TCF" : "");
 	f->t38_tx = tx;
 	f->t38_ctx = ctx;
 	f->t38_max = max_data > 0 ? max_data : T38_DATA_MAX;
+	f->t38_local_tcf = local_tcf != 0;
 	if (f->t38)
 		return 0;
 	was_tx = f->tx_on;
@@ -1536,6 +1606,8 @@ void FAX_t38_stop(void *obj)
 	f->t38 = 0;
 	f->t38_kind = TK_NONE;
 	f->t38_rx_v21 = 0;
+	f->t38_mute = 0;
+	f->tcf_bits = 0;
 	switch (f->state) {
 	case C1_FTH:
 	case C1_FTM:
@@ -2014,6 +2086,9 @@ int FAX_process(void *obj, void *in, void *out, int count)
 				for (k = 0; k < fr->len; k++)
 					f->out_byte(fr->data[k]);
 				f->out_end();
+				f->t38_dcs_in = f->t38 && fr->ok &&
+					fr->len >= 3 &&
+					(fr->data[2] & 0xfe) == 0x82;
 				f->ftail = (f->ftail + 1) % FRAME_QUEUE;
 				f->set_state(C1_IDLE);
 				f->report_status(fr->ok ? FAX_STATUS_OK : FAX_STATUS_FRAME_ERROR);
@@ -2041,8 +2116,11 @@ int FAX_process(void *obj, void *in, void *out, int count)
 			}
 			break;
 		case C1_FRM:
-			if (f->t38)
-				break;  /* (t38_rx_fast) */
+			if (f->t38) {
+				if (f->tcf_bits)
+					f->t38_tcf_sample();
+				break;  /* (else t38_rx_fast) */
+			}
 			if (!f->rx_trained && f->vrx_on &&
 			    f->flag_run >= FRM_V21_FLAGS && f->vrx.carrier) {
 				f->frm_v21();

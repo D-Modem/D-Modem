@@ -55,12 +55,13 @@ void dp_runtime_set_law(void *runtime, int law)
 
 /* its fax has no T.38: it stays on the audio */
 int FAX_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
-		  void *ctx, int max_data)
+		  void *ctx, int max_data, int local_tcf)
 {
 	(void)obj;
 	(void)tx;
 	(void)ctx;
 	(void)max_data;
+	(void)local_tcf;
 	return -1;
 }
 
