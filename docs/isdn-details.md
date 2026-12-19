@@ -381,6 +381,7 @@ continues as `nobody`, as it does for its pty.
 | `--misdn <dev>` | the line is this mISDN device, not SIP |
 | `--misdn-msn <msn>` | take calls for this MSN only, and send it as our number on calls out (default: any number) |
 | `--misdn-noflip` | take the B-channel's octets as the card gives them, without bit reversal |
+| `--misdn-ulaw` | the line is mu-law (North America, Japan: NI-1, 5ESS, DMS-100, INS64), not A-law (Euro-ISDN) |
 
 ### Layers
 
@@ -402,7 +403,8 @@ continues as `nobody`, as it does for its pty.
   and the clear channel modes above run on it: X.75, V.110, V.120 and
   the others.
 - All other `+MS` modes make a 3.1 kHz audio call, and the modem runs as
-  it does on any digital line.
+  it does on any digital line. Its bearer asks for the law of the line:
+  A-law, or mu-law with `--misdn-ulaw`.
 - The network selects the B-channel.
 - The release cause becomes the result code:
 
@@ -424,19 +426,24 @@ continues as `nobody`, as it does for its pty.
   (`AT+VCID=1`).
 - A call with an unrestricted digital bearer is answered on the clear
   channel.
+- A speech or 3.1 kHz audio call uses the law that its bearer gives
+  (octet 5 of the bearer capability, Q.931 clause 4.5.5). If the bearer
+  gives no law, the call uses the law of the line.
 - While a call is up, another call for us gets `RELEASE COMPLETE` with
   cause 17 (user busy).
 
 ### The B-channel
 
 - The B-channel runs in the transparent mode of the card (`ISDN_P_B_RAW`).
-- Its octets are A-law, **bit reversed**: the cards send the least
+- Its octets are G.711 in the law of the call (A-law on the clear
+  channel), **bit reversed**: the cards send the least
   significant bit of an octet first, but G.711 and the clear channel send
   the most significant bit first. `--misdn-noflip` disables the reversal,
   for a card that does not need it.
 - The modem answers each block of octets with a block of the same size.
   Thus, the clock of the B-channel paces the modem.
-- The bearer dmodemd sends is always A-law.
+- The bearer that dmodemd sends gives the law of the line: A-law, or
+  mu-law with `--misdn-ulaw`.
 
 ### Not supported
 
@@ -454,7 +461,7 @@ Overlap dialling, supplementary services, and PRI (primary rate) cards.
   - `BUSY` (cause 17) and `NO ANSWER` (cause 19);
   - the bit-reversed idle A-law octets of the audio call.
 - `frontend/dmodemd/test/q931_test.cpp` covers Q.931's states, timers and
-  messages.
+  messages, and the law of the bearer in each direction.
 
 The bit reversal is the same as in the chan_misdn of Asterisk and in LCR, but we did
 not confirm it on a real card.

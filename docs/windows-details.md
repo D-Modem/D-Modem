@@ -31,7 +31,7 @@ The 64-bit build runs on Windows 7 and later. The `win98` build of clang-retro r
 These parts are only for POSIX and do not build for Windows:
 - The Asterisk and FreeSWITCH modules.
 - dmodem-ari.
-- The ALSA line (`-a`, `--alsa-ctl`), the ISDN line (`--misdn`, `--misdn-msn`, `--misdn-noflip`), the options of the pty (`-g`, `-p`) and `modem_test`.
+- The ALSA line (`-a`, `--alsa-ctl`), the ISDN line (`--misdn`, `--misdn-msn`, `--misdn-noflip`, `--misdn-ulaw`), the options of the pty (`-g`, `-p`) and `modem_test`.
 - `--dsvd-audio`.
 - The interop test peers (the `half_*` of `dsp/test`).
 

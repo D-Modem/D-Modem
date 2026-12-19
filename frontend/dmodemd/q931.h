@@ -11,7 +11,9 @@
  *    the whole number in their SETUP (en bloc, sending complete), the
  *    B-channel the network's choice; incoming calls for our MSN (or
  *    any, with none), with a B-channel, of speech, 3.1 kHz audio or
- *    unrestricted digital information.  A-law in the bearer we send.
+ *    unrestricted digital information.  The G.711 law of a call: its
+ *    bearer's (4.5.5/Q.931), else the line's, the one our audio calls
+ *    ask for (A-law, Euro-ISDN's, unless set_law() says mu-law).
  *
  *    The states are Q.931's (U0 .. U19).  Timers: T303 (SETUP
  *    unanswered, sent twice), T305 (our DISCONNECT unanswered), T308
@@ -47,6 +49,8 @@ public:
 		bool withheld = false;  /* its presentation restricted */
 		std::string called;     /* the number called (our MSN) */
 		s16 channel = 0;        /* its B-channel, 1 or 2 */
+		s16 law = 2;            /* its G.711 law: 1 mu-law, 2 A-law
+					   (the bearer's, else the line's) */
 	};
 
 	/* the call's world */
@@ -116,6 +120,11 @@ public:
 	   end with it); our number in our SETUPs (calling party), if
 	   given */
 	void set_msn(const std::string &msn) { msn_ = msn; }
+	/* the line's G.711 law: 1 mu-law (North America's, Japan's), 2
+	   A-law (Euro-ISDN's; the default), as dcore::Modem::set_line_law()
+	   has them: our audio calls' bearer, and a call's whose bearer
+	   names none */
+	void set_law(s16 law) { law_ = law == 1 ? 1 : 2; }
 
 	/* the state */
 	State state() const { return state_; }
@@ -151,6 +160,9 @@ public:
 	struct Info {
 		bool bearer = false;
 		Bearer bc = Bearer::Other;
+		s16 law = 0;            /* the bearer's user information
+					   layer 1: 1 G.711 mu-law, 2 A-law,
+					   0 neither */
 		s16 cause = -1;
 		s16 channel = -1;       /* 1, 2; 0 none, 3 any; -1 absent */
 		bool calling = false;
@@ -202,6 +214,7 @@ private:
 
 	User &user_;
 	std::string msn_;
+	s16 law_ = 2;
 	State state_ = U0;
 	u8 cr_ = 0;             /* the call's reference */
 	bool ours_ = false;     /* we made the call (the flag's 0 on ours) */

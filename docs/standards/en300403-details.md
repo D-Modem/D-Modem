@@ -55,7 +55,7 @@ tests it. The status values are the same as on the
 | Clause | D-Modem | Status |
 |---|---|---|
 | 4.3 Call reference | One octet, flag, global call reference | Obeys |
-| 4.5.5 Bearer capability | Sends 3.1 kHz audio (A-law) or UDI. Receives speech, 3.1 kHz audio and UDI. | Obeys |
+| 4.5.5 Bearer capability | Sends 3.1 kHz audio (A-law, or mu-law with `--misdn-ulaw`) or UDI. Receives speech, 3.1 kHz audio and UDI. A call in uses the law of its octet 5, or the law of the line if it has no octet 5. | Obeys |
 | 4.5.13 Channel identification | Sends "any channel". Receives B1 or B2. A SETUP with no channel (a waiting call) is ignored. | Obeys |
 | 5.1 Outgoing call | En bloc sending with "sending complete". T303, sent two times. No overlap sending. | Obeys (no overlap sending) |
 | 5.2 Incoming call | Ignores a SETUP for another MSN or bearer. Busy: RELEASE COMPLETE, cause 17. Sends ALERTING, then CONNECT and T313. A second copy of the same SETUP is ignored. | Obeys |

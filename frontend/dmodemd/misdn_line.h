@@ -12,16 +12,19 @@
  *    Each call's B-channel is an ISDN_P_B_RAW socket: its octets, each
  *    bit reversed (the cards' transparent mode sends an octet's least
  *    significant bit first, G.711 and the clear channel its most
- *    significant), are A-law samples through the modem, its answer
- *    out as many as came, so the B-channel's clock paces the modem.
+ *    significant), are G.711 samples through the modem (the law of the
+ *    call's bearer, else the line's: A-law, or mu-law with ulaw), its
+ *    answer out as many as came, so the B-channel's clock paces the
+ *    modem.
  *
  *    A call we dial has the bearer unrestricted digital information
  *    with AT+MS=CLEAR (the clear channel pump, DP_CLEAR: X.75, V.110,
  *    V.120 and the rest of docs/isdn.md), else 3.1 kHz audio (the
- *    modem's other modes, as on a digital line).  A call that comes
- *    for our MSN (any, without one) rings as SIP's do, every 5 s, its
- *    caller's number as caller ID; one with the bearer unrestricted
- *    digital information is answered on the clear channel.
+ *    modem's other modes, as on a digital line, its bearer in the
+ *    line's law).  A call that comes for our MSN (any, without one)
+ *    rings as SIP's do, every 5 s, its caller's number as caller ID;
+ *    one with the bearer unrestricted digital information is answered
+ *    on the clear channel.
  *
  */
 #ifndef DMODEMD_MISDN_LINE_H
@@ -50,10 +53,12 @@ public:
 
 	/* mISDN's device dev (its number, or its name: "hfc-pci.1"),
 	   calls for msn alone (nullptr or "": any), the B-channel's octets
-	   bit reversed (flip: the cards' transparent mode) or not: the
-	   D-channel's layer 2 open; false with the reason on stderr.  As
-	   root (the device list's socket needs CAP_NET_RAW) */
-	bool open(const char *dev, const char *msn, bool flip);
+	   bit reversed (flip: the cards' transparent mode) or not, the
+	   line's G.711 law mu-law (ulaw: North America's, Japan's) or
+	   A-law: the D-channel's layer 2 open; false with the reason on
+	   stderr.  As root (the device list's socket needs CAP_NET_RAW) */
+	bool open(const char *dev, const char *msn, bool flip,
+		  bool ulaw = false);
 	/* the D-channel's and the call's B-channel's sockets watched this
 	   turn */
 	void watch(RunLoop &loop);
@@ -117,9 +122,12 @@ private:
 	int b_ = -1;
 	s16 channel_ = 0;
 	bool b_active_ = false;
-	/* the call: its bearer unrestricted digital information; ringing
-	   (the next ring due then); answered */
+	/* the line's G.711 law (1 mu-law, 2 A-law) */
+	s16 law_ = 2;
+	/* the call: its bearer unrestricted digital information; its
+	   law; ringing (the next ring due then); answered */
 	bool udi_ = false;
+	s16 call_law_ = 2;
 	bool ringing_ = false;
 	u64 next_ring_ = 0;
 	bool connected_ = false;
