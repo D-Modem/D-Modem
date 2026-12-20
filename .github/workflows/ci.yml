@@ -72,7 +72,7 @@
 # the build, saved after it (in a sharded job by its first shard alone).
 #
 # Packages: apt's and Homebrew's downloads are cached
-# (.github/actions/apt, .github/actions/brew), keyed on the runner image
+# (the apt and brew actions of D-Modem/.github), keyed on the runner image
 # and the package list, so a mirror that stalls doesn't stall the run.
 #
 # A push or pull request that changes only documentation (docs/, the
@@ -130,10 +130,10 @@ jobs:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/apt
+        uses: D-Modem/.github/actions/apt@main
         with:
           packages: >-
             cmake ninja-build pkg-config clang g++ libgtest-dev
@@ -147,13 +147,13 @@ jobs:
 
       # libre is fetched and built while configuring: keep it
       - name: libre cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: build/_deps/libre-install
           key: libre-v4.13.0-dmodem.2-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/ccache
           key: ccache-build-${{ github.sha }}
@@ -178,7 +178,7 @@ jobs:
           ccache -s
 
       - name: ccache save
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /tmp/ccache
           key: ccache-build-${{ github.sha }}
@@ -232,10 +232,10 @@ jobs:
       CC: gcc
       CXX: g++
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/apt
+        uses: D-Modem/.github/actions/apt@main
         with:
           packages: >-
             cmake ninja-build pkg-config g++ libgtest-dev
@@ -243,13 +243,13 @@ jobs:
             libasound2-dev libusb-1.0-0-dev ccache libbcg729-dev
 
       - name: libre cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: build/_deps/libre-install
           key: libre-v4.13.0-dmodem.2-gcc-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/ccache
           key: ccache-gcc-${{ github.sha }}
@@ -264,7 +264,7 @@ jobs:
           ccache -s
 
       - name: ccache save
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /tmp/ccache
           key: ccache-gcc-${{ github.sha }}
@@ -283,10 +283,10 @@ jobs:
             gtest-dev linux-headers alsa-lib-dev libusb-dev python3 \
             bash coreutils spandsp-dev tiff-dev tiff-tools ccache tar zstd
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/ccache
           key: ccache-musl-${{ github.sha }}
@@ -299,7 +299,7 @@ jobs:
         run: cmake --build build && ccache -s
 
       - name: ccache save
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /tmp/ccache
           key: ccache-musl-${{ github.sha }}
@@ -353,10 +353,10 @@ jobs:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/apt
+        uses: D-Modem/.github/actions/apt@main
         with:
           packages: >-
             cmake ninja-build pkg-config wine wine64 ccache
@@ -378,7 +378,7 @@ jobs:
       # libusb's tarball (cmake/libusb.cmake, cmake/download.cmake): kept
       # here, so that a build does not download it from GitHub each time
       - name: Download cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: dl-cache
           key: downloads-${{ github.job }}-${{ runner.os }}-${{ hashFiles('cmake/libusb.cmake') }}
@@ -386,13 +386,13 @@ jobs:
       # libre and Mbed TLS are fetched and built while configuring: keep
       # them
       - name: libre cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: build-win/_deps/libre-install
           key: libre-v4.13.0-dmodem.2-clang-retro-${{ matrix.target }}-${{ steps.clang-retro-key.outputs.hash }}-${{ hashFiles('cmake/libre.cmake', 'cmake/libre-picolibc/*', 'cmake/mbedtls-win32-legacy.h', 'platforms/windows/clang-retro.cmake') }}
 
       - name: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/ccache
           key: ccache-clang-retro-${{ matrix.target }}-${{ github.sha }}
@@ -408,7 +408,7 @@ jobs:
         run: cmake --build build-win && ccache -s
 
       - name: ccache save
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /tmp/ccache
           key: ccache-clang-retro-${{ matrix.target }}-${{ github.sha }}
@@ -416,33 +416,35 @@ jobs:
       # (Windows 98 SE: no W functions, which 9x has only as stubs; and
       # nothing newer than NT 4.0's, whose check also refuses the 9x
       # subsystem version 4.10: that line alone is let through)
-      - name: Imports (98 SE, NT 4.0)
+      - name: Imports (98 SE)
         if: matrix.target == 'win98'
-        run: |
-          # (share/clang-dos in older packages; found where it is now)
-          check=$(find "$CLANG_RETRO/share" -name check-imports.py | head -1)
-          [ -n "$check" ] || { echo "no check-imports.py in $CLANG_RETRO"; exit 1; }
-          python3 $check build-win/dmodemd/dmodemd.exe
-          out=$(python3 $check --nt 4.0 build-win/dmodemd/dmodemd.exe || true)
-          echo "$out"
-          if echo "$out" | grep "error:" | grep -v "subsystem version"; then
-            exit 1
-          fi
+        uses: D-Modem/.github/actions/check-imports@main
+        with:
+          files: build-win/dmodemd/dmodemd.exe
+
+      - name: Imports (NT 4.0)
+        if: matrix.target == 'win98'
+        uses: D-Modem/.github/actions/check-imports@main
+        with:
+          files: build-win/dmodemd/dmodemd.exe
+          nt: "4.0"
+          ignore: subsystem version
 
       # (Windows 95 and NT 4.0: picolibc, no msvcrt.dll; and no
       # iphlpapi.dll, which 95 does not have)
-      - name: Imports (95, NT 4.0)
+      - name: Imports (95)
         if: matrix.target == 'win32-picolibc'
-        run: |
-          # (share/clang-dos in older packages; found where it is now)
-          check=$(find "$CLANG_RETRO/share" -name check-imports.py | head -1)
-          [ -n "$check" ] || { echo "no check-imports.py in $CLANG_RETRO"; exit 1; }
-          python3 $check build-win/dmodemd/dmodemd.exe
-          python3 $check --nt 4.0 build-win/dmodemd/dmodemd.exe
-          if $CLANG_RETRO/bin/llvm-objdump -p build-win/dmodemd/dmodemd.exe |
-              grep -i "DLL Name: \(msvcrt\|iphlpapi\)"; then
-            exit 1
-          fi
+        uses: D-Modem/.github/actions/check-imports@main
+        with:
+          files: build-win/dmodemd/dmodemd.exe
+          forbid-dlls: msvcrt|iphlpapi
+
+      - name: Imports (NT 4.0)
+        if: matrix.target == 'win32-picolibc'
+        uses: D-Modem/.github/actions/check-imports@main
+        with:
+          files: build-win/dmodemd/dmodemd.exe
+          nt: "4.0"
 
       # (Wine's first start makes its prefix: before the tests' timeouts)
       - name: Wine prefix
@@ -488,7 +490,7 @@ jobs:
       - name: Line endings
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # cl.exe and the SDK: the Developer Command Prompt's environment,
       # for every later step
@@ -509,13 +511,13 @@ jobs:
       # libusb's tarball (cmake/libusb.cmake, cmake/download.cmake): kept
       # here, so that a build does not download it from GitHub each time
       - name: Download cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: dl-cache
           key: downloads-${{ github.job }}-${{ runner.os }}-${{ hashFiles('cmake/libusb.cmake') }}
 
       - name: libre cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: build-msvc/_deps/libre-install
           key: libre-v4.13.0-dmodem.2-msvc-${{ hashFiles('cmake/libre.cmake') }}
@@ -571,29 +573,29 @@ jobs:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/brew
+        uses: D-Modem/.github/actions/brew@main
         with:
           packages: ninja ccache
 
       # libusb's tarball (cmake/libusb.cmake, cmake/download.cmake): kept
       # here, so that a build does not download it from GitHub each time
       - name: Download cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: dl-cache
           key: downloads-${{ github.job }}-${{ runner.os }}-${{ hashFiles('cmake/libusb.cmake') }}
 
       - name: libre cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: build-mac/_deps/libre-install
           key: libre-v4.13.0-dmodem.2-macos-universal-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/ccache
           key: ccache-macos-${{ github.sha }}
@@ -610,7 +612,7 @@ jobs:
         run: cmake --build build-mac && ccache -s
 
       - name: ccache save
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /tmp/ccache
           key: ccache-macos-${{ github.sha }}
@@ -653,17 +655,17 @@ jobs:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/apt
+        uses: D-Modem/.github/actions/apt@main
         with:
           packages: >-
             cmake ninja-build pkg-config clang lld libzstd1 python3 ccache
 
       # Haiku's packages (checked against their repositories' SHA-256)
       - name: Haiku packages cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: haiku-packages
           key: haiku-packages-${{ hashFiles('platforms/haiku/haiku_sysroot.py') }}
@@ -672,13 +674,13 @@ jobs:
         run: python3 platforms/haiku/haiku_sysroot.py haiku-sysroot --cache haiku-packages
 
       - name: libre cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: build-haiku/_deps/libre-install
           key: libre-v4.13.0-dmodem.2-haiku-${{ hashFiles('cmake/libre.cmake', 'platforms/haiku/haiku.cmake', 'platforms/haiku/haiku_sysroot.py') }}
 
       - name: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/ccache
           key: ccache-haiku-${{ github.sha }}
@@ -694,7 +696,7 @@ jobs:
         run: cmake --build build-haiku && ccache -s
 
       - name: ccache save
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /tmp/ccache
           key: ccache-haiku-${{ github.sha }}
@@ -714,9 +716,9 @@ jobs:
       run:
         working-directory: tools/x2upgrade-host
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: tools/x2upgrade-host/go.mod
           cache: false
@@ -736,9 +738,9 @@ jobs:
       run:
         working-directory: tools/dmodem-diag
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: tools/dmodem-diag/go.mod
           cache: false
@@ -824,10 +826,10 @@ jobs:
               T38=no timeout 900 frontend/asterisk/test/efax.sh
               DMODEMD_T38=no timeout 900 frontend/asterisk/test/efax.sh
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/apt
+        uses: D-Modem/.github/actions/apt@main
         with:
           packages: >-
             cmake ninja-build pkg-config clang g++ libssl-dev libgtest-dev
@@ -839,7 +841,7 @@ jobs:
       # T.38 gateway that passes no fax (t38.sh's cases 6 and 7)
       - name: Asterisk cache
         id: asterisk-cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/asterisk
           key: asterisk-${{ runner.os }}-${{ hashFiles('frontend/asterisk/test/build_asterisk.sh') }}
@@ -854,13 +856,13 @@ jobs:
           ~/asterisk/sbin/asterisk -V
 
       - name: libre cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: build/_deps/libre-install
           key: libre-v4.13.0-dmodem.2-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/ccache
           key: ccache-asterisk-${{ github.sha }}
@@ -881,7 +883,7 @@ jobs:
 
       - name: ccache save
         if: matrix.shard == 'calls'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /tmp/ccache
           key: ccache-asterisk-${{ github.sha }}
@@ -943,10 +945,10 @@ jobs:
           - shard: fax-t38
             run: T38=yes timeout 1200 frontend/freeswitch/test/fax.sh
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/apt
+        uses: D-Modem/.github/actions/apt@main
         with:
           packages: >-
             cmake ninja-build pkg-config clang g++ libssl-dev uuid-dev libgtest-dev
@@ -958,7 +960,7 @@ jobs:
 
       - name: FreeSWITCH cache
         id: fs-cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: /home/runner/freeswitch
           key: freeswitch-1.11.3-${{ runner.os }}-${{ hashFiles('frontend/freeswitch/test/build_freeswitch.sh') }}
@@ -969,13 +971,13 @@ jobs:
           SRC=/tmp/fs-src frontend/freeswitch/test/build_freeswitch.sh $FS_PREFIX
 
       - name: libre cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: build/_deps/libre-install
           key: libre-v4.13.0-dmodem.2-${{ runner.os }}-${{ hashFiles('cmake/libre.cmake') }}
 
       - name: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/ccache
           key: ccache-freeswitch-${{ github.sha }}
@@ -993,7 +995,7 @@ jobs:
 
       - name: ccache save
         if: matrix.shard == 'calls'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /tmp/ccache
           key: ccache-freeswitch-${{ github.sha }}
