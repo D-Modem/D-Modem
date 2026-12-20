@@ -656,9 +656,6 @@ struct voice_info {
 
 /* S-register num, 0 to 255; -1 if there is no such register */
 int modem_get_sreg(struct modem *m, unsigned int num);
-/* stores the low 8 bits of val in S-register num: 0, or -1 if there is
-   no such register */
-int modem_set_sreg(struct modem *m, unsigned int num, int val);
 
 #ifdef __cplusplus
 }

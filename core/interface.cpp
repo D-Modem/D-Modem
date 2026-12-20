@@ -480,23 +480,10 @@ long modem_set_param(struct modem *m, unsigned name, int val)
 	return Modem::of(m)->set_param(name, val);
 }
 
-/* S-register sreg_param, 0 to 255; -1 if there is none */
-long modem_get_sreg_param(struct modem *m, unsigned sreg_param)
-{
-	return Modem::of(m)->sreg(sreg_param);
-}
-
 /* S-register num, 0 to 255; -1 if there is none */
 int modem_get_sreg(struct modem *m, unsigned int num)
 {
 	return Modem::of(m)->sreg(num);
-}
-
-/* the low 8 bits of val into S-register num: 0, or -1 if there is
-   none */
-int modem_set_sreg(struct modem *m, unsigned int num, int val)
-{
-	return Modem::of(m)->set_sreg(num, val);
 }
 
 /*
@@ -550,18 +537,6 @@ char *sysdep_strcat(char *d, const char *s)
 	return strcat(d, s);
 }
 
-/* strcmp() */
-int sysdep_strcmp(const char *s1, const char *s2)
-{
-	return strcmp(s1, s2);
-}
-
-/* strstr(), with C's result that is not const */
-char *sysdep_strstr(const char *s1, const char *s2)
-{
-	return const_cast<char *>(strstr(s1, s2));
-}
-
 /* memset() */
 void *sysdep_memset(void *d, int c, size_t l)
 {
@@ -572,12 +547,6 @@ void *sysdep_memset(void *d, int c, size_t l)
 void *sysdep_memcpy(void *d, const void *s, size_t l)
 {
 	return memcpy(d, s, l);
-}
-
-/* memchr(), with C's result that is not const */
-void *sysdep_memchr(const void *s, int c, size_t l)
-{
-	return const_cast<void *>(memchr(s, c, l));
 }
 
 /* vsnprintf() */
