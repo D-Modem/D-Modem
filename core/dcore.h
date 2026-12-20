@@ -414,13 +414,14 @@ public:
 	   the call (the line went over to it): the fax engine's packets to
 	   Host::t38_send, max_data data octets in one at most (0: 300),
 	   process() still its time (its audio silence); t38_rx(): a packet
-	   that came.  local_tcf: T.38's data rate management method 1
-	   (localTCF), no TCF over T.38 (class 1: the DTE's not sent, one
-	   made for it).  0, or -1 when the modem is not in fax mode (or its
+	   that came; t38_lost(): a packet that did not come.  local_tcf:
+	   T.38's data rate management method 1 (localTCF), no TCF over
+	   T.38 (class 1: the DTE's not sent, one made for it).  0, or -1 when the modem is not in fax mode (or its
 	   fax has no T.38).  t38_stop(): back to the audio */
 	s16 t38_start(s32 max_data, bool local_tcf = false);
 	void t38_stop();
 	void t38_rx(const void *ifp);
+	void t38_lost();
 	/* the fax is over T.38 (t38_start() until t38_stop()) */
 	bool t38() const { return t38_; }
 	/* answering with +FAA=1, the call not yet found to be data or fax

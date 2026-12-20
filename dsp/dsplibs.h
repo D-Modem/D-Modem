@@ -155,6 +155,9 @@ int FAX_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
 void FAX_t38_stop(void *obj);
 /* a T.38 IFP packet received */
 void FAX_t38_rx(void *obj, const void *ifp);
+/* a T.38 packet lost (the transport found a gap): the HDLC frames that
+   it was in go to the DTE with a bad FCS */
+void FAX_t38_lost(void *obj);
 
 /* service class 2 and 2.0 (T.32): the modem runs T.30 itself, its DTE
    gives and takes the pages in T.4 (MH) and steers the call with +FDT,

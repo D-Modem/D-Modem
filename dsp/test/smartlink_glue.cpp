@@ -82,6 +82,12 @@ void FAX_t38_rx(void *obj, const void *ifp)
 	(void)ifp;
 }
 
+/* a T.38 packet lost: ignored */
+void FAX_t38_lost(void *obj)
+{
+	(void)obj;
+}
+
 /* its caller ID has only the line's receiver: a caller ID message from
    elsewhere (a SIP call's caller) is not reported */
 int CID_report(struct modem *m, unsigned cid_val, int packet,

@@ -397,8 +397,9 @@ static void t30_page_received(void *ctx, T4Page *p)
 		w->got.add_row(p->bits.data() + (size_t)y * T4_STRIDE(p->width));
 }
 
-/* 20 ms: the packets of the last tick there, the engine's samples (on
-   T.38 its time, silence out), the machine's time */
+/* 20 ms: the packets of the last tick there (an empty one: a packet
+   lost), the engine's samples (on T.38 its time, silence out), the
+   machine's time */
 void World::tick()
 {
 	std::deque<Bytes> a, b;
@@ -407,11 +408,19 @@ void World::tick()
 	a.swap(to_fax);
 	b.swap(to_t30);
 	for (const Bytes &d : a) {
+		if (d.empty()) {
+			FAX_t38_lost(fax);
+			continue;
+		}
 		ASSERT_EQ(t38_ifp_decode(&p, version, d.data(), (int)d.size()),
 			  0);
 		FAX_t38_rx(fax, &p);
 	}
 	for (const Bytes &d : b) {
+		if (d.empty()) {
+			t30_t38_lost(t30);
+			continue;
+		}
 		ASSERT_EQ(t38_ifp_decode(&p, version, d.data(), (int)d.size()),
 			  0);
 		t30_t38_rx(t30, &p);
@@ -976,6 +985,63 @@ TEST(Class1T38Packets, Frh)
 	send(q);
 	EXPECT_EQ(w.result(1), FAX_STATUS_OK);
 	EXPECT_NEAR(w.now - t, 8 * (400 + 200), 2 * TICK);
+}
+
+/* a packet lost in a V.21 frame (the transport found the gap): the
+   frame goes to +FRH=3 with a spoilt FCS (the engine makes the FCS, so
+   a frame with a gap would have a good one), ERROR; the next frame,
+   after its preamble, is good again */
+TEST(Class1T38Packets, FrhLostPacket)
+{
+	World w;
+	Params p{ true, false, 0, 0 };
+	struct t38_ifp q = {};
+	ASSERT_NO_FATAL_FAILURE(start(w, p));
+	std::string f1 = frame(FCF_DIS, true, false, dis_fif(false));
+	unsigned char b1[64];
+	t38_reverse(b1, (const unsigned char *)f1.data(), (int)f1.size());
+	const int half = (int)f1.size() / 2;
+
+	auto send = [&w](const struct t38_ifp &x) {
+		unsigned char buf[UDPTL_IFP_MAX];
+		int n = t38_ifp_encode(&x, 0, buf, sizeof(buf));
+		ASSERT_GT(n, 0);
+		w.to_fax.push_back(Bytes(buf, buf + n));
+	};
+	for (int lose = 1; lose >= 0; lose--) {
+		if (!lose)
+			EXPECT_EQ(FAX_class1_command(w.fax, FAX_CMD_FRH, 3), 1);
+		q = {};
+		q.type = T38_IND_V21_PREAMBLE;
+		send(q);
+		EXPECT_EQ(w.result(1), FAX_STATUS_CONNECT);
+		/* the frame's first half, its second (or a gap for it),
+		   then its FCS */
+		q = {};
+		q.data = 1;
+		q.type = T38_DATA_V21;
+		q.nfields = 1;
+		q.field[0] = { T38_HDLC_DATA, b1, half };
+		send(q);
+		if (lose) {
+			w.to_fax.push_back(Bytes());
+		} else {
+			q.field[0] = { T38_HDLC_DATA, b1 + half,
+				       (int)f1.size() - half };
+			send(q);
+		}
+		q.field[0] = { T38_HDLC_FCS_OK_SIG_END, NULL, 0 };
+		send(q);
+		std::string d;
+		ASSERT_TRUE(w.data(1, &d)) << lose;
+		EXPECT_EQ(w.result(1), lose ? FAX_STATUS_FRAME_ERROR :
+			  FAX_STATUS_OK) << lose;
+		Bytes bd(d.begin(), d.end());
+		EXPECT_EQ(hdlc_fcs(bd.data(), (int)bd.size()) == HDLC_FCS_GOOD,
+			  !lose) << lose;
+		if (!lose)
+			EXPECT_EQ(d.substr(0, f1.size()), f1);
+	}
 }
 
 /* the DTE waits for silence (+FRS=1, as efax does after its TCF) while

@@ -102,6 +102,7 @@ extern "C" int FAX2_t38_start(void *obj,
 	DCORE_WEAK;
 extern "C" void FAX2_t38_stop(void *obj) DCORE_WEAK;
 extern "C" void FAX2_t38_rx(void *obj, const void *ifp) DCORE_WEAK;
+extern "C" void FAX2_t38_lost(void *obj) DCORE_WEAK;
 
 namespace dcore {
 
@@ -6055,6 +6056,20 @@ void Modem::t38_rx(const void *ifp)
 		FAX2_t38_rx(fax_, ifp);
 	else if (t38_ && fax_)
 		FAX_t38_rx(fax_, ifp);
+}
+
+/* a T.38 packet from the remote that did not come (UDPTL found a gap
+   that its redundancy did not fill): the HDLC frames that it was in are
+   not taken as good.  Class 2's T.30 takes them as not had
+   (t30_t38_lost()); class 1 gives them to the DTE with a bad FCS */
+void Modem::t38_lost()
+{
+	if (!t38_ || !fax_)
+		return;
+	if (fax2_)
+		FAX2_t38_lost(fax_);
+	else
+		FAX_t38_lost(fax_);
 }
 
 } // namespace dcore
