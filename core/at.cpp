@@ -759,13 +759,6 @@ s16 Modem::at_command(char *cmd)
 					ret = -1;
 				}
 				break;
-			case '\\':
-				switch (upper(p[1])) {
-				default:
-					ret = -1;
-					break;
-				}
-				break;
 			case '+':
 				switch (upper(p[1])) {
 				case 'F':

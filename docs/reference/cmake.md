@@ -18,6 +18,7 @@ What `cmake -B build -D<NAME>=<value>` takes, from the `option()`s and cache set
 | `DMODEM_USB` | ON, but OFF before Mac OS X 10.4 | dmodemd's --usb on Windows and macOS (libusb, fetched) | `CMakeLists.txt` |
 | `DMODEM_WERROR` | OFF | Treat compiler warnings as errors (CI) | `CMakeLists.txt` |
 | `DMODEM_EMBED` | ON | Build libdmodem_embed (dmodemd as a library) | `CMakeLists.txt` |
+| `DMODEM_LTO` | ON with GCC in a Release or MinSizeRel build, else OFF | Link time optimisation (default: on with GCC, Release) | `cmake/optimize.cmake` |
 | `DMODEM_TEST_BUILTIN_FAKES` | OFF | Linux: also test dmodemd with the fake USB modems linked in | `frontend/dmodemd/CMakeLists.txt` |
 
 ## Settings
@@ -36,6 +37,8 @@ What `cmake -B build -D<NAME>=<value>` takes, from the `option()`s and cache set
 | `DMODEM_LIBUSB_URL` | `https://github.com/libusb/libusb/releases/download/v${DMODEM_LIBUSB_VERSION}/libusb-${DMODEM_LIBUSB_VERSION}.tar.bz2` | string | libusb release tarball | `cmake/libusb.cmake` |
 | `DMODEM_LIBUSB_SHA256` | `ffaa41d741a8a3bee244ac8e54a72ea05bf2879663c098c82fc5757853441575` | string | the tarball's SHA-256 | `cmake/libusb.cmake` |
 | `DMODEM_LIBUSB_DIR` | `` | path | a libusb source tree (else fetched) | `cmake/libusb.cmake` |
+| `DMODEM_PGO` | `off` | string | Profile guided optimisation: off, generate or use | `cmake/optimize.cmake` |
+| `DMODEM_PGO_DIR` | `(depends on the system)` | path | The directory of the PGO profile | `cmake/optimize.cmake` |
 | `DMODEM_TEST_LOG_ROOT` | `(depends on the system)` | path | where each ctest run's test logs go | `cmake/test_logs.cmake` |
 | `DMODEM_TEST_LOG_KEEP` | `20` | string | how many ctest runs' test logs are kept | `cmake/test_logs.cmake` |
 | `DMODEM_BINMODEM_PIPE` | `` | filepath | binmodem-pipe, for the V.ARC interop tests (optional) | `dsp/test/CMakeLists.txt` |
