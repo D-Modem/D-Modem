@@ -271,6 +271,7 @@ nav:
   - Development:
     - Building and testing: testing.md
     - The CPU benchmark: benchmark.md
+    - Link time and profile guided optimization: optimize.md
     - Vector instructions (SIMD): simd.md
     - Interop against other soft modems: interop.md
     - Tests against a physical modem: hwtest.md
