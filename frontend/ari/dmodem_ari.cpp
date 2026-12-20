@@ -892,7 +892,7 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
 		say("%s: dmodem fax %d: %s %s", c.name.c_str(), session,
 		    sending ? "sending" : "receiving", file.c_str());
 	if (may_switch) {
-		sip.accept_t38(line.leg, true);
+		sip.accept_t38(line.leg, true, true);
 		if ((!sending || ro.ask_t38 || ro.need_t38) &&
 		    sip.ask_t38(line.leg)) {
 			asked = now_us();
@@ -919,6 +919,7 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
 					DMODEM_T38_EC_REDUNDANCY :
 					DMODEM_T38_EC_NONE;
 				cfg.t38_max_datagram = l.t38_peer.max_datagram;
+				cfg.t38_local_tcf = l.t38_peer.local_tcf;
 				cfg.t38_send = t38_send;
 				cfg.t38_ctx = &peer;
 				peer.to.sin_family = AF_INET;
@@ -938,12 +939,13 @@ void run_fax(Call &c, Line &line, enum dmodem_law law,
 				}
 				if (verbose >= 1)
 					say("%s: dmodem fax: T.38 (version %d, "
-					    "%s:%" PRId32 "%s)", c.name.c_str(),
+					    "%s:%" PRId32 "%s%s)", c.name.c_str(),
 					    l.t38_peer.version,
 					    l.t38_peer.addr.c_str(), l.t38_peer.port,
 					    l.t38_peer.fec ? ", FEC" :
 					    l.t38_peer.redundancy ?
-					    ", redundancy" : "");
+					    ", redundancy" : "",
+					    l.t38_peer.local_tcf ? ", local TCF" : "");
 				t38 = true;
 				may_switch = false;
 				t0 = now_us();
@@ -1400,7 +1402,7 @@ std::string run_modem(Call &c, const struct dmbridge_profile &prof,
 		    orig ? "calling" : "answering", c.profile.c_str(),
 		    law == DMODEM_LAW_ALAW ? "alaw" : "ulaw");
 	if (line.leg && p.fax.on && p.fax.t38)
-		sip.accept_t38(line.leg, true);
+		sip.accept_t38(line.leg, true, true);
 	for (;;) {
 		enum dmbridge_event ev;
 		s16 n;

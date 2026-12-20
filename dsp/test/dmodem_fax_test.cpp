@@ -22,6 +22,7 @@
 #include "portable.h"
 #include "fax_util.h"
 #include "g711.h"
+#include "t38.h"
 
 class DmodemFax : public testing::TestWithParam<enum dmodem_law> {};
 
@@ -281,17 +282,34 @@ TEST(DmodemFaxT38, V34)
 		       &first, 1);
 }
 
-/* the same with IFP packets (t38_ifp: the UDPTL a program's own), the
-   longest IFP packet 72 octets (Asterisk's far_max_ifp for a
+/* the IFP packets among pkts that are the indicator ind (version 0) */
+static int ifp_inds(const std::vector<std::vector<unsigned char>> &pkts,
+		    int ind)
+{
+	int n = 0;
+	for (const auto &e : pkts) {
+		struct dsp::t38_ifp p;
+		if (!dsp::t38_ifp_decode(&p, 0, e.data(), (int)e.size()) &&
+		    !p.data && p.type == ind)
+			n++;
+	}
+	return n;
+}
+
+/* the document with IFP packets (t38_ifp: the UDPTL a program's own),
+   the longest IFP packet 72 octets (Asterisk's far_max_ifp for a
    T38FaxMaxDatagram of 400 with three packets of redundancy), none lost
-   (they come in order, as the program's UDPTL gives them) */
-TEST(DmodemFaxT38, IfpPackets)
+   (they come in order, as the program's UDPTL gives them); both ends
+   with t38_local_tcf local_tcf; the sender's TCFs (V.17's long training
+   at 14400) into *tcfs */
+static void ifp_call(int local_tcf, int *tcfs)
 {
 	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
 	struct dmodem_fax_config fc = {};
 	struct dmodem_fax *sender, *receiver;
 	struct dmodem_fax_status ss = {}, rs = {};
-	T38Line ab = { {}, 0, 0 }, ba = { {}, 0, 0 };
+	T38Line ab = { {}, 0, 0, {} }, ba = { {}, 0, 0, {} };
+	std::vector<std::vector<unsigned char>> from_s;
 	size_t longest = 0;
 	int n;
 
@@ -302,6 +320,7 @@ TEST(DmodemFaxT38, IfpPackets)
 	fc.t38_ifp = 1;
 	fc.t38_version = 0;
 	fc.t38_max_datagram = 72;
+	fc.t38_local_tcf = local_tcf;
 	fc.t38_send = t38_send;
 	fc.dir = DMODEM_FAX_SEND;
 	fc.file = in.c_str();
@@ -322,6 +341,7 @@ TEST(DmodemFaxT38, IfpPackets)
 		to_s.swap(ba.pkts);
 		for (auto &p : to_r) {
 			longest = std::max(longest, p.size());
+			from_s.push_back(p);
 			dmodem_fax_t38_rx(receiver, p.data(), (int)p.size());
 		}
 		for (auto &p : to_s) {
@@ -341,10 +361,31 @@ TEST(DmodemFaxT38, IfpPackets)
 	EXPECT_TRUE(ss.ok) << "sender: " << ss.result;
 	EXPECT_TRUE(rs.ok) << "receiver: " << rs.result;
 	EXPECT_EQ(ss.pages, 2);
+	EXPECT_EQ(ss.bps, 14400);
 	EXPECT_LE(longest, 72u);
 	dmodem_fax_destroy(sender);
 	dmodem_fax_destroy(receiver);
 	EXPECT_TRUE(same_pages(in, out));
+	*tcfs = ifp_inds(from_s, dsp::T38_IND_V17_14400_LONG);
+}
+
+/* IFP packets, transferredTCF: the sender's TCFs go over T.38, one for
+   each DCS (two: the second page is fine, the first standard) */
+TEST(DmodemFaxT38, IfpPackets)
+{
+	int tcfs = -1;
+	ifp_call(0, &tcfs);
+	EXPECT_EQ(tcfs, 2);
+}
+
+/* IFP packets, t38_local_tcf (localTCF, as chan_pjsip may agree): no
+   TCF goes over T.38 for either DCS, the receiver answers each with
+   CFR, and the pages go at 14400 */
+TEST(DmodemFaxT38, LocalTcf)
+{
+	int tcfs = -1;
+	ifp_call(1, &tcfs);
+	EXPECT_EQ(tcfs, 0);
 }
 
 /* a gateway call: who sends, and IFP packets or UDPTL */

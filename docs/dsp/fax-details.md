@@ -799,7 +799,11 @@ TCF would take (the gap, the long training and 1.5 s), because the far
 gateway sends its own TCF first. The receiver answers the DCS with CFR,
 or with FTT if the DCS selects a modem that the configuration does not
 permit. T.38 over TCP uses method 1. Class 1 has local TCF too (refer
-to [Class 1 over T.38](#class-1-over-t38)).
+to [Class 1 over T.38](#class-1-over-t38)). libdmodem's fax has it with
+`t38_local_tcf` of `dmodem_fax_config`, which the Asterisk, FreeSWITCH
+and ARI modules set from the `T38FaxRateManagement` of the far end. The
+fax gateway (`dmodem_faxgw`) passes the TCF through and has method 2
+only.
 
 ### Packet encodings and UDPTL
 

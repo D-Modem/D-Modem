@@ -59,6 +59,9 @@ struct T38Params {
 	bool fec = false;               /* T38FaxUdpEC: t38UDPFEC (we send
 					   FEC) */
 	std::string udp_ec;             /* T38FaxUdpEC as it came */
+	bool local_tcf = false;         /* T38FaxRateManagement localTCF
+					   (dsp::t38_local_tcf(); none:
+					   transferredTCF) */
 	std::string addr;               /* where the UDPTL goes */
 	s32 port = 0;
 };
@@ -99,6 +102,8 @@ struct SipLeg {
 	std::string rtp_addr;           /* the audio's other end */
 	s32 rtp_peer_port = 0;
 	bool accept_t38 = false;        /* a T.38 offer is answered */
+	bool local_tcf_ok = false;      /* its localTCF too (else our answer
+					   says transferredTCF) */
 	bool t38_offered = false;       /* a T.38 offer came (answered or
 					   refused) */
 	T38State t38 = T38_NONE;
@@ -126,8 +131,12 @@ public:
 	bool wait_up(const std::shared_ptr<SipLeg> &leg, s16 ms);
 	/* a copy of the leg's state */
 	SipLeg get(const std::shared_ptr<SipLeg> &leg);
-	/* T.38 offers answered (on) or refused (488) from now on */
-	void accept_t38(const std::shared_ptr<SipLeg> &leg, bool on);
+	/* T.38 offers answered (on) or refused (488) from now on; an
+	   offer's localTCF answered with localTCF if local_tcf (a fax
+	   machine, which makes the TCF itself), else with transferredTCF
+	   (the gateway, which passes it through) */
+	void accept_t38(const std::shared_ptr<SipLeg> &leg, bool on,
+			bool local_tcf = false);
 	/* our re-INVITE for T.38 sent (the answer to it by get().t38);
 	   false if the leg is not up, or one is on its way */
 	bool ask_t38(const std::shared_ptr<SipLeg> &leg);

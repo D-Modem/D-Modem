@@ -781,9 +781,10 @@ TEST_P(Class1T38, Call)
 	EXPECT_EQ(w.loud, 0) << "audio on T.38";
 	EXPECT_EQ(w.tty.in_pos, w.tty.in.size());
 	/* (the engine's TCF: V.17's long training; the page, the short) */
-	if (p.engine_sends)
+	if (p.engine_sends) {
 		EXPECT_EQ(sent_inds(w, T38_IND_V17_14400_LONG),
 			  p.local_tcf ? 0 : 1);
+	}
 	page.release();
 }
 

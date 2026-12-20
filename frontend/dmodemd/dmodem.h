@@ -348,6 +348,11 @@ struct dmodem_fax_config {
 	   t38_version 3: offered (the answerer's v8-ansam, the caller's
 	   CM); the other end without it gets V.17 and the others */
 	int t38_v34;
+	/* T38FaxRateManagement localTCF (method 1) agreed: no TCF goes over
+	   T.38 either way, and the receiver answers the DCS with CFR (0:
+	   transferredTCF, the TCF over T.38); with DMODEM_T38_TPKT always
+	   (T.38 clause 8) */
+	int t38_local_tcf;
 };
 
 struct dmodem_fax_status {

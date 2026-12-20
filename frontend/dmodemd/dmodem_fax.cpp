@@ -301,6 +301,8 @@ struct dmodem_fax *dmodem_fax_create(const struct dmodem_fax_config *cfg)
 		c.t38 = 1;
 		c.t38_tx = t38_tx;
 		c.t38_v34 = cfg->t38_v34 && cfg->t38_version >= 3;
+		c.t38_local_tcf = cfg->t38_local_tcf ||
+			cfg->t38_transport == DMODEM_T38_TPKT;
 		/* an IFP packet's headers: its type and count, and each
 		   field's type and length (a data field and the end's) */
 		c.t38_max_data = f->t38_max_datagram - (f->t38_ifp ? 12 :

@@ -2969,10 +2969,11 @@ TEST_P(CoreFax2, TwoPages)
 		<< p.la.t38_sent << " " << p.lb.t38_sent;
 	/* (on T.38 A's TCF, V.17 with the long training, went over it;
 	   with local TCF none did) */
-	if (c.t38)
+	if (c.t38) {
 		EXPECT_EQ(std::count(p.inds_a.begin(), p.inds_a.end(),
 				     (int)dsp::T38_IND_V17_14400_LONG),
 			  c.local_tcf ? 0 : 1);
+	}
 	p.a->dte_input("AT+FHS?\r", 8);
 	p.step();
 	EXPECT_EQ(p.got_a, "\r\n" + std::string(c2 ? "0" : "00") +
