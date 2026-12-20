@@ -267,20 +267,6 @@ int modem_send_to_tty(struct modem *m, const char *buf, int n);
 /* up to n characters from modem m's DTE into buf: how many (0: none) */
 int modem_recv_from_tty(struct modem *m, char *buf, int n);
 
-/* the C library's functions of the same names without sysdep_ (those
-   that the binary library calls) */
-void *sysdep_malloc(unsigned int size);
-void sysdep_free(void *mem);
-size_t sysdep_strlen(const char *s);
-char *sysdep_strcpy(char *d, const char *s);
-char *sysdep_strcat(char *d, const char *s);
-void *sysdep_memset(void *d, int c, size_t l);
-void *sysdep_memcpy(void *d, const void *s, size_t l);
-int sysdep_vsnprintf(char *str, unsigned size, const char *format,
-		     va_list ap);
-/* sprintf(): no bound on buf */
-int sysdep_sprintf(char *buf, const char *fmt, ...);
-
 #ifdef __cplusplus
 }
 #endif

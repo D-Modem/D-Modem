@@ -29,6 +29,10 @@
  *
  */
 
+#include <climits>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
 #include <stdlib.h>
 
 #include <dcore.h>
@@ -105,6 +109,73 @@ void VOICE_tones(void *obj, struct voice_tones *t)
 {
 	(void)obj;
 	*t = voice_tones();
+}
+
+/*
+ *    the C library under the names the library calls (sysdep_): each
+ *    does what the function without sysdep_ does
+ */
+
+/* malloc() */
+void *sysdep_malloc(unsigned int size)
+{
+	return malloc(size);
+}
+
+/* free() */
+void sysdep_free(void *mem)
+{
+	free(mem);
+}
+
+/* strlen() */
+size_t sysdep_strlen(const char *s)
+{
+	return strlen(s);
+}
+
+/* strcpy() */
+char *sysdep_strcpy(char *d, const char *s)
+{
+	return strcpy(d, s);
+}
+
+/* strcat() */
+char *sysdep_strcat(char *d, const char *s)
+{
+	return strcat(d, s);
+}
+
+/* memset() */
+void *sysdep_memset(void *d, int c, size_t l)
+{
+	return memset(d, c, l);
+}
+
+/* memcpy() */
+void *sysdep_memcpy(void *d, const void *s, size_t l)
+{
+	return memcpy(d, s, l);
+}
+
+/* vsnprintf() */
+int sysdep_vsnprintf(char *str, unsigned size, const char *format,
+		     va_list ap)
+{
+	return vsnprintf(str, size, format, ap);
+}
+
+/* sprintf() for Smart Link's original library (its T.30 frame names):
+   the caller sized buf, and gives no size (vsnprintf() without a bound,
+   as Apple's SDK has vsprintf() deprecated) */
+int sysdep_sprintf(char *buf, const char *fmt, ...)
+{
+	va_list ap;
+	int len;
+	va_start(ap, fmt);
+	len = vsnprintf(buf, INT_MAX, fmt, ap);
+	va_end(ap);
+	return len;
 }
 
 /* the library's own, and the member function that starts an FPE (it
