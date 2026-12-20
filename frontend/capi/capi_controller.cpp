@@ -11,6 +11,7 @@
 #include <cstdio>
 
 #include "capi_controller.h"
+#include "dm_fcs.h"
 
 namespace capi {
 
@@ -47,11 +48,7 @@ const u16 NO_RESET = 0x300D;
 /* the FCS-16 (RFC 1662) after one more octet */
 u16 fcs16(u16 fcs, u8 c)
 {
-	fcs ^= c;
-	for (int i = 0; i < 8; i++)
-		fcs = fcs & 1 ? static_cast<u16>(fcs >> 1 ^ 0x8408) :
-			static_cast<u16>(fcs >> 1);
-	return fcs;
+	return dm::fcs16_add(fcs, c);
 }
 
 /* V.110's user rate in +CBST's speed, 0 for one it has not */

@@ -15,6 +15,7 @@
 #include <queue>
 
 #include "modem_defs.h"
+#include "dm_fcs.h"
 #include "pep.h"
 
 namespace dsp {
@@ -96,14 +97,7 @@ const f32 MAX_POWER = 4;
 /* the CRC-16 of X.25 (CCITT, initially all ones) */
 u16 crc16(const u8 *p, size_t n)
 {
-	u16 c = 0xffff;
-	for (size_t i = 0; i < n; i++) {
-		c ^= static_cast<u16>(p[i] << 8);
-		for (s16 k = 0; k < 8; k++)
-			c = static_cast<u16>(c & 0x8000 ? (c << 1) ^ 0x1021 :
-					     c << 1);
-	}
-	return c;
+	return dm::crc16_msb_block(p, n);
 }
 
 /* the packets' scrambler: a 16 bit LFSR (x^16 + x^14 + x^13 + x^11 + 1)

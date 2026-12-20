@@ -167,10 +167,7 @@ enum { V21S_FCS_OK = -1, V21S_ABORT = -2 };
 /* the FCS (bits.h's hdlc_fcs()) crc after one more octet c */
 static u32 fcs_step(u32 crc, unsigned char c)
 {
-	crc ^= c;
-	for (s16 k = 0; k < 8; k++)
-		crc = crc & 1 ? (crc >> 1) ^ 0x8408 : crc >> 1;
-	return crc;
+	return dm::fcs16_add(static_cast<u16>(crc), c);
 }
 
 /* the gateway: HDLC on V.21 and on the fast modulation (ECM), both

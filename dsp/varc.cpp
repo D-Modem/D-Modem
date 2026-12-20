@@ -9,6 +9,7 @@
  */
 
 #include "varc.h"
+#include "dm_fcs.h"
 
 #include "g711.h"
 
@@ -29,26 +30,13 @@ static const s32 OVERHEAD = 7;
 /* See varc.h. */
 u16 crc16(const u8 *p, size_t n)
 {
-	u16 c = 0xFFFF;
-	for (size_t i = 0; i < n; i++) {
-		c ^= p[i];
-		for (s16 k = 0; k < 8; k++)
-			c = (c & 1) ? static_cast<u16>((c >> 1) ^ 0x8408) :
-				static_cast<u16>(c >> 1);
-	}
-	return static_cast<u16>(~c);
+	return static_cast<u16>(~dm::fcs16_block(p, n));
 }
 
 /* See varc.h. */
 u32 crc32(const u8 *p, size_t n)
 {
-	u32 c = 0xFFFFFFFFu;
-	for (size_t i = 0; i < n; i++) {
-		c ^= p[i];
-		for (s16 k = 0; k < 8; k++)
-			c = (c & 1) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
-	}
-	return ~c;
+	return ~dm::fcs32_block(p, n);
 }
 
 /*
