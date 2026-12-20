@@ -41,10 +41,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/apt
+        uses: D-Modem/.github/actions/apt@main
         with:
           packages: cmake ninja-build clang g++-multilib qemu-user
 
@@ -79,10 +79,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Packages
-        uses: ./.github/actions/apt
+        uses: D-Modem/.github/actions/apt@main
         with:
           packages: cmake ninja-build g++-powerpc-linux-gnu qemu-user
 
