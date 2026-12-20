@@ -102,6 +102,7 @@ extern "C" int FAX2_t38_start(void *obj,
 	DCORE_WEAK;
 extern "C" void FAX2_t38_stop(void *obj) DCORE_WEAK;
 extern "C" void FAX2_t38_rx(void *obj, const void *ifp) DCORE_WEAK;
+extern "C" void FAX2_t38_lost(void *obj) DCORE_WEAK;
 
 namespace dcore {
 
@@ -158,20 +159,29 @@ static const u32 RING_GONE_MS = 8010, RING_AGAIN_MS = 6000;
 
 /* why a call ended (ATI11), by Modem::Cause */
 static const char *const cause_text[] = {
-	"None", "Local hangup", "Remote cleardown", "Line dropped",
-	"Carrier lost", "No dial tone", "Busy", "No answer",
-	"Training failed", "Protocol failure", "No carrier",
-	/* (ATI11 calls these local hangups too) */
-	"Local hangup", "Local hangup", "Local hangup",
-	"Security check", "Special information tone",
+#define DCORE_CAUSE_TEXT(id, words) words,
+	DCORE_CAUSES(DCORE_CAUSE_TEXT)
+#undef DCORE_CAUSE_TEXT
 };
 
-/* the result codes in words, by Result */
-static const char *const result_text[] = {
-	"OK", "CONNECT", "RING", "NO CARRIER", "ERROR", "", "NO DIALTONE",
-	"BUSY", "NO ANSWER", "FAX", "DATA", "VCON", "+FCERROR", "DELAYED",
-	"BLACKLISTED",
+/* the result codes in words, by Result's number ("" for a number
+   without one) */
+struct ResultText {
+	const char *t[static_cast<s16>(Result::Blacklisted) + 1];
+
+	/* fills t from the list DCORE_RESULTS (dcore.h) */
+	constexpr ResultText() : t{}
+	{
+		for (const char *&w : t)
+			w = "";
+#define DCORE_RESULT_TEXT(id, n, words) t[n] = words;
+		DCORE_RESULTS(DCORE_RESULT_TEXT)
+#undef DCORE_RESULT_TEXT
+	}
+	/* the words of r */
+	constexpr const char *operator[](s16 r) const { return t[r]; }
 };
+static constexpr ResultText result_text;
 
 /* CONNECT's number with ATV0 for a rate (Smart Link's ST56 numbers,
    D-Modem's own from 80) */
@@ -6046,6 +6056,20 @@ void Modem::t38_rx(const void *ifp)
 		FAX2_t38_rx(fax_, ifp);
 	else if (t38_ && fax_)
 		FAX_t38_rx(fax_, ifp);
+}
+
+/* a T.38 packet from the remote that did not come (UDPTL found a gap
+   that its redundancy did not fill): the HDLC frames that it was in are
+   not taken as good.  Class 2's T.30 takes them as not had
+   (t30_t38_lost()); class 1 gives them to the DTE with a bad FCS */
+void Modem::t38_lost()
+{
+	if (!t38_ || !fax_)
+		return;
+	if (fax2_)
+		FAX2_t38_lost(fax_);
+	else
+		FAX_t38_lost(fax_);
 }
 
 } // namespace dcore

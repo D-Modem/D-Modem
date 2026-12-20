@@ -206,8 +206,6 @@ intptr_t modem_get_param(struct modem *m, unsigned param);
    (MDMPRM_HOOK_ON, MDMPRM_PULSE_DIAL, MDMPRM_PULSE_HOOK and
    MDMPRM_PULSE_DIALLING: the host's result) */
 long modem_set_param(struct modem *m, unsigned name, s32 val);
-/* S-register sreg_param as modem_get_sreg() gives it */
-long modem_get_sreg_param(struct modem *m, unsigned sreg_param);
 
 #ifdef __cplusplus
 }

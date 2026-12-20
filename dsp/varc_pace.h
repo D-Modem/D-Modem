@@ -103,7 +103,7 @@ protected:
 };
 
 /* Twice as fast: every other sample of the mode, after the low-pass. */
-class Twice : public SenderWrap {
+class Twice final : public SenderWrap {
 public:
 	/* A wrapper of inner. */
 	explicit Twice(std::unique_ptr<Sender> inner);
@@ -116,7 +116,7 @@ private:
 };
 
 /* The receiver of Twice: each sample becomes two of the mode's. */
-class Half : public ReceiverWrap {
+class Half final : public ReceiverWrap {
 public:
 	/* A wrapper of inner. */
 	explicit Half(std::unique_ptr<Receiver> inner);
@@ -132,7 +132,7 @@ private:
 
 /* times times slower: each sample of the mode becomes times samples of
    the line. */
-class Faster : public SenderWrap {
+class Faster final : public SenderWrap {
 public:
 	/* A wrapper of inner, times (1 or more) samples a sample; its
 	   rate is inner's times scale (1/times for a mode that does not
@@ -150,12 +150,14 @@ private:
 	s32 times_, phase_ = 0;
 	f64 scale_;
 	std::vector<f64> taps_;
-	std::deque<f64> past_;
+	/* the taps of each phase (a polyphase filter) */
+	std::vector<std::vector<f64>> phased_;
+	Recent<f64> past_;
 };
 
 /* The receiver of Faster: times samples of the line become one of the
    mode's. */
-class Slower : public ReceiverWrap {
+class Slower final : public ReceiverWrap {
 public:
 	/* A wrapper of inner, times (1 or more) samples a sample; its
 	   rate is inner's times scale (see Faster). */
@@ -174,7 +176,7 @@ private:
 	s32 times_, count_ = 0;
 	f64 scale_;
 	std::vector<f64> taps_;
-	std::deque<f64> past_;
+	Recent<f64> past_;
 };
 
 /* The last samples of a line, oldest first, in one block of memory, so
@@ -226,7 +228,7 @@ private:
 
 /* A mode at own samples a second on a line of line samples a
    second (a fit). */
-class Fitted : public SenderWrap {
+class Fitted final : public SenderWrap {
 public:
 	/* A wrapper of inner. */
 	Fitted(std::unique_ptr<Sender> inner, f64 own, f64 line);
@@ -240,7 +242,7 @@ private:
 };
 
 /* The receiver of Fitted. */
-class Unfitted : public ReceiverWrap {
+class Unfitted final : public ReceiverWrap {
 public:
 	/* A wrapper of inner. */
 	Unfitted(std::unique_ptr<Receiver> inner, f64 own, f64 line);
@@ -258,7 +260,7 @@ private:
 /* A receiver on the far end's clock: the line read through a windowed
    sinc at a rate that a loop on the inner receiver's late() steers.
    Two sound cards are some 50 parts in a million apart. */
-class Clocked : public ReceiverWrap {
+class Clocked final : public ReceiverWrap {
 public:
 	/* A wrapper of inner. */
 	explicit Clocked(std::unique_ptr<Receiver> inner);

@@ -233,9 +233,11 @@ struct Fax : HdlcTx<Fax, HDLC_MAX - 2, HdlcV21>,
 	u8 t38_rframe[HDLC_MAX];        /* the V.21 frame coming in */
 	s16 t38_rlen;
 	s16 t38_rover;
+	s16 t38_rlost;                  /* a packet of it lost */
 	u8 t38_eframe[ECM_MAX];         /* FRM: an ECM frame coming in */
 	s16 t38_elen;
 	s16 t38_eover;
+	s16 t38_elost;                  /* a packet of it lost */
 	s16 t38_hdlc_out;               /* FRM: the DTE has had flags */
 	s16 t38_ones;                   /* FRM: ones in a row to the DTE */
 	/* T.38's data rate management method 1 (localTCF, T.38 clause 8):
@@ -1004,6 +1006,7 @@ void Fax::t38_v21_end()
 	t38_v21_sig = 0;
 	t38_rlen = 0;
 	t38_rover = 0;
+	t38_rlost = 0;
 }
 
 /* a fast modulation's signal over: FRM's data ends (closing flags after
@@ -1085,6 +1088,8 @@ void Fax::t38_rx_fast(const struct t38_ifp *p)
 			rbyte = rbitn = 0;
 			t38_hdlc_out = 0;
 			t38_ones = 0;
+			/* (t38_elost stays: a lost packet since the
+			   training may have held this data) */
 			t38_elen = t38_eover = 0;
 			report_status(FAX_STATUS_CONNECT);
 		}
@@ -1116,16 +1121,17 @@ void Fax::t38_rx_fast(const struct t38_ifp *p)
 		case T38_HDLC_FCS_BAD_SIG_END:
 			if (take && rx_trained && t38_elen >= 2 && !t38_eover)
 				out_hdlc_frame(t38_eframe, t38_elen,
-					       fl->type == T38_HDLC_FCS_OK ||
-					       fl->type ==
-					       T38_HDLC_FCS_OK_SIG_END);
-			t38_elen = t38_eover = 0;
+					       !t38_elost &&
+					       (fl->type == T38_HDLC_FCS_OK ||
+						fl->type ==
+						T38_HDLC_FCS_OK_SIG_END));
+			t38_elen = t38_eover = t38_elost = 0;
 			if (fl->type == T38_HDLC_FCS_OK_SIG_END ||
 			    fl->type == T38_HDLC_FCS_BAD_SIG_END)
 				t38_fast_end();
 			break;
 		case T38_HDLC_SIG_END:
-			t38_elen = t38_eover = 0;
+			t38_elen = t38_eover = t38_elost = 0;
 			t38_fast_end();
 			break;
 		default:
@@ -1177,10 +1183,17 @@ void Fax::t38_rx(const struct t38_ifp *p)
 		case T38_IND_V21_PREAMBLE:
 			t38_sig = 1;
 			t38_v21_sig = 1;
-			t38_rlen = t38_rover = 0;
+			t38_rlen = t38_rover = t38_rlost = 0;
 			break;
 		default:
 			t38_sig = 1;
+			/* (a fast training: a loss before it is not in its
+			   frames) */
+			if ((p->type >= T38_IND_V27_2400 &&
+			     p->type <= T38_IND_V17_14400_LONG) ||
+			    p->type == T38_IND_V33_12000 ||
+			    p->type == T38_IND_V33_14400)
+				t38_elost = 0;
 			break;
 		}
 		t38_signal(t38_ind_mod(p->type));
@@ -1211,8 +1224,9 @@ void Fax::t38_rx(const struct t38_ifp *p)
 		case T38_HDLC_FCS_BAD_SIG_END:
 			if (t38_rx_v21 && t38_rlen >= 2 && !t38_rover) {
 				/* with its FCS, as the DTE has frames */
-				s16 good = fl->type == T38_HDLC_FCS_OK ||
-					fl->type == T38_HDLC_FCS_OK_SIG_END;
+				s16 good = !t38_rlost &&
+					(fl->type == T38_HDLC_FCS_OK ||
+					 fl->type == T38_HDLC_FCS_OK_SIG_END);
 				u16 crc = hdlc_fcs(t38_rframe, t38_rlen) ^
 					0xffff;
 				if (!good)
@@ -1221,7 +1235,7 @@ void Fax::t38_rx(const struct t38_ifp *p)
 				t38_rframe[t38_rlen + 1] = crc >> 8;
 				queue_frame(t38_rframe, t38_rlen + 2, good);
 			}
-			t38_rlen = t38_rover = 0;
+			t38_rlen = t38_rover = t38_rlost = 0;
 			if (fl->type == T38_HDLC_FCS_OK_SIG_END ||
 			    fl->type == T38_HDLC_FCS_BAD_SIG_END)
 				t38_v21_end();
@@ -1632,6 +1646,19 @@ void FAX_t38_rx(void *obj, const void *ifp)
 
 	if (f && f->t38)
 		f->t38_rx(static_cast<const struct t38_ifp *>(ifp));
+}
+
+/* (dsplibs.h) a packet that did not come: the frames that it was in go
+   to the DTE with a bad FCS (the engine makes the FCS of a frame that
+   came over T.38, so a gap in it would have a good one) */
+void FAX_t38_lost(void *obj)
+{
+	Fax *f = static_cast<Fax*>(obj);
+
+	if (f && f->t38) {
+		f->t38_rlost = 1;
+		f->t38_elost = 1;
+	}
 }
 
 

@@ -152,33 +152,45 @@ static const struct rate {
 };
 #define NRATES ((s16)std::size(rates))
 
+/* The states, each with its name for the log: X(id, name).  S_IDLE,
+   then the answering (receiving) side's, then the calling (sending)
+   side's, then those of both. */
+#define T30_STATES(X) \
+	X(S_IDLE, "idle") \
+	/* answering (receiving) */ \
+	X(S_CED, "CED") \
+	X(S_WAIT_DCS, "wait DCS")          /* after our DIS */ \
+	X(S_RX_TCF, "receive TCF") \
+	X(S_RX_PAGE, "receive page")       /* after CFR or MCF */ \
+	X(S_WAIT_POST, "wait post-page command") \
+	X(S_WAIT_DCN, "wait DCN") \
+	X(S_RX_ECM, "receive ECM block")   /* a block of ECM frames */ \
+	X(S_WAIT_PPS, "wait PPS")          /* the command after the block */ \
+	/* calling (sending) */ \
+	X(S_CNG, "CNG")                    /* waiting for the DIS */ \
+	X(S_TCF, "send TCF") \
+	X(S_WAIT_CFR, "wait CFR") \
+	X(S_PAGE, "send page") \
+	X(S_WAIT_MCF, "wait MCF") \
+	X(S_ECM_TX, "send ECM block") \
+	X(S_WAIT_PPS_RESP, "wait PPS response") /* MCF, PPR, RNR to our PPS */ \
+	X(S_WAIT_CTR, "wait CTR") \
+	X(S_HOST, "wait for the host")     /* t30_resume() */ \
+	X(S_PRI, "interrupt")              /* the procedure interrupt */ \
+	/* both */ \
+	X(S_GAP, "gap")                    /* silence before the next one */ \
+	X(S_TX_FRAMES, "send frames") \
+	X(S_DONE, "done")
+
 enum state {
-	S_IDLE,
-	/* answering (receiving) */
-	S_CED,
-	S_WAIT_DCS,             /* after our DIS */
-	S_RX_TCF,
-	S_RX_PAGE,              /* after CFR or MCF */
-	S_WAIT_POST,            /* the post-page command */
-	S_WAIT_DCN,
-	S_RX_ECM,               /* a block of ECM frames */
-	S_WAIT_PPS,             /* the command after the block */
-	/* calling (sending) */
-	S_CNG,                  /* waiting for the DIS */
-	S_TCF,                  /* sending it */
-	S_WAIT_CFR,
-	S_PAGE,
-	S_WAIT_MCF,
-	S_ECM_TX,               /* sending a block */
-	S_WAIT_PPS_RESP,        /* MCF, PPR, RNR to our PPS */
-	S_WAIT_CTR,
-	S_HOST,                 /* waiting for the host (t30_resume()) */
-	S_PRI,                  /* (after frames: the procedure interrupt) */
-	/* both */
-	S_GAP,                  /* silence before the next transmission */
-	S_TX_FRAMES,
-	S_DONE,
+#define T30_STATE_ID(id, name) id,
+	T30_STATES(T30_STATE_ID)
+#undef T30_STATE_ID
 };
+/* the number of states (not an enumerator: a switch need not name it) */
+#define T30_STATE_ONE(id, name) + 1
+const s32 S_COUNT = 0 T30_STATES(T30_STATE_ONE);
+#undef T30_STATE_ONE
 
 /* T.38: what is going out, and its steps */
 enum t38_tx {
@@ -193,13 +205,12 @@ enum t38_step {
 #define T38_CHUNK_MAX   300             /* data octets in a packet */
 #define T38_V21_MAX     7               /* V.21 ones (T.38 7.5) */
 
-static const char *state_name[] = {
-	"idle", "CED", "wait DCS", "receive TCF", "receive page",
-	"wait post-page command", "wait DCN", "receive ECM block",
-	"wait PPS", "CNG", "send TCF", "wait CFR", "send page", "wait MCF",
-	"send ECM block", "wait PPS response", "wait CTR", "wait for the host",
-	"interrupt", "gap", "send frames", "done",
+static const char *const state_name[] = {
+#define T30_STATE_NAME(id, name) name,
+	T30_STATES(T30_STATE_NAME)
+#undef T30_STATE_NAME
 };
+static_assert(std::size(state_name) == S_COUNT, "a name for each state");
 
 struct frame {
 	unsigned char data[FRAME_MAX];

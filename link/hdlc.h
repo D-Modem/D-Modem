@@ -16,6 +16,7 @@
 #define DMODEM_LINK_HDLC_H
 
 
+#include "dm_fcs.h"
 #include "dm_types.h"
 
 namespace dlink {
@@ -71,66 +72,17 @@ inline u8 peek_octet(const BitQueue &q)
 	return static_cast<u8>(q.data >> (q.bit - 8));
 }
 
-/* the FCS-16 register before a frame, and after a whole good frame,
-   its FCS included (8.1.1.6.1/V.42) */
-const u16 FCS16_INIT = 0xffff, FCS16_GOOD = 0xf0b8;
-
-/* the FCS-16 (x^16 + x^12 + x^5 + 1, the register reflected) after one
-   more octet, bit by bit (the definition: the table below is from it) */
-constexpr u16 fcs16_bits(u16 fcs, u8 c)
-{
-	fcs ^= c;
-	for (s16 i = 0; i < 8; i++)
-		fcs = fcs & 1 ? static_cast<u16>(fcs >> 1 ^ 0x8408) :
-			static_cast<u16>(fcs >> 1);
-	return fcs;
-}
-
-/* the FCS-32 register before a frame, and after a whole good frame,
-   its FCS included (8.1.1.6.2/V.42) */
-const u32 FCS32_INIT = 0xffffffff, FCS32_GOOD = 0xdebb20e3;
-
-/* the FCS-32 (x^32 + x^26 + ... + x + 1, the register reflected) after
-   one more octet, bit by bit (the definition: the table below is from
-   it) */
-constexpr u32 fcs32_bits(u32 fcs, u8 c)
-{
-	fcs ^= c;
-	for (s16 i = 0; i < 8; i++)
-		fcs = fcs & 1 ? fcs >> 1 ^ 0xedb88320 : fcs >> 1;
-	return fcs;
-}
-
-/* the change of each FCS register by each octet value, made by the
-   compiler from fcs16_bits() and fcs32_bits() */
-struct FcsTables {
-	u16 t16[256]{};
-	u32 t32[256]{};
-
-	/* fills the tables */
-	constexpr FcsTables()
-	{
-		for (s16 i = 0; i < 256; i++) {
-			t16[i] = fcs16_bits(0, static_cast<u8>(i));
-			t32[i] = fcs32_bits(0, static_cast<u8>(i));
-		}
-	}
-};
-inline constexpr FcsTables fcs_tables;
-
-/* the FCS-16 after one more octet: a table step, the same as
-   fcs16_bits() */
-inline u16 fcs16_add(u16 fcs, u8 c)
-{
-	return static_cast<u16>(fcs >> 8 ^ fcs_tables.t16[(fcs ^ c) & 0xff]);
-}
-
-/* the FCS-32 after one more octet: a table step, the same as
-   fcs32_bits() */
-inline u32 fcs32_add(u32 fcs, u8 c)
-{
-	return fcs >> 8 ^ fcs_tables.t32[(fcs ^ c) & 0xff];
-}
+/* the FCS-16 and FCS-32 (include/dm_fcs.h), by their names here */
+using dm::FCS16_INIT;
+using dm::FCS16_GOOD;
+using dm::FCS32_INIT;
+using dm::FCS32_GOOD;
+using dm::fcs16_bits;
+using dm::fcs32_bits;
+using dm::FcsTables;
+using dm::fcs_tables;
+using dm::fcs16_add;
+using dm::fcs32_add;
 
 /* the FCSs an Hdlc receiver accepts (a mask) */
 enum : u8 { RX_FCS16 = 1, RX_FCS32 = 2 };
@@ -178,8 +130,6 @@ public:
 	/* n items of nbits bits for the data pump, and from it; how many */
 	s32 get_bits(s16 nbits, u8 *buf, s32 n);
 	s32 put_bits(s16 nbits, const u8 *buf, s32 n);
-	/* the received bits not taken yet (for the framer after this one) */
-	const BitQueue &rx_queue() const { return rx_; }
 
 protected:
 	/* a call: the link, empty queues */

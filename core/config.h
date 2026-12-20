@@ -165,11 +165,9 @@ Config *make_screen(Modem &m, s16 rows, s16 cols, bool utf8);
 Config *make_cli(Modem &m);
 
 /* the kept parameters' table of at.cpp: how many, a parameter's name,
-   how many values, its values at the start, its ranges */
+   its ranges */
 s16 kept_param_count();
 const char *kept_param_name(s16 i);
-u16 kept_param_n(s16 i);
-const u32 *kept_param_values(s16 i);
 const char *kept_param_ranges(s16 i);
 /* +MS may choose pump id */
 bool ms_may_choose(u32 id);

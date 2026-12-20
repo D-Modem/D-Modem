@@ -158,6 +158,8 @@ def page_cmake():
                     default = "ON, but OFF on Windows"
                 elif "usb" in default:
                     default = "ON, but OFF before Mac OS X 10.4"
+                elif "lto" in default:
+                    default = "ON with GCC in a Release or MinSizeRel build, else OFF"
             opts.append((m.group(1), default or "OFF", m.group(2), rel))
         for m in re.finditer(r"\bset\(\s*(DMODEM_\w+)\s+(\S+)\s+CACHE\s+(\w+)\s*\n?\s*\"((?:[^\"\\]|\\.)*)\"", src):
             default = m.group(2).strip('"')

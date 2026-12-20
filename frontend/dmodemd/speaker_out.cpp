@@ -137,16 +137,6 @@ void play_buffer(void *cookie, void *buffer, size_t size,
 
 } // namespace
 
-/* see speaker_out.h */
-bool speaker_supported()
-{
-#if defined(DMODEM_SPEAKER_ALSA) || defined(_WIN32) || defined(__HAIKU__)
-	return true;
-#else
-	return false;
-#endif
-}
-
 #if defined(_WIN32)
 /* a waveOut buffer: its header and its samples */
 struct SpeakerOut::Buffer {

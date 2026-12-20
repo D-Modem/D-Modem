@@ -19,6 +19,7 @@
 #define DSP_BITS_H
 
 
+#include "dm_fcs.h"
 #include "dm_types.h"
 
 namespace dsp {
@@ -101,13 +102,7 @@ inline bool frame_crc_ok(const unsigned char *b, s16 at)
 /* the FCS of p's n octets (see above) */
 inline u32 hdlc_fcs(const unsigned char *p, s32 n)
 {
-	u32 crc = 0xFFFF;
-	for (s32 i = 0; i < n; i++) {
-		crc ^= p[i];
-		for (s16 k = 0; k < 8; k++)
-			crc = crc & 1 ? (crc >> 1) ^ 0x8408 : crc >> 1;
-	}
-	return crc;
+	return dm::fcs16_block(p, static_cast<size_t>(n));
 }
 
 /* the self-synchronising scrambler 1 + x^-tap + x^-23 (7.2/V.34: tap 18

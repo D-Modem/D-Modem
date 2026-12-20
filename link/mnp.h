@@ -49,12 +49,24 @@ class Mnp;
 
 /* the modulations of MNP 10's rate ladder; D-Modem's extension (LR
    parameter 0xC0) names them by these numbers, as bits */
+/* The list of the modulations, each with its name for the log: X(id,
+   name).  The order is the number.  The PCM ones (V92 to X2) are each a
+   rung of its own: the pump picks its rates.  V33 to B202 are the
+   4-wire leased ones. */
+#define DMODEM_MNP10_MODS(X) \
+	X(V92, "V.92") X(V90, "V.90") X(K56, "K56flex") X(X2, "x2") \
+	X(V34, "V.34") X(VFC, "V.FC") X(V32T, "V.32terbo") \
+	X(V32B, "V.32bis") X(HST, "HST") \
+	X(V26T, "V.26ter") X(V22B, "V.22bis") X(V22, "V.22") \
+	X(B212, "Bell 212A") X(V23, "V.23") X(V21, "V.21") \
+	X(B103, "Bell 103") \
+	X(V33, "V.33") X(V29, "V.29") X(V27T, "V.27ter") X(V26, "V.26") \
+	X(B208, "Bell 208") X(B201, "Bell 201") X(B202, "Bell 202")
+
 enum class Mod : u8 {
-	V92, V90, K56, X2,      /* PCM, each a rung of its own: the pump
-				   picks its rates */
-	V34, VFC, V32T, V32B, HST,
-	V26T, V22B, V22, B212, V23, V21, B103,
-	V33, V29, V27T, V26, B208, B201, B202,     /* 4-wire leased */
+#define DMODEM_MOD_ID(id, name) id,
+	DMODEM_MNP10_MODS(DMODEM_MOD_ID)
+#undef DMODEM_MOD_ID
 	Count
 };
 

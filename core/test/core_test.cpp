@@ -1703,6 +1703,11 @@ struct Pair {
 	std::string got_a, got_b;       /* what each DTE received */
 	std::vector<int> inds_a;        /* the T.38 indicators A sent */
 	PpDte pp_a, pp_b;               /* their packet receivers */
+	int drop_ab = 0;                /* each drop_ab'th T.38 data packet
+					   from A to B lost: B has
+					   t38_lost() in its place (0:
+					   none) */
+	int data_ab = 0;                /* A's data packets so far */
 	static const int BLOCK = 160;
 	/* two modems, ATE0X3 and the modulation command ms; the
 	   program's speakers sa and sb (NULL: none) */
@@ -1747,6 +1752,11 @@ struct Pair {
 					continue;
 				if (!k && !ifp.data)
 					inds_a.push_back(ifp.type);
+				if (!k && ifp.data && drop_ab &&
+				    ++data_ab % drop_ab == 0) {
+					to->t38_lost();
+					continue;
+				}
 				to->t38_rx(&ifp);
 			}
 			from.t38.clear();
@@ -2730,6 +2740,8 @@ struct Fax2Case {
 				   DIS on */
 	int v34;                /* +FIS's br 13: V.34 half-duplex */
 	bool local_tcf = false; /* T.38 with local TCF (method 1) */
+	int drop = 0;           /* T.38: each drop'th data packet from A
+				   to B lost */
 };
 
 /* octet c, its bits the other way round */
@@ -2821,6 +2833,7 @@ TEST_P(CoreFax2, TwoPages)
 		return std::string(c2 ? n2 : n20);
 	};
 	Pair p("");
+	p.drop_ab = c.drop;
 	/* steps until cond, at most ms */
 	auto until = [&p](auto cond, int ms) {
 		for (int t = 0; t < ms; t += 20) {
@@ -2988,7 +3001,9 @@ INSTANTIATE_TEST_SUITE_P(
 			Fax2Case{ "2.0", 0, 2, 0, 1 },
 			Fax2Case{ "2", 1, 2, 0, 1 },
 			Fax2Case{ "2.0", 0, 0, 1, 0, true },
-			Fax2Case{ "2", 0, 2, 2, 0, true }),
+			Fax2Case{ "2", 0, 2, 2, 0, true },
+			Fax2Case{ "2.0", 0, 2, 1, 0, false, 40 },
+			Fax2Case{ "2", 0, 2, 2, 0, false, 40 }),
 	[](const testing::TestParamInfo<Fax2Case> &i) {
 		return std::string(i.param.cls[1] ? "class20" : "class2") +
 			"_bo" + std::to_string(i.param.bo) + "_ec" +
@@ -2996,7 +3011,8 @@ INSTANTIATE_TEST_SUITE_P(
 			(i.param.t38 == 1 ? "_t38" :
 			 i.param.t38 == 2 ? "_t38_after_dis" : "") +
 			(i.param.local_tcf ? "_local_tcf" : "") +
-			(i.param.v34 ? "_v34" : "");
+			(i.param.v34 ? "_v34" : "") +
+			(i.param.drop ? "_lost" : "");
 	});
 
 /* class 2.0: +FKS after the DIS ends the call with a DCN, +FHS:02 and

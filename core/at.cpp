@@ -624,14 +624,6 @@ s16 Modem::at_command(char *cmd)
 	leased_auto_ = true;
 	for (p = cmd + 2; *p;) {
 		s16 len = 1, ret = 0;
-		/* a one-digit setting in S-register reg, skip characters
-		   in */
-		auto setting = [this, &p, &len](s16 reg, s16 skip, s16 lo,
-						s16 hi) {
-			s16 k, r = at_set_sreg(reg, p[skip], lo, hi, &k);
-			len = skip + k;
-			return r;
-		};
 
 		if (kept_command(p) >= 0) {
 			ret = at_kept(p, &len);
@@ -642,6 +634,7 @@ s16 Modem::at_command(char *cmd)
 		} else if (mnp10_command(p, &len, &ret)) {
 		} else if (taken(p, &len)) {
 			ret = 0;
+		} else if (sreg_command(p, &len, &ret)) {
 		} else {
 			switch (upper(*p)) {
 			case ';':
@@ -658,27 +651,11 @@ s16 Modem::at_command(char *cmd)
 			case 'D':
 				ret = at_D(p, &len);
 				break;
-			case 'E':
-				ret = setting(SREG_ECHO, 1, 0, 1);
-				break;
 			case 'H':
 				ret = at_H(p, &len);
 				break;
 			case 'I':
 				ret = at_I(p, &len);
-				break;
-			case 'L':
-				ret = setting(SREG_SPEAKER_VOLUME, 1, 0, 3);
-				if (!ret)
-					update_speaker();
-				break;
-			case 'M':
-				ret = setting(SREG_SPEAKER_CONTROL, 1, 0, 3);
-				if (!ret)
-					update_speaker();
-				break;
-			case 'N':
-				ret = setting(SREG_AUTOMODE, 1, 0, 1);
 				break;
 			case 'O':
 				ret = at_O(p, &len);
@@ -686,23 +663,11 @@ s16 Modem::at_command(char *cmd)
 			case 'P':
 				sregs_[SREG_TONE_OR_PULSE] = 0;
 				break;
-			case 'Q':
-				ret = setting(SREG_QUIET, 1, 0, 1);
-				break;
 			case 'S':
 				ret = at_S(p, &len);
 				break;
 			case 'T':
 				sregs_[SREG_TONE_OR_PULSE] = 1;
-				break;
-			case 'V':
-				ret = setting(SREG_VERBOSE, 1, 0, 1);
-				break;
-			case 'X':
-				ret = setting(SREG_X_CODE, 1, 0, 4);
-				break;
-			case 'Y':
-				ret = setting(SREG_DEFAULT_SETTING, 1, 0, 3);
 				break;
 			case 'Z':
 				ret = at_Z(p, &len);
@@ -724,13 +689,6 @@ s16 Modem::at_command(char *cmd)
 						      Verdict::Blacklisted);
 					len = 2;
 					break;
-				case 'C':
-					ret = setting(SREG_COMP, 2, 0, 3);
-					break;
-				case 'E':
-					ret = setting(SREG_LINE_QUALITY_CONTROL,
-						      2, 0, 2);
-					break;
 				default:
 					ret = -1;
 					break;
@@ -738,13 +696,6 @@ s16 Modem::at_command(char *cmd)
 				break;
 			case '&':
 				switch (upper(p[1])) {
-				case 'A':
-					ret = setting(SREG_CONNNECT_MSG_FORMAT,
-						      2, 0, 7);
-					break;
-				case 'C':
-					ret = setting(SREG_CD, 2, 0, 1);
-					break;
 				case 'F':
 					/* &F, &F0: the factory settings
 					   (nvram.cpp); &F5, &F6: ETC's
@@ -761,35 +712,6 @@ s16 Modem::at_command(char *cmd)
 				case 'R':
 				case 'S':
 					len = 2 + is_digit(p[2]);
-					break;
-				case 'E':
-					ret = setting(
-						SREG_CONNNECT_MSG_SPEED_SRC, 2,
-						0, 1);
-					break;
-				case 'H':
-					ret = setting(SREG_FLOW_CONTROL, 2, 0,
-						      3);
-					break;
-				case 'L':
-					/* a dialled line (0), a 2-wire leased
-					   one (1) or a 4-wire one (2) */
-					ret = setting(SREG_LEASED, 2, 0, 2);
-					break;
-				case 'K': {
-					/* USRobotics': as %C */
-					static const unsigned char comp[] = {
-						0, 3, 3, 2,
-					};
-					ret = setting(SREG_COMP, 2, 0, 3);
-					if (!ret)
-						sregs_[SREG_COMP] =
-							comp[sregs_[SREG_COMP]];
-					break;
-				}
-				case 'P':
-					ret = setting(SREG_PULSE_RATIO, 2, 0,
-						      3);
 					break;
 				case 'Q': {
 					/* other modems' error control, as
@@ -835,25 +757,6 @@ s16 Modem::at_command(char *cmd)
 					len = 2;
 				} else {
 					ret = -1;
-				}
-				break;
-			case '\\':
-				switch (upper(p[1])) {
-				case 'A':
-					ret = setting(SREG_MNP_BLOCK, 2, 0, 3);
-					break;
-				case 'N':
-					ret = setting(SREG_EC, 2, 0, 5);
-					if (!ret)
-						set_ec_mode(sregs_[SREG_EC]);
-					break;
-				case 'V':
-					ret = setting(SREG_CONNECT_PROTOCOL, 2,
-						      0, 2);
-					break;
-				default:
-					ret = -1;
-					break;
 				}
 				break;
 			case '+':
@@ -911,6 +814,71 @@ s16 Modem::at_command(char *cmd)
 		p += len;
 	}
 	return 0;
+}
+
+/* See dcore.h. */
+bool Modem::sreg_command(const char *p, s16 *len, s16 *ret)
+{
+	/* the commands that set one S-register to their digit (none: 0):
+	   the letters, the register, the lowest and highest digit, and
+	   what follows a change (none: nullptr) */
+	static const struct {
+		const char *name;
+		s16 sreg, lo, hi;
+		void (Modem::*after)();
+	} cmds[] = {
+		{ "E", SREG_ECHO, 0, 1, nullptr },
+		{ "L", SREG_SPEAKER_VOLUME, 0, 3, &Modem::update_speaker },
+		{ "M", SREG_SPEAKER_CONTROL, 0, 3, &Modem::update_speaker },
+		{ "N", SREG_AUTOMODE, 0, 1, nullptr },
+		{ "Q", SREG_QUIET, 0, 1, nullptr },
+		{ "V", SREG_VERBOSE, 0, 1, nullptr },
+		{ "X", SREG_X_CODE, 0, 4, nullptr },
+		{ "Y", SREG_DEFAULT_SETTING, 0, 3, nullptr },
+		{ "%C", SREG_COMP, 0, 3, nullptr },
+		{ "%E", SREG_LINE_QUALITY_CONTROL, 0, 2, nullptr },
+		{ "&A", SREG_CONNNECT_MSG_FORMAT, 0, 7, nullptr },
+		{ "&C", SREG_CD, 0, 1, nullptr },
+		{ "&E", SREG_CONNNECT_MSG_SPEED_SRC, 0, 1, nullptr },
+		{ "&H", SREG_FLOW_CONTROL, 0, 3, nullptr },
+		/* USRobotics': as %C */
+		{ "&K", SREG_COMP, 0, 3, &Modem::comp_from_ampK },
+		/* a dialled line (0), a 2-wire leased one (1) or a 4-wire
+		   one (2) */
+		{ "&L", SREG_LEASED, 0, 2, nullptr },
+		{ "&P", SREG_PULSE_RATIO, 0, 3, nullptr },
+		{ "\\A", SREG_MNP_BLOCK, 0, 3, nullptr },
+		{ "\\N", SREG_EC, 0, 5, &Modem::ec_mode_from_sreg },
+		{ "\\V", SREG_CONNECT_PROTOCOL, 0, 2, nullptr },
+	};
+	for (const auto &c : cmds) {
+		s16 skip = static_cast<s16>(strlen(c.name));
+		if (upper(p[0]) != c.name[0] ||
+		    (skip == 2 && upper(p[1]) != c.name[1]))
+			continue;
+		s16 k;
+		*ret = at_set_sreg(c.sreg, p[skip], c.lo, c.hi, &k);
+		*len = static_cast<s16>(skip + k);
+		if (!*ret && c.after)
+			(this->*c.after)();
+		return true;
+	}
+	return false;
+}
+
+/* See dcore.h: &K's digit, in SREG_COMP, to the %C digit of the same
+   compression */
+void Modem::comp_from_ampK()
+{
+	static const unsigned char comp[] = { 0, 3, 3, 2 };
+	sregs_[SREG_COMP] = comp[sregs_[SREG_COMP]];
+}
+
+/* See dcore.h: \N's digit (S-register SREG_EC) to the error control
+   mode */
+void Modem::ec_mode_from_sreg()
+{
+	set_ec_mode(sregs_[SREG_EC]);
 }
 
 /* a one-digit setting: S-register num to the digit c (none: 0) if it is
@@ -3499,18 +3467,6 @@ s16 kept_param_count()
 const char *kept_param_name(s16 i)
 {
 	return kept_params[i].name;
-}
-
-/* how many values it has at the start */
-u16 kept_param_n(s16 i)
-{
-	return kept_params[i].n;
-}
-
-/* its values at the start */
-const u32 *kept_param_values(s16 i)
-{
-	return kept_params[i].values;
 }
 
 /* its ranges, as =? gives them */

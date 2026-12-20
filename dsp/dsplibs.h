@@ -155,6 +155,9 @@ int FAX_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
 void FAX_t38_stop(void *obj);
 /* a T.38 IFP packet received */
 void FAX_t38_rx(void *obj, const void *ifp);
+/* a T.38 packet lost (the transport found a gap): the HDLC frames that
+   it was in go to the DTE with a bad FCS */
+void FAX_t38_lost(void *obj);
 
 /* service class 2 and 2.0 (T.32): the modem runs T.30 itself, its DTE
    gives and takes the pages in T.4 (MH) and steers the call with +FDT,
@@ -266,23 +269,6 @@ int dsplibs_debug_printf(const char *fmt, ...)
 int modem_send_to_tty(struct modem *m, const char *buf, int n);
 /* up to n characters from modem m's DTE into buf: how many (0: none) */
 int modem_recv_from_tty(struct modem *m, char *buf, int n);
-
-/* the C library's functions of the same names without sysdep_ (strstr()
-   and memchr() with results that are not const) */
-void *sysdep_malloc(unsigned int size);
-void sysdep_free(void *mem);
-size_t sysdep_strlen(const char *s);
-char *sysdep_strcpy(char *d, const char *s);
-char *sysdep_strcat(char *d, const char *s);
-int sysdep_strcmp(const char *s1, const char *s2);
-char *sysdep_strstr(const char *s1, const char *s2);
-void *sysdep_memset(void *d, int c, size_t l);
-void *sysdep_memcpy(void *d, const void *s, size_t l);
-void *sysdep_memchr(const void *s, int c, size_t l);
-int sysdep_vsnprintf(char *str, unsigned size, const char *format,
-		     va_list ap);
-/* sprintf(): no bound on buf */
-int sysdep_sprintf(char *buf, const char *fmt, ...);
 
 #ifdef __cplusplus
 }

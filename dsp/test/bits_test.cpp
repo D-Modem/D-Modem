@@ -30,6 +30,29 @@ TEST(Bits, CrcCheckValues)
 	EXPECT_EQ(v34_crc_bits(bits, 72, 0xFFFF), 0x29B1u);
 }
 
+/* the table forms of dm_fcs.h (one step for each octet) against their
+   bit-by-bit definitions, for each register value's low octet and each
+   octet; and the check values over "123456789": FCS-32 0xCBF43926
+   (after its inversion) and CRC-16/CCITT-FALSE 0x29B1 */
+TEST(Bits, FcsTablesMatchBits)
+{
+	static const u8 s[] = "123456789";
+
+	for (u32 r = 0; r < 0x10000; r += 0x0101)
+		for (u32 c = 0; c < 256; c++) {
+			u16 r16 = static_cast<u16>(r);
+			u8 c8 = static_cast<u8>(c);
+			ASSERT_EQ(dm::fcs16_add(r16, c8), dm::fcs16_bits(r16, c8));
+			ASSERT_EQ(dm::crc16_msb_add(r16, c8),
+				  dm::crc16_msb_bits(r16, c8));
+			ASSERT_EQ(dm::fcs32_add(r * 0x10001u, c8),
+				  dm::fcs32_bits(r * 0x10001u, c8));
+		}
+	EXPECT_EQ(~dm::fcs32_block(s, 9), 0xCBF43926u);
+	EXPECT_EQ(dm::crc16_msb_block(s, 9), 0x29B1u);
+	EXPECT_EQ(static_cast<u16>(~dm::fcs16_block(s, 9)), 0x906Eu);
+}
+
 /* a frame and its FCS (low octet first) give HDLC_FCS_GOOD */
 TEST(Bits, HdlcFcsOverFrame)
 {

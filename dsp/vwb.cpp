@@ -54,13 +54,7 @@ s64 mod(s64 x, s64 m)
 /* the CRC-32 (IEEE 802.3) of n octets */
 u32 crc32(const u8 *p, size_t n)
 {
-	u32 c = 0xffffffffu;
-	for (size_t i = 0; i < n; i++) {
-		c ^= p[i];
-		for (s16 k = 0; k < 8; k++)
-			c = c & 1 ? (c >> 1) ^ 0xedb88320u : c >> 1;
-	}
-	return ~c;
+	return ~dm::fcs32_block(p, n);
 }
 
 /* the modified Bessel function I0 (the Kaiser window's) */

@@ -70,11 +70,7 @@ f64 Twice::next()
 {
 	for (s32 i = 0; i < 2; i++)
 		past_.push(inner_->next());
-	const f64 *p = past_.newest();
-	f64 y = 0;
-	for (size_t i = 0; i < taps_.size(); i++)
-		y += taps_[i] * p[i];
-	return y;
+	return dot_real(taps_.data(), past_.newest(), taps_.size());
 }
 
 /* See varc_pace.h. */
@@ -95,10 +91,7 @@ void Half::feed(f64 x)
 	const f64 *p = past_.newest();
 	for (size_t phase = 0; phase < 2; phase++) {
 		const std::vector<f64> &h = phased_[phase];
-		f64 y = 0;
-		for (size_t i = 0; i < h.size(); i++)
-			y += h[i] * p[i];
-		inner_->feed(2 * y);
+		inner_->feed(2 * dot_real(h.data(), p, h.size()));
 	}
 }
 
@@ -106,8 +99,14 @@ void Half::feed(f64 x)
 Faster::Faster(std::unique_ptr<Sender> inner, s32 times, f64 scale)
 	: SenderWrap(std::move(inner)), times_(std::max(times, 1)),
 	  scale_(scale), taps_(pace_filter(times_)),
-	  past_(taps_.size() / static_cast<size_t>(times_) + 1, 0.0)
+	  past_(taps_.size() / static_cast<size_t>(times_) + 1)
 {
+	/* the taps of each phase: phase p's are taps_[p + times_ i] */
+	phased_.resize(static_cast<size_t>(times_));
+	for (size_t phase = 0; phase < phased_.size(); phase++)
+		for (size_t i = phase; i < taps_.size();
+		     i += static_cast<size_t>(times_))
+			phased_[phase].push_back(taps_[i]);
 }
 
 /* See varc_pace.h. */
@@ -115,14 +114,10 @@ f64 Faster::next()
 {
 	if (times_ == 1)
 		return inner_->next();
-	if (phase_ == 0) {
-		past_.pop_back();
-		past_.push_front(inner_->next());
-	}
-	f64 y = 0;
-	for (size_t i = 0; static_cast<size_t>(phase_) + i * times_ <
-		     taps_.size(); i++)
-		y += taps_[static_cast<size_t>(phase_) + i * times_] * past_[i];
+	if (phase_ == 0)
+		past_.push(inner_->next());
+	const std::vector<f64> &h = phased_[static_cast<size_t>(phase_)];
+	f64 y = dot_real(h.data(), past_.newest(), h.size());
 	phase_ = (phase_ + 1) % times_;
 	return y * times_;
 }
@@ -130,7 +125,7 @@ f64 Faster::next()
 /* See varc_pace.h. */
 Slower::Slower(std::unique_ptr<Receiver> inner, s32 times, f64 scale)
 	: ReceiverWrap(std::move(inner)), times_(std::max(times, 1)),
-	  scale_(scale), taps_(pace_filter(times_)), past_(taps_.size(), 0.0)
+	  scale_(scale), taps_(pace_filter(times_)), past_(taps_.size())
 {
 }
 
@@ -141,15 +136,11 @@ void Slower::feed(f64 x)
 		inner_->feed(x);
 		return;
 	}
-	past_.pop_back();
-	past_.push_front(x);
+	past_.push(x);
 	if (++count_ < times_)
 		return;
 	count_ = 0;
-	f64 y = 0;
-	for (size_t i = 0; i < taps_.size(); i++)
-		y += taps_[i] * past_[i];
-	inner_->feed(y);
+	inner_->feed(dot_real(taps_.data(), past_.newest(), taps_.size()));
 }
 
 /* See varc_pace.h. */

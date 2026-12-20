@@ -82,7 +82,7 @@ struct DmtPlan {
 s32 table_bits(const Table &t);
 
 /* The transmitter (9.2 to 9.4). */
-class DmtTx : public Sender {
+class DmtTx final : public Sender {
 public:
 	/* A transmitter of plan p. */
 	explicit DmtTx(const DmtPlan &p);
@@ -133,7 +133,7 @@ private:
 };
 
 /* The receiver: D-Modem's own (9.5 tells what it must do). */
-class DmtRx : public Receiver {
+class DmtRx final : public Receiver {
 public:
 	/* A receiver of plan p. */
 	explicit DmtRx(const DmtPlan &p);

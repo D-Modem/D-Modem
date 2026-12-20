@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cstring>
+#include <iterator>
 
 #include "dm_types.h"
 #include "link.h"
@@ -158,11 +159,12 @@ u32 mod_bit(Mod m)
 const char *mod_name(Mod m)
 {
 	static const char *const names[] = {
-		"V.92", "V.90", "K56flex", "x2", "V.34", "V.FC",
-		"V.32terbo", "V.32bis", "HST", "V.26ter", "V.22bis", "V.22",
-		"Bell 212A", "V.23", "V.21", "Bell 103", "V.33", "V.29",
-		"V.27ter", "V.26", "Bell 208", "Bell 201", "Bell 202",
+#define DMODEM_MOD_NAME(id, name) name,
+		DMODEM_MNP10_MODS(DMODEM_MOD_NAME)
+#undef DMODEM_MOD_NAME
 	};
+	static_assert(std::size(names) == static_cast<size_t>(Mod::Count),
+		      "a name for each modulation");
 	return m < Mod::Count ? names[static_cast<u8>(m)] : "none";
 }
 

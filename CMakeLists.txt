@@ -30,6 +30,10 @@
 #                      libusb, fetched and built; before Vista through
 #                      D-Modem's dmodem.sys, usb_win9x.cpp)
 #   DMODEM_WERROR      warnings are errors (as in CI)
+#   DMODEM_LTO         link time optimisation (default: on with GCC in a
+#                      Release or MinSizeRel build)
+#   DMODEM_PGO         profile guided optimisation: off, generate or use
+#                      (cmake/optimize.cmake, docs/optimize.md)
 #   DMODEM_PREFER_CLANG  Clang where it is installed, not GCC (a first
 #                      configure without CC, CXX or a toolchain file)
 cmake_minimum_required(VERSION 3.16)
@@ -241,6 +245,8 @@ if(DMODEM_TESTS)
 	include(test_logs)
 	include(gtest)
 endif()
+# LTO and PGO for every target below (cmake/optimize.cmake)
+include(optimize)
 # u8 .. s64 (include/dm_types.h), for every part of the tree
 include_directories(${PROJECT_SOURCE_DIR}/include)
 
@@ -282,6 +288,8 @@ add_subdirectory(frontend/freepbx freepbx)
 if(DMODEM_TESTS)
 	add_subdirectory(dsp/test)
 	add_subdirectory(core/test)
+	# pgo-train: DMODEM_PGO=generate's training run
+	dmodem_pgo_train()
 
 	# every function in the sources has a comment above it
 	find_package(Python3 COMPONENTS Interpreter QUIET)

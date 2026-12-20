@@ -9,6 +9,7 @@
  *
  */
 #include "x2s.h"
+#include "dm_fcs.h"
 
 namespace dsp {
 
@@ -30,11 +31,7 @@ s32 x2s_rate(s16 orig, s16 dm_peer, u16 own, u16 merged, u16 mask)
    I-modem's e3db / e52a */
 u16 x2s_crc(u16 crc, u16 octet)
 {
-	crc ^= octet & 0xff;
-	for (s16 i = 0; i < 8; i++)
-		crc = crc & 1 ? static_cast<u16>((crc >> 1) ^ 0x8408) :
-			static_cast<u16>(crc >> 1);
-	return crc;
+	return dm::fcs16_add(crc, static_cast<u8>(octet));
 }
 
 /* bit 0 to bit 7, bit 7 to bit 0 (the I-modem's eb55) */
