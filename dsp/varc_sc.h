@@ -122,7 +122,7 @@ struct ScShape {
 void sc_quarters(u8 m, f64 *signs);
 
 /* The transmitter (11.2 to 11.6). */
-class ScTx : public Sender {
+class ScTx final : public Sender {
 public:
 	/* A transmitter of shape s. */
 	explicit ScTx(const ScShape &s);
@@ -179,7 +179,7 @@ private:
 /* The receiver: D-Modem's own (11.7 tells what it must do).  It asks
    for the plain grid, the trellis code or the low-density code that
    carries the most. */
-class ScRx : public Receiver {
+class ScRx final : public Receiver {
 public:
 	/* A receiver of shape s. */
 	explicit ScRx(const ScShape &s);

@@ -566,7 +566,7 @@ const u8 G711_FULL = 48;
 void g711_sync(u8 mark, u8 *out);
 
 /* The transmitter: sync words and blocks of codewords. */
-class G711Tx : public Sender {
+class G711Tx final : public Sender {
 public:
 	/* See Sender. */
 	bool wants(Layout *l) const override;
@@ -600,7 +600,7 @@ private:
 };
 
 /* The receiver: sync words, blocks, erasures and its table. */
-class G711Rx : public Receiver {
+class G711Rx final : public Receiver {
 public:
 	/* The receiver of a line in A-law (alaw) or mu-law. */
 	void init(bool alaw);
@@ -691,7 +691,7 @@ void l16_sync(u8 mark, s16 *out);
 
 /* The transmitter: sync words and blocks of samples, each sample two
    octets of the block, the most significant first. */
-class L16Tx : public Sender {
+class L16Tx final : public Sender {
 public:
 	/* See Sender. */
 	bool wants(Layout *l) const override;
@@ -724,7 +724,7 @@ private:
 
 /* The receiver: sync words, blocks, holes (8 samples of 0 in a row) and
    its table. */
-class L16Rx : public Receiver {
+class L16Rx final : public Receiver {
 public:
 	/* A receiver at the start. */
 	L16Rx();

@@ -53,7 +53,7 @@ std::vector<u8> locked_set(const Table &t);
 Table locked_table(u8 check, const std::vector<u8> &s);
 
 /* The transmitter: the codewords of the sender's law. */
-class LockedTx : public Sender {
+class LockedTx final : public Sender {
 public:
 	/* See Sender. */
 	bool wants(Layout *l) const override;
@@ -90,7 +90,7 @@ private:
 
 /* The receiver: it learns what each codeword of the far end arrives
    as, and selects the set. */
-class LockedRx : public Receiver {
+class LockedRx final : public Receiver {
 public:
 	/* The receiver of a line in A-law (alaw) or mu-law. */
 	explicit LockedRx(bool alaw);
