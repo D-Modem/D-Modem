@@ -1371,8 +1371,9 @@ void V34Pump::make_info1c(BitQ *q)
 		q->put(rate ? preemph_of_baud[i] : 0, 4);
 		q->put(rate, 4);
 	}
-	/* frequency offset: K56flex's analogue modem says so with 1 */
-	q->put(k56c_on ? 1 : 0, 10);
+	/* frequency offset: K56flex's analogue modem says so with 1, and
+	   its law in bit 3 (k56_info1c()) */
+	q->put(static_cast<u32>(k56_info1c()), 10);
 	q->info_end();
 	/* test: lost (its CRC's last bit wrong) */
 	if (lose_info1 > 0) {
@@ -1397,8 +1398,9 @@ void V34Pump::make_info1a(BitQ *q)
 	q->put(baud_tx, 3);       /* answerer -> caller */
 	q->put(baud_rx, 3);       /* caller -> answerer */
 	/* K56flex: the frequency offset field says so (1, and bit 2 the
-	   law) to a caller whose INFO1c did (1) */
-	if (k56_on && rinfo1c.freq_offset == 1) {
+	   law) to a caller whose INFO1c did in our law (k56_info1c_ok():
+	   else k56_on is 0 here) */
+	if (k56_on) {
 		s32 m = env_int("DSP_K56_MARK", 1 | (alaw ? 4 : 0));
 		DSP_DBG("v34: INFO1a: K56flex (%#x)\n", m);
 		q->put(static_cast<u32>(m), 10);
@@ -7014,8 +7016,9 @@ s16 V34Pump::handshake()
 				v90a_choose();
 			if (!v90a_on)
 				choose_bauds();
-			/* K56flex: the caller sends at 3200 baud */
-			if (k56_on && rinfo1c.freq_offset != 1)
+			/* K56flex: the caller asks for it in our law
+			   (k56_info1c_ok()), and sends at 3200 baud */
+			if (k56_on && !k56_info1c_ok(rinfo1c.freq_offset))
 				k56_on = 0;
 			if (k56_on && env_int("DSP_K56_3200", 1)) {
 				s16 h = v34_caller_carrier(rinfo0.rates,
@@ -7334,9 +7337,8 @@ s16 V34Pump::handshake()
 				v34_bauds[baud_rx].nominal,
 				high_tx ? ", we send on the high carrier" : "");
 			/* K56flex: the digital modem's INFO1a says so (1,
-			   and bit 2 the law) */
-			if (k56c_on && (rinfo1a.freq_offset & 3) == 1) {
-				alaw = (rinfo1a.freq_offset >> 2) & 1;
+			   and bit 2 the law: ours, as our INFO1c said) */
+			if (k56c_on && k56_info1a_ok(rinfo1a.freq_offset)) {
 				DSP_DBG("v34: INFO1a: K56flex (%#x)\n",
 					rinfo1a.freq_offset);
 				if (k56c_start())
@@ -8869,6 +8871,9 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	tx_loop_on = 0;
 	alaw = rt && rt->law ? rt->law == 2 :
 		env_is("DSP_G711", "alaw");
+	/* (K56flex's analogue modem: its law as its INFO1c says it, or
+	   the digital modem's: k56_info1c()) */
+	k56c_law = (rt && rt->law) || env("DSP_G711");
 	v8_low = caller_ && rt ? rt->v8_for : 0;
 	if (rt)
 		rt->vcvm_peer = 0;
