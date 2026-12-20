@@ -130,8 +130,6 @@ public:
 	/* n items of nbits bits for the data pump, and from it; how many */
 	s32 get_bits(s16 nbits, u8 *buf, s32 n);
 	s32 put_bits(s16 nbits, const u8 *buf, s32 n);
-	/* the received bits not taken yet (for the framer after this one) */
-	const BitQueue &rx_queue() const { return rx_; }
 
 protected:
 	/* a call: the link, empty queues */

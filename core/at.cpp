@@ -3469,18 +3469,6 @@ const char *kept_param_name(s16 i)
 	return kept_params[i].name;
 }
 
-/* how many values it has at the start */
-u16 kept_param_n(s16 i)
-{
-	return kept_params[i].n;
-}
-
-/* its values at the start */
-const u32 *kept_param_values(s16 i)
-{
-	return kept_params[i].values;
-}
-
 /* its ranges, as =? gives them */
 const char *kept_param_ranges(s16 i)
 {

@@ -34,9 +34,6 @@
 
 namespace dmd {
 
-/* this build has a speaker back end (ALSA, waveOut or the Media Kit) */
-bool speaker_supported();
-
 class SpeakerOut final : public dcore::SpeakerPath {
 public:
 	/* no device yet (open()) */

@@ -116,7 +116,7 @@ it does not cause errors on the line.
 
 ### Other systems
 
-On macOS and the other systems, `speaker_supported()` is false, and
+On macOS and the other systems, the build has no speaker back end, and
 `--speaker` gives an error. `Host::speaker()` still operates (for example,
 the buzzer of a SmartUSB56 with `--usb-buzzer`).
 
