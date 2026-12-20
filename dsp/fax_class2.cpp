@@ -1322,7 +1322,7 @@ void FAX2_info(void *obj, struct fax2_info *i)
 
 /* (dsplibs.h) the line becomes T.38: what goes out starts over on it */
 int FAX2_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
-		   void *ctx, int max_data)
+		   void *ctx, int max_data, int local_tcf)
 {
 	Fax2 *f = static_cast<Fax2 *>(obj);
 	if (!f)
@@ -1330,8 +1330,8 @@ int FAX2_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
 	f->t38_tx = tx;
 	f->t38_ctx = ctx;
 	f->t38 = true;
-	t30_set_t38(f->t30, 1, max_data);
-	DSP_DBG("fax2: T.38 from now on\n");
+	t30_set_t38(f->t30, 1, max_data, local_tcf != 0);
+	DSP_DBG("fax2: T.38 from now on%s\n", local_tcf ? ", local TCF" : "");
 	return 0;
 }
 
@@ -1342,7 +1342,7 @@ void FAX2_t38_stop(void *obj)
 	if (!f || !f->t38)
 		return;
 	f->t38 = false;
-	t30_set_t38(f->t30, 0, 0);
+	t30_set_t38(f->t30, 0, 0, 0);
 	DSP_DBG("fax2: T.38 over\n");
 }
 

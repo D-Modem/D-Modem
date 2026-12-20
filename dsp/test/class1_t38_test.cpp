@@ -308,6 +308,7 @@ struct Params {
 	bool ecm;
 	int version;            /* T38FaxVersion */
 	int audio_ms;           /* on the audio before T.38 */
+	bool local_tcf = false; /* T.38 with local TCF (method 1) */
 };
 
 /* p, for the test's name: who sends, ECM, the version and the audio */
@@ -315,7 +316,7 @@ static void PrintTo(const Params &p, std::ostream *os)
 {
 	*os << (p.engine_sends ? "sends" : "receives")
 	    << (p.ecm ? " ecm" : "") << " v" << p.version << " after "
-	    << p.audio_ms << " ms";
+	    << p.audio_ms << " ms" << (p.local_tcf ? " local TCF" : "");
 }
 
 struct World {
@@ -602,6 +603,7 @@ static void start(World &w, const Params &p)
 	c.ctx = &w;
 	c.t38 = 1;
 	c.t38_tx = t30_tx;
+	c.t38_local_tcf = p.local_tcf;
 	w.t30 = t30_create(&c);
 	ASSERT_TRUE(w.t30);
 	w.fax = FAX_create(reinterpret_cast<struct modem *>(&w.tty),
@@ -614,7 +616,7 @@ static void start(World &w, const Params &p)
 		w.to_fax.clear();
 		t30_t38_time(w.t30, TICK);
 	}
-	FAX_t38_start(w.fax, fax_tx, &w, 0);
+	FAX_t38_start(w.fax, fax_tx, &w, 0, p.local_tcf);
 	w.t38 = true;
 }
 
@@ -630,7 +632,24 @@ static void finish(World &w, struct t30_status *s)
 	t30_get_status(w.t30, s);
 }
 
-/* the engine's DTE sends a page to the machine */
+/* the indicators of type ind among the engine's packets */
+static int sent_inds(const World &w, int ind)
+{
+	int n = 0;
+	for (const auto &e : w.sent_log) {
+		struct t38_ifp p;
+		if (!t38_ifp_decode(&p, w.version, e.second.data(),
+				    (int)e.second.size()) &&
+		    !p.data && p.type == ind)
+			n++;
+	}
+	return n;
+}
+
+/* the engine's DTE sends a page to the machine, or receives one from
+   it.  With local TCF (T.38 clause 8) no TCF goes over T.38: the DTE's
+   +FTM after its DCS sends nothing (no V.17 long training), and its
+   +FRM after the DCS gets the 1.5 s of zeros all the same */
 TEST_P(Class1T38, Call)
 {
 	const Params &p = GetParam();
@@ -641,6 +660,7 @@ TEST_P(Class1T38, Call)
 	std::string d;
 
 	ASSERT_NO_FATAL_FAILURE(start(w, p));
+	w.log = true;
 	make_page(&page);
 	std::string doc = page_octets(page);
 
@@ -760,6 +780,11 @@ TEST_P(Class1T38, Call)
 	}
 	EXPECT_EQ(w.loud, 0) << "audio on T.38";
 	EXPECT_EQ(w.tty.in_pos, w.tty.in.size());
+	/* (the engine's TCF: V.17's long training; the page, the short) */
+	if (p.engine_sends) {
+		EXPECT_EQ(sent_inds(w, T38_IND_V17_14400_LONG),
+			  p.local_tcf ? 0 : 1);
+	}
 	page.release();
 }
 
@@ -767,15 +792,19 @@ INSTANTIATE_TEST_SUITE_P(Calls, Class1T38, testing::Values(
 	Params{ true, false, 0, 0 }, Params{ true, true, 0, 0 },
 	Params{ false, false, 0, 0 }, Params{ false, true, 0, 0 },
 	Params{ true, false, 2, 0 }, Params{ false, true, 3, 0 },
-	Params{ false, false, 0, 1000 }, Params{ true, true, 2, 500 }),
-	/* <sends|receives>[_ecm]_v<version>[_after<ms>] */
+	Params{ false, false, 0, 1000 }, Params{ true, true, 2, 500 },
+	/* local TCF */
+	Params{ true, false, 0, 0, true }, Params{ false, false, 0, 0, true },
+	Params{ true, true, 2, 0, true }, Params{ false, true, 3, 0, true }),
+	/* <sends|receives>[_ecm]_v<version>[_after<ms>][_local_tcf] */
 	[](const testing::TestParamInfo<Params> &i) {
 		return std::string(i.param.engine_sends ? "sends" :
 				   "receives") +
 			(i.param.ecm ? "_ecm" : "") + "_v" +
 			std::to_string(i.param.version) +
 			(i.param.audio_ms ? "_after" +
-			 std::to_string(i.param.audio_ms) : std::string());
+			 std::to_string(i.param.audio_ms) : std::string()) +
+			(i.param.local_tcf ? "_local_tcf" : "");
 	});
 
 /* the packets themselves: FTH=3's frame in V.21 packets of 7 octets at

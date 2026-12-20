@@ -1184,17 +1184,17 @@ static void *SWITCH_THREAD_FUNC t38_clock(switch_thread_t *thread, void *obj)
 }
 
 /* our side of T.38 into *o (the other end's address in it left as it
-   is): version, the fax's top rate, TCF sent, our longest datagram,
-   T38FaxUdpEC udp_ec (NULL: none) */
+   is): version, the fax's top rate, TCF made locally (local_tcf) or
+   sent, our longest datagram, T38FaxUdpEC udp_ec (NULL: none) */
 static void t38_ours(switch_t38_options_t *o, int version, int max_bps,
-		     const char *udp_ec)
+		     const char *udp_ec, int local_tcf)
 {
 	o->T38FaxVersion = (uint16_t)version;
 	o->T38MaxBitRate = max_bps > 0 && max_bps < 14400 ? max_bps : 14400;
 	o->T38FaxFillBitRemoval = SWITCH_FALSE;
 	o->T38FaxTranscodingMMR = SWITCH_FALSE;
 	o->T38FaxTranscodingJBIG = SWITCH_FALSE;
-	o->T38FaxRateManagement = "transferredTCF";
+	o->T38FaxRateManagement = local_tcf ? "localTCF" : "transferredTCF";
 	o->T38FaxMaxBuffer = 2000;
 	o->T38FaxMaxDatagram = T38_MAX_DATAGRAM;
 	o->T38FaxUdpEC = udp_ec;
@@ -1209,9 +1209,11 @@ static const char *t38_ec_name(enum dmodem_t38_ec ec)
 }
 
 /* the other end's T.38 (its options, as sofia has them): the version
-   (ours at most), the error recovery and the longest datagram */
+   (ours at most), the error recovery, the longest datagram and its
+   T38FaxRateManagement localTCF (UDPTL: none is transferredTCF) */
 static void t38_theirs(const switch_t38_options_t *o, int version,
-		       int *ver, enum dmodem_t38_ec *ec, int *max_datagram)
+		       int *ver, enum dmodem_t38_ec *ec, int *max_datagram,
+		       int *local_tcf)
 {
 	*ver = o->T38FaxVersion < version ? o->T38FaxVersion : version;
 	*ec = !o->T38FaxUdpEC ? DMODEM_T38_EC_NONE :
@@ -1219,6 +1221,8 @@ static void t38_theirs(const switch_t38_options_t *o, int version,
 		!strcasecmp(o->T38FaxUdpEC, "t38UDPRedundancy") ?
 		DMODEM_T38_EC_REDUNDANCY : DMODEM_T38_EC_NONE;
 	*max_datagram = (int)o->T38FaxMaxDatagram;
+	*local_tcf = o->T38FaxRateManagement &&
+		!strcasecmp(o->T38FaxRateManagement, "localTCF");
 }
 
 /* T.38 for the call: fax-t38, and fax_enable_t38 not false (the call's
@@ -1243,7 +1247,7 @@ static void t38_request(switch_core_session_t *session, int max_bps)
 	switch_core_session_message_t msg = { 0 };
 	switch_t38_options_t *o = switch_core_session_alloc(session, sizeof(*o));
 
-	t38_ours(o, 0, max_bps, "t38UDPRedundancy");
+	t38_ours(o, 0, max_bps, "t38UDPRedundancy", 0);
 	switch_channel_set_private(channel, "t38_options", o);
 	switch_channel_set_app_flag_key("T38", channel, CF_APP_T38_REQ);
 	msg.from = __FILE__;
@@ -1253,21 +1257,26 @@ static void t38_request(switch_core_session_t *session, int max_bps)
 
 /* T.38 is on for the session (CF_APP_T38 up, its options o): our
    request's answer (asked) to the UDPTL mode, or the other end's offer
-   answered with our side (version ours, at most 3); *ver, *ec and
-   *max_datagram what the two ends agreed */
+   answered with our side (version ours, at most 3; its rate management
+   if local_ok, the fax machine's, which makes the TCF itself, else
+   transferredTCF); *ver, *ec, *max_datagram and *local_tcf what the two
+   ends agreed */
 static void t38_accept(switch_core_session_t *session, switch_t38_options_t *o,
-		       int asked, int max_bps, int *ver,
-		       enum dmodem_t38_ec *ec, int *max_datagram)
+		       int asked, int max_bps, int local_ok, int *ver,
+		       enum dmodem_t38_ec *ec, int *max_datagram,
+		       int *local_tcf)
 {
 	switch_channel_t *channel = switch_core_session_get_channel(session);
 	switch_core_session_message_t msg = { 0 };
 
 	if (asked) {
-		t38_theirs(o, 0, ver, ec, max_datagram);
+		t38_theirs(o, 0, ver, ec, max_datagram, local_tcf);
 		msg.message_id = SWITCH_MESSAGE_INDICATE_UDPTL_MODE;
 	} else {
-		t38_theirs(o, 3, ver, ec, max_datagram);
-		t38_ours(o, *ver, max_bps, t38_ec_name(*ec));
+		t38_theirs(o, 3, ver, ec, max_datagram, local_tcf);
+		if (!local_ok)
+			*local_tcf = 0;
+		t38_ours(o, *ver, max_bps, t38_ec_name(*ec), *local_tcf);
 		msg.message_id = SWITCH_MESSAGE_INDICATE_T38_DESCRIPTION;
 	}
 	switch_channel_set_app_flag_key("T38", channel, CF_APP_T38_NEGOTIATED);
@@ -1394,8 +1403,9 @@ static int run_fax(struct line *l, enum dmodem_fax_dir dir, const char *file,
 				continue;
 			}
 			dmodem_fax_destroy(f);
-			t38_accept(session, o, asking && !ask, fs->max_bps,
-				   &cfg.t38_version, &cfg.t38_ec, &max_datagram);
+			t38_accept(session, o, asking && !ask, fs->max_bps, 1,
+				   &cfg.t38_version, &cfg.t38_ec, &max_datagram,
+				   &cfg.t38_local_tcf);
 			cfg.t38 = 1;
 			cfg.t38_max_datagram = max_datagram;
 			t.session = session;
@@ -1418,13 +1428,14 @@ static int run_fax(struct line *l, enum dmodem_fax_dir dir, const char *file,
 					  switch_core_session_get_pool(session));
 			switch_log_printf(SWITCH_CHANNEL_CHANNEL_LOG(channel),
 					  SWITCH_LOG_INFO,
-					  "dmodem fax: T.38 (version %d, %s:%d%s)\n",
+					  "dmodem fax: T.38 (version %d, %s:%d%s%s)\n",
 					  cfg.t38_version,
 					  switch_str_nil(o->remote_ip),
 					  o->remote_port,
 					  cfg.t38_ec == DMODEM_T38_EC_FEC ? ", FEC" :
 					  cfg.t38_ec == DMODEM_T38_EC_REDUNDANCY ?
-					  ", redundancy" : "");
+					  ", redundancy" : "",
+					  cfg.t38_local_tcf ? ", local TCF" : "");
 			t38 = 1;
 			ask = asking = may_switch = 0;
 			{
@@ -2256,14 +2267,15 @@ static void gw_negotiate(struct gw *g, int i)
 	struct gw_leg *l = &g->leg[i], *other = &g->leg[1 - i];
 	struct dmodem_faxgw_config c = { 0 };
 	switch_t38_options_t *o;
-	int ver, max_datagram;
+	int ver, max_datagram, local_tcf;
 	enum dmodem_t38_ec ec;
 
 	if (g->t38 < 0 &&
 	    switch_channel_test_app_flag_key("T38", l->ch, CF_APP_T38) &&
 	    (o = switch_channel_get_private(l->ch, "t38_options"))) {
-		t38_accept(l->s, o, l->asked, g->fs.max_bps, &ver, &ec,
-			   &max_datagram);
+		/* (the gateway passes the TCF through: transferredTCF) */
+		t38_accept(l->s, o, l->asked, g->fs.max_bps, 0, &ver, &ec,
+			   &max_datagram, &local_tcf);
 		c.law = DMODEM_LAW_ULAW;
 		c.t38_version = ver;
 		c.t38_ec = ec;

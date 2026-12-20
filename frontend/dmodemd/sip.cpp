@@ -1114,6 +1114,8 @@ struct Peer {
 	bool redundancy = false;
 	bool fec = false;               /* its T38FaxUdpEC is t38UDPFEC */
 	std::string udp_ec;             /* its T38FaxUdpEC, as it is */
+	bool local_tcf = false;         /* its T38FaxRateManagement is
+					   localTCF (dsp::t38_local_tcf()) */
 	s16 transport = T38::UDPTL;     /* T38::UDPTL, RTP or TCP */
 	s16 rtp_pt = -1;                /* RTP: its t38/8000 */
 	std::string setup;              /* TCP: its a=setup (RFC 4145),
@@ -1127,6 +1129,7 @@ struct Peer {
 Peer t38_params(const SdpMedia &m)
 {
 	Peer p;
+	const char *rate = nullptr;
 
 	p.addr = m.addr;
 	p.port = m.port;
@@ -1147,8 +1150,10 @@ Peer t38_params(const SdpMedia &m)
 			p.redundancy =
 				dsp::t38_udp_ec_redundancy(a.second.c_str());
 			p.fec = dsp::t38_udp_ec_fec(a.second.c_str());
-		}
+		} else if (n == "t38faxratemanagement")
+			rate = a.second.c_str();
 	}
+	p.local_tcf = dsp::t38_local_tcf(rate, p.transport == T38::TCP);
 	return p;
 }
 
@@ -1176,6 +1181,8 @@ struct Line {
 	std::string dir = "sendrecv";
 	s32 version = 0;                /* image: T38FaxVersion */
 	std::string udp_ec = "t38UDPRedundancy";  /* image: T38FaxUdpEC */
+	bool local_tcf = false;         /* image: T38FaxRateManagement
+					   localTCF, else transferredTCF */
 	s16 transport = T38::UDPTL;     /* image: T38::UDPTL, RTP or TCP */
 	s16 t38_pt = T38_RTP_PT;        /* image, RTP: our t38/8000 */
 	std::string setup = "actpass";  /* image, TCP: our a=setup */
@@ -1206,7 +1213,8 @@ Line audio_answer(const Sdp &s, const SdpMedia &m)
 }
 
 /* our image (T.38) line, T38FaxVersion version, T38FaxUdpEC udp_ec,
-   on transport (T38::UDPTL, RTP or TCP) */
+   on transport (T38::UDPTL, RTP or TCP); localTCF on TCP (T.38 clause
+   8), else transferredTCF */
 Line image_line(s32 version, const char *udp_ec = "t38UDPRedundancy",
 		s16 transport = T38::UDPTL)
 {
@@ -1215,16 +1223,19 @@ Line image_line(s32 version, const char *udp_ec = "t38UDPRedundancy",
 	l.version = version;
 	l.udp_ec = udp_ec;
 	l.transport = transport;
+	l.local_tcf = transport == T38::TCP;
 	return l;
 }
 
 /* our image line in answer to the far end's T.38 p, of T38FaxVersion
-   version: its transport, its RTP payload type, and for TCP our
-   a=setup (RFC 4145: active if we connect, else passive) */
+   version: its transport, its RTP payload type, its
+   T38FaxRateManagement (Annex D: the answer has the offer's), and for
+   TCP our a=setup (RFC 4145: active if we connect, else passive) */
 Line image_answer(const Peer &p, s32 version)
 {
 	Line l = image_line(version,
 		dsp::t38_udp_ec_answer(p.udp_ec.c_str()), p.transport);
+	l.local_tcf = p.local_tcf;
 	if (p.rtp_pt >= 0)
 		l.t38_pt = p.rtp_pt;
 	l.setup = p.active ? "active" : "passive";
@@ -1273,12 +1284,15 @@ s16 find(const std::vector<Line> &lines, Line::Kind kind)
 }
 
 /* our T.38 line's attributes: version, T38FaxUdpEC udp_ec (none if
-   it is ""), datagrams of 400 octets */
-std::string t38_attrs(s32 version, const std::string &udp_ec)
+   it is ""), localTCF (local_tcf) or transferredTCF, datagrams of 400
+   octets */
+std::string t38_attrs(s32 version, const std::string &udp_ec,
+		      bool local_tcf)
 {
 	return "a=T38FaxVersion:" + std::to_string(version) + "\r\n"
 		"a=T38MaxBitRate:14400\r\n"
-		"a=T38FaxRateManagement:transferredTCF\r\n"
+		"a=T38FaxRateManagement:" +
+		(local_tcf ? "localTCF" : "transferredTCF") + "\r\n"
 		"a=T38FaxMaxBuffer:2000\r\n"
 		"a=T38FaxMaxDatagram:400\r\n" +
 		(udp_ec.empty() ? std::string() :
@@ -3006,7 +3020,8 @@ struct Call {
 						" TCP t38\r\na=setup:" +
 						l.setup + "\r\n"
 						"a=connection:new\r\n" +
-						t38_attrs(l.version, "");
+						t38_attrs(l.version, "",
+							  l.local_tcf);
 				} else if (l.transport == T38::RTP) {
 					std::string pt =
 						std::to_string(l.t38_pt);
@@ -3015,12 +3030,14 @@ struct Call {
 						" RTP/AVP " + pt + "\r\n"
 						"a=rtpmap:" + pt +
 						" t38/8000\r\n" +
-						t38_attrs(l.version, "");
+						t38_attrs(l.version, "",
+							  l.local_tcf);
 				} else {
 					m += "m=image " +
 						std::to_string(udptl_port) +
 						" udptl t38\r\n" +
-						t38_attrs(l.version, l.udp_ec);
+						t38_attrs(l.version, l.udp_ec,
+							  l.local_tcf);
 				}
 				break;
 			case Line::SPRT: {
@@ -3489,12 +3506,13 @@ void take_t38(Call *c, const Peer &p)
 	bool tcp = p.transport == T38::TCP;
 
 	/* (UDPTL's line as it was: the tests count "T.38 on, to") */
-	say(3, "call %" PRIu32 ": T.38 on, to %s:%" PRId32 " (version %d%s)",
+	say(3, "call %" PRIu32 ": T.38 on, to %s:%" PRId32 " (version %d%s%s)",
 	    c->serial, p.addr.c_str(), p.port, p.version,
 	    tcp ? (p.active ? ", TCP (TPKT), we connect" :
 		   ", TCP (TPKT), it connects") :
 	    p.transport == T38::RTP ? ", RTP" :
-	    p.fec ? ", FEC" : p.redundancy ? ", redundancy" : "");
+	    p.fec ? ", FEC" : p.redundancy ? ", redundancy" : "",
+	    p.local_tcf ? ", local TCF" : "");
 	if (c->media)
 		c->media->active(false);
 	{
@@ -4877,6 +4895,7 @@ bool t38(T38 *t)
 	t->max_datagram = t38_peer_.max_datagram;
 	t->redundancy = t38_peer_.redundancy;
 	t->fec = t38_peer_.fec;
+	t->local_tcf = t38_peer_.local_tcf;
 	return true;
 }
 

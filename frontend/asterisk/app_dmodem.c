@@ -1242,6 +1242,11 @@ static int run_fax(struct ast_channel *chan, struct ast_format *fmt,
 				cfg.t38_version = (int)tp->version < our_version ?
 					(int)tp->version : our_version;
 				cfg.t38_max_datagram = tp->max_ifp;
+				/* the other end's rate management (its offer,
+				   which chan_pjsip's answer repeats, or its
+				   answer to ours) */
+				cfg.t38_local_tcf = tp->rate_management ==
+					AST_T38_RATE_MANAGEMENT_LOCAL_TCF;
 				cfg.t38_send = t38_send;
 				cfg.t38_ctx = chan;
 				f = dmodem_fax_create(&cfg);
@@ -1259,8 +1264,10 @@ static int run_fax(struct ast_channel *chan, struct ast_format *fmt,
 					return 0;
 				}
 				ast_verb(3, "%s: DModem fax: T.38 (version %d, "
-					 "IFP packets up to %u octets)\n", name,
-					 cfg.t38_version, tp->max_ifp);
+					 "IFP packets up to %u octets%s)\n",
+					 name, cfg.t38_version, tp->max_ifp,
+					 cfg.t38_local_tcf ? ", local TCF" :
+					 "");
 				t38 = 1;
 				asking = may_switch = 0;
 				t0 = ast_tvnow();

@@ -195,14 +195,31 @@ The commands operate on T.38 as follows.
 | `+FRM=` | `CONNECT` at the first data of a fast modulation. T.4 data goes to the DTE in the bit order of the DTE. The modem makes HDLC frames (ECM) into an HDLC bit stream again (flags first, zeros stuffed, the FCS, two flags at the end). `NO CARRIER` at the sig-end or no-signal |
 | `+FRS=` | Silence is "no signal" on T.38. CED is its indicator after 200 ms of no-signal. No CNG is sent (as with the T.30 machine below) |
 
+With local TCF (the `local_tcf` of `FAX_t38_start()`, data rate
+management method 1, T.38 clause 8), no TCF goes over T.38. The modem
+operates as a gateway for the TCF of its DTE:
+
+- The first `+FTM=` after the DTE sent a DCS with `+FTH=3` is the TCF.
+  The modem takes the data of the DTE at the rate of the modulation and
+  gives `CONNECT` and `OK` as usual, but it sends no packets. During
+  this time, it keeps the frames that come, because the CFR can come
+  before the end of the TCF.
+- The first `+FRM=` after the modem gave a DCS to the DTE with
+  `+FRH=3` gets a TCF that the modem makes: `CONNECT` after the time of
+  the training (the long training for V.17), then zeros for 1.5 s at the
+  rate of the modulation, then `NO CARRIER`. A V.21 preamble during this
+  time gives `+FCERROR`, as on the audio.
+
 Tests:
 
 - In `class1_t38_test` (label `quick`), its own DTE goes through T.30
   with these commands against our T.30 machine over T.38, with the timing
   of the packets. It includes send and receive, with and without ECM, the
   two packet versions, and a change to T.38 after some time on the audio.
-  The `Class1T38Packets` cases do a check of the fields and times of the
-  packets.
+  The `_local_tcf` cases send and receive with local TCF: the DTE gets
+  the TCF that the modem makes, and the TCF of the DTE does not go over
+  T.38 (no V.17 long training). The `Class1T38Packets` cases do a check
+  of the fields and times of the packets.
 - `frontend/asterisk/test/efax.sh` runs efax on dmodemd against the fax of
   Asterisk over T.38 (the `SIP_T38` of dmodemd; refer to
   [Using dmodemd](../usage.md)).
@@ -311,6 +328,7 @@ and `+FCS:` give the V.34 rate as br 6 to 13.
 - `Classes/CoreFax2.TwoPages/*` sends two pages between two modems in
   class 2.0, class 2, class 2.0 with ECM and the other bit order, on T.38
   from the start and from the DIS, and on V.34, and compares the bitmaps.
+  The `_local_tcf` cases use local TCF on T.38: no TCF goes over T.38.
 - `Core.Fax2Poll` polls a page, and `Fax2PollV34` does the same on V.34.
 - `Core.Fax2Abort` ends a call with `+FKS`.
 
@@ -770,6 +788,23 @@ no-signal indicator marks the end of the carrier. `t30_t38_time()` tells
 the machine how much time has gone by. The timers are the same as on
 audio.
 
+### The TCF over T.38
+
+The TCF goes over T.38 as T.4 data (data rate management method 2,
+`transferredTCF`). With `t30_config.t38_local_tcf` (method 1,
+`localTCF`, T.38 clause 8), no TCF goes over T.38. The gateways at the
+two ends of the line make and check the TCF. The sender sends no TCF
+after the DCS and waits for the CFR. It waits T4 after the time that the
+TCF would take (the gap, the long training and 1.5 s), because the far
+gateway sends its own TCF first. The receiver answers the DCS with CFR,
+or with FTT if the DCS selects a modem that the configuration does not
+permit. T.38 over TCP uses method 1. Class 1 has local TCF too (refer
+to [Class 1 over T.38](#class-1-over-t38)). libdmodem's fax has it with
+`t38_local_tcf` of `dmodem_fax_config`, which the Asterisk, FreeSWITCH
+and ARI modules set from the `T38FaxRateManagement` of the far end. The
+fax gateway (`dmodem_faxgw`) passes the TCF through and has method 2
+only.
+
 ### Packet encodings and UDPTL
 
 The IFP packets use one of these encodings:
@@ -863,6 +898,10 @@ after the preamble.
     are longer than the redundancy can cover, and a relay that gives new
     numbers to the packets. With ECM, the bursts can cause four PPRs for
     a block. Then the rate after the CTC is lower.
+  - `T38Pair.RateManagement`: with `transferredTCF` the TCF goes over
+    T.38, and with `localTCF` (on UDPTL and TPKT) no TCF goes and the
+    receiver sends CFR. `T38Sdp.RateManagement` reads the
+    `T38FaxRateManagement` of SDP.
 - The `Calls/T38Spandsp.*` cases of `spandsp_test` operate ours against
   the T.38 terminal of spandsp in the two directions.
 - [Fax (class 1)](#class-1-over-t38) includes class 1 over T.38 (of

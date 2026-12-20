@@ -10,17 +10,23 @@
 # call it with G.711 audio; its DTE (this script, on its pty) answers
 # (ATA).  Then the call goes over to T.38:
 #   tcp-in:  we ask (a re-INVITE, m=image <port> TCP t38, a=setup:actpass,
-#            T38FaxVersion 3); dmodemd must answer m=image 9 TCP t38 with
-#            a=setup:active, and connect to us.
+#            T38FaxVersion 3, localTCF); dmodemd must answer m=image 9
+#            TCP t38 with a=setup:active and localTCF, and connect to us.
 #   rtp-in:  we ask with m=image <port> RTP/AVP 98 and a=rtpmap:98
-#            t38/8000; dmodemd must answer RTP/AVP 98 with t38/8000.
+#            t38/8000; dmodemd must answer RTP/AVP 98 with t38/8000 and
+#            our transferredTCF.
 #   tcp-out: dmodemd (SIP_T38=tcp) asks, a second after it answered: its
 #            offer must be m=image <port> TCP t38, a=setup:actpass,
-#            T38FaxVersion 3; we answer a=setup:active and connect to it.
+#            T38FaxVersion 3, localTCF (T.38 clause 8: TCP's TCF is
+#            local); we answer a=setup:active and connect to it.
 #   rtp-out: dmodemd (SIP_T38=rtp) asks: m=image <port> RTP/AVP 96,
-#            a=rtpmap:96 t38/8000; we answer with the same.
+#            a=rtpmap:96 t38/8000, transferredTCF; we answer with the
+#            same.
 #   tcp-v0:  we ask for TCP of T38FaxVersion 0, which has no TPKT:
 #            dmodemd must refuse it (488).
+#   udptl-local: we ask for UDPTL with localTCF: dmodemd must answer
+#            localTCF (Annex D: the answer has the offer's
+#            T38FaxRateManagement).
 # On T.38 the fax goes both ways: the DTE's DIS frame (its answer's
 # CONNECT, a frame, DLE ETX) must come to us in IFP packets (a
 # v21-preamble indicator, then the frame's octets in hdlc-data) in TPKT
@@ -120,6 +126,14 @@ AUDIO = "m=audio %d RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\na=ptime:20\r\n" % RTP_P
 T38_ATTRS = ("a=T38FaxVersion:3\r\na=T38MaxBitRate:14400\r\n"
              "a=T38FaxRateManagement:transferredTCF\r\n"
              "a=T38FaxMaxDatagram:400\r\n")
+T38_LOCAL = T38_ATTRS.replace("transferredTCF", "localTCF")
+
+# the T38FaxRateManagement of attributes attrs is value (else the test
+# fails: how, what)
+def rate_management(attrs, value, how):
+    m = re.search(r"a=T38FaxRateManagement:(\S+)", attrs)
+    if not m or m.group(1) != value:
+        fail("%s: T38FaxRateManagement not %s: %r" % (how, value, attrs))
 
 # a request in our dialog with dmodemd (method, CSeq number n), a body
 def request(d, method, n, body=""):
@@ -386,7 +400,7 @@ def tcp_in(d, dte):
     lsn.listen(1)
     port = lsn.getsockname()[1]
     request(d, "INVITE", 2, sdp("m=image %d TCP t38\r\na=setup:actpass\r\n"
-                                "a=connection:new\r\n" % port + T38_ATTRS, 2))
+                                "a=connection:new\r\n" % port + T38_LOCAL, 2))
     ok = final("INVITE", 5)
     if not ok or not ok[0].startswith("SIP/2.0 200"):
         fail("tcp-in: our T.38 ask not taken: %r" % (ok,))
@@ -397,6 +411,7 @@ def tcp_in(d, dte):
         fail("tcp-in: an active answer's port is %d, not 9" % dport)
     if not re.search(r"a=T38FaxVersion:3", attrs):
         fail("tcp-in: not version 3: %r" % attrs)
+    rate_management(attrs, "localTCF", "tcp-in")
     request(d, "ACK", 2)
     lsn.settimeout(5)
     try:
@@ -418,6 +433,7 @@ def rtp_in(d, dte):
     if proto != "RTP/AVP" or fmts != ["98"] or \
        not re.search(r"a=rtpmap:98 t38/8000", attrs, re.I):
         fail("rtp-in: the answer: %r" % ok[2])
+    rate_management(attrs, "transferredTCF", "rtp-in")
     request(d, "ACK", 2)
     return FarT38(dm=("127.0.0.1", dport), pt_in=98, pt_out=98), \
         "our RTP offer taken (payload type 98)"
@@ -438,10 +454,11 @@ def tcp_out(d, dte):
         if proto != "TCP" or "a=setup:actpass" not in attrs or \
            not re.search(r"a=T38FaxVersion:3", attrs) or port <= 9:
             fail("tcp-out: dmodemd's offer: %r" % attrs)
+        rate_management(attrs, "localTCF", "tcp-out")
     r = their_ask(check)
     port = image_of(r[2])[0]
     reply(r, 200, "OK", r[3], sdp("m=image 9 TCP t38\r\na=setup:active\r\n"
-                                  "a=connection:new\r\n" + T38_ATTRS, 2))
+                                  "a=connection:new\r\n" + T38_LOCAL, 2))
     conn = socket.create_connection(("127.0.0.1", port), 5)
     return FarT38(tcp=conn), "dmodemd's TCP offer (a=setup:actpass), we " \
         "connected to it"
@@ -452,6 +469,7 @@ def rtp_out(d, dte):
         if proto != "RTP/AVP" or fmts != ["96"] or \
            not re.search(r"a=rtpmap:96 t38/8000", attrs, re.I):
             fail("rtp-out: dmodemd's offer: %r" % attrs)
+        rate_management(attrs, "transferredTCF", "rtp-out")
     r = their_ask(check)
     port = image_of(r[2])[0]
     reply(r, 200, "OK", r[3], sdp("m=image %d RTP/AVP 96\r\n"
@@ -471,9 +489,24 @@ def tcp_v0(d, dte):
     request(d, "ACK", 2)
     return None, "TCP of version 0 refused (488)"
 
+# udptl-local: our UDPTL offer with localTCF: taken, the answer's
+# T38FaxRateManagement localTCF too
+def udptl_local(d, dte):
+    request(d, "INVITE", 2, sdp("m=image %d udptl t38\r\n" % RTP_PORT +
+                                T38_LOCAL, 2))
+    ok = final("INVITE", 5)
+    if not ok or not ok[0].startswith("SIP/2.0 200"):
+        fail("udptl-local: our T.38 ask not taken: %r" % (ok,))
+    _, proto, _, attrs = image_of(ok[2])
+    if proto.lower() != "udptl":
+        fail("udptl-local: the answer: %r" % ok[2])
+    rate_management(attrs, "localTCF", "udptl-local")
+    request(d, "ACK", 2)
+    return None, "our UDPTL offer with localTCF taken, localTCF answered"
+
 ALL = {"tcp-in": ("yes", tcp_in), "rtp-in": ("yes", rtp_in),
        "tcp-out": ("tcp", tcp_out), "rtp-out": ("rtp", rtp_out),
-       "tcp-v0": ("yes", tcp_v0)}
+       "tcp-v0": ("yes", tcp_v0), "udptl-local": ("yes", udptl_local)}
 for name in os.environ.get("CASES", " ".join(ALL)).split():
     t38, fn = ALL[name]
     call(name, t38, fn)

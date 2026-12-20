@@ -267,6 +267,19 @@ inline bool t38_same_nocase(const char *a, const char *b)
 	return *a == *b;
 }
 
+/* T38FaxRateManagement in SDP (Annex D) is method 1 (localTCF, any
+   case), not method 2 (transferredTCF); none, or a value we don't
+   know: method 1 on TCP (tcp; T.38 clause 8 has it there), else
+   method 2 */
+inline bool t38_local_tcf(const char *value, bool tcp)
+{
+	if (value && t38_same_nocase(value, "localTCF"))
+		return true;
+	if (value && t38_same_nocase(value, "transferredTCF"))
+		return false;
+	return tcp;
+}
+
 /* T38FaxUdpEC in SDP (Annex D.2.3, Table D.2): the value an answer
    gives for the value offered (any case, NULL or "" for none): the same
    for t38UDPNoEC, t38UDPRedundancy and t38UDPFEC, which we have, else

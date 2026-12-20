@@ -361,7 +361,8 @@ void SipLine::t38_begin(dcore::Modem &m)
 	t38_start_ = dcore::monotonic_ms();
 	t38_samples_ = 0;
 	if (m.t38_start(datagram_ - T38_IFP_HEADERS -
-			(transport_ == sip::T38::RTP ? RTP_HEADER : 0)) < 0) {
+			(transport_ == sip::T38::RTP ? RTP_HEADER : 0),
+			t.local_tcf) < 0) {
 		ERR("T.38: the modem's fax can't go over to it\n");
 		t38_end();
 		return;

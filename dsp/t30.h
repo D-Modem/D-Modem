@@ -159,6 +159,11 @@ struct t30_config {
 	s16 t38;
 	void (*t38_tx)(void *ctx, const struct t38_ifp *p);
 	s32 t38_max_data;       /* data octets in a packet (0: 300) */
+	/* T.38's data rate management method 1 (localTCF, T.38 clause
+	   8): no TCF over T.38, each gateway trains its own line.
+	   Sending, the DCS goes without a TCF; receiving, a DCS has its
+	   CFR at once.  Else method 2 (transferredTCF) */
+	s16 t38_local_tcf;
 	/* paced by its host (a class 2 modem: fax_class2.cpp), which has
 	   the pages one at a time as its DTE gives them: sending, the
 	   machine waits after the DIS to send the DCS, for each page
@@ -382,9 +387,10 @@ void t30_restart(T30 *t, s16 answer);
    T30_NSF_MAX; 0: none), as t30_config's nsf; the machine keeps a copy */
 void t30_set_nsf(T30 *t, const unsigned char *d, s16 len);
 /* the line becomes T.38 (on; its packets to t38_tx, max_data octets
-   of data in one, 0: 300) or the audio again: what was going out starts
-   over on it, the receivers go on there */
-void t30_set_t38(T30 *t, s16 on, s32 max_data);
+   of data in one, 0: 300; local_tcf as t30_config's t38_local_tcf) or
+   the audio again: what was going out starts over on it, the receivers
+   go on there */
+void t30_set_t38(T30 *t, s16 on, s32 max_data, s16 local_tcf);
 /* host: the call ended by it, with a DCN (T30_ERR_HOST) unless it is
    over */
 void t30_abort(T30 *t);

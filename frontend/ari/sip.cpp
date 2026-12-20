@@ -251,13 +251,17 @@ std::string response(const Msg &req, s16 code, const char *reason,
 	return r + body;
 }
 
-/* our T.38 media line's attributes: T38FaxUdpEC udp_ec */
+/* our T.38 media line's attributes: T38FaxUdpEC udp_ec, localTCF
+   (local_tcf) or transferredTCF */
 std::string t38_attrs(s32 version,
-		      const char *udp_ec = "t38UDPRedundancy")
+		      const char *udp_ec = "t38UDPRedundancy",
+		      bool local_tcf = false)
 {
 	return "a=T38FaxVersion:" + std::to_string(version) + "\r\n"
 		"a=T38MaxBitRate:14400\r\n"
-		"a=T38FaxRateManagement:transferredTCF\r\n"
+		"a=T38FaxRateManagement:" +
+		std::string(local_tcf ? "localTCF" : "transferredTCF") +
+		"\r\n"
 		"a=T38FaxMaxBuffer:2000\r\n"
 		"a=T38FaxMaxDatagram:400\r\n"
 		"a=T38FaxUdpEC:" + std::string(udp_ec) + "\r\n";
@@ -305,7 +309,9 @@ T38Params t38_params(const SdpMedia &m)
 			p.redundancy =
 				dsp::t38_udp_ec_redundancy(a.second.c_str());
 			p.fec = dsp::t38_udp_ec_fec(a.second.c_str());
-		}
+		} else if (n == "t38faxratemanagement")
+			p.local_tcf = dsp::t38_local_tcf(a.second.c_str(),
+							 false);
 	}
 	p.addr = m.addr;
 	p.port = m.port;
@@ -459,10 +465,12 @@ SipLeg SipAgent::get(const std::shared_ptr<SipLeg> &leg)
 }
 
 /* see sip.h */
-void SipAgent::accept_t38(const std::shared_ptr<SipLeg> &leg, bool on)
+void SipAgent::accept_t38(const std::shared_ptr<SipLeg> &leg, bool on,
+			  bool local_tcf)
 {
 	std::lock_guard<std::mutex> lk(lock_);
 	leg->accept_t38 = on;
+	leg->local_tcf_ok = local_tcf;
 }
 
 /* see sip.h */
@@ -726,6 +734,9 @@ void SipAgent::received(const std::string &text, const struct sockaddr_in &from)
 				T38Params p = t38_params(*image);
 				std::string media;
 				s32 version = std::min(p.version, 3);
+				/* (Annex D: the answer repeats the offer's
+				   rate management, if we can) */
+				p.local_tcf = p.local_tcf && l.local_tcf_ok;
 				for (const SdpMedia &sm : s.media)
 					media += sm.type == "image" ?
 						"m=image " +
@@ -733,7 +744,8 @@ void SipAgent::received(const std::string &text, const struct sockaddr_in &from)
 						" udptl t38\r\n" +
 						t38_attrs(version,
 							  dsp::t38_udp_ec_answer(
-								  p.udp_ec.c_str())) :
+								  p.udp_ec.c_str()),
+							  p.local_tcf) :
 						audio_line(l, 0);
 				p.version = version;
 				l.t38 = T38_ON;

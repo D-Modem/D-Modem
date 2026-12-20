@@ -146,9 +146,11 @@ int FAX_class1_command(void *obj, unsigned cmd, unsigned param);
 /* from now on the engine works over T.38: it sends each IFP packet
    (struct t38_ifp, t38.h) with tx(ctx, ifp), with up to max_data octets
    of data in it (0: 300), and FAX_process() keeps the time, sending
-   silence.  0, or -1 if it cannot */
+   silence.  local_tcf: T.38's data rate management method 1 (localTCF),
+   no TCF over T.38 (the DTE's not sent, one made for its +FRM after a
+   DCS).  0, or -1 if it cannot */
 int FAX_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
-		  void *ctx, int max_data);
+		  void *ctx, int max_data, int local_tcf);
 /* back to the audio */
 void FAX_t38_stop(void *obj);
 /* a T.38 IFP packet received */
@@ -240,9 +242,9 @@ int FAX2_command(void *obj, unsigned cmd, unsigned param,
 /* the session and the hangup status, into *i */
 void FAX2_info(void *obj, struct fax2_info *i);
 /* T.38 for the class 2 engine, as FAX_t38_start(), FAX_t38_stop() and
-   FAX_t38_rx() for class 1's; and a packet lost */
+   FAX_t38_rx() for class 1's (local_tcf as there); and a packet lost */
 int FAX2_t38_start(void *obj, void (*tx)(void *ctx, const void *ifp),
-		   void *ctx, int max_data);
+		   void *ctx, int max_data, int local_tcf);
 void FAX2_t38_stop(void *obj);
 void FAX2_t38_rx(void *obj, const void *ifp);
 void FAX2_t38_lost(void *obj);
