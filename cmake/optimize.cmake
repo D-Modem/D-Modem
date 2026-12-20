@@ -86,10 +86,12 @@ function(dmodem_pgo_train)
 	if(NOT DMODEM_PGO STREQUAL "generate" OR NOT TARGET dmodem_bench)
 		return()
 	endif()
+	# (sh: a case that does not get its data makes dmodem_bench stop
+	# with 1, and the profile is good all the same)
+	set(_bench $<TARGET_FILE:dmodem_bench>)
 	set(_cmds
-		COMMAND dmodem_bench -M
-		COMMAND dmodem_bench -s 30 -S 7 varc_g711 varc_dmt48
-			varc_qam48 varc_pcm48)
+		COMMAND sh -c "\"${_bench}\" -M || true"
+		COMMAND sh -c "\"${_bench}\" -s 30 -S 7 varc_g711 varc_dmt48 varc_qam48 varc_pcm48 || true")
 	if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 		string(REGEX MATCH "^[0-9]+" _major
 			"${CMAKE_CXX_COMPILER_VERSION}")
@@ -106,6 +108,7 @@ function(dmodem_pgo_train)
 	add_custom_target(pgo-train ${_cmds}
 		DEPENDS dmodem_bench
 		WORKING_DIRECTORY ${DMODEM_PGO_DIR}
+		VERBATIM
 		USES_TERMINAL
 		COMMENT "PGO: dmodem_bench's training set")
 endfunction()
