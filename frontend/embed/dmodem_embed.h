@@ -30,6 +30,8 @@ extern "C" {
 #define DMODEM_EMBED_HAS_NVRAM 1
 /* dmodem_embed_config has sip_accept_from */
 #define DMODEM_EMBED_HAS_ACCEPT_FROM 1
+/* dmodem_embed_config has misdn_ulaw */
+#define DMODEM_EMBED_HAS_MISDN_ULAW 1
 
 /* the kinds of line (dmodem_embed_config.line) */
 enum {
@@ -101,6 +103,12 @@ typedef struct dmodem_embed_config {
 	   account, all hosts (NULL).  (At the end of the struct, after the
 	   fields of earlier versions) */
 	const char *sip_accept_from;
+
+	/* DMODEM_EMBED_MISDN: the G.711 law of the line, mu-law (1:
+	   dmodemd --misdn-ulaw, the law of North America and Japan) or
+	   A-law (0).  The law of the bearer of a call has priority.  (At
+	   the end of the struct, after the fields of earlier versions) (0) */
+	int misdn_ulaw;
 } dmodem_embed_config;
 
 typedef struct dmodem_embed dmodem_embed;
