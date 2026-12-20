@@ -298,23 +298,32 @@ struct Options {
 	SpeakerPath *speaker = nullptr;
 };
 
+/* The result codes: X(id, number, words).  The number is the index of
+   the words (modem.cpp result_text); 5 has none.
+   Fax, Data: adaptive answer (+FAA=1): the call is a fax call, or a
+   data call (with ATV0 88 and 89, D-Modem's own numbers).
+   Vcon: Rockwell's and US Robotics' voice mode (#CLS=8): the line taken
+   for voice, where V.253's is OK (with ATV0 90, D-Modem's own).
+   FcError: T.31's +FCERROR (8.4.1): +FRM or +FRH found a different
+   signal (with ATV0 +F4).
+   Delayed, Blacklisted: the country's rules for repeated call attempts
+   (national.h): the number must wait, or has had too many unsuccessful
+   calls (with ATV0 24 and 32, as Conexant's modems have them; ERROR
+   below ATX4). */
+#define DCORE_RESULTS(X) \
+	X(Ok, 0, "OK") X(Connect, 1, "CONNECT") X(Ring, 2, "RING") \
+	X(NoCarrier, 3, "NO CARRIER") X(Error, 4, "ERROR") \
+	X(NoDialtone, 6, "NO DIALTONE") X(Busy, 7, "BUSY") \
+	X(NoAnswer, 8, "NO ANSWER") \
+	X(Fax, 9, "FAX") X(Data, 10, "DATA") \
+	X(Vcon, 11, "VCON") \
+	X(FcError, 12, "+FCERROR") \
+	X(Delayed, 13, "DELAYED") X(Blacklisted, 14, "BLACKLISTED")
+
 enum class Result {
-	Ok = 0, Connect = 1, Ring = 2, NoCarrier = 3, Error = 4,
-	NoDialtone = 6, Busy = 7, NoAnswer = 8,
-	/* adaptive answer (+FAA=1): the call is a fax call, or a data
-	   call (with ATV0 88 and 89, D-Modem's own numbers) */
-	Fax = 9, Data = 10,
-	/* Rockwell's and US Robotics' voice mode (#CLS=8): the line taken
-	   for voice, where V.253's is OK (with ATV0 90, D-Modem's own) */
-	Vcon = 11,
-	/* T.31's +FCERROR (8.4.1): +FRM or +FRH found a different signal
-	   (with ATV0 +F4) */
-	FcError = 12,
-	/* the country's rules for repeated call attempts (national.h):
-	   the number must wait, or has had too many unsuccessful calls
-	   (with ATV0 24 and 32, as Conexant's modems have them; ERROR
-	   below ATX4) */
-	Delayed = 13, Blacklisted = 14,
+#define DCORE_RESULT_ID(id, n, words) id = n,
+	DCORE_RESULTS(DCORE_RESULT_ID)
+#undef DCORE_RESULT_ID
 };
 
 /* the call (for programs that embed the modem) */
@@ -651,19 +660,29 @@ private:
 	/* what runs after a number of samples */
 	enum class Later { None, Stop, ChangeDp, CallerIdStop };
 	/* why a call ended (ATI11) */
+	/* why a call ended: X(id, ATI11's words).  AnyKey, DteReset and
+	   DtrOff are the local hangups that AT#UD tells apart (a
+	   character from the DTE while the call came up, ATZ, DTR off):
+	   ATI11 calls them local hangups too.  Security: ZyXEL's security
+	   (*G3 to *G5), the third wrong password.  Sit: a special
+	   information tone (E.180 6), the network cannot complete the
+	   call. */
+#define DCORE_CAUSES(X) \
+	X(None, "None") X(LocalHangup, "Local hangup") \
+	X(RemoteCleardown, "Remote cleardown") \
+	X(LineDropped, "Line dropped") X(CarrierLost, "Carrier lost") \
+	X(NoDialtone, "No dial tone") X(Busy, "Busy") \
+	X(NoAnswer, "No answer") X(TrainingFailed, "Training failed") \
+	X(ProtocolFailure, "Protocol failure") \
+	X(NoCarrier, "No carrier") \
+	X(AnyKey, "Local hangup") X(DteReset, "Local hangup") \
+	X(DtrOff, "Local hangup") \
+	X(Security, "Security check") \
+	X(Sit, "Special information tone")
 	enum class Cause {
-		None, LocalHangup, RemoteCleardown, LineDropped, CarrierLost,
-		NoDialtone, Busy, NoAnswer, TrainingFailed, ProtocolFailure,
-		NoCarrier,
-		/* local hangups AT#UD tells apart: a character from the
-		   DTE while the call came up, ATZ, DTR off */
-		AnyKey, DteReset, DtrOff,
-		/* ZyXEL's security (*G3 to *G5): the third wrong
-		   password */
-		Security,
-		/* a special information tone (E.180 6): the network
-		   cannot complete the call */
-		Sit,
+#define DCORE_CAUSE_ID(id, words) id,
+		DCORE_CAUSES(DCORE_CAUSE_ID)
+#undef DCORE_CAUSE_ID
 	};
 	enum { EV_RING_CHECK = 0x01, EV_ESCAPE = 0x02 };
 
@@ -816,6 +835,14 @@ private:
 	void at_process();
 	s16 at_command(char *cmd);
 	s16 at_set_sreg(s16 num, char c, s16 lo, s16 hi, s16 *len);
+	/* a command that sets one S-register to its digit (E, L, M, &C,
+	   \N and the others, at.cpp): true if p is one, *len its
+	   characters, *ret 0 or -1 (the digit out of range) */
+	bool sreg_command(const char *p, s16 *len, s16 *ret);
+	/* after &K: its digit in SREG_COMP to %C's */
+	void comp_from_ampK();
+	/* after \N: the error control mode of SREG_EC */
+	void ec_mode_from_sreg();
 	bool mnp10_command(const char *p, s16 *len, s16 *ret);
 	s16 at_A(char *p, s16 *len);
 	s16 at_B(char *p, s16 *len);
