@@ -77,6 +77,18 @@ def sip_recv(t):
     return lines[0], hdrs, body, a, head
 
 
+def recv_register(t):
+    """dmodemd's REGISTER (None after t s).  Other messages before it go:
+    an ACK of the call that the dmodemd before this one made can arrive
+    late on the same port."""
+    end = time.time() + t
+    while time.time() < end:
+        r = sip_recv(max(end - time.time(), 0.01))
+        if r and r[0].startswith("REGISTER"):
+            return r
+    return None
+
+
 def sip_send(msg, a):
     """Send the SIP message msg to a."""
     log.write(b">>> " + msg.encode() + b"\n")
@@ -288,9 +300,9 @@ def incoming():
     PCMU, and refuses an offer of PCMA only with 488."""
     p, fd = start_dmodemd(True, "ulaw")
     try:
-        req = sip_recv(5)
-        if not req or not req[0].startswith("REGISTER"):
-            fail("no REGISTER: %r" % (req,))
+        req = recv_register(5)
+        if not req:
+            fail("no REGISTER")
         reply(req, 200, "OK", req[3])
         os.write(fd, b"ATE0S0=0\r")
         if not expect_ok(fd, 3):
