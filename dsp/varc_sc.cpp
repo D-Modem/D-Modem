@@ -19,52 +19,7 @@ namespace varc {
 
 using cd = std::complex<f64>;
 
-/*
- *    The sums of the filters (dsp_kernels.h).  Each sum is two partial
- *    sums: the terms of even j in the first and of odd j in the second,
- *    added at the end.  A term left over (an odd count) goes to the
- *    first.
- */
-
-/* returns the doubles of the complex values at m */
-static inline const f64 *cd_ptr(const std::complex<f64> *m)
-{
-	return reinterpret_cast<const f64 *>(m);
-}
-
-/* returns the sum of h[j] * m[j], j 0 to len - 1 */
-static inline f64 dot_real(const f64 *h, const f64 *m, size_t len)
-{
-	return DSPK(dot_d)(h, m, static_cast<s32>(len));
-}
-
-/* returns the sum of h[j] * m[j], j 0 to len - 1, h real */
-static inline std::complex<f64> dot_cplx(const f64 *h,
-					 const std::complex<f64> *m,
-					 size_t len)
-{
-	f64 y[2];
-	DSPK(dot_cd)(h, cd_ptr(m), static_cast<s32>(len), y);
-	return std::complex<f64>(y[0], y[1]);
-}
-
-/* returns y0 plus the sum of h[j] * (m[mid - j] + m[mid + j]), j 1 to
-   mid - 1 (a filter that is the same each side of its middle) */
-static inline f64 dot_real_sym(const f64 *h, const f64 *m, size_t mid,
-			       f64 y0)
-{
-	return DSPK(dot_d_sym)(h, m, static_cast<s32>(mid), y0);
-}
-
-/* the complex form of dot_real_sym() */
-static inline std::complex<f64> dot_cplx_sym(const f64 *h,
-					     const std::complex<f64> *m,
-					     size_t mid, std::complex<f64> y)
-{
-	f64 v[2] = { y.real(), y.imag() };
-	DSPK(dot_cd_sym)(h, cd_ptr(m), static_cast<s32>(mid), v);
-	return std::complex<f64>(v[0], v[1]);
-}
+/* (the sums of the filters: dot_real() and the others, dsp_kernels.h) */
 
 static const f64 TAU = 6.283185307179586;
 /* the starting table's check octets before checks_for() */

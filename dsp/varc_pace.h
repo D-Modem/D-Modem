@@ -150,7 +150,9 @@ private:
 	s32 times_, phase_ = 0;
 	f64 scale_;
 	std::vector<f64> taps_;
-	std::deque<f64> past_;
+	/* the taps of each phase (a polyphase filter) */
+	std::vector<std::vector<f64>> phased_;
+	Recent<f64> past_;
 };
 
 /* The receiver of Faster: times samples of the line become one of the
@@ -174,7 +176,7 @@ private:
 	s32 times_, count_ = 0;
 	f64 scale_;
 	std::vector<f64> taps_;
-	std::deque<f64> past_;
+	Recent<f64> past_;
 };
 
 /* The last samples of a line, oldest first, in one block of memory, so
