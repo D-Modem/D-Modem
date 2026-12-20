@@ -675,6 +675,19 @@ std::vector<Call> calls()
 	      "EXPECT_A=(?s)INFO1a: K56flex \\(0x5\\).*A-law.*"
 	      "K56flex connect [0-9]+/56000 \\(analogue modem\\)",
 	      "EXPECT_B=K56flex connect 56000/" });
+	/* a mu-law client on an A-law line (issue #343: a Conexant HCF
+	   client set to the USA, behind a UK line): its INFO1c says
+	   K56flex in mu-law, the server's line is A-law.  The two modems
+	   go on with V.34 phase 3, and the call is V.34 */
+	add("open", "open_k56flex_law_mismatch", "open", "open8",
+	    "ATX3;AT+MS=56",
+	    { "NET=9600:8000:alaw", "ENV_A=DSP_G711=ulaw",
+	      "ENV_B=DSP_G711=alaw",
+	      "EXPECT_A=(?s)INFO1a: no K56flex \\(0\\), V.34.*"
+	      "connect 33600/33600",
+	      "EXPECT_B=(?s)K56flex: the caller's law is mu-law, the "
+	      "line's is A-law; V.34.*connect 33600/33600",
+	      "REJECT_B=K56flex phase 3" });
 	/* x2 both ways: the open modem as the client (the analogue modem,
 	   calling at 9600 Hz) and as the server (8000 Hz): INFO0a marked
 	   x2, our marker after its L1, its preamble and TRN train the PCM

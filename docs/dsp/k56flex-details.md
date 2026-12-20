@@ -171,6 +171,26 @@ offset** field of the INFO1 frames:
   0x11 and 0x200 connected V.34]. We do not know the meaning of x. 1 is
   the value to send to a µ-law client.
 
+The law of the client and the law of the line of the server must be the
+same (issue #343). A client sets its law from its country setting. For
+example, a Conexant HCF client with `AT+GCI=B5` (USA) says µ-law, also
+when its line goes through an A-law network in the United Kingdom. If
+the server sends its own law in INFO1a, the client continues with V.34,
+but the server starts K56flex phase 3. Then the two modems wait for each
+other: the server logs `K56flex: no J from the caller`, then
+`no MP from the caller`, and falls back to V.32bis. Thus, the server
+(`V34K56::k56_info1c_ok()`) does these steps:
+
+- It reads the law of the client from bit 3 of INFO1c (1 = A-law). It
+  accepts K56flex only for the values 1 (µ-law) and 9 (A-law).
+- If the law of the client is not the law of its line, it sends no
+  K56flex mark in INFO1a, and it continues with V.34. The log shows
+  `K56flex: the caller's law is mu-law, the line's is A-law; V.34`.
+
+Our client (`V34K56::k56_info1c()`) sends 9 when it knows that its law
+is A-law (the codec of the line, or `DSP_G711=alaw`). When it does not
+know its law, it sends 1 and uses the law of the INFO1a of the server.
+
 The **tandem-codec check** of the client looks for a second codec in the
 path. It reads the received power of the L1/L2 tones near 2100, 3300 and
 3750 Hz [inferred from the offsets]. It passes when P3300 ≥ 0.1·P2100 and
@@ -700,9 +720,10 @@ The client is the mirror of the client of sm56, against our server
 ### Phase 2
 
 That of V.34, with the client as the call modem. The frequency offset of
-our INFO1c is 1. The frequency offset of INFO1a (bits 40:49) must have 1
-in its low 2 bits. Bit 2 is the law that the PCM receiver decodes. With a
-different value, the client continues with V.34.
+our INFO1c is 1, or 9 when we know that our law is A-law. The frequency
+offset of INFO1a (bits 40:49) must have 1 in its low 2 bits. Bit 2 is
+the law that the PCM receiver decodes. When we know our law, bit 2 must
+be that law. With a different value, the client continues with V.34.
 
 ### Phase 3: the PCM receiver
 
@@ -803,7 +824,8 @@ the data is 0.55 rms (77 dB below the signal). The tests:
 | Test | What |
 |---|---|
 | `open_k56flex` | 56000/31200, 200000 octets each way |
-| `open_k56flex_alaw` | A-law (INFO1a 0x5) |
+| `open_k56flex_alaw` | A-law (INFO1c 0x9, INFO1a 0x5) |
+| `open_k56flex_law_mismatch` | a µ-law client and a server on an A-law line (issue #343): no K56flex mark in INFO1a, and V.34 at 33600 |
 | `open_k56flex_ppm` | our codec 100 ppm fast, 0.3 of a sample off: the timing finds +100 ppm |
 | `open_k56flex_echo` | our own echo 10 dB down (`DSP_TEST_ECHO`): the canceller takes 54 dB of it away |
 | `open_k56flex_v90` | a V.90 server: V.90 |

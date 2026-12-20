@@ -104,6 +104,10 @@ struct V34K56 : HdlcTx<V34K56<P>, 64, HdlcK8>, HdlcRx<V34K56<P>, 64, HdlcK8> {
 	   (the digital modem's ACK(1) to our MS), the line into k56rx */
 	s16 k56c;
 	s16 k56c_on;
+	/* the analogue modem knows its law (the line's codec or
+	   DSP_G711): its INFO1c says it, and it takes K56flex in that law
+	   only.  Else it says mu-law and takes the digital modem's */
+	s16 k56c_law;
 	s16 k56_rx;
 	K56Rx k56rx;
 	s32 k56_quiet;          /* data mode samples without the signal */
@@ -133,6 +137,9 @@ struct V34K56 : HdlcTx<V34K56<P>, 64, HdlcK8>, HdlcRx<V34K56<P>, 64, HdlcK8> {
 	void k56c_mp();
 	s16 k56c_watch();
 	s16 k56_fail(const char *why);
+	s32 k56_info1c() const;
+	bool k56_info1c_ok(s16 fo) const;
+	bool k56_info1a_ok(s16 fo);
 };
 
 /* our CL (the capabilities list): K56flex's non-standard block, as the
@@ -874,6 +881,63 @@ s16 V34K56<P>::k56_fail(const char *why)
 		return self.fallback(why);
 	DSP_DBG("v34: K56flex renegotiation failed (%s)\n", why);
 	return DPSTAT_ERROR;
+}
+
+/* the law field of INFO1's frequency offset, K56flex's mark (1 in
+   bits 0 and 1): INFO1c's in bit 3, INFO1a's in bit 2 (1 A-law) */
+enum { K56_FO_MARK = 1, K56_FO_LAW_A = 2, K56_FO_LAW_C = 3 };
+
+/* the analogue modem's INFO1c frequency offset field: 0 without
+   K56flex; else 1, and bit 3 set if its known law is A-law (an
+   unknown law says mu-law, as a client set for the USA does) */
+template <class P>
+s32 V34K56<P>::k56_info1c() const
+{
+	const P &self = static_cast<const P &>(*this);
+	if (!k56c_on)
+		return 0;
+	return K56_FO_MARK | (k56c_law && self.alaw ? 1 << K56_FO_LAW_C : 0);
+}
+
+/* the digital modem: true if the caller's INFO1c frequency offset fo
+   asks for K56flex in our law.  A client in the other law continues
+   with V.34 when our INFO1a gives our law (issue #343: a mu-law
+   Conexant HCF client behind an A-law line).  Thus we leave K56flex
+   out of INFO1a, and the two modems continue with V.34 together */
+template <class P>
+bool V34K56<P>::k56_info1c_ok(s16 fo) const
+{
+	const P &self = static_cast<const P &>(*this);
+	if ((fo & ~(1 << K56_FO_LAW_C)) != K56_FO_MARK)
+		return false;
+	s16 law = (fo >> K56_FO_LAW_C) & 1;
+	if (law != (self.alaw ? 1 : 0)) {
+		DSP_DBG("v34: K56flex: the caller's law is %s, the line's is "
+			"%s; V.34\n", law ? "A-law" : "mu-law",
+			self.alaw ? "A-law" : "mu-law");
+		return false;
+	}
+	return true;
+}
+
+/* the analogue modem: true if the digital modem's INFO1a frequency
+   offset fo says K56flex in a law that we take (ours if we know it,
+   else its own, which we then use) */
+template <class P>
+bool V34K56<P>::k56_info1a_ok(s16 fo)
+{
+	P &self = static_cast<P &>(*this);
+	if ((fo & 3) != K56_FO_MARK)
+		return false;
+	s16 law = (fo >> K56_FO_LAW_A) & 1;
+	if (k56c_law && law != (self.alaw ? 1 : 0)) {
+		DSP_DBG("v34: K56flex: the digital modem's law is %s, ours is "
+			"%s\n", law ? "A-law" : "mu-law",
+			self.alaw ? "A-law" : "mu-law");
+		return false;
+	}
+	self.alaw = law;
+	return true;
 }
 
 /*
