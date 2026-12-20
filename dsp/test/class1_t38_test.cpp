@@ -1009,8 +1009,9 @@ TEST(Class1T38Packets, FrhLostPacket)
 		w.to_fax.push_back(Bytes(buf, buf + n));
 	};
 	for (int lose = 1; lose >= 0; lose--) {
-		if (!lose)
+		if (!lose) {
 			EXPECT_EQ(FAX_class1_command(w.fax, FAX_CMD_FRH, 3), 1);
+		}
 		q = {};
 		q.type = T38_IND_V21_PREAMBLE;
 		send(q);
@@ -1039,8 +1040,9 @@ TEST(Class1T38Packets, FrhLostPacket)
 		Bytes bd(d.begin(), d.end());
 		EXPECT_EQ(hdlc_fcs(bd.data(), (int)bd.size()) == HDLC_FCS_GOOD,
 			  !lose) << lose;
-		if (!lose)
+		if (!lose) {
 			EXPECT_EQ(d.substr(0, f1.size()), f1);
+		}
 	}
 }
 
