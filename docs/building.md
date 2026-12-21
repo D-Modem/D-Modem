@@ -4,7 +4,7 @@ To build D-Modem, you must have these items:
 
 - Linux (glibc or musl: Alpine builds and passes the same tests).
 - CMake (3.16 or later).
-- A C++17 compiler (Clang if it is installed, and GCC if not: refer to the text below). For the Asterisk and FreeSWITCH modules, you must also have a C compiler.
+- A C++20 compiler (Clang if it is installed, and GCC if not: refer to the text below). The build uses the newest standard that CMake can set for the compiler: C++26, then C++23, then C++20. The code uses no feature newer than C++20 that one of the CI compilers does not have. For the Asterisk and FreeSWITCH modules, you must also have a C compiler.
 - git.
 
 OpenSSL is not necessary. The crypto of libre (the digests for the authentication of SIP, AES for SRTP) comes from Mbed TLS. The build downloads Mbed TLS and builds it together with libre (refer to the text below).

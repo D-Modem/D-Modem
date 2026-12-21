@@ -2336,7 +2336,7 @@ void V34Probe<P>::probe_collect(f32 x)
 template <class P>
 void V34Probe<P>::probe_period()
 {
-	enum { N = PROBE_PERIOD, H = PROBE_PERIOD / 2 };
+	constexpr s16 N = PROBE_PERIOD, H = PROBE_PERIOD / 2;
 	static f64 cs[2][N];
 	static bool cs_set;
 	f64 sp[2][H + 1], e = 0;
@@ -2389,7 +2389,7 @@ void V34Probe<P>::probe_period()
 		   whole cycle of sine and cosine (J terms), by least
 		   squares: what is left of the difference is the noise.
 		   The receiver's predictor follows such a jitter (QamRx). */
-		enum { J = 5 };
+		constexpr s16 J = 5;
 		f64 d[N], g[J][N], a[J][J + 1];
 		s16 j, l;
 		for (i = 0; i < N; i++) {

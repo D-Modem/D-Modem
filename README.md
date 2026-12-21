@@ -24,7 +24,7 @@ answers calls through Asterisk, FreeSWITCH or FreePBX.
 
 ## Quick start
 
-1. Get `dmodemd`. Download the binary for Linux, macOS or Windows from the [nightly release](https://github.com/D-Modem/D-Modem/releases/tag/nightly), or build it from the source with CMake, git and a C++17 compiler:
+1. Get `dmodemd`. Download the binary for Linux, macOS or Windows from the [nightly release](https://github.com/D-Modem/D-Modem/releases/tag/nightly), or build it from the source with CMake, git and a C++20 compiler:
 
         cmake -B build && cmake --build build
 

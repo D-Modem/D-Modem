@@ -259,7 +259,7 @@ struct Noise {
    a sample (windowed sinc) and a high pass at 300 Hz; else A gets B's
    G.711 values as they are */
 struct Loop {
-	enum { LOOP_TAPS = 32 };
+	static constexpr int LOOP_TAPS = 32;
 	f32 loop_h[LOOP_TAPS], loop_hist[2 * LOOP_TAPS];
 	int loop_on, loop_pos;
 	f32 loop_hp_x, loop_hp_y;
@@ -606,7 +606,7 @@ static void wav_flush(int end)
 static void on_wav(int sig)
 {
 	(void)sig;
-	wav_sig++;
+	wav_sig = wav_sig + 1;
 }
 
 /* NET_MOH=ack[:<T1 code>]@<s> or nack@<s>: a V.92 analogue modem's answer

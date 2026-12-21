@@ -47,12 +47,11 @@
 
 namespace dlink {
 
-enum {
-	LAPB_WIN = 7,           /* k */
-	LAPB_TX_INFO = 256,     /* our I frames' largest information field */
-	LAPB_RX_INFO = 2048,    /* the largest we take (N1: CAPI's and
-				   isdn4linux's 2048) */
-};
+constexpr int LAPB_WIN = 7;              /* k */
+constexpr int LAPB_TX_INFO = 256;        /* our I frames' largest
+					    information field */
+constexpr int LAPB_RX_INFO = 2048;       /* the largest we take (N1:
+					    CAPI's and isdn4linux's 2048) */
 
 class Lapb : public Framer, public LinkProto {
 public:
@@ -80,13 +79,10 @@ public:
 
 private:
 	enum State { IDLE, ESTAB, DATA, DISC };
-	enum {
-		INFO_FRAMES = LAPB_WIN + 1,
-		CTRL_FRAMES = 8,
-		N2 = 4,
-	};
+	static constexpr int INFO_FRAMES = LAPB_WIN + 1, CTRL_FRAMES = 8,
+		N2 = 4;
 	/* the largest address, control field and header */
-	enum { HEAD_MAX = 2 + 2 + 1 };
+	static constexpr int HEAD_MAX = 2 + 2 + 1;
 	struct Slot {
 		Frame frame;
 		u8 buf[HEAD_MAX + LAPB_TX_INFO];
