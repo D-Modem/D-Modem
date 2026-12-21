@@ -45,6 +45,11 @@
  *    table, as an earlier driver left them.
  *    The OH LED (at 0x30000008: GPIO 4, lit while set, as on the Hiro
  *    H50113) is said on stderr as it goes on and off.
+ *    FAKE_AGERE_IN_EPROTO=1: each IN packet fails (LIBUSB_TRANSFER_ERROR,
+ *    no octets), as on the Intel xHCI host of issue 347, while the OUT
+ *    packets complete.
+ *    FAKE_AGERE_START4=<hex>: the fourth word that command 0x0c must have
+ *    (0x2aaa, Windows', without it), for DMODEM_AGERE_START.
  *    FAKE_AGERE_LOG=1: the commands on stderr.
  *
  */
@@ -103,6 +108,10 @@ struct Fake {
 	   after a call, as the first device's (no ring in 0x0c4); until when;
 	   0x0c4's ring halves (alternating each read while it rings) */
 	bool sticks = false;
+	/* (FAKE_AGERE_IN_EPROTO) each IN packet fails; (FAKE_AGERE_START4)
+	   command 0x0c's fourth word */
+	bool in_eproto = false;
+	uint16_t start4 = START[3];
 	unsigned long long stuck_until = 0;
 	unsigned ac = 0;
 	unsigned since = 0;             /* the samples come since a slot */
@@ -339,6 +348,10 @@ bool slot()
 	}
 	r->iso_packet_desc[i].actual_length = 4 + 2 * (k ? k : 2);
 	r->iso_packet_desc[i].status = LIBUSB_TRANSFER_COMPLETED;
+	if (fake.in_eproto) {
+		r->iso_packet_desc[i].actual_length = 0;
+		r->iso_packet_desc[i].status = LIBUSB_TRANSFER_ERROR;
+	}
 	if (fake.next[r] == r->num_iso_packets) {
 		fake.in_q.pop_front();
 		fake.next.erase(r);
@@ -564,7 +577,8 @@ int command_out(uint8_t cmd, uint16_t index, uint16_t value,
 			return LIBUSB_ERROR_PIPE;
 		}
 		for (int i = 0; i < 4; i++)
-			if ((data[2 * i] | data[2 * i + 1] << 8) != START[i]) {
+			if ((data[2 * i] | data[2 * i + 1] << 8) !=
+			    (i < 3 ? START[i] : fake.start4)) {
 				fprintf(stderr, "fake Agere: command 0x0c's data "
 					"not Windows' driver's\n");
 				return LIBUSB_ERROR_PIPE;
@@ -598,6 +612,9 @@ struct Agere final : fake_usb::Device {
 			fake.rom = (uint16_t)strtoul(r, nullptr, 16);
 		fake.polaris = getenv("FAKE_AGERE_POLARIS") != nullptr;
 		fake.sticks = getenv("FAKE_AGERE_RING_STICKS") != nullptr;
+		fake.in_eproto = getenv("FAKE_AGERE_IN_EPROTO") != nullptr;
+		if (const char *w = getenv("FAKE_AGERE_START4"))
+			fake.start4 = (uint16_t)strtoul(w, nullptr, 16);
 		if (const char *e = getenv("FAKE_AGERE_DRIFT"))
 			fake.drift = strtol(e, nullptr, 10);
 		fake.full = getenv("FAKE_AGERE_FULL") != nullptr;
@@ -718,12 +735,13 @@ struct Agere final : fake_usb::Device {
 	}
 
 	/* t queued at its endpoint (isochronous ones only, in alternate
-	   setting 1), done in run() */
+	   setting 1 or 3, which the fake paces the same), done in run() */
 	int submit(libusb_transfer *t) override
 	{
 		if (fake.gone)
 			return LIBUSB_ERROR_NO_DEVICE;
-		if (t->type != LIBUSB_TRANSFER_TYPE_ISOCHRONOUS || fake.alt != 1)
+		if (t->type != LIBUSB_TRANSFER_TYPE_ISOCHRONOUS ||
+		    (fake.alt != 1 && fake.alt != 3))
 			return LIBUSB_ERROR_NOT_FOUND;
 		if (t->endpoint == EP_IN)
 			fake.in_q.push_back(t);

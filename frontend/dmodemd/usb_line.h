@@ -428,6 +428,9 @@ private:
 	bool agere_clock(bool boost);
 	bool agere_mercury();
 	bool agere_table();
+	/* the stream's settings from the environment (DMODEM_AGERE_ALT,
+	   DMODEM_AGERE_START), each one not correct logged and not used */
+	void agere_settings();
 	bool agere_start();
 	void agere_stop();
 	/* DMODEM_USB_REC=<path>: each time off hook, the line recorded to
@@ -450,6 +453,9 @@ private:
 	bool agere_streams();
 	void agere_dump();
 	void agere_in(libusb_transfer *t);
+	/* the log told once when many IN packets failed and none came (the
+	   last one's libusb status) */
+	void agere_in_dead(int status);
 	void agere_fill(libusb_transfer *t);
 	/* an OUT transfer filled (agere_fill()) and submitted (parked if
 	   that fails); whether the playback has a transfer's samples (else
@@ -700,6 +706,14 @@ private:
 	s64 agere_lead_lo_ = 0, agere_lead_hi_ = 0;
 	u32 agere_odd_ = 0;
 	u64 agere_in_bad_ = 0, agere_in_short_ = 0;
+	/* the IN packets that came; the log told that none come */
+	u64 agere_in_good_ = 0;
+	bool agere_in_dead_said_ = false;
+	/* the isochronous alternate setting (1, or 3 with
+	   DMODEM_AGERE_ALT), command 0x0c's four words (Windows', or
+	   DMODEM_AGERE_START's) */
+	u8 agere_alt_ = 1;
+	u16 agere_start_words_[4] = { 2, 0, 24, 0x2aaa };
 	/* the samples' range since the last log of the counts; the status
 	   words' changes said (a few) */
 	s16 agere_win_lo_ = 0, agere_win_hi_ = 0;

@@ -477,6 +477,8 @@ one time.
 | `DMODEM_AGERE_DUMP=1` | During the stream, also records in the log the endpoints of the configuration and the memory of the ARM as hex: the ROM from 0 (64 KB, until a read fails), its RAM (`0x70000000`, 8 KB), and the registers of the controller, the codec and the endpoints. |
 | `DMODEM_AGERE_TRANSFERS=<n>` | The transfers in flight in each direction, 2 to 32 (16 by default). |
 | `DMODEM_AGERE_ROM=<hex>` | Uses this as the version of the ROM instead of the value from command 1. |
+| `DMODEM_AGERE_ALT=<n>` | The isochronous alternate setting: 1 (the default, as Windows) or 3 (a packet each microframe). dmodemd ignores other values and records an error. |
+| `DMODEM_AGERE_START=<a>,<b>,<c>,<d>` | The four words of command 0x0c, in decimal or with `0x` in hex, instead of the values of Windows (`2,0,24,0x2aaa`). dmodemd ignores a value that is not four words of 0 to 0xffff and records an error. If a setting is not the default, the log shows the values that dmodemd uses. |
 | `DMODEM_AGERE_LED_PROBE=1` or `=<ms>` | The LED probe ([above](#the-line)). |
 | `DMODEM_USB_TX_GAIN=<dB>` | All USB modems: increases or decreases the level of the samples from the modem to the line (-20 to 20 dB), clipped at full scale (the log tells about the clipping one time). |
 | `DMODEM_USB_TX_GAIN=auto` | All USB modems: sets that gain for each call from the answer tone of the remote (below). |
@@ -518,6 +520,58 @@ them.
 
 If it does not operate correctly, send us that log, with the dump (and a
 recording of a call).
+
+### No IN packets
+
+On one device ([issue 347](https://github.com/D-Modem/D-Modem/issues/347):
+ROM 1.2.1, Polaris revision 2, an Intel xHCI host controller on Linux),
+the start-up, the commands and the ring detection operated correctly.
+The OUT packets completed. But each IN packet failed: libusb status 1,
+and in usbmon -71 (`EPROTO`) with 0 octets. No samples came. The failures
+started at the first transfer. More transfers, a different port,
+alternate setting 3 and 30 ms of OUT packets before the IN transfers did
+not change this.
+
+On an xHCI host, -71 on an isochronous IN packet is a transaction error.
+The host received no correct packet from the device in that microframe:
+the device did not answer, or its packet had a CRC or PID error. The
+host does not try a failed isochronous packet again. Thus each IN packet
+fails. The host tries control transfers again, thus they can operate.
+
+The cause is not known yet. These are possible causes:
+
+- The ROM puts an IN packet in its queue only for each OUT packet that
+  it takes. If the device does not take the OUT packets, it has no IN
+  packets to send. The host does not know if the device took an
+  isochronous OUT packet, thus the OUT packets complete.
+- Command 0x0c writes its fourth word (0x2aaa) to the USB controller
+  register `0x90000040`. If this word selects the microframes in which
+  the endpoints operate, and the host uses other microframes, the
+  endpoints do not operate.
+- The controller sends a data PID that is not DATA0. An xHCI host
+  rejects this on a high speed isochronous endpoint with one transaction
+  each microframe.
+
+When 400 IN packets fail and none comes, dmodemd records this error one
+time: `no IN packet came: N failed (libusb status S), on endpoint 82 of
+alternate setting A`. To find the cause, do these steps:
+
+1. Run `DMODEM_AGERE_DUMP=1 dmodemd --usb=auto -d2 dmodem0` and keep the
+   log. The dump has the ROM (which contains the handlers of commands 0x0c
+   and of the endpoints), the registers of the USB controller from
+   `0x90000000`, and the descriptors. The register log at the start of the
+   stream and after 10 s includes `0x90000018` and `0x90000040`.
+2. Record the USB traffic with usbmon at the same time.
+3. Try other values of the fourth word with `DMODEM_AGERE_START`, for
+   example `2,0,24,0x5555` (the other microframes) and `2,0,24,0x7fff`.
+   Try each value with `DMODEM_AGERE_ALT=1` and with `DMODEM_AGERE_ALT=3`.
+   If the log shows `samples a second` and no IN packet error, that
+   value operates. Tell us the value. These values are not known to be
+   safe. If the device stops answering commands, disconnect it and
+   connect it again.
+
+The fake device models this failure (`FAKE_AGERE_IN_EPROTO`), and the
+fourth word that the device must get (`FAKE_AGERE_START4`).
 
 ### The first device
 

@@ -99,6 +99,9 @@ const u16 GPIO_LED_MASK = 0xfff3, GPIO_LED = 0x000c;
 const u16 GPIO_LED_OH = 0x0010;
 const u32 FUNCTABLE = 0x70000a64;
 const u32 USB_SPEED = 0x90000018;
+/* the USB controller's register that command 0x0c sets from its fourth
+   word (0x2aaa from Windows' driver at high speed); logged */
+const u32 USB_40 = 0x90000040;
 
 /* the ROM's function table as it has it at boot (0x3970): entry 4 its
    deferred commands' handler (0x14b0), entry 2 its own, the others an
@@ -132,6 +135,9 @@ const u16 MER_GAIN1 = 0xc990, MER_GAIN2 = 0x3b0e;
    (OUT: the packet's room; IN: the ROM's) and as the stream starts; the
    packets a transfer (6 ms, as Windows' driver has them: 24) */
 const u8 ISO_ALT = 1;
+/* the other isochronous setting (as 1, a packet each microframe), which
+   DMODEM_AGERE_ALT can select */
+const u8 ISO_ALT_FAST = 3;
 const s16 ISO_MAX = 16, ISO_HEAD = 4;
 const s16 IN_MOST = 10;
 /* how far the transmit ring's lead may stray from its 24 before an OUT
@@ -146,6 +152,9 @@ const u16 NONE = 0xaa55;
    microframes served, every other one */
 const u16 START[4] = { 2, 0, 24, 0x2aaa };
 const s16 RING_AHEAD = 24;
+/* the IN packets that fail, with none good, before the log tells that
+   the device sends nothing on its IN endpoint (100 ms at 4000 a second) */
+const u64 IN_ALL_BAD = 400;
 /* its rate */
 const u32 AGERE_RATE = 8000;
 /* the rate measured over this long (ms) */
@@ -274,14 +283,15 @@ bool UsbLine::open_agere()
 	TRACE("Agere: SET_CONFIGURATION 1: %d\n", err);
 	/* (once more from alternate setting 0 if it fails: a stream left
 	   from the last time) */
-	if ((err = libusb_set_interface_alt_setting(h_, 0, ISO_ALT)) < 0) {
-		DBG("Agere: alternate setting %u: %s; again from 0\n", ISO_ALT,
+	agere_settings();
+	if ((err = libusb_set_interface_alt_setting(h_, 0, agere_alt_)) < 0) {
+		DBG("Agere: alternate setting %u: %s; again from 0\n", agere_alt_,
 		    libusb_strerror(err));
 		libusb_set_interface_alt_setting(h_, 0, 0);
-		err = libusb_set_interface_alt_setting(h_, 0, ISO_ALT);
+		err = libusb_set_interface_alt_setting(h_, 0, agere_alt_);
 	}
 	if (err < 0) {
-		ERR("Agere USB modem: alternate setting %u: %s\n", ISO_ALT,
+		ERR("Agere USB modem: alternate setting %u: %s\n", agere_alt_,
 		    libusb_strerror(err));
 		return false;
 	}
@@ -295,7 +305,7 @@ bool UsbLine::open_agere()
 	for (s16 i = 0; cfg->bNumInterfaces >= 1 &&
 	     i < cfg->interface[0].num_altsetting; i++) {
 		const libusb_interface_descriptor &d = cfg->interface[0].altsetting[i];
-		if (d.bAlternateSetting != ISO_ALT)
+		if (d.bAlternateSetting != agere_alt_)
 			continue;
 		for (s16 k = 0; k < d.bNumEndpoints; k++) {
 			const libusb_endpoint_descriptor &e = d.endpoint[k];
@@ -317,7 +327,7 @@ bool UsbLine::open_agere()
 	if (!iso_.ep_in || !iso_.ep_out || iso_.max_in < ISO_HEAD ||
 	    iso_.max_out < ISO_HEAD + 2) {
 		ERR("Agere USB modem: no isochronous IN and OUT endpoints in "
-		    "alternate setting %u\n", ISO_ALT);
+		    "alternate setting %u\n", agere_alt_);
 		return false;
 	}
 	DBG("Agere: isochronous out %02x, in %02x, %d octets a packet\n",
@@ -479,8 +489,51 @@ bool UsbLine::agere_table()
 	return true;
 }
 
+/* see usb_line.h: the settings for the stream from the environment:
+   DMODEM_AGERE_ALT (1 or 3: the isochronous alternate setting) and
+   DMODEM_AGERE_START (the four words of command 0x0c, separated by
+   commas, decimal or 0x hex); each one that is not correct is logged and
+   not used */
+void UsbLine::agere_settings()
+{
+	agere_alt_ = ISO_ALT;
+	std::copy(START, START + 4, agere_start_words_);
+	if (const char *e = getenv("DMODEM_AGERE_ALT")) {
+		long a = strtol(e, nullptr, 10);
+		if (a == ISO_ALT || a == ISO_ALT_FAST)
+			agere_alt_ = static_cast<u8>(a);
+		else
+			ERR("Agere USB modem: DMODEM_AGERE_ALT=%s: not 1 or 3\n", e);
+	}
+	if (const char *e = getenv("DMODEM_AGERE_START")) {
+		u16 w[4];
+		const char *p = e;
+		bool ok = true;
+		for (s16 i = 0; i < 4 && ok; i++) {
+			char *end;
+			unsigned long v = strtoul(p, &end, 0);
+			ok = end != p && v <= 0xffff &&
+				(i < 3 ? *end == ',' : *end == '\0');
+			w[i] = static_cast<u16>(v);
+			p = end + 1;
+		}
+		if (ok)
+			std::copy(w, w + 4, agere_start_words_);
+		else
+			ERR("Agere USB modem: DMODEM_AGERE_START=%s: not four "
+			    "words (0 to 0xffff) with commas\n", e);
+	}
+	if (agere_alt_ != ISO_ALT ||
+	    !std::equal(START, START + 4, agere_start_words_))
+		DBG("Agere: alternate setting %u, command 0x0c's words %04x %04x "
+		    "%04x %04x (not as Windows' driver)\n", agere_alt_,
+		    agere_start_words_[0], agere_start_words_[1],
+		    agere_start_words_[2], agere_start_words_[3]);
+}
+
 /* see usb_line.h: the ROM's stream (command 0x0c, its data as Windows'
-   driver sends it at high speed), stopped first (0x0d) */
+   driver sends it at high speed, or DMODEM_AGERE_START's), stopped first
+   (0x0d) */
 bool UsbLine::agere_start()
 {
 	u16 speed = 0;
@@ -489,8 +542,8 @@ bool UsbLine::agere_start()
 		DBG("Agere: its USB speed register %04x (1: high)\n", speed);
 	u8 d[8];
 	for (s16 i = 0; i < 4; i++) {
-		d[2 * i] = static_cast<u8>(START[i]);
-		d[2 * i + 1] = static_cast<u8>(START[i] >> 8);
+		d[2 * i] = static_cast<u8>(agere_start_words_[i]);
+		d[2 * i + 1] = static_cast<u8>(agere_start_words_[i] >> 8);
 	}
 	return agere_cmd(CMD_ISO_STOP, 0, 0, 0, nullptr) &&
 		agere_cmd(CMD_ISO_START, sizeof(d), 1, 8, d);
@@ -524,6 +577,8 @@ bool UsbLine::agere_streams()
 	agere_longer_ = agere_shorter_ = 0;
 	agere_last_in_ms_ = 0;
 	agere_stopped_ = false;
+	agere_in_good_ = agere_in_bad_ = 0;
+	agere_in_dead_said_ = false;
 	/* (4 frames past pump()'s 3: the steady OUT transfers take the
 	   playback at an even pace, so more than that is a stall's catching
 	   up, a lag the call would keep: dropped) */
@@ -621,6 +676,7 @@ void UsbLine::agere_dump()
 	DBG("Agere: dump (DMODEM_AGERE_DUMP)\n");
 	dump(0x00000000, 0x10000);
 	dump(0x70000000, 0x2000);
+	dump(0x90000000, 0x100);
 	dump(0xcd000000, 0x80);
 	dump(0xe0000000, 0x200);
 	dump(0x90002000, 0x80);
@@ -648,8 +704,10 @@ void UsbLine::agere_in(libusb_transfer *t)
 			if (agere_in_bad_++ < 5)
 				DBG("Agere: an IN packet failed: %d (%u octets)\n", p.status,
 				    p.actual_length);
+			agere_in_dead(p.status);
 			continue;
 		}
+		agere_in_good_++;
 		if (p.actual_length < static_cast<unsigned>(ISO_HEAD)) {
 			agere_in_short_++;
 			continue;
@@ -734,6 +792,23 @@ void UsbLine::agere_in(libusb_transfer *t)
 		agere_lead_lo_ = agere_lead_hi_ = agere_lead_;
 		agere_win_seen_ = false;
 	}
+}
+
+/* see usb_line.h: the log told once, when IN_ALL_BAD IN packets failed
+   and none came: the device sends nothing on its IN endpoint, so no
+   samples come (issue 347: an Intel xHCI host, each packet EPROTO, while
+   the OUT packets complete) */
+void UsbLine::agere_in_dead(int status)
+{
+	if (agere_in_dead_said_ || agere_in_good_ || agere_in_bad_ < IN_ALL_BAD)
+		return;
+	agere_in_dead_said_ = true;
+	ERR("Agere USB modem: no IN packet came: %" PRIu64 " failed (libusb "
+	    "status %d), on endpoint %02x of alternate setting %u. The host "
+	    "controller does not receive the device's packets. Send the log "
+	    "of a run with -d2 and DMODEM_AGERE_DUMP=1 "
+	    "(docs/agere-usb-details.md#no-in-packets)\n",
+	    agere_in_bad_, status, iso_.ep_in, agere_alt_);
 }
 
 /* see usb_line.h: an OUT transfer filled: 2 samples a packet, 48 a
@@ -1060,7 +1135,7 @@ void UsbLine::agere_regs(const char *when)
 {
 	static const u32 ctrl[] = { CTRL_PLL, CTRL_ARMCDR, CTRL_30, CTRL_34,
 				    CTRL_44, GPIO_DIR, GPIO_DIR + 4,
-				    GPIO_OUT };
+				    GPIO_OUT, USB_SPEED, USB_40 };
 	static const u16 codec[] = { 0x080, 0x0a4, 0x0a8, 0x0ac, MER_0B0,
 				     0x0b8, MER_HOOK, 0x2d4, MER_STATUS };
 	char line[512];

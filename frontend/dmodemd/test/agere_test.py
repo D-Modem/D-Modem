@@ -14,6 +14,9 @@
 #   entries left in the ROM's function table (FAKE_AGERE_PATCHED) they are
 #   put back first, and it streams; a ROM 1.0.6 streams, its clock left
 #   as it is; DMODEM_AGERE_TRANSFERS and DMODEM_AGERE_DUMP;
+# - each IN packet failed (FAKE_AGERE_IN_EPROTO, issue 347): said once;
+#   DMODEM_AGERE_ALT=3 and DMODEM_AGERE_START: it streams so; values that
+#   are not correct: said, and not used;
 # - -r 9600: 8000 Hz all the same;
 # - 1001 dials 1002 (ATX4: after the dial tone);
 #   1002 rings (the ring bit in the IN transfers' status), shows the
@@ -213,6 +216,29 @@ try:
     check("-dump: the endpoints", m.expect_log(b"Agere: dump: interface 0 alt 1: endpoint 82", 10))
     check("-dump: over", m.expect_log(b"Agere: dump over", 20))
     check("-transfers: its samples come", samples_come(m))
+    m.stop()
+
+    # issue 347: each IN packet fails (EPROTO on an Intel xHCI host); the
+    # log says so once, with where to look
+    m = Modem("1001", "dmodem40", "-eproto", args=["-d1"], FAKE_AGERE_IN_EPROTO="1")
+    check("-eproto: the log tells that no IN packet came",
+          m.expect_log(b"no IN packet came: 400 failed (libusb status 1), on endpoint 82 "
+                       b"of alternate setting 1", 10))
+    m.stop()
+
+    # DMODEM_AGERE_ALT and DMODEM_AGERE_START: the stream on alternate
+    # setting 3, command 0x0c with another fourth word
+    m = Modem("1001", "dmodem40", "-start", args=["-d1"], DMODEM_AGERE_ALT="3",
+              DMODEM_AGERE_START="2,0,24,0x5555", FAKE_AGERE_START4="5555")
+    check("-start: its settings logged",
+          m.expect_log(b"alternate setting 3, command 0x0c's words 0002 0000 0018 5555", 10))
+    check("-start: its samples come", samples_come(m))
+    m.stop()
+    m = Modem("1001", "dmodem40", "-badstart", args=["-d1"], DMODEM_AGERE_ALT="2",
+              DMODEM_AGERE_START="2,0,24")
+    check("-badstart: DMODEM_AGERE_ALT=2 refused", m.expect_log(b"DMODEM_AGERE_ALT=2: not 1 or 3", 10))
+    check("-badstart: three words refused", m.expect_log(b"DMODEM_AGERE_START=2,0,24: not four", 10))
+    check("-badstart: Windows' stream all the same", samples_come(m))
     m.stop()
 
     # the LED probe: each GPIO flipped in turn, logged, then put back
