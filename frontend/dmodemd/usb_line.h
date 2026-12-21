@@ -453,9 +453,11 @@ private:
 	bool agere_streams();
 	void agere_dump();
 	void agere_in(libusb_transfer *t);
-	/* the log told once when many IN packets failed and none came (the
-	   last one's libusb status) */
+	/* many IN packets failed and none came (the last one's libusb
+	   status): the stream started again with the other microframes
+	   once, then the log told once */
 	void agere_in_dead(int status);
+	void agere_retry();
 	void agere_fill(libusb_transfer *t);
 	/* an OUT transfer filled (agere_fill()) and submitted (parked if
 	   that fails); whether the playback has a transfer's samples (else
@@ -709,6 +711,9 @@ private:
 	/* the IN packets that came; the log told that none come */
 	u64 agere_in_good_ = 0;
 	bool agere_in_dead_said_ = false;
+	/* the stream to be started again with the other microframes (by
+	   pump(): not in a transfer's callback), and that done */
+	bool agere_retry_ = false, agere_retried_ = false;
 	/* the isochronous alternate setting (1, or 3 with
 	   DMODEM_AGERE_ALT), command 0x0c's four words (Windows', or
 	   DMODEM_AGERE_START's) */

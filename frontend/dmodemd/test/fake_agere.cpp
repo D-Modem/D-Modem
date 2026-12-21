@@ -48,8 +48,12 @@
  *    FAKE_AGERE_IN_EPROTO=1: each IN packet fails (LIBUSB_TRANSFER_ERROR,
  *    no octets), as on the Intel xHCI host of issue 347, while the OUT
  *    packets complete.
- *    FAKE_AGERE_START4=<hex>: the fourth word that command 0x0c must have
- *    (0x2aaa, Windows', without it), for DMODEM_AGERE_START.
+ *    FAKE_AGERE_HOST_UFRAMES=<hex>: the microframes that the host serves,
+ *    as bits of command 0x0c's fourth word. If that word has none of
+ *    these bits, each IN packet fails as with FAKE_AGERE_IN_EPROTO (issue
+ *    347: a host that served even microframes, with 0x2aaa from 0x0c).
+ *    Command 0x0c's first three words must be Windows'; its fourth word
+ *    is any.
  *    FAKE_AGERE_LOG=1: the commands on stderr.
  *
  */
@@ -111,7 +115,7 @@ struct Fake {
 	/* (FAKE_AGERE_IN_EPROTO) each IN packet fails; (FAKE_AGERE_START4)
 	   command 0x0c's fourth word */
 	bool in_eproto = false;
-	uint16_t start4 = START[3];
+	uint16_t uframes = START[3], host_uframes = 0;
 	unsigned long long stuck_until = 0;
 	unsigned ac = 0;
 	unsigned since = 0;             /* the samples come since a slot */
@@ -348,7 +352,8 @@ bool slot()
 	}
 	r->iso_packet_desc[i].actual_length = 4 + 2 * (k ? k : 2);
 	r->iso_packet_desc[i].status = LIBUSB_TRANSFER_COMPLETED;
-	if (fake.in_eproto) {
+	if (fake.in_eproto ||
+	    (fake.host_uframes && !(fake.uframes & fake.host_uframes))) {
 		r->iso_packet_desc[i].actual_length = 0;
 		r->iso_packet_desc[i].status = LIBUSB_TRANSFER_ERROR;
 	}
@@ -577,12 +582,14 @@ int command_out(uint8_t cmd, uint16_t index, uint16_t value,
 			return LIBUSB_ERROR_PIPE;
 		}
 		for (int i = 0; i < 4; i++)
-			if ((data[2 * i] | data[2 * i + 1] << 8) !=
-			    (i < 3 ? START[i] : fake.start4)) {
+			if (i < 3 && (data[2 * i] | data[2 * i + 1] << 8) != START[i]) {
 				fprintf(stderr, "fake Agere: command 0x0c's data "
 					"not Windows' driver's\n");
 				return LIBUSB_ERROR_PIPE;
 			}
+		fake.uframes = (uint16_t)(data[6] | data[7] << 8);
+		if (fake.log)
+			fprintf(stderr, "fake Agere: microframes %04x\n", fake.uframes);
 		fake.streaming = true;
 		fake.tx.assign(TX_LEAD, 0);
 		fake.in.clear();
@@ -613,8 +620,8 @@ struct Agere final : fake_usb::Device {
 		fake.polaris = getenv("FAKE_AGERE_POLARIS") != nullptr;
 		fake.sticks = getenv("FAKE_AGERE_RING_STICKS") != nullptr;
 		fake.in_eproto = getenv("FAKE_AGERE_IN_EPROTO") != nullptr;
-		if (const char *w = getenv("FAKE_AGERE_START4"))
-			fake.start4 = (uint16_t)strtoul(w, nullptr, 16);
+		if (const char *w = getenv("FAKE_AGERE_HOST_UFRAMES"))
+			fake.host_uframes = (uint16_t)strtoul(w, nullptr, 16);
 		if (const char *e = getenv("FAKE_AGERE_DRIFT"))
 			fake.drift = strtol(e, nullptr, 10);
 		fake.full = getenv("FAKE_AGERE_FULL") != nullptr;

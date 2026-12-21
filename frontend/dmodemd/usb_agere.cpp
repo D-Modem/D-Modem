@@ -11,8 +11,8 @@
  *    does it, whose symbols name its functions); the code is ours.  In
  *    order:
  *
- *    - SET_CONFIGURATION 2 as the driver sends it (bmRequestType 0x0b),
- *      then interface 0's alternate setting 1: an isochronous IN and OUT
+ *    - SET_CONFIGURATION with the value of its configuration descriptor
+ *      (2 at high speed, as the Linux driver sends it), then interface 0's alternate setting 1: an isochronous IN and OUT
  *      endpoint, a packet every 2 microframes (high speed only);
  *    - the ROM's version (command 1), GPIO set-up and the "enumeration"
  *      LED, the ARM's clock lowered (command 0x12);
@@ -155,6 +155,13 @@ const s16 RING_AHEAD = 24;
 /* the IN packets that fail, with none good, before the log tells that
    the device sends nothing on its IN endpoint (100 ms at 4000 a second) */
 const u64 IN_ALL_BAD = 400;
+/* command 0x0c's fourth word for the other microframes, tried once when
+   no IN packet comes with Windows' 0x2aaa (agere_in_dead()). It writes
+   that word to 0x90000040. 0x2aaa has the odd bits set. Issue 347's
+   usbmon trace showed an Intel xHCI host that served both endpoints at
+   even microframes (start frames 5496, 5544, ...), and the device did
+   not answer there */
+const u16 UFRAMES_OTHER = 0x5555;
 /* its rate */
 const u32 AGERE_RATE = 8000;
 /* the rate measured over this long (ms) */
@@ -274,13 +281,22 @@ bool UsbLine::open_agere()
 		    "USB 2.0 port (docs/agere-usb.md)\n");
 		return false;
 	}
-	/* (its one configuration, 1, as its descriptors have it; its
-	   answer not looked at) */
+	/* (its one configuration, as its descriptors have it: 2 at high
+	   speed, 1 at full speed, from the descriptors that the ROM makes
+	   in its RAM; 2 if they cannot be read. The ROM does not check the
+	   value: it writes it to 0x90000010 and resets interface 0 to
+	   alternate setting 0. Its answer not looked at) */
+	u8 cfg_value = 2;
+	libusb_config_descriptor *c0;
+	if (config(&c0) == 0) {
+		cfg_value = c0->bConfigurationValue;
+		libusb_free_config_descriptor(c0);
+	}
 	err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_STANDARD |
 				      LIBUSB_RECIPIENT_DEVICE,
-				      LIBUSB_REQUEST_SET_CONFIGURATION, 1, 0,
+				      LIBUSB_REQUEST_SET_CONFIGURATION, cfg_value, 0,
 				      nullptr, 0, 10);
-	TRACE("Agere: SET_CONFIGURATION 1: %d\n", err);
+	TRACE("Agere: SET_CONFIGURATION %u: %d\n", cfg_value, err);
 	/* (once more from alternate setting 0 if it fails: a stream left
 	   from the last time) */
 	agere_settings();
@@ -578,7 +594,7 @@ bool UsbLine::agere_streams()
 	agere_last_in_ms_ = 0;
 	agere_stopped_ = false;
 	agere_in_good_ = agere_in_bad_ = 0;
-	agere_in_dead_said_ = false;
+	agere_in_dead_said_ = agere_retry_ = agere_retried_ = false;
 	/* (4 frames past pump()'s 3: the steady OUT transfers take the
 	   playback at an even pace, so more than that is a stall's catching
 	   up, a lag the call would keep: dropped) */
@@ -794,14 +810,20 @@ void UsbLine::agere_in(libusb_transfer *t)
 	}
 }
 
-/* see usb_line.h: the log told once, when IN_ALL_BAD IN packets failed
-   and none came: the device sends nothing on its IN endpoint, so no
-   samples come (issue 347: an Intel xHCI host, each packet EPROTO, while
-   the OUT packets complete) */
+/* see usb_line.h: when IN_ALL_BAD IN packets failed and none came, the
+   device sends nothing on its IN endpoint, so no samples come (issue 347:
+   an Intel xHCI host, each packet EPROTO, while the OUT packets
+   complete). The first time, with Windows' words, pump() starts the
+   stream again with the other microframes (agere_retry()). Then the log
+   is told once */
 void UsbLine::agere_in_dead(int status)
 {
 	if (agere_in_dead_said_ || agere_in_good_ || agere_in_bad_ < IN_ALL_BAD)
 		return;
+	if (!agere_retried_ && agere_start_words_[3] == START[3]) {
+		agere_retry_ = true;
+		return;
+	}
 	agere_in_dead_said_ = true;
 	ERR("Agere USB modem: no IN packet came: %" PRIu64 " failed (libusb "
 	    "status %d), on endpoint %02x of alternate setting %u. The host "
@@ -809,6 +831,27 @@ void UsbLine::agere_in_dead(int status)
 	    "of a run with -d2 and DMODEM_AGERE_DUMP=1 "
 	    "(docs/agere-usb-details.md#no-in-packets)\n",
 	    agere_in_bad_, status, iso_.ep_in, agere_alt_);
+}
+
+/* see usb_line.h (pumped()): the stream started again (0x0d, 0x0c) with
+   the fourth word of 0x0c for the other microframes, once, its IN packets
+   counted again */
+void UsbLine::agere_retry()
+{
+	agere_retry_ = false;
+	agere_retried_ = true;
+	DBG("Agere: no IN packet came (%" PRIu64 " failed) with command 0x0c's "
+	    "word %04x: started again with %04x\n", agere_in_bad_,
+	    agere_start_words_[3], UFRAMES_OTHER);
+	agere_start_words_[3] = UFRAMES_OTHER;
+	agere_in_good_ = agere_in_bad_ = 0;
+	/* (the OUT samples sent with none come are not a lead to correct) */
+	agere_lead_ = agere_lead_lo_ = agere_lead_hi_ = 0;
+	agere_ins_.clear();
+	agere_outs_.clear();
+	agere_drift_ = agere_pending_ = 0;
+	if (!agere_start())
+		ERR("Agere USB modem: its stream not started again\n");
 }
 
 /* see usb_line.h: an OUT transfer filled: 2 samples a packet, 48 a
@@ -1348,6 +1391,8 @@ struct UsbLine::Agere final : UsbLine::Chip {
 			l.iso_.idle_out.pop_front();
 			l.agere_send(t);
 		}
+		if (l.agere_retry_)
+			l.agere_retry();
 		if (!l.off_hook())
 			l.agere_ring_poll();
 	}

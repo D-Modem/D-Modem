@@ -253,10 +253,14 @@ This procedure follows the drivers of Agere (`uss_probe`,
 
 1. **Speed.** If the device is not at high speed, dmodemd tells you that
    it must have a USB 2.0 port, and stops.
-2. **Configuration.** `SET_CONFIGURATION` 1, the one configuration of the
-   ROM (its descriptors are at 0x39bc and 0x39dc). dmodemd ignores the
-   answer. (The Linux driver sends 2 with `bmRequestType` 0x0b: its
-   arguments to `usb_control_msg` are in the incorrect sequence.)
+2. **Configuration.** `SET_CONFIGURATION` with the value of the one
+   configuration descriptor. dmodemd ignores the answer. At boot, the ROM
+   makes its descriptors in its RAM from the descriptors at 0x39bc and
+   0x39dc. At high speed, the configuration value is 2 (the descriptor
+   at `0x70000b28`). At full speed, it is 1. The Linux driver also sends 2.
+   The ROM does not examine the value (its handler is at 0xdf0). It
+   writes the value to `0x90000010` and sets alternate setting 0 of
+   interface 0. Before issue 347, dmodemd sent 1.
 3. **Alternate setting.** Alternate setting 1 of interface 0, the
    isochronous endpoints. If this fails (because a stream from the last
    run continues), dmodemd selects setting 0 and then 1 again.
@@ -538,23 +542,33 @@ the device did not answer, or its packet had a CRC or PID error. The
 host does not try a failed isochronous packet again. Thus each IN packet
 fails. The host tries control transfers again, thus they can operate.
 
-The cause is not known yet. These are possible causes:
+The cause is not yet known for certain. The data of the reporter show
+this:
 
+- Command 0x0c (the ROM at 0x2a78) writes its fourth word (0x2aaa from
+  Windows) to the USB controller register `0x90000040`. In 0x2aaa, the
+  odd bits are set. Possibly, the device operates its isochronous
+  endpoints only in the microframes that this word selects.
+- The usbmon trace shows that the xHCI host served the IN and the OUT
+  endpoint at the same microframes: start frames 5496, 5544 and so on,
+  each a multiple of 8. Thus the host used microframe 0, 2, 4 and 6 of
+  each frame: the even microframes.
 - The ROM puts an IN packet in its queue only for each OUT packet that
   it takes. If the device does not take the OUT packets, it has no IN
   packets to send. The host does not know if the device took an
   isochronous OUT packet, thus the OUT packets complete.
-- Command 0x0c writes its fourth word (0x2aaa) to the USB controller
-  register `0x90000040`. If this word selects the microframes in which
-  the endpoints operate, and the host uses other microframes, the
-  endpoints do not operate.
-- The controller sends a data PID that is not DATA0. An xHCI host
-  rejects this on a high speed isochronous endpoint with one transaction
-  each microframe.
 
-When 400 IN packets fail and none comes, dmodemd records this error one
+Other possible causes are a data PID that is not DATA0, or a device
+that answers too late.
+
+When 400 IN packets fail and none comes, and command 0x0c had the word
+of Windows, dmodemd starts the stream again (command 0x0d, then 0x0c)
+with 0x5555 as the fourth word: the even bits. The log shows `no IN
+packet came (N failed) with command 0x0c's word 2aaa: started again with
+5555`. If 400 IN packets fail again, dmodemd records this error one
 time: `no IN packet came: N failed (libusb status S), on endpoint 82 of
-alternate setting A`. To find the cause, do these steps:
+alternate setting A`. dmodemd does not start the stream again if
+`DMODEM_AGERE_START` sets the words. To find the cause, do these steps:
 
 1. Run `DMODEM_AGERE_DUMP=1 dmodemd --usb=auto -d2 dmodem0` and keep the
    log. The dump has the ROM (which contains the handlers of commands 0x0c
@@ -570,8 +584,9 @@ alternate setting A`. To find the cause, do these steps:
    safe. If the device stops answering commands, disconnect it and
    connect it again.
 
-The fake device models this failure (`FAKE_AGERE_IN_EPROTO`), and the
-fourth word that the device must get (`FAKE_AGERE_START4`).
+The fake device models this failure. With `FAKE_AGERE_IN_EPROTO`, each
+IN packet fails. With `FAKE_AGERE_HOST_UFRAMES=<hex>`, the IN packets
+fail if the fourth word of command 0x0c has none of these bits.
 
 ### The first device
 
