@@ -661,7 +661,7 @@ jobs:
         uses: D-Modem/.github/actions/apt@main
         with:
           packages: >-
-            cmake ninja-build pkg-config clang lld libzstd1 python3 ccache
+            cmake ninja-build pkg-config clang-20 lld-20 libzstd1 python3 ccache
 
       # Haiku's packages (checked against their repositories' SHA-256)
       - name: Haiku packages cache

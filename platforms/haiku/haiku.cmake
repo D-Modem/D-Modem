@@ -35,8 +35,10 @@ set(HAIKU_TRIPLE "${HAIKU_TRIPLE}" CACHE STRING "Haiku's target triple")
 # (the toolchain file runs again for each try_compile: pass these on)
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES HAIKU_SYSROOT HAIKU_TRIPLE)
 
-# Clang: the unversioned one, else the newest there is, with lld
-foreach(_v "" -22 -21 -20 -19 -18 -17)
+# Clang: the newest versioned one, else the unversioned one, with lld
+# (C++20 and later: the <format> of Haiku's libstdc++ 15 needs Clang 19
+# or later)
+foreach(_v -22 -21 -20 -19 "" -18 -17)
 	find_program(_c clang${_v})
 	find_program(_cx clang++${_v})
 	find_program(_lld ld.lld${_v} ld.lld)
@@ -52,7 +54,7 @@ foreach(_v "" -22 -21 -20 -19 -18 -17)
 	endif()
 endforeach()
 if(NOT CMAKE_C_COMPILER)
-	message(FATAL_ERROR "Haiku: Clang and lld (17 or later) not found")
+	message(FATAL_ERROR "Haiku: Clang and lld (19 or later) not found")
 endif()
 set(CMAKE_C_COMPILER_TARGET ${HAIKU_TRIPLE})
 set(CMAKE_CXX_COMPILER_TARGET ${HAIKU_TRIPLE})
