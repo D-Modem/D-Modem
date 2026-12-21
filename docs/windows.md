@@ -26,12 +26,12 @@ the changes for Windows, refer to [the technical details](windows-details.md).
 
 ## Build
 
-Use the toolchain of [clang-retro](https://github.com/clang-retro/dos-sdk)
+Use the toolchain of [clang-retro](https://github.com/clang-retro/toolchain)
 to build it for Windows. This toolchain operates on Linux and on Windows.
 Get the toolchain package one time:
 
-    git clone https://github.com/clang-retro/dos-sdk
-    sh dos-sdk/packaging/get-toolchain.sh /opt/clang-retro
+    git clone https://github.com/clang-retro/toolchain
+    sh toolchain/packaging/get-toolchain.sh /opt/clang-retro
 
 Then build `dmodemd.exe` for Windows 7 and later (64 bit):
 
