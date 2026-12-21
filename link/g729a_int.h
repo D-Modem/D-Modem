@@ -17,7 +17,7 @@
 namespace dlink {
 namespace g729 {
 
-enum {
+constexpr int
 	L_TOTAL = 240,          /* the speech buffer */
 	L_WINDOW = 240,         /* the LP analysis window */
 	L_NEXT = 40,            /* its lookahead */
@@ -41,8 +41,7 @@ enum {
 	NCODE1 = 1 << NCODE1_B, NCODE2 = 1 << NCODE2_B,
 	NCAN1 = 4, NCAN2 = 8,   /* the gain preselection's candidates */
 	L_H = 22,               /* the postfilter's truncated response */
-	NB_POS = 8, STEP = 5, MSIZE = 64, DIM_RR = 616,
-};
+	NB_POS = 8, STEP = 5, MSIZE = 64, DIM_RR = 616;
 
 constexpr i16 GAMMA1 = 24576, SHARPMAX = 13017, SHARPMIN = 3277,
 	L_LIMIT = 40, M_LIMIT = 25681, GAP1 = 10, GAP2 = 5, GAP3 = 321,

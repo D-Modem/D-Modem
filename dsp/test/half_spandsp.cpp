@@ -30,6 +30,8 @@
 #include <unistd.h>
 #include <spandsp.h>
 
+#include "spandsp_log.h"
+
 #include "dm_types.h"
 #include "modem_half.hpp"
 
@@ -281,7 +283,7 @@ void Spandsp::start_pump(int ms)
 		v22bis_set_modem_status_handler(v22, status_cb, this);
 		if (dbg) {
 			span_log_set_level(v22bis_get_logging_state(v22),
-					   SPAN_LOG_SHOW_TAG | SPAN_LOG_FLOW);
+					   SPANDSP_LOG_FLOW_TAGGED);
 			span_log_set_tag(v22bis_get_logging_state(v22),
 					 "V.22bis");
 			span_log_set_message_handler(
@@ -372,7 +374,7 @@ void Spandsp::start_v8()
 	v8 = v8_init(NULL, caller, &v8_parms, v8_cb, this);
 	if (dbg) {
 		span_log_set_level(v8_get_logging_state(v8),
-				   SPAN_LOG_SHOW_TAG | SPAN_LOG_FLOW);
+				   SPANDSP_LOG_FLOW_TAGGED);
 		span_log_set_tag(v8_get_logging_state(v8), "V.8");
 		span_log_set_message_handler(v8_get_logging_state(v8),
 					     span_msg);

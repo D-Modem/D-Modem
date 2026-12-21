@@ -64,6 +64,7 @@
 #include <vector>
 
 #include "fake_libusb.h"
+#include "../usb_request.h"
 
 #include <g711.h>
 
@@ -594,7 +595,8 @@ struct St7554 final : fake_usb::Device {
 		if (fake.suspended)
 			return LIBUSB_ERROR_IO;
 		/* USB's SET_FEATURE and CLEAR_FEATURE(DEVICE_REMOTE_WAKEUP) */
-		if (type == (LIBUSB_REQUEST_TYPE_STANDARD | LIBUSB_RECIPIENT_DEVICE) &&
+		if (type == usb_request(LIBUSB_REQUEST_TYPE_STANDARD,
+					    LIBUSB_RECIPIENT_DEVICE) &&
 		    (request == LIBUSB_REQUEST_SET_FEATURE ||
 		     request == LIBUSB_REQUEST_CLEAR_FEATURE) && value == 1) {
 			fake.wakeup = request == LIBUSB_REQUEST_SET_FEATURE;

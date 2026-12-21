@@ -226,6 +226,19 @@ struct Reader {
 
 } // namespace
 
+/* a null value */
+Json::Json() = default;
+/* a copy of j */
+Json::Json(const Json &j) = default;
+/* j's value, moved */
+Json::Json(Json &&j) noexcept = default;
+/* a copy of j */
+Json &Json::operator=(const Json &j) = default;
+/* j's value, moved */
+Json &Json::operator=(Json &&j) noexcept = default;
+/* (the members' own) */
+Json::~Json() = default;
+
 /* see json.h */
 const Json &Json::operator[](const char *key) const
 {

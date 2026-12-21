@@ -64,8 +64,8 @@ const i16 Mp[MODE] = { 8644, 16572 };
 constexpr i16 FR_SID_MIN = 3, FRAC_THRESH1 = 4855, FRAC_THRESH2 = 3161,
 	A_GAIN0 = 28672, A_GAIN1 = 4096, FRAC1 = 19043, K0 = 24576,
 	G_MAX = 5000;
-enum { R_LSFQ = 10, INIT_FRAME = 32, INIT_COUNT = 20, ZC_START = 120,
-       ZC_END = 200 };
+constexpr int R_LSFQ = 10, INIT_FRAME = 32, INIT_COUNT = 20,
+	ZC_START = 120, ZC_END = 200;
 
 /* the SID quantiser's MA predictors: the first mode's, and the two
    speech modes' 0.6 to 0.4 */

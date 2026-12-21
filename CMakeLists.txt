@@ -79,7 +79,23 @@ project(dmodem VERSION 1.0.0 LANGUAGES C CXX)
 # and test built here
 add_compile_definitions("DMODEM_VERSION=\"${PROJECT_VERSION}\"")
 
-set(CMAKE_CXX_STANDARD 17)
+# C++: the newest of C++26, C++23 and C++20 that CMake can ask this
+# compiler for.  C++20 is the floor: the code uses no feature newer than
+# C++20 that one of the CI compilers does not have.
+set(CMAKE_CXX_STANDARD "")
+foreach(_std 26 23 20)
+	# (the option that CMake gives the compiler for it, if it knows
+	# one; its list of compile features is not always complete)
+	if(DEFINED CMAKE_CXX${_std}_STANDARD_COMPILE_OPTION)
+		set(CMAKE_CXX_STANDARD ${_std})
+		break()
+	endif()
+endforeach()
+if(NOT CMAKE_CXX_STANDARD)
+	message(FATAL_ERROR "dmodem needs a C++20 compiler "
+		"(${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION})")
+endif()
+message(STATUS "C++${CMAKE_CXX_STANDARD}")
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 

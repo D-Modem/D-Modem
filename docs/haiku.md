@@ -36,9 +36,10 @@ For the full technical description, refer to
 ## Build on Linux for Haiku
 
 You can also build Haiku programs on a Linux machine. A script downloads
-the packages of Haiku (about 500 MB) for the build:
+the packages of Haiku (about 500 MB) for the build. You must have
+Clang 19 or later (Clang 18 cannot compile the C++ library of Haiku):
 
-    sudo apt-get install cmake ninja-build pkg-config clang lld libzstd1
+    sudo apt-get install cmake ninja-build pkg-config clang-20 lld-20 libzstd1
     python3 platforms/haiku/haiku_sysroot.py ~/haiku-sysroot
     cmake -B build-haiku -G Ninja -DCMAKE_TOOLCHAIN_FILE=platforms/haiku/haiku.cmake \
           -DHAIKU_SYSROOT=$HOME/haiku-sysroot
