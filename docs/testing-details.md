@@ -422,7 +422,8 @@ and the results of calls with them are in
 [interop-details.md](interop-details.md): the original library of Smart
 Link (`half_smartlink`), the Agere, SM56, PCTel, HSF, Broadcom, Intel and
 ESS soft modems, the modems of spandsp, the emulated Courier
-(`half_courier`) and the emulated 3Com TC110 (`half_3com`).
+(`half_courier`), the emulated Courier 3453B (`half_courier3453b`) and the
+emulated 3Com TC110 (`half_3com`).
 
 ### dsp_loopback
 

@@ -947,6 +947,29 @@ if(EXISTS "${DMODEM_USR_DIR}/IDSDL302.ROM")
 	message(STATUS "tests: the USRobotics Courier: ${DMODEM_USR_DIR}")
 endif()
 
+# the Courier on the 3453B board (supervisor and DSP 2.1.1) as a peer
+# (half_courier3453b.cpp): the whole modem emulated (hw/courier3453b.hpp)
+# from its update image, its DSP's mask ROM read from a board and a
+# parameter sector; none of them distributed: built only when the three
+# are named
+set(DMODEM_COURIER3453B_XMF "" CACHE FILEPATH
+	"3453Bv2.1.1.xmf, the Courier 3453B's 2.1.1 update image (interop tests)")
+set(DMODEM_COURIER3453B_ROM "" CACHE FILEPATH
+	"the Courier 3453B DSP's 8K word mask ROM (interop tests)")
+set(DMODEM_COURIER3453B_PARAMS "" CACHE FILEPATH
+	"a Courier 3453B parameter sector, 4 or 16 KiB (interop tests)")
+if(EXISTS "${DMODEM_COURIER3453B_XMF}" AND EXISTS "${DMODEM_COURIER3453B_ROM}"
+   AND EXISTS "${DMODEM_COURIER3453B_PARAMS}")
+	add_executable(half_courier3453b half_courier3453b.cpp modem_half.cpp)
+	target_compile_definitions(half_courier3453b PRIVATE
+		COURIER3453B_XMF="${DMODEM_COURIER3453B_XMF}"
+		COURIER3453B_ROM="${DMODEM_COURIER3453B_ROM}"
+		COURIER3453B_PARAMS="${DMODEM_COURIER3453B_PARAMS}")
+	target_compile_options(half_courier3453b PRIVATE -O2)
+	target_link_libraries(half_courier3453b PRIVATE ${DMODEM_LIBM})
+	message(STATUS "tests: the USRobotics Courier 3453B: ${DMODEM_COURIER3453B_XMF}")
+endif()
+
 # 3Com/Megahertz's XJ5560 / CC5560 PC Card as a peer (half_3com.cpp): its
 # TMS320C5x emulated running the TC110 flash update's code
 set(DMODEM_3COM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/3com" CACHE
@@ -1011,7 +1034,7 @@ set(_progs "HALF_SMARTLINK=\"$<TARGET_FILE:half_smartlink>\""
 	"HALF_OPEN=\"$<TARGET_FILE:half_open>\""
 	"HALF_OPEN8=\"$<TARGET_FILE:half_open8>\"")
 foreach(_p agere sm56 spandsp pctel hsf hsf_usb broadcom intel ess hda
-		courier 3com)
+		courier courier3453b 3com)
 	if(TARGET half_${_p})
 		string(TOUPPER ${_p} _u)
 		list(APPEND _progs "HALF_${_u}=\"$<TARGET_FILE:half_${_p}>\"")
