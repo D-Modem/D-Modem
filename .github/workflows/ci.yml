@@ -63,7 +63,7 @@
 #
 # The nightly release (nightly.yml) takes its files from the artifacts of
 # a run on main: build's and musl's programs (dmodemd, dmodem-ari,
-# dmodem-capid) and the FreePBX module, the dmodemd of each of windows,
+# dmodem-capid, dmodem-dpbx) and the FreePBX module, the dmodemd of each of windows,
 # windows-msvc, macos and haiku, windows-msvc's driver, and the modules of
 # the asterisk and freeswitch jobs' calls shards (codec_clearmode.so and
 # mod_dmodem.so; never app_dmodem.so, LICENSING.md).
@@ -212,6 +212,7 @@ jobs:
             build/dmodemd/dmodemd
             build/ari/dmodem-ari
             build/capi/dmodem-capid
+            build/dpbx/dmodem-dpbx
           retention-days: 30
 
       - name: FreePBX module
@@ -327,6 +328,7 @@ jobs:
             build/dmodemd/dmodemd
             build/ari/dmodem-ari
             build/capi/dmodem-capid
+            build/dpbx/dmodem-dpbx
           retention-days: 30
 
   windows:
