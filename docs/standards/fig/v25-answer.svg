@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="198" viewBox="0 0 680 198" role="img">
+<title>The V.25 calling tone and answer tone</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d1d1f"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="12" y="37" font-size="13" text-anchor="start" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-weight="bold">Call modem</text>
+<rect x="140" y="16" width="56.7667" height="34" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="168.383" y="37.2" font-size="12" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">1300 Hz</text>
+<line x1="196.767" y1="33" x2="292.833" y2="33" stroke="#6e6e73" stroke-width="1.2"/>
+<text x="244.8" y="27" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">1.5–2.0 s</text>
+<rect x="292.833" y="16" width="56.7667" height="34" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="321.217" y="37.2" font-size="12" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">1300 Hz</text>
+<line x1="349.6" y1="33" x2="576.667" y2="33" stroke="#6e6e73" stroke-width="1.2"/>
+<rect x="576.667" y="16" width="87.3333" height="34" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="620.333" y="37.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Modulation</text>
+<text x="12" y="117" font-size="13" text-anchor="start" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-weight="bold">Answer modem</text>
+<line x1="140" y1="113" x2="271" y2="113" stroke="#6e6e73" stroke-width="1.2"/>
+<text x="205.5" y="107" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">1.8–2.5 s</text>
+<rect x="271" y="96" width="262" height="34" rx="0" fill="#fde3cc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="402" y="116.85" font-size="11" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Answer tone, 2100 Hz, 3.3 s ± 0.7 s</text>
+<line x1="533" y1="113" x2="576.667" y2="113" stroke="#6e6e73" stroke-width="1.2"/>
+<text x="554.833" y="107" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">75 ms</text>
+<rect x="576.667" y="96" width="87.3333" height="34" rx="0" fill="#fde3cc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="620.333" y="117.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Modulation</text>
+<line x1="288.467" y1="96" x2="336.5" y2="50" stroke="#6e6e73" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text x="318.483" y="77" font-size="11" text-anchor="start" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">100–600 ms</text>
+<line x1="140" y1="140" x2="664" y2="140" stroke="#6e6e73" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="664" y="156" font-size="11" text-anchor="end" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">time</text>
+<text x="12" y="174" font-size="11" text-anchor="start" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Not to scale. The calling tone is ON for 0.5 s to 0.7 s. The tick marks show the optional phase reversals,</text>
+<text x="12" y="192" font-size="11" text-anchor="start" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">each 425 ms to 475 ms, that disable the network echo cancellers.</text>
+<line x1="292.833" y1="96" x2="292.833" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="314.667" y1="96" x2="314.667" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="336.5" y1="96" x2="336.5" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="358.333" y1="96" x2="358.333" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="380.167" y1="96" x2="380.167" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="402" y1="96" x2="402" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="423.833" y1="96" x2="423.833" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="445.667" y1="96" x2="445.667" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="467.5" y1="96" x2="467.5" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="489.333" y1="96" x2="489.333" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+<line x1="511.167" y1="96" x2="511.167" y2="103" stroke="#6e6e73" stroke-width="1.2"/>
+</svg>

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="180" viewBox="0 0 680 180" role="img">
+<title>The V.8 exchange: ANSam, CM, JM and CJ</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d1d1f"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="12" y="37" font-size="13" text-anchor="start" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-weight="bold">Call modem</text>
+<line x1="140" y1="33" x2="212.276" y2="33" stroke="#6e6e73" stroke-width="1.2"/>
+<text x="176.138" y="27" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">1 s</text>
+<rect x="212.276" y="16" width="108.414" height="34" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="266.483" y="37.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">CI  CI  …</text>
+<line x1="320.69" y1="33" x2="374.897" y2="33" stroke="#6e6e73" stroke-width="1.2"/>
+<text x="347.793" y="27" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Te</text>
+<rect x="374.897" y="16" width="144.552" height="34" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="447.172" y="37.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">CM  CM  CM  …</text>
+<rect x="519.448" y="16" width="36.1379" height="34" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="537.517" y="37.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">CJ</text>
+<line x1="555.586" y1="33" x2="591.724" y2="33" stroke="#6e6e73" stroke-width="1.2"/>
+<text x="573.655" y="27" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">75 ms</text>
+<rect x="591.724" y="16" width="72.2759" height="34" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="627.862" y="37.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">sigC</text>
+<text x="12" y="117" font-size="13" text-anchor="start" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-weight="bold">Answer modem</text>
+<line x1="140" y1="113" x2="248.414" y2="113" stroke="#6e6e73" stroke-width="1.2"/>
+<text x="194.207" y="107" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">≥ 0.2 s</text>
+<rect x="248.414" y="96" width="216.828" height="34" rx="0" fill="#fde3cc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="356.828" y="117.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">ANSam</text>
+<rect x="465.241" y="96" width="90.3448" height="34" rx="0" fill="#fde3cc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="510.414" y="117.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">JM  JM  …</text>
+<line x1="555.586" y1="113" x2="591.724" y2="113" stroke="#6e6e73" stroke-width="1.2"/>
+<text x="573.655" y="107" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">75 ms</text>
+<rect x="591.724" y="96" width="72.2759" height="34" rx="0" fill="#fde3cc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="627.862" y="117.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">sigA</text>
+<line x1="270.097" y1="96" x2="313.462" y2="50" stroke="#6e6e73" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text x="297.779" y="77" font-size="11" text-anchor="start" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">ANSam</text>
+<line x1="447.172" y1="50" x2="465.241" y2="96" stroke="#6e6e73" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text x="450.207" y="77" font-size="11" text-anchor="end" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">2 × CM</text>
+<line x1="501.379" y1="96" x2="519.448" y2="50" stroke="#6e6e73" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text x="504.414" y="77" font-size="11" text-anchor="end" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">2 × JM</text>
+<line x1="537.517" y1="50" x2="555.586" y2="96" stroke="#6e6e73" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text x="552.552" y="77" font-size="11" text-anchor="start" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">CJ</text>
+<line x1="140" y1="140" x2="664" y2="140" stroke="#6e6e73" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="664" y="156" font-size="11" text-anchor="end" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">time</text>
+<text x="12" y="174" font-size="11" text-anchor="start" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Not to scale. Te is at least 0.5 s, or at least 1 s if the network echo cancellers must be disabled.</text>
+</svg>

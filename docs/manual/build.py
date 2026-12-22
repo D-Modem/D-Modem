@@ -550,10 +550,45 @@ def style(tex):
     return tex
 
 
-def page_tex(page, docs, pages, shift):
+# A figure in a page: the image, an empty line, and the caption in
+# italics. The caption starts with "Figure <n> – ". LaTeX gives the
+# numbers in the manual, so the number of the page is not used.
+FIGURE = re.compile(r"!\[[^\]]*\]\(([^)\s]+\.svg)\)\n\n\*Figure [0-9]+ – (.+?)\*\n")
+FIGURE_WIDTH = 680      # the width in px of a figure as wide as the text
+
+
+def figures(md, page, docs, out):
+    """Replace each figure of a page with a LaTeX figure.
+
+    md: the Markdown of the page.
+    page: the path of the page, relative to docs.
+    docs, out: the docs directory and the output directory.
+
+    pdflatex cannot read SVG. Thus, rsvg-convert makes a PDF of each
+    SVG in <out>/fig. The figure gets the width of the text times the
+    width of the SVG divided by FIGURE_WIDTH. Thus, all figures have
+    the same scale and the same size of text.
+    """
+    def sub(m):
+        svg = os.path.normpath(os.path.join(docs, os.path.dirname(page), m.group(1)))
+        pdf = os.path.join(out, "fig", os.path.basename(svg)[:-4] + ".pdf")
+        os.makedirs(os.path.dirname(pdf), exist_ok=True)
+        subprocess.run(["rsvg-convert", "-f", "pdf", "-o", pdf, svg], check=True)
+        head = open(svg, encoding="utf-8").read(400)
+        width = float(re.search(r'width="([0-9.]+)"', head).group(1))
+        scale = min(1.0, width / FIGURE_WIDTH)
+        caption = convert(m.group(2), 0).strip()
+        return ("```{=latex}\n\\begin{figure}[htbp]\\centering\n"
+                f"\\includegraphics[width={scale:.3f}\\linewidth]{{{pdf}}}\n"
+                f"\\caption{{{caption}}}\n\\end{{figure}}\n```\n")
+    return FIGURE.sub(sub, md)
+
+
+def page_tex(page, docs, pages, shift, out):
     """Return the LaTeX of one page."""
     md = open(os.path.join(docs, page), encoding="utf-8").read()
     md = manual_text(md, page)
+    md = figures(md, page, docs, out)
     md = rewrite_links(md, page, pages)
     md = add_ids(md, page)
     return style(convert(md, shift))
@@ -1068,7 +1103,7 @@ def main():
         for chapter in chapters:
             for i, page in enumerate(chapter):
                 # the first page: a chapter; the next pages: sections
-                body.append(page_tex(page, docs, pages, 0 if i == 0 else 1))
+                body.append(page_tex(page, docs, pages, 0 if i == 0 else 1, out))
     body.append("\\dmappendix\n")
     body.append(appendix_tex(docs, pages))
     os.makedirs(out, exist_ok=True)

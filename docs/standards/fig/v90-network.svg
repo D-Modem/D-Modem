@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="200" viewBox="0 0 680 200" role="img">
+<title>The V.90 connection: a digital modem and an analogue modem</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d1d1f"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<line x1="166" y1="70" x2="206" y2="70" stroke="#1d1d1f" stroke-width="1.2"/>
+<line x1="356" y1="70" x2="396" y2="70" stroke="#1d1d1f" stroke-width="1.2"/>
+<line x1="508" y1="70" x2="532" y2="70" stroke="#1d1d1f" stroke-width="1.2"/>
+<rect x="16" y="40" width="150" height="60" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="91" y="68" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Digital modem</text>
+<text x="91" y="82" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">digital access</text>
+<rect x="206" y="40" width="150" height="60" rx="0" fill="#ececec" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="281" y="68" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Digital network</text>
+<text x="281" y="82" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">G.711 PCM codes</text>
+<rect x="396" y="40" width="112" height="60" rx="0" fill="#ececec" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="452" y="68" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Codec</text>
+<text x="452" y="82" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">in the exchange</text>
+<rect x="532" y="40" width="132" height="60" rx="0" fill="#fde3cc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="598" y="68" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Analogue modem</text>
+<text x="598" y="82" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">analogue line</text>
+<line x1="91" y1="130" x2="598" y2="130" stroke="#1d1d1f" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="344" y="123" font-size="11" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Downstream: PCM, 28000 to 56000 bit/s</text>
+<line x1="598" y1="170" x2="91" y2="170" stroke="#1d1d1f" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="344" y="163" font-size="11" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Upstream: V.34, 4800 to 33600 bit/s</text>
+</svg>

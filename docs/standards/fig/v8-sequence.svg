@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="104" viewBox="0 0 680 104" role="img">
+<title>The format of a CI, CM or JM sequence</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d1d1f"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<rect x="16" y="20" width="142.453" height="46" rx="0" fill="#ececec" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="87.2264" y="41" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Ten ONE bits</text>
+<text x="87.2264" y="55" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">1111111111</text>
+<rect x="158.453" y="20" width="142.453" height="46" rx="0" fill="#d8f0dc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="229.679" y="41" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Synchronization</text>
+<text x="229.679" y="55" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">0000001111 (CM, JM)</text>
+<rect x="300.906" y="20" width="22.7925" height="46" rx="0" fill="#ececec" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="312.302" y="47.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">0</text>
+<rect x="323.698" y="20" width="113.962" height="46" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="380.679" y="41" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Octet 1</text>
+<text x="380.679" y="55" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">8 bits</text>
+<rect x="437.66" y="20" width="22.7925" height="46" rx="0" fill="#ececec" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="449.057" y="47.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">1</text>
+<rect x="460.453" y="20" width="22.7925" height="46" rx="0" fill="#ececec" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="471.849" y="47.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">0</text>
+<rect x="483.245" y="20" width="113.962" height="46" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="540.226" y="41" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Octet 2</text>
+<text x="540.226" y="55" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">8 bits</text>
+<rect x="597.208" y="20" width="22.7925" height="46" rx="0" fill="#ececec" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="608.604" y="47.55" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">1</text>
+<text x="642" y="48" font-size="18" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">…</text>
+<line x1="16" y1="82" x2="620" y2="82" stroke="#6e6e73" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="16" y="98" font-size="11" text-anchor="start" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">first bit sent</text>
+<text x="620" y="98" font-size="11" text-anchor="end" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">300 bit/s on V.21</text>
+</svg>

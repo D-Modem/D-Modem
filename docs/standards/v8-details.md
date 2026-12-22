@@ -56,6 +56,10 @@ the modem sends again and again, at 300 bit/s:
 | `0000001111` | CM and JM |
 | `0101010101` | V.92 (refer to V.92) |
 
+![Ten ONE bits, ten synchronization bits, then octets, each with a start bit and a stop bit.](fig/v8-sequence.svg)
+
+*Figure 1 – The format of one CI, CM or JM sequence. The modem sends the sequence again and again.*
+
 The call modem sends CI and CM on V.21(L). The answer modem sends JM on
 V.21(H). The fax procedures of T.30 also use V.21(H), with HDLC frames.
 Thus, the format of V.8 prevents the HDLC flag (`01111110`) in all of the
@@ -91,10 +95,9 @@ This is the usual sequence of a V.8 call:
     sends sigC and the answer modem sends sigA. The selected modulation
     continues the call.
 
-```
-Call modem    (1 s)  CI CI ...        (Te)  CM CM CM ... CJ  (75 ms) sigC
-Answer modem  (0.2 s)        ANSam ................  JM JM JM ...  (75 ms) sigA
-```
+![The call modem sends CI, then CM and CJ, then sigC. The answer modem sends ANSam, then JM, then sigA.](fig/v8-exchange.svg)
+
+*Figure 2 – The signals of a usual V.8 call, from the dial to the selected modulation. The dashed arrows show which received signal causes the next step.*
 
 ### Other cases
 

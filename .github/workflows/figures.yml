@@ -1,0 +1,21 @@
+# The SVG figures of the documentation (docs/**/fig/*.svg), made by
+# docs/figures/make.py.  A push or pull request that changes the script or
+# a figure checks that each SVG is the output of the script.  Thus, nobody
+# edits an SVG by hand, and no figure falls behind its source.  The job
+# needs only Python, so it takes a few seconds.
+name: Figures
+on:
+  push:
+    branches: [main]
+    paths: ['docs/figures/**', 'docs/**/fig/**', '.github/workflows/figures.yml']
+  pull_request:
+    paths: ['docs/figures/**', 'docs/**/fig/**', '.github/workflows/figures.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the figures
+        run: python3 docs/figures/make.py --check

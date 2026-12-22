@@ -20,6 +20,10 @@ numbers are the clause numbers of V.25 (10/1996).
   tone.
 - The levels of all signals agree with V.2.
 
+![The call modem sends the 1300 Hz calling tone. The answer modem is silent, then sends the 2100 Hz answer tone, then its modulation.](fig/v25-answer.svg)
+
+*Figure 1 – The calling tone and the answer tone, and the times between them.*
+
 ## The answer modem – V.25/1996 § 4
 
 1. The ring signal comes. The modem sets circuit 125 (ring indicator) ON.

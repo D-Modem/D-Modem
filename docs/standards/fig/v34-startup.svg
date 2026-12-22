@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="190" viewBox="0 0 680 190" role="img">
+<title>The four phases of the V.34 start-up</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d1d1f"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<line x1="166" y1="67" x2="182" y2="67" stroke="#1d1d1f" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="332" y1="67" x2="348" y2="67" stroke="#1d1d1f" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="498" y1="67" x2="514" y2="67" stroke="#1d1d1f" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="16" y="30" width="150" height="74" rx="0" fill="#ececec" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="91" y="65" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Phase 1</text>
+<text x="91" y="79" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">V.8: ANSam, CM, JM</text>
+<rect x="182" y="30" width="150" height="74" rx="0" fill="#dbe8fb" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="257" y="65" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Phase 2</text>
+<text x="257" y="79" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Line probe, delay</text>
+<rect x="348" y="30" width="150" height="74" rx="0" fill="#fde3cc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="423" y="65" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Phase 3</text>
+<text x="423" y="79" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">S, PP, TRN</text>
+<rect x="514" y="30" width="150" height="74" rx="0" fill="#d8f0dc" stroke="#1d1d1f" stroke-width="1.2"/>
+<text x="589" y="65" font-size="13" text-anchor="middle" fill="#1d1d1f" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Phase 4</text>
+<text x="589" y="79" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">TRN, MP, E</text>
+<text x="91" y="126" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Select V.34</text>
+<text x="91" y="142" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif"></text>
+<text x="257" y="126" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">INFO0, tones A/B,</text>
+<text x="257" y="142" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">L1/L2, INFO1</text>
+<text x="423" y="126" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Train the</text>
+<text x="423" y="142" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">equalizers</text>
+<text x="589" y="126" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Exchange MP:</text>
+<text x="589" y="142" font-size="11" text-anchor="middle" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">the data rates</text>
+<text x="664" y="174" font-size="11" text-anchor="end" fill="#6e6e73" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">Then data. A retrain starts again at phase 2.</text>
+</svg>

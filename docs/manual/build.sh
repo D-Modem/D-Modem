@@ -8,7 +8,7 @@
 # builds the PDF with pdflatex.
 # (Debian's pandoc, python3, texlive-latex-recommended,
 # texlive-latex-extra, texlive-fonts-recommended, texlive-pictures,
-# lmodern and latexmk.)  The intermediate files go to
+# lmodern, latexmk and librsvg2-bin for the figures.)  The intermediate files go to
 # <build>/docs/manual (DMODEM_BUILD, default <repo>/build).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

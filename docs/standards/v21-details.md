@@ -12,6 +12,10 @@ numbers are the clause numbers of V.21 (11/1988).
 | ONE bit (mark, F<sub>Z</sub>) | 980 Hz | 1650 Hz |
 | ZERO bit (space, F<sub>A</sub>) | 1180 Hz | 1850 Hz |
 
+![Channel 1 uses 980 Hz and 1180 Hz. Channel 2 uses 1650 Hz and 1850 Hz.](fig/v21-channels.svg)
+
+*Figure 1 – The frequencies of the two V.21 channels in the telephone band.*
+
 - The frequency shift is ± 100 Hz from the mean frequency. The higher
   frequency is the ZERO bit.
 - The modulation rate in baud is the same as the bit rate. The maximum is
