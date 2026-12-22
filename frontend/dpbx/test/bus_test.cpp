@@ -45,6 +45,7 @@ TEST(DpbxBus, SpecificationExample)
 	EXPECT_EQ(b, want);
 }
 
+/* An Open message encodes and decodes with all its fields. */
 TEST(DpbxBus, Open)
 {
 	bus::Message m;
@@ -65,6 +66,7 @@ TEST(DpbxBus, Open)
 	EXPECT_EQ(got.args, "bbs");
 }
 
+/* An Audio message keeps its sequence, timestamp and payload. */
 TEST(DpbxBus, Audio)
 {
 	bus::Message m;
@@ -79,6 +81,7 @@ TEST(DpbxBus, Audio)
 	EXPECT_EQ(got.payload, m.payload);
 }
 
+/* Hello, Event and Ping messages encode and decode. */
 TEST(DpbxBus, HelloEventPing)
 {
 	bus::Message h;
@@ -101,6 +104,7 @@ TEST(DpbxBus, HelloEventPing)
 	EXPECT_EQ(round_trip(p).nonce, 0x0102030405060708ull);
 }
 
+/* A bad version, a long body or a short body is refused. */
 TEST(DpbxBus, Bad)
 {
 	uint8_t hdr[bus::HEADER] = { 2, bus::HELLO };

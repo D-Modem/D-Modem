@@ -41,6 +41,7 @@ std::mutex write_mu;    /* one message at a time on bus_fd */
 
 /* One line to stderr, with a newline. */
 void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+/* One line to stderr, with a newline (the definition). */
 void say(const char *fmt, ...)
 {
 	va_list ap;
@@ -476,6 +477,7 @@ void usage(const char *prog)
 
 } // namespace
 
+/* Reads the options and the configuration, then serves D-PBX until it stops. */
 int main(int argc, char **argv)
 {
 	const char *conf_path = "/etc/dmodem/dmodem.conf";

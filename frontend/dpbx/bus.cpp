@@ -13,21 +13,25 @@ namespace {
 
 /* the appends of an encoder */
 void put8(std::vector<uint8_t> &b, uint8_t v) { b.push_back(v); }
+/* v as 2 bytes, high byte first */
 void put16(std::vector<uint8_t> &b, uint16_t v)
 {
 	b.push_back(v >> 8);
 	b.push_back(v & 0xff);
 }
+/* v as 4 bytes, high byte first */
 void put32(std::vector<uint8_t> &b, uint32_t v)
 {
 	put16(b, v >> 16);
 	put16(b, v & 0xffff);
 }
+/* v as 8 bytes, high byte first */
 void put64(std::vector<uint8_t> &b, uint64_t v)
 {
 	put32(b, v >> 32);
 	put32(b, v & 0xffffffff);
 }
+/* s as a 2-byte length and its bytes (at most 65535) */
 void put_str(std::vector<uint8_t> &b, const std::string &s)
 {
 	size_t n = s.size() > 0xffff ? 0xffff : s.size();
@@ -53,26 +57,31 @@ struct Decoder {
 		left -= n;
 		return r;
 	}
+	/* the next byte */
 	uint8_t u8()
 	{
 		const uint8_t *b = take(1);
 		return b ? b[0] : 0;
 	}
+	/* the next 2 bytes, high byte first */
 	uint16_t u16()
 	{
 		const uint8_t *b = take(2);
 		return b ? static_cast<uint16_t>(b[0] << 8 | b[1]) : 0;
 	}
+	/* the next 4 bytes, high byte first */
 	uint32_t u32()
 	{
 		uint32_t hi = u16();
 		return hi << 16 | u16();
 	}
+	/* the next 8 bytes, high byte first */
 	uint64_t u64()
 	{
 		uint64_t hi = u32();
 		return hi << 32 | u32();
 	}
+	/* the next string: a 2-byte length and its bytes */
 	std::string str()
 	{
 		uint16_t n = u16();
@@ -84,6 +93,7 @@ struct Decoder {
 
 } // namespace
 
+/* Encodes m (header and body) into out (bus.h). */
 bool encode(const Message &m, std::vector<uint8_t> &out)
 {
 	out.assign(HEADER, 0);
@@ -132,6 +142,7 @@ bool encode(const Message &m, std::vector<uint8_t> &out)
 	return true;
 }
 
+/* Decodes a 12-byte header into m and *len (bus.h). */
 bool decode_header(const uint8_t *hdr, Message *m, uint32_t *len)
 {
 	if (hdr[0] != VERSION)
@@ -144,6 +155,7 @@ bool decode_header(const uint8_t *hdr, Message *m, uint32_t *len)
 	return *len <= MAX_BODY;
 }
 
+/* Decodes the body of m->type into m (bus.h). */
 bool decode_body(const uint8_t *body, uint32_t len, Message *m)
 {
 	Decoder d{body, len};
