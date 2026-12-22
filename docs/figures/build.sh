@@ -7,8 +7,7 @@
 # and converts the DVI to docs/<folder>/fig/<name>.svg with dvisvgm.
 # dvisvgm changes the text to paths, so the SVG needs no fonts.
 # (Debian's texlive-latex-recommended, texlive-latex-extra,
-# texlive-fonts-recommended, texlive-pictures and dvisvgm, which is in
-# texlive-binaries.)  The intermediate files go to <build>/docs/figures
+# texlive-fonts-recommended, texlive-pictures and dvisvgm.)  The intermediate files go to <build>/docs/figures
 # (DMODEM_BUILD, default <repo>/build).
 #
 # Usage: build.sh [figure.tex ...]   (default: all figures)
