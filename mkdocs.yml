@@ -256,6 +256,7 @@ nav:
     - Modules: modules.md
     - "Asterisk: app_dmodem": asterisk.md
     - dmodem-ari: ari.md
+    - dmodem-dpbx: dpbx.md
     - FreePBX: freepbx.md
     - "FreeSWITCH: mod_dmodem": freeswitch.md
   - Programs that use the modem:
