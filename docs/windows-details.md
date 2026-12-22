@@ -50,9 +50,9 @@ These items have not run:
 
 ## Build
 
-The usual build uses the toolchain of [clang-retro](https://github.com/clang-retro/dos-sdk) (the clang-retro toolchain package: Clang, lld, and the mingw-w64 sysroots for each Windows version, with `msvcrt.dll` and libc++). On Linux:
+The usual build uses the toolchain of [clang-retro](https://github.com/clang-retro/toolchain) (the clang-retro toolchain package: Clang, lld, and the mingw-w64 sysroots for each Windows version, with `msvcrt.dll` and libc++). On Linux, in a checkout of `clang-retro/toolchain`:
 
-    sh dos-sdk/packaging/get-toolchain.sh /opt/clang-retro
+    sh packaging/get-toolchain.sh /opt/clang-retro
     cmake -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=platforms/windows/clang-retro.cmake \
         -DCLANG_RETRO=/opt/clang-retro -DCLANG_RETRO_CONFIG=win7-x64
     cmake --build build-win
