@@ -1,0 +1,16 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.8/2000 § 8: the signals of a usual V.8 call. Not to scale.
+\begin{tikzpicture}[dmfigure, x=0.85cm]
+\renewcommand{\dmleft}{3}
+\dmlane{0}{Call modem}{2/silence/1 s, 3/call/CI\ \ CI\ \ \dots, 1.5/silence/$T_e$,
+  4/call/CM\ \ CM\ \ CM\ \ \dots, 1/call/CJ, 1/silence/75 ms, 2/call/sigC}
+\dmlane{-1.5}{Answer modem}{3/silence/$\geq$ 0.2 s, 6/answer/ANSam,
+  2.5/answer/JM\ \ JM\ \ \dots, 1/silence/75 ms, 2/answer/sigA}
+% the received signal that causes the next step
+\draw[event] (\dmleft+3.6,-0.88) -- (\dmleft+4.8,0) node[midway, right, note] {ANSam};
+\draw[event] (\dmleft+8.5,0) -- (\dmleft+9,-0.88) node[midway, left, note] {2 $\times$ CM};
+\draw[event] (\dmleft+10,-0.88) -- (\dmleft+10.5,0) node[midway, left, note] {2 $\times$ JM};
+\draw[event] (\dmleft+11,0) -- (\dmleft+11.5,-0.88) node[midway, right, note] {CJ};
+\dmtimeaxis{-1.9}{\dmleft+14.5}
+\end{tikzpicture}

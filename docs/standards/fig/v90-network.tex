@@ -1,0 +1,19 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.90: the two modems of a call and the network between them.
+\begin{tikzpicture}[dmfigure]
+\foreach \name/\x/\w/\kind/\lab/\sb in {
+    dig/0/3.2/call/Digital modem/digital access,
+    net/4.1/3.2/neutral/Digital network/G.711 PCM codes,
+    codec/8.2/2.5/neutral/Codec/in the exchange,
+    ana/11.6/3.2/answer/Analogue modem/analogue line} {
+  \path[\kind] (\x,0) rectangle (\x+\w,1.2);
+  \node[align=center] (\name) at (\x+\w/2,0.6)
+    {\lab\\[-1pt]{\footnotesize\color{dmgrey}\sb}};
+}
+\draw (3.2,0.6) -- (4.1,0.6) (7.3,0.6) -- (8.2,0.6) (10.7,0.6) -- (11.6,0.6);
+\draw[->] (1.6,-0.6) -- node[above, font=\sffamily\footnotesize]
+  {Downstream: PCM, 28000 to 56000 bit/s} (13.2,-0.6);
+\draw[->] (13.2,-1.5) -- node[above, font=\sffamily\footnotesize]
+  {Upstream: V.34, 4800 to 33600 bit/s} (1.6,-1.5);
+\end{tikzpicture}

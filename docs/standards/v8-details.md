@@ -97,7 +97,7 @@ This is the usual sequence of a V.8 call:
 
 ![The call modem sends CI, then CM and CJ, then sigC. The answer modem sends ANSam, then JM, then sigA.](fig/v8-exchange.svg)
 
-*Figure 2 – The signals of a usual V.8 call, from the dial to the selected modulation. The dashed arrows show which received signal causes the next step.*
+*Figure 2 – The signals of a usual V.8 call, from the dial to the selected modulation. The dashed arrows show which received signal causes the next step. Not to scale.*
 
 ### Other cases
 

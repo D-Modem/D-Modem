@@ -1,0 +1,102 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+%
+% dmfig.sty: the style of the TikZ figures of the D-Modem documentation.
+% The manual (docs/manual/manual.tex) and the SVG build
+% (docs/figures/build.sh) load this package. Thus, a figure looks the
+% same in the PDF and on GitHub.
+%
+% Each figure is a file fig/<name>.tex that holds one tikzpicture. The
+% figure uses only the colours, the styles and the macros of this file.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{dmfig}[2026/12/22 D-Modem figures]
+\RequirePackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning}
+
+% The colours. The fills are light, so that black text on them is
+% legible and they print well.
+\definecolor{dmink}{HTML}{1D1D1F}       % lines and text
+\definecolor{dmgrey}{HTML}{6E6E73}      % notes, axes and gaps
+\definecolor{dmcall}{HTML}{DBE8FB}      % the call modem
+\definecolor{dmanswer}{HTML}{FDE3CC}    % the answer modem
+\definecolor{dmneutral}{HTML}{ECECEC}   % other items
+\definecolor{dmaccent}{HTML}{D8F0DC}    % an item to show
+
+% The styles.
+\tikzset{
+  dmfigure/.style={font=\sffamily\small, line width=0.6pt, draw=dmink,
+    text=dmink, >={Stealth[length=5pt]}},
+  box/.style={draw=dmink, align=center, inner sep=2pt},
+  call/.style={box, fill=dmcall},
+  answer/.style={box, fill=dmanswer},
+  neutral/.style={box, fill=dmneutral},
+  accent/.style={box, fill=dmaccent},
+  note/.style={font=\sffamily\footnotesize, text=dmgrey},
+  sub/.style={font=\sffamily\footnotesize, text=dmgrey},
+  axis/.style={draw=dmgrey, ->},
+  gap/.style={draw=dmgrey},
+  event/.style={draw=dmgrey, dashed, ->},
+}
+
+% The height of a signal box or a field, and the space for the lane
+% names of a timeline.
+\newcommand{\dmboxh}{0.62}
+\newcommand{\dmleft}{2.6}
+
+% \dmbox{x1}{y}{x2}{style}{label}{sub}
+% A box from x1 to x2, with its bottom at y. sub is a second line in
+% grey; leave it empty for one line. The height is \dmboxh.
+\newcommand{\dmbox}[6]{%
+  \path[#4] (#1,#2) rectangle (#3,#2+\dmboxh);
+  \edef\dmsubtext{#6}%
+  \ifx\dmsubtext\empty
+    \node at ($(#1,#2)!0.5!(#3,#2+\dmboxh)$) {#5};
+  \else
+    \node[align=center, inner sep=0pt] at ($(#1,#2)!0.5!(#3,#2+\dmboxh)$)
+      {#5\\[-2pt]{\footnotesize\color{dmgrey}#6}};
+  \fi}
+
+% \dmsilence{x1}{y}{x2}{label}
+% A period with no signal: a grey line at the middle of a lane, with
+% the label above it.
+\newcommand{\dmsilence}[4]{%
+  \draw[gap] (#1,#2+0.5*\dmboxh) -- (#3,#2+0.5*\dmboxh)
+    node[midway, above, note] {#4};}
+
+% \dmlane{y}{name}{segments}
+% One lane of a timeline: the name at the left, then the segments, one
+% after the other from x = \dmleft. Each segment is length/style/label.
+% The style "silence" draws \dmsilence; other styles draw a box. Put a
+% label that has a comma in braces.
+\newcommand{\dmlane}[3]{%
+  \node[anchor=west, font=\sffamily\small\bfseries] at (0,#1+0.5*\dmboxh) {#2};
+  \xdef\dmx{\dmleft}%
+  \foreach \len/\kind/\lab in {#3} {
+    \pgfmathsetmacro{\dmxe}{\dmx+\len}
+    \def\dmsil{silence}%
+    \ifx\kind\dmsil
+      \dmsilence{\dmx}{#1}{\dmxe}{\lab}
+    \else
+      \path[\kind] (\dmx,#1) rectangle (\dmxe,#1+\dmboxh);
+      \node at ($(\dmx,#1)!0.5!(\dmxe,#1+\dmboxh)$) {\lab};
+    \fi
+    \xdef\dmx{\dmxe}
+  }}
+
+% \dmtimeaxis{y}{x2}
+% The time axis under the lanes, from \dmleft to x2.
+\newcommand{\dmtimeaxis}[2]{%
+  \draw[axis] (\dmleft,#1) -- (#2,#1) node[below left, note] {time};}
+
+% \dmfields{y}{fields}
+% A row of fields from x = 0, 0.9 high. Each field is width/style/label/sub. Put a
+% label or a sub that has a comma in braces. Leave sub empty for one line.
+\newcommand{\dmfields}[2]{%
+  \renewcommand{\dmboxh}{0.9}%
+  \xdef\dmx{0}%
+  \foreach \w/\kind/\lab/\sb in {#2} {
+    \pgfmathsetmacro{\dmxe}{\dmx+\w}
+    \dmbox{\dmx}{#1}{\dmxe}{\kind}{\lab}{\sb}
+    \xdef\dmx{\dmxe}
+  }}
+\endinput

@@ -1,9 +1,10 @@
 # Figures
 
-This folder has the source of the figures in the documentation. A
-Python script draws each figure as an SVG file. GitHub shows the SVG
-files in the pages, and the build of the technical reference manual
-converts them to PDF.
+This folder has the style of the figures in the documentation. Each
+figure is a TikZ drawing in LaTeX. The technical reference manual uses
+the LaTeX directly. For the pages on GitHub and on the site, a script
+makes an SVG file from each drawing. The SVG files change to dark
+colours when the reader uses a dark theme.
 
 The figures are our own drawings. They show the facts that each page
 gives in its text. They are not copies of the figures in the ITU-T

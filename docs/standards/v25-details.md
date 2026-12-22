@@ -22,7 +22,7 @@ numbers are the clause numbers of V.25 (10/1996).
 
 ![The call modem sends the 1300 Hz calling tone. The answer modem is silent, then sends the 2100 Hz answer tone, then its modulation.](fig/v25-answer.svg)
 
-*Figure 1 – The calling tone and the answer tone, and the times between them.*
+*Figure 1 – The calling tone and the answer tone, and the times between them. The tick marks show the optional phase reversals. Not to scale.*
 
 ## The answer modem – V.25/1996 § 4
 

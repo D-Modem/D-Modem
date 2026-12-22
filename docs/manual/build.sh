@@ -8,7 +8,7 @@
 # builds the PDF with pdflatex.
 # (Debian's pandoc, python3, texlive-latex-recommended,
 # texlive-latex-extra, texlive-fonts-recommended, texlive-pictures,
-# lmodern, latexmk and librsvg2-bin for the figures.)  The intermediate files go to
+# lmodern and latexmk.)  The intermediate files go to
 # <build>/docs/manual (DMODEM_BUILD, default <repo>/build).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -30,7 +30,7 @@ python3 "$here/build.py" "$here/.." "$out"
 printf '\\newcommand{\\dmleaf}{%s}\n' "${DMODEM_LEAF:-0.1mm}" > "$out/dmcover.tex"
 # make name: latexmk on name.tex, its log's end on a failure
 make() {
-	if ! TEXINPUTS="$out:$here:" latexmk -g -pdf -interaction=nonstopmode \
+	if ! TEXINPUTS="$out:$here:$here/../figures:" latexmk -g -pdf -interaction=nonstopmode \
 		-halt-on-error -outdir="$out" "$here/$1.tex" \
 		> "$out/$1-build.log" 2>&1; then
 		tail -40 "$out/$1-build.log"
