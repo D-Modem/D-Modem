@@ -1,0 +1,8 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% T.38/2015 § 9.1, Annex A: a UDPTL packet.
+\begin{tikzpicture}[dmfigure, x=0.15cm]
+\dmfields{0}{18/neutral/Sequence number/2 octets, 30/call/Primary IFP packet/{length, then the packet},
+  42/answer/Error recovery/{secondary IFP packets, or FEC}}
+\dmrowaxis{-0.35}{90}{first octet}{}
+\end{tikzpicture}

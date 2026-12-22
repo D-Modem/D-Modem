@@ -1,0 +1,18 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% T.30/2005 § 2, 4, 5: a usual call with one page, by phase.
+% Not to scale.
+\begin{tikzpicture}[dmfigure, x=0.72cm]
+\renewcommand{\dmleft}{2.8}
+\dmlane{0}{Caller}{2/call/CNG, 4/silence/, 2.6/call/{DCS, TCF}, 1.6/silence/,
+  4/call/Page (T.4), 1.4/call/EOP, 1.4/silence/, 1.4/call/DCN}
+\dmlane{-1.5}{Answerer}{0.8/silence/, 2.2/answer/CED, 3/answer/{NSF CSI DIS},
+  2.6/silence/, 1.4/answer/CFR, 5.6/silence/, 1.4/answer/MCF, 1.4/silence/}
+% the phases
+\foreach \a/\b/\p in {0/3/A, 3/10.2/B, 10.2/14.2/C, 14.2/17/D, 17/18.4/E} {
+  \draw[gap] (\dmleft+\a,1.05) -- (\dmleft+\a,0.85);
+  \node[note] at (\dmleft+\a/2+\b/2,1.0) {\p};
+}
+\draw[gap] (\dmleft+18.4,1.05) -- (\dmleft+18.4,0.85);
+\dmtimeaxis{-1.9}{\dmleft+18.4}
+\end{tikzpicture}

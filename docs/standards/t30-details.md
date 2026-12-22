@@ -14,6 +14,10 @@ D-Modem uses, the timers and the error correction mode of T.30
 | D | The post-message procedure: MPS, EOM or EOP, and the answer (MCF, RTP, RTN, PIP or PIN). With ECM: PPS and EOR, and the answer (MCF, PPR, RNR, ERR) |
 | E | The release of the call: DCN |
 
+![The caller sends CNG, DCS and TCF, the page, EOP and DCN. The answerer sends CED, the identification and DIS, CFR and MCF.](fig/t30-call.svg)
+
+*Figure 1 – A usual call that sends one page. The letters A to E above the signals are the phases. Not to scale.*
+
 ## The tones of phase A – T.30/2005 § 4
 
 | Signal | Value |

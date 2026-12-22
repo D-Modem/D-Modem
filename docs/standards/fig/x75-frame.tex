@@ -1,0 +1,9 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% X.75/1996 § 2.2: the fields of a frame.
+\begin{tikzpicture}[dmfigure, x=0.15cm]
+\dmfields{0}{11/neutral/Flag/01111110, 16/call/Address/{03h (A), 01h (B)},
+  12/call/Control/8 bits, 26/answer/Information/up to N1 bits,
+  13/accent/FCS/16 bits, 11/neutral/Flag/01111110}
+\dmrowaxis{-0.35}{89}{first bit sent}{zero bits inserted between the flags}
+\end{tikzpicture}

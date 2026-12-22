@@ -63,6 +63,10 @@ x<sup>-18</sup> + x<sup>-23</sup>.
   segment 3. Circuit 109 goes ON during segment 4. At the end, circuit
   106 goes ON and the data starts.
 
+![The long train has segments 1 to 4. The short train has segments 1, 2 and 4, with a short segment 2.](fig/v17-train.svg)
+
+*Figure 1 – The long train and the short train, with the number of symbols in each segment. Not to scale.*
+
 ### Segment 3 differential code (Table 6)
 
 | Dibit | Phase change |

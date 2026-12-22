@@ -32,6 +32,10 @@ The bits go from left to right, and from octet 0 to octet 9. The
 alignment pattern is the 8 zeros of octet 0 and the first bit (1) of
 each other octet: 17 bits.
 
+![Ten octets. Octet 0 is eight zeros. Each other octet starts with a 1, then six data or E bits, then a status bit.](fig/v110-frame.svg)
+
+*Figure 1 – The 80-bit frame. Bit 1 of each octet is at the left.*
+
 ## Status bits – V.110/2000 § 5.1.2.3
 
 - A status bit is ON when it is 0, and OFF when it is 1.

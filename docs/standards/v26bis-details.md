@@ -29,6 +29,10 @@ the dibit is the first bit of the data. This is alternative B of V.26.
 
 Some old modems use alternative A of V.26, with different phase changes.
 
+![Four phase changes: 00 is +45 degrees, 01 is +135 degrees, 11 is +225 degrees, 10 is +315 degrees.](fig/v26bis-phases.svg)
+
+*Figure 1 – The phase change of each dibit at 2400 bit/s.*
+
 The synchronizing signal is the continuous dibit 11. The modem sends it
 from circuit 105 ON (or circuit 107 ON) to circuit 106 ON. The receiver
 uses it to find the clock. Users must make sure that the data contains

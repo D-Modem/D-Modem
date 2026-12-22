@@ -25,6 +25,10 @@ implementation are on [DSVD: technical details](../specs/v70-details.md).
 | Command | C/R 1 | C/R 0 |
 | Response | C/R 0 | C/R 1 |
 
+![Octet 1 has six DLCI bits, the C/R bit and the EA bit. Octet 2 has seven DLCI bits and the EA bit.](fig/v76-address.svg)
+
+*Figure 1 – The address field. Bit 8 is at the left.*
+
 ## The frames – V.76/1996 § 6.2 to 6.4
 
 The control field is the control field of LAPM: two octets with

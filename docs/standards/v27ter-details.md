@@ -33,6 +33,10 @@ the tribit is the first bit after the scrambler.
 | 100 | 270° |
 | 101 | 315° |
 
+![Eight phase changes in steps of 45 degrees, one for each tribit.](fig/v27ter-phases.svg)
+
+*Figure 1 – The phase change of each tribit at 4800 bit/s.*
+
 ### Line code at 2400 bit/s – V.27 ter/1988 § 2.4
 
 | Dibit | Phase change |
@@ -72,6 +76,10 @@ starts with 0011110 in its first seven stages. Thus, segment 4 starts
 with 0°, 180°, 180°, 180°, 180°, 180°, 0°. Table 4 gives the start and
 the end of segments 4 and 5 for the two rates. After segment 5, circuit
 106 goes ON and the data starts.
+
+![Five segments: carrier, silence, 180 degree phase changes, the equalizer pattern and scrambled ONE bits.](fig/v27ter-turn-on.svg)
+
+*Figure 2 – The turn-on sequence. Segments 1 and 2 are only for talker echo protection. Not to scale.*
 
 ## The turn-off sequence – V.27 ter/1988 § 2.5.2
 

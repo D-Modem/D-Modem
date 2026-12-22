@@ -1,0 +1,18 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.32/1993 § 5.4: the start-up sequence. Not to scale.
+\begin{tikzpicture}[dmfigure, x=0.66cm]
+\renewcommand{\dmleft}{2.8}
+\dmlane{0}{Caller}{3.4/silence/, 1.6/call/AA, 1.2/call/CC, 3.7/silence/,
+  2.3/call/{S $\overline{\mathrm{S}}$ TRN}, 4.6/call/R2 \dots, 0.5/call/E,
+  1/call/B1, 0.7/call/}
+\dmlane{-1.5}{Answerer}{3/answer/ANS, 1.6/answer/AC, 1/answer/CA, 0.8/answer/AC,
+  0.4/silence/, 2.2/answer/{S $\overline{\mathrm{S}}$ TRN}, 0.8/answer/R1,
+  2.7/silence/, 2.2/answer/{S $\overline{\mathrm{S}}$ TRN}, 2.4/answer/R3 \dots,
+  0.5/answer/E, 1/answer/B1, 0.4/answer/}
+\draw[event] (\dmleft+9.5,-0.88) -- (\dmleft+9.9,0) node[midway, left, note] {R1};
+\draw[event] (\dmleft+12.4,0) -- (\dmleft+12.6,-0.88) node[midway, right, note] {R2};
+\draw[event] (\dmleft+15.6,-0.88) -- (\dmleft+16.8,0) node[midway, left, note] {R3};
+\draw[event] (\dmleft+17.0,0) -- (\dmleft+17.1,-0.88) node[midway, right, note] {E};
+\dmtimeaxis{-1.9}{\dmleft+19}
+\end{tikzpicture}

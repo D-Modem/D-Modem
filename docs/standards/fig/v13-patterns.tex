@@ -1,0 +1,10 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.13/1993 § 3: the bits that the transmitter sends. Not to scale.
+\begin{tikzpicture}[dmfigure, x=0.15cm]
+\dmfields{0}{24/neutral/Idle pattern/{while 105 is OFF}, 14/accent/ON pattern/8 bits,
+  30/call/Data/, 24/neutral/Idle pattern/at least 128 bits}
+\dmrowaxis{-0.35}{92}{}{}
+\draw[gap] (24,-0.35) -- (24,-0.6) node[below, note] {circuit 105 ON};
+\draw[gap] (68,-0.35) -- (68,-0.6) node[below, note] {circuit 105 OFF};
+\end{tikzpicture}

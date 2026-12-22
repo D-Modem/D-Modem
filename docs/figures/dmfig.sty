@@ -13,29 +13,31 @@
 \RequirePackage{tikz}
 \usetikzlibrary{arrows.meta,calc,positioning}
 
-% The colours. The fills are light, so that black text on them is
+% The colours. Their names start with "dmfig", so that they do not take
+% the place of the colours of the manual theme (dmink, dmaccent, dmgrey).
+% The fills are light, so that black text on them is
 % legible and they print well.
-\definecolor{dmink}{HTML}{1D1D1F}       % lines and text
-\definecolor{dmgrey}{HTML}{6E6E73}      % notes, axes and gaps
-\definecolor{dmcall}{HTML}{DBE8FB}      % the call modem
-\definecolor{dmanswer}{HTML}{FDE3CC}    % the answer modem
-\definecolor{dmneutral}{HTML}{ECECEC}   % other items
-\definecolor{dmaccent}{HTML}{D8F0DC}    % an item to show
+\definecolor{dmfigink}{HTML}{1D1D1F}       % lines and text
+\definecolor{dmfiggrey}{HTML}{6E6E73}      % notes, axes and gaps
+\definecolor{dmfigcall}{HTML}{DBE8FB}      % the call modem
+\definecolor{dmfiganswer}{HTML}{FDE3CC}    % the answer modem
+\definecolor{dmfigneutral}{HTML}{ECECEC}   % other items
+\definecolor{dmfigaccent}{HTML}{D8F0DC}    % an item to show
 
 % The styles.
 \tikzset{
-  dmfigure/.style={font=\sffamily\small, line width=0.6pt, draw=dmink,
-    text=dmink, >={Stealth[length=5pt]}},
-  box/.style={draw=dmink, align=center, inner sep=2pt},
-  call/.style={box, fill=dmcall},
-  answer/.style={box, fill=dmanswer},
-  neutral/.style={box, fill=dmneutral},
-  accent/.style={box, fill=dmaccent},
-  note/.style={font=\sffamily\footnotesize, text=dmgrey},
-  sub/.style={font=\sffamily\footnotesize, text=dmgrey},
-  axis/.style={draw=dmgrey, ->},
-  gap/.style={draw=dmgrey},
-  event/.style={draw=dmgrey, dashed, ->},
+  dmfigure/.style={font=\sffamily\small, line width=0.6pt, draw=dmfigink,
+    text=dmfigink, >={Stealth[length=5pt]}},
+  box/.style={draw=dmfigink, align=center, inner sep=2pt},
+  call/.style={box, fill=dmfigcall},
+  answer/.style={box, fill=dmfiganswer},
+  neutral/.style={box, fill=dmfigneutral},
+  accent/.style={box, fill=dmfigaccent},
+  note/.style={font=\sffamily\footnotesize, text=dmfiggrey},
+  sub/.style={font=\sffamily\footnotesize, text=dmfiggrey},
+  axis/.style={draw=dmfiggrey, ->},
+  gap/.style={draw=dmfiggrey},
+  event/.style={draw=dmfiggrey, dashed, ->},
 }
 
 % The height of a signal box or a field, and the space for the lane
@@ -53,7 +55,7 @@
     \node at ($(#1,#2)!0.5!(#3,#2+\dmboxh)$) {#5};
   \else
     \node[align=center, inner sep=0pt] at ($(#1,#2)!0.5!(#3,#2+\dmboxh)$)
-      {#5\\[-2pt]{\footnotesize\color{dmgrey}#6}};
+      {#5\\[-2pt]{\footnotesize\color{dmfiggrey}#6}};
   \fi}
 
 % \dmsilence{x1}{y}{x2}{label}
@@ -92,11 +94,81 @@
 % A row of fields from x = 0, 0.9 high. Each field is width/style/label/sub. Put a
 % label or a sub that has a comma in braces. Leave sub empty for one line.
 \newcommand{\dmfields}[2]{%
+  \begingroup
   \renewcommand{\dmboxh}{0.9}%
   \xdef\dmx{0}%
   \foreach \w/\kind/\lab/\sb in {#2} {
     \pgfmathsetmacro{\dmxe}{\dmx+\w}
     \dmbox{\dmx}{#1}{\dmxe}{\kind}{\lab}{\sb}
     \xdef\dmx{\dmxe}
+  }%
+  \endgroup}
+
+% \dmrowaxis{y}{x2}{left note}{right note}
+% An arrow under a row of fields, from x = 0 to x2, with a note under
+% each end. Usually: "first bit sent" or "first symbol sent" at the left.
+\newcommand{\dmrowaxis}[4]{%
+  \draw[axis] (0,#1) -- (#2,#1);
+  \node[note, anchor=north west] at (0,#1-0.05) {#3};
+  \node[note, anchor=north east] at (#2,#1-0.05) {#4};}
+
+% \dmbits{y}{bits}
+% A word of single bits from x = 0, one unit each. Each bit is
+% style/value/name, for example accent/1/B7.
+\newcommand{\dmbits}[2]{%
+  \xdef\dmx{0}%
+  \foreach \kind/\val/\name in {#2} {
+    \pgfmathsetmacro{\dmxe}{\dmx+1}
+    \path[\kind] (\dmx,#1) rectangle (\dmxe,#1+0.62);
+    \node[font=\ttfamily\small] at (\dmx+0.5,#1+0.31) {\val};
+    \node[note, anchor=south] at (\dmx+0.5,#1+0.66) {\name};
+    \xdef\dmx{\dmxe}
+  }}
+
+% The frequency axis of a spectrum. \dmfreqaxis sets the lowest
+% frequency; the other macros use it. x is in units of 100 Hz.
+% \dmfreqaxis{fmin}{fmax}{ticks}: the axis, with a number at each tick.
+%   Put it before the other items of the spectrum.
+% \dmband{f1}{f2}{colour}{label}: a band of the height \dmbandh.
+% \dmtone{f}{height}{label}: a tone, with its label above it.
+\newcommand{\dmbandh}{3}
+\newcommand{\dmfreqaxis}[3]{%
+  \gdef\dmfmin{#1}%
+  \draw[axis, draw=dmfigink] (0,0) -- ({(#2-#1)/100+0.4},0);
+  \foreach \f in {#3}
+    \draw[gap] ({(\f-#1)/100},0) -- ({(\f-#1)/100},-0.12) node[below, note] {\f};
+  \node[note, anchor=north east] at ({(#2-#1)/100+0.4},-0.6) {frequency (Hz)};}
+\newcommand{\dmband}[4]{%
+  \fill[#3] ({(#1-\dmfmin)/100},0) rectangle ({(#2-\dmfmin)/100},\dmbandh);
+  \node[note, align=center, above] at ({(#1+#2)/200-\dmfmin/100},\dmbandh) {#4};}
+\newcommand{\dmtone}[3]{%
+  \draw[line width=1.4pt] ({(#1-\dmfmin)/100},0) -- ({(#1-\dmfmin)/100},#2)
+    node[above, font=\sffamily\footnotesize] {#3};}
+
+% The points of a constellation.
+% \dmplane{extent}{ticks}: the I and Q axes, with a number at each tick.
+% \dmpoint{x}{y}{label}: an open point, with its label at the right.
+% \dmpoint*{x}{y}{label}: a filled point.
+\newcommand{\dmplane}[2]{%
+  \draw[axis] (-#1,0) -- (#1,0) node[below left, note] {I};
+  \draw[axis] (0,-#1) -- (0,#1) node[below right, note] {Q};
+  \foreach \v in {#2} \node[note, below] at (\v,-0.05) {\v};}
+\newcommand{\dmpoint}{\@ifstar{\dm@point{dmfigink}}{\dm@point{white}}}
+\newcommand{\dm@point}[4]{%
+  \filldraw[fill=#1] (#2,#3) circle (2.6pt);
+  \node[right=2pt, font=\ttfamily\footnotesize] at (#2,#3) {#4};}
+
+% \dmphases{radius}{changes}
+% The phase changes of a PSK signal. Each change is angle/label. A
+% point on a circle shows each change from the phase of the previous
+% symbol (0 degrees), with its label outside the circle.
+\newcommand{\dmphases}[2]{%
+  \draw[gap, dashed] (0,0) circle (#1);
+  \node[note, anchor=north] at (0,-#1-1.1)
+    {0\textdegree\ (right) is the phase of the previous symbol.};
+  \foreach \a/\lab in {#2} {
+    \draw[->] (0,0) -- (\a:#1);
+    \fill (\a:#1) circle (2.4pt);
+    \node[font=\sffamily\footnotesize, align=center] at (\a:#1+0.75) {\lab};
   }}
 \endinput

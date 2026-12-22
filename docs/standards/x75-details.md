@@ -18,6 +18,10 @@ are on [ISDN: technical details](../isdn-details.md#x75).
 A frame with fewer than 32 bits, a bad FCS or a different address is
 invalid. The receiver discards it and does nothing more (X.75/1996 § 2.3.5.3).
 
+![Flag, address, control, information, FCS, flag.](fig/x75-frame.svg)
+
+*Figure 1 – The fields of an X.75 frame, in the sequence of transmission.*
+
 | Frame | Type | Control (P/F 0) | Function |
 |---|---|---|---|
 | I | Command | `N(R) P N(S) 0` | Data |
@@ -32,6 +36,10 @@ invalid. The receiver discards it and does nothing more (X.75/1996 § 2.3.5.3).
 
 The P/F bit is bit 5 (`10h`). A command with P 1 gets a response with F
 1 (X.75/1996 § 2.4.3).
+
+![The I format has N(R), P, N(S) and a 0 bit. The S format has N(R), P/F, two S bits, 0 and 1. The U format has five M bits, P/F, and 1 1.](fig/x75-control.svg)
+
+*Figure 2 – The I, S and U formats of the control field. Bit 1 is sent first.*
 
 ## Addresses – X.75/1996 § 2.4.2
 

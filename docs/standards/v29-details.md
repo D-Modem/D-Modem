@@ -38,6 +38,10 @@ Q1 and the new absolute phase give the amplitude:
 | 0°, 90°, 180°, 270° | 3 | 5 |
 | 45°, 135°, 225°, 315° | √2 | 3√2 |
 
+![Sixteen points: amplitude 3 or 5 on the axes, and amplitude root 2 or 3 root 2 on the diagonals.](fig/v29-constellation.svg)
+
+*Figure 1 – The 16 points at 9600 bit/s. The label of a point is Q1. On the axes the amplitudes are 3 and 5; on the diagonals they are √2 and 3√2.*
+
 ### Fallback rates – V.29/1988 § 2.2.2, 2.2.3
 
 - **7200 bit/s.** Three data bits give Q2, Q3 and Q4. Q1 is always ZERO.
@@ -104,6 +108,10 @@ Segment 3 sends C for a ZERO and D for a ONE of the sequence of 1 +
 x<sup>-6</sup> + x<sup>-7</sup>. The generator starts at 0101010 and
 runs at the symbol rate. Thus, segment 3 starts with CDCDCDC. After
 segment 4, circuit 106 goes ON and the data starts.
+
+![Four segments: silence, ABAB, the equalizer pattern and scrambled ONE bits.](fig/v29-sync.svg)
+
+*Figure 2 – The synchronizing signal: 608 symbols. Not to scale.*
 
 ## Scrambler – V.29/1988 § 9
 

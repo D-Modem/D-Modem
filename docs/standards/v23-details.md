@@ -31,6 +31,10 @@ The frequency tolerances are the tolerances of R.35 for voice frequency
 telegraphy. The ± 6 Hz drift of the line adds distortion. The design must
 include this distortion.
 
+![The backward channel uses 390 Hz and 450 Hz. The forward channel uses 1300 Hz for ONE, and 1700 Hz (mode 1) or 2100 Hz (mode 2) for ZERO.](fig/v23-channels.svg)
+
+*Figure 1 – The V.23 backward channel and the two modes of the forward channel.*
+
 ## Division of power – V.23/1988 § 6
 
 When one modem sends on the two channels, the total power is 1 mW. Until

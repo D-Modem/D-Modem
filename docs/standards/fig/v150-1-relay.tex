@@ -1,0 +1,15 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.150.1/2003, Figure 21: the parts of a modem relay call.
+\begin{tikzpicture}[dmfigure]
+\foreach \x/\w/\kind/\lab/\sb in {0/2.4/call/Call modem/, 3.4/2.6/neutral/Gateway G1/,
+    6.9/2.4/neutral/IP network/{SSE, SPRT}, 10.2/2.6/neutral/Gateway G2/,
+    13.8/2.4/answer/Answer modem/}
+  \dmbox{\x}{0}{\x+\w}{\kind}{\lab}{\sb}
+\draw (2.4,0.31) -- node[above, note] {PSTN} (3.4,0.31);
+\draw (6.0,0.31) -- (6.9,0.31) (9.3,0.31) -- (10.2,0.31);
+\draw (12.8,0.31) -- node[above, note] {PSTN} (13.8,0.31);
+\draw[<->] (1.2,-0.3) -- node[below, note] {V.34, V.32 bis \dots\ and V.42} (4.7,-0.3);
+\draw[<->] (4.7,-1.1) -- node[below, note] {I\_OCTET data, CLEARDOWN} (11.5,-1.1);
+\draw[<->] (11.5,-0.3) -- node[below, note] {V.34, V.32 bis \dots\ and V.42} (15.0,-0.3);
+\end{tikzpicture}

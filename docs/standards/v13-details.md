@@ -32,6 +32,10 @@ prevent this state. The idle pattern must be a sequence of 127 bits
    intervals. Thus, the far modem receives at least 128 bits of the idle
    pattern (note 5).
 
+![The idle pattern, then the 8-bit ON pattern when circuit 105 comes ON, then the data, then the idle pattern again.](fig/v13-patterns.svg)
+
+*Figure 1 – The bits that the transmitter sends while circuit 105 is OFF and ON. Not to scale.*
+
 ## The receiver – V.13/1993 § 3
 
 1. Descramble the received bits.

@@ -24,6 +24,10 @@ V.18 (11/2000). For a summary, refer to [V.18](v18.md).
 The caller sends 1 s of silence, then three times CI and 2 s of
 silence, then XCI. The cycle repeats. The caller listens meanwhile.
 
+![One second of silence, then CI and 2 s of silence three times, then XCI. Then the cycle starts again.](fig/v18-calling.svg)
+
+*Figure 1 – The signals that a caller sends in automoding. Not to scale.*
+
 | The caller detects | It does |
 |---|---|
 | ANSam (V.18/2000 § 5.1.2) | The V.8 procedures |
