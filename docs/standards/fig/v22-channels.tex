@@ -4,10 +4,10 @@
 % high channel. Each band is the carrier ± 300 Hz.
 \begin{tikzpicture}[dmfigure, x=0.42cm]
 \dmfreqaxis{300}{3400}{300, 900, 1200, 1500, 1800, 2100, 2400, 2700, 3400}
-\dmband{900}{1500}{dmcall}{Low channel\\call modem}
-\dmband{2100}{2700}{dmanswer}{High channel\\answer modem}
+\dmband{900}{1500}{dmfigcall}{Low channel\\call modem}
+\dmband{2100}{2700}{dmfiganswer}{High channel\\answer modem}
 \dmtone{1200}{1.6}{1200}
 \dmtone{2400}{1.6}{2400}
-\draw[line width=1.4pt, dmgrey] (15,0) -- (15,1.0)
-  node[above, font=\sffamily\footnotesize, text=dmgrey] {Guard 1800};
+\draw[line width=1.4pt, dmfiggrey] (15,0) -- (15,1.0)
+  node[above, font=\sffamily\footnotesize, text=dmfiggrey] {Guard 1800};
 \end{tikzpicture}
