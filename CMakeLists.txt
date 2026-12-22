@@ -121,6 +121,8 @@ option(DMODEM_FREESWITCH "Build mod_dmodem when FreeSWITCH is found"
 	${_dmodem_pbx_default})
 option(DMODEM_ARI "Build dmodem-ari (D-Modem as an Asterisk ARI application)"
 	${_dmodem_pbx_default})
+option(DMODEM_DPBX "Build dmodem-dpbx (D-Modem as a worker of D-PBX)"
+	${_dmodem_pbx_default})
 option(DMODEM_TESTS "Build the test programs (ctest)" ON)
 # (Windows and macOS: libusb is fetched and built for it,
 # cmake/libusb.cmake; elsewhere the system's, pkg-config's libusb-1.0)
@@ -297,6 +299,9 @@ if(DMODEM_FREESWITCH)
 endif()
 if(DMODEM_ARI)
 	add_subdirectory(frontend/ari ari)
+endif()
+if(DMODEM_DPBX)
+	add_subdirectory(frontend/dpbx dpbx)
 endif()
 # the FreePBX module (PHP): its package and its tests
 add_subdirectory(frontend/freepbx freepbx)

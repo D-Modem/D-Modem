@@ -96,6 +96,7 @@ measurements, and test lists.
 - [The PBX modules and the login menu](modules.md): a summary of each module
 - [Asterisk: app_dmodem](asterisk.md): a modem module for Asterisk
 - [dmodem-ari](ari.md): the same, as a separate program together with Asterisk
+- [dmodem-dpbx](dpbx.md): the modem in D-PBX, as a worker on its media bus
 - [FreePBX](freepbx.md): configure D-Modem from the web interface of FreePBX
 - [FreePBX test lines](freepbx-testlines.md): milliwatt, quiet line, echo,
   loop-around and other test lines in the dialplan

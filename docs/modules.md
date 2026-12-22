@@ -12,6 +12,8 @@ The module uses `libdmodem` (`frontend/dmodemd/dmodem.h`, and `frontend/dmodemd/
 
 ## FreePBX module
 
+`frontend/dpbx/` contains `dmodem-dpbx`. It answers the calls of [D-PBX](https://github.com/D-Modem/pbx) as a worker on the media bus of D-PBX, a unix socket. It uses the same profiles as dmodem-ari. Refer to [docs/dpbx.md](dpbx.md).
+
 `frontend/freepbx/` contains a FreePBX module (16 and 17) for `app_dmodem` or `dmodem-ari`. It has these functions:
 
 - You edit the profiles in the web interface of FreePBX. Each profile is a destination for inbound routes and IVRs.
