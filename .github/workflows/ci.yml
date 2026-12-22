@@ -175,6 +175,9 @@ jobs:
         run: |
           cmake --build build
           cmake --build build --target freepbx_module
+          # the diagnostic worker for dpbx_call_test's DiagCall (not in
+          # "all", docs/debug-line.md)
+          cmake --build build --target dmodem-dpbx-diag
           ccache -s
 
       - name: ccache save

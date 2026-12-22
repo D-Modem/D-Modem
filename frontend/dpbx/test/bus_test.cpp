@@ -119,3 +119,37 @@ TEST(DpbxBus, Bad)
 	const uint8_t shortbody[] = { 0x00 };
 	EXPECT_FALSE(bus::decode_body(shortbody, 1, &m)) << "a short body";
 }
+
+/* The fields after the last of version 1: a Hello with the worker's
+   applications, an Open with the caller.  A body of version 1, with no
+   such field, decodes with the fields empty. */
+TEST(DpbxBus, LaterFields)
+{
+	bus::Message h;
+	h.type = bus::HELLO;
+	h.name = "dmodem-dpbx-diag";
+	h.apps = "diag fax";
+	EXPECT_EQ(round_trip(h).apps, "diag fax");
+
+	bus::Message o;
+	o.type = bus::OPEN;
+	o.app = "diag";
+	o.args = "diag-full";
+	o.caller = "5551000";
+	o.caller_name = "Sydney";
+	o.dialed = "9920";
+	bus::Message got = round_trip(o);
+	EXPECT_EQ(got.args, "diag-full");
+	EXPECT_EQ(got.caller, "5551000");
+	EXPECT_EQ(got.caller_name, "Sydney");
+	EXPECT_EQ(got.dialed, "9920");
+
+	/* version 1: the Open of the test above with no caller */
+	o.caller = o.caller_name = o.dialed = "";
+	std::vector<uint8_t> b;
+	ASSERT_TRUE(bus::encode(o, b));
+	EXPECT_EQ(b.size(), bus::HEADER + 10 + 2 + 4 + 2 + 9) << "no later field";
+	got = round_trip(o);
+	EXPECT_EQ(got.caller, "");
+	EXPECT_EQ(got.dialed, "");
+}

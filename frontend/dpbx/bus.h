@@ -38,11 +38,19 @@ struct Message {
 	Role role = WORKER;
 	uint32_t caps = 0;
 	std::string name;
+	/* Hello, a field after the last of version 1 (a core that does not
+	   know it ignores it): the applications of the worker, with a space
+	   between them, for example "modem fax".  Empty: not told. */
+	std::string apps;
 	/* Open */
 	Codec codec = PCMU;
 	uint32_t rate = 8000, ptime_us = 20000;
 	uint8_t mode = 1;
 	std::string app, args;
+	/* Open, fields after the last of version 1: the caller's number
+	   and name and the number that the caller dialled.  Empty when the
+	   core does not send them. */
+	std::string caller, caller_name, dialed;
 	/* Audio */
 	uint16_t seq = 0;
 	uint32_t timestamp = 0;
