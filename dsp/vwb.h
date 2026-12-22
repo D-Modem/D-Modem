@@ -79,7 +79,7 @@ private:
    passing up to 0.42 of the rate */
 class VwbInterp {
 public:
-	enum { HALF = 16, PHASES = 256 };
+	static constexpr s32 HALF = 16, PHASES = 256;
 	/* the table */
 	VwbInterp();
 	/* the signal at t, x(i) its sample i (from floor(t) - HALF + 1 to

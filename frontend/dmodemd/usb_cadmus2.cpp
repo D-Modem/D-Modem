@@ -67,6 +67,7 @@
 
 #include "dm_types.h"
 #include "usb_line.h"
+#include "usb_request.h"
 
 /* (to the log when it has a hook, as the app's: its stderr is lost) */
 #define ERR(fmt, ...) do { \
@@ -248,9 +249,9 @@ struct UsbLine::Cadmus2 final : UsbLine::Chip {
 	   (logged when said) */
 	bool info(u8 *b, u16 attempt, bool say)
 	{
-		int err = libusb_control_transfer(l.h_, LIBUSB_REQUEST_TYPE_VENDOR |
-						  LIBUSB_RECIPIENT_DEVICE |
-						  LIBUSB_ENDPOINT_IN, GET_INFORMATION, 0,
+		int err = libusb_control_transfer(l.h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+								    LIBUSB_RECIPIENT_DEVICE,
+								    LIBUSB_ENDPOINT_IN), GET_INFORMATION, 0,
 						  attempt, b, 5, TIMEOUT_MS);
 		if (err < 4) {
 			if (say)
@@ -314,9 +315,8 @@ struct UsbLine::Cadmus2 final : UsbLine::Chip {
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		for (size_t at = 0; at < fw.size(); at += FW_BLOCK) {
 			u16 n = static_cast<u16>(std::min<size_t>(FW_BLOCK, fw.size() - at));
-			err = libusb_control_transfer(l.h_, LIBUSB_REQUEST_TYPE_VENDOR |
-						      LIBUSB_RECIPIENT_DEVICE |
-						      LIBUSB_ENDPOINT_OUT, UPLOAD_FIRMWARE,
+			err = libusb_control_transfer(l.h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+									LIBUSB_RECIPIENT_DEVICE), UPLOAD_FIRMWARE,
 						      static_cast<u16>(fw.size()),
 						      static_cast<u16>(at), &fw[at], n,
 						      TIMEOUT_MS);
@@ -386,12 +386,12 @@ struct UsbLine::Cadmus2 final : UsbLine::Chip {
 		   would put its interface's number in wIndex: the device's
 		   there) */
 #ifdef _WIN32
-		u8 recip = LIBUSB_RECIPIENT_DEVICE;
+		libusb_request_recipient recip = LIBUSB_RECIPIENT_DEVICE;
 #else
-		u8 recip = LIBUSB_RECIPIENT_INTERFACE;
+		libusb_request_recipient recip = LIBUSB_RECIPIENT_INTERFACE;
 #endif
-		int err = libusb_control_transfer(l.h_, LIBUSB_REQUEST_TYPE_VENDOR |
-						  recip | LIBUSB_ENDPOINT_OUT,
+		int err = libusb_control_transfer(l.h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+								    recip),
 						  CONTROL_SCRIPT, val, slot,
 						  const_cast<u8 *>(code),
 						  static_cast<u16>(len), TIMEOUT_MS);

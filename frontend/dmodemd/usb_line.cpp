@@ -90,6 +90,7 @@
 
 #include "dm_types.h"
 #include "usb_line.h"
+#include "usb_request.h"
 
 /* (to the log when it has a hook, as the app's: its stderr is lost) */
 #define ERR(fmt, ...) do { \
@@ -591,9 +592,8 @@ bool UsbLine::endpoints(s16 alt)
 /* a register of the ST7554's (a vendor request); false (logged) */
 bool UsbLine::set_reg(u8 reg, u16 v)
 {
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_VENDOR |
-					  LIBUSB_RECIPIENT_DEVICE |
-					  LIBUSB_ENDPOINT_OUT, reg, v, 0,
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+							  LIBUSB_RECIPIENT_DEVICE), reg, v, 0,
 					  nullptr, 0, TIMEOUT_MS);
 	if (err < 0)
 		ERR("SmartUSB56: register %02x = %04x: %s\n", reg, v,
@@ -606,9 +606,9 @@ bool UsbLine::set_reg(u8 reg, u16 v)
 bool UsbLine::get_reg(u8 reg, u16 *v)
 {
 	u8 b[2] = { 0, 0 };
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_VENDOR |
-					  LIBUSB_RECIPIENT_DEVICE |
-					  LIBUSB_ENDPOINT_IN,
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+							  LIBUSB_RECIPIENT_DEVICE,
+							  LIBUSB_ENDPOINT_IN),
 					  reg | LIBUSB_ENDPOINT_IN, 0, 0,
 					  b, 2, TIMEOUT_MS);
 	if (err < 0) {
@@ -784,9 +784,8 @@ void UsbLine::arm_wake(bool on, bool kernel)
 			    "computer: no wake on ring\n", name_);
 		return;
 	}
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_STANDARD |
-					  LIBUSB_RECIPIENT_DEVICE |
-					  LIBUSB_ENDPOINT_OUT, on ?
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_STANDARD,
+							  LIBUSB_RECIPIENT_DEVICE), on ?
 					  LIBUSB_REQUEST_SET_FEATURE :
 					  LIBUSB_REQUEST_CLEAR_FEATURE,
 					  FEATURE_REMOTE_WAKEUP, 0, nullptr, 0,
@@ -895,9 +894,8 @@ bool UsbLine::open_stick(u32 rate)
 /* see usb_line.h (the Line stick's and the WB stick's) */
 bool UsbLine::stick_out(u8 req, u16 value)
 {
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_VENDOR |
-					  LIBUSB_RECIPIENT_INTERFACE |
-					  LIBUSB_ENDPOINT_OUT, req, value, 0,
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+							  LIBUSB_RECIPIENT_INTERFACE), req, value, 0,
 					  nullptr, 0, TIMEOUT_MS);
 	if (err < 0)
 		ERR("%s: request %02x (%u): %s\n", name_, req, value,
@@ -908,9 +906,9 @@ bool UsbLine::stick_out(u8 req, u16 value)
 /* see usb_line.h (the Line stick's and the WB stick's) */
 bool UsbLine::stick_in(u8 req, u16 value, u8 *buf, u16 len)
 {
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_VENDOR |
-					  LIBUSB_RECIPIENT_INTERFACE |
-					  LIBUSB_ENDPOINT_IN, req, value, 0,
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+							  LIBUSB_RECIPIENT_INTERFACE,
+							  LIBUSB_ENDPOINT_IN), req, value, 0,
 					  buf, len, TIMEOUT_MS);
 	if (err < 0 || err < len) {
 		ERR("%s: request %02x: %s\n", name_, req, err < 0 ?
@@ -2098,9 +2096,8 @@ struct UsbLine::Stick final : UsbLine::Chip {
 	{
 		if (!l.claimed_)
 			return;
-		libusb_control_transfer(l.h_, LIBUSB_REQUEST_TYPE_VENDOR |
-					LIBUSB_RECIPIENT_INTERFACE |
-					LIBUSB_ENDPOINT_OUT, LP_SET_HOOK, 0, 0,
+		libusb_control_transfer(l.h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+							  LIBUSB_RECIPIENT_INTERFACE), LP_SET_HOOK, 0, 0,
 					nullptr, 0, TIMEOUT_MS);
 		libusb_set_interface_alt_setting(l.h_, 0, 0);
 	}

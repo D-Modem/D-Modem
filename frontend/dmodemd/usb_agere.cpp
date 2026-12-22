@@ -44,6 +44,7 @@
 
 #include "dm_types.h"
 #include "usb_line.h"
+#include "usb_request.h"
 
 /* (to the log when it has a hook, as the app's: its stderr is lost) */
 #define ERR(fmt, ...) do { \
@@ -211,10 +212,9 @@ bool UsbLine::agere_cmd(u8 cmd, u16 len, u16 index, u16 value, u8 *buf)
 	bool in = cmd_in(cmd);
 	if (len > CMD_MAX)
 		return false;
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_VENDOR |
-					  LIBUSB_RECIPIENT_DEVICE |
-					  (in ? LIBUSB_ENDPOINT_IN :
-						LIBUSB_ENDPOINT_OUT),
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+							  LIBUSB_RECIPIENT_DEVICE,
+							  in ? LIBUSB_ENDPOINT_IN : LIBUSB_ENDPOINT_OUT),
 					  cmd, value, index, len ? buf : nullptr,
 					  len, TIMEOUT_MS);
 	TRACE("Agere: command %02x index %04x value %04x, %u octets: %d\n",
@@ -258,9 +258,9 @@ bool UsbLine::agere_write16(u32 addr, u16 v)
 bool UsbLine::codec_read(u16 reg, u16 *v)
 {
 	u8 b[2] = { 0, 0 };
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_VENDOR |
-					  LIBUSB_RECIPIENT_DEVICE |
-					  LIBUSB_ENDPOINT_IN, CMD_CODEC_READ,
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+							  LIBUSB_RECIPIENT_DEVICE,
+							  LIBUSB_ENDPOINT_IN), CMD_CODEC_READ,
 					  0, reg, b, 2, TIMEOUT_MS);
 	if (!agere_quiet_)
 		TRACE("Agere: codec register %03x: %d (%02x%02x)\n", reg, err, b[1], b[0]);
@@ -303,8 +303,8 @@ bool UsbLine::open_agere()
 		cfg_value = c0->bConfigurationValue;
 		libusb_free_config_descriptor(c0);
 	}
-	err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_STANDARD |
-				      LIBUSB_RECIPIENT_DEVICE,
+	err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_STANDARD,
+						      LIBUSB_RECIPIENT_DEVICE),
 				      LIBUSB_REQUEST_SET_CONFIGURATION, cfg_value, 0,
 				      nullptr, 0, 10);
 	TRACE("Agere: SET_CONFIGURATION %u: %d\n", cfg_value, err);
@@ -687,9 +687,9 @@ void UsbLine::agere_dump()
 		for (u32 off = 0; off < len; off += LINE) {
 			u8 b[LINE];
 			u32 a = base + off;
-			int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_VENDOR |
-							  LIBUSB_RECIPIENT_DEVICE |
-							  LIBUSB_ENDPOINT_IN, CMD_READ,
+			int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+									  LIBUSB_RECIPIENT_DEVICE,
+									  LIBUSB_ENDPOINT_IN), CMD_READ,
 							  static_cast<u16>(a >> 16),
 							  static_cast<u16>(a), b, LINE,
 							  TIMEOUT_MS);

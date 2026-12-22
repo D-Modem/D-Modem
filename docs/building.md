@@ -4,7 +4,7 @@ To build D-Modem, you must have these items:
 
 - Linux (glibc or musl: Alpine builds and passes the same tests).
 - CMake (3.16 or later).
-- A C++17 compiler (Clang if it is installed, and GCC if not: refer to the text below). For the Asterisk and FreeSWITCH modules, you must also have a C compiler.
+- A C++20 compiler (Clang if it is installed, and GCC if not: refer to the text below). The build uses the newest standard that CMake can set for the compiler: C++26, then C++23, then C++20. The code uses no feature newer than C++20 that one of the CI compilers does not have. For the Asterisk and FreeSWITCH modules, you must also have a C compiler.
 - git.
 
 OpenSSL is not necessary. The crypto of libre (the digests for the authentication of SIP, AES for SRTP) comes from Mbed TLS. The build downloads Mbed TLS and builds it together with libre (refer to the text below).
@@ -86,7 +86,7 @@ The library cross compiles. With a CMake toolchain file, the build downloads lib
 
 dmodemd also builds for Windows as one static `dmodemd.exe`. You can build it in these methods:
 
-- With the toolchain of [clang-retro](https://github.com/clang-retro/dos-sdk), from Linux or Windows (`-DCMAKE_TOOLCHAIN_FILE=platforms/windows/clang-retro.cmake`). This is the default method. `CLANG_RETRO_CONFIG` sets the oldest Windows: `win98` (Windows 98 SE and later, 32 bit), `win32-picolibc` (Windows 95, NT 4.0 and later, 32 bit) or `win7-x64` (Windows 7 and later, 64 bit), for example.
+- With the toolchain of [clang-retro](https://github.com/clang-retro/toolchain), from Linux or Windows (`-DCMAKE_TOOLCHAIN_FILE=platforms/windows/clang-retro.cmake`). This is the default method. `CLANG_RETRO_CONFIG` sets the oldest Windows: `win98` (Windows 98 SE and later, 32 bit), `win32-picolibc` (Windows 95, NT 4.0 and later, 32 bit) or `win7-x64` (Windows 7 and later, 64 bit), for example.
 - With MSVC on Windows (`cmake -G Ninja` in a Developer Command Prompt).
 - From Linux with MinGW-w64 (`-DCMAKE_TOOLCHAIN_FILE=platforms/windows/mingw-w64.cmake`).
 - From Linux with clang-cl and the libraries of MSVC (`platforms/windows/clang-cl.cmake`).
@@ -111,7 +111,7 @@ dmodemd also builds for macOS 11 and later, on Apple silicon and Intel. For one 
 dmodemd also builds for [Haiku](https://www.haiku-os.org/) (x86_64), the open successor of BeOS. You can build it in these methods:
 
 - On Haiku itself: use `pkgman install cmake ninja git pkgconfig libusb_devel`, then `cmake -B build`.
-- From Linux with Clang and a sysroot of the packages of Haiku: use `python3 platforms/haiku/haiku_sysroot.py ~/haiku-sysroot`, then `-DCMAKE_TOOLCHAIN_FILE=platforms/haiku/haiku.cmake -DHAIKU_SYSROOT=$HOME/haiku-sysroot`.
+- From Linux with Clang 19 or later and a sysroot of the packages of Haiku (the `<format>` of the GCC 15 C++ library of Haiku does not compile with Clang 18): use `python3 platforms/haiku/haiku_sysroot.py ~/haiku-sysroot`, then `-DCMAKE_TOOLCHAIN_FILE=platforms/haiku/haiku.cmake -DHAIKU_SYSROOT=$HOME/haiku-sysroot`.
 
 The result is the Linux modem with its pty and the USB modems (`--usb`, through the libusb of HaikuPorts). The build does not include the ALSA line and the PBX modules. We check the cross build with warnings as errors, but we did not run it on Haiku itself yet. Refer to [docs/haiku.md](haiku.md).
 

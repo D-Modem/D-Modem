@@ -18,6 +18,19 @@ if(NOT GTest_FOUND)
 	set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 	set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 	FetchContent_MakeAvailable(googletest)
+	# (GoogleTest is not our code: no warnings from its own files, and
+	# its headers as the system's in the test programs, as an installed
+	# one is.  Newer Clang warns in its gtest-printers.h, as in
+	# PrintTo(char8_t): -Wcharacter-conversion)
+	foreach(_t gtest gtest_main)
+		target_compile_options(${_t} PRIVATE
+			$<$<CXX_COMPILER_ID:Clang,AppleClang,GNU>:-w>)
+		get_target_property(_inc ${_t} INTERFACE_INCLUDE_DIRECTORIES)
+		if(_inc)
+			set_target_properties(${_t} PROPERTIES
+				INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_inc}")
+		endif()
+	endforeach()
 	if(NOT TARGET GTest::gtest_main)
 		add_library(GTest::gtest_main ALIAS gtest_main)
 	endif()

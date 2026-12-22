@@ -23,6 +23,8 @@
 
 #include <spandsp.h>
 
+#include "spandsp_log.h"
+
 #include "dsp.h"
 #include "fax_util.h"
 #include "t38.h"
@@ -82,7 +84,7 @@ static void sp_setup(t30_state_t *t, const char *ident, bool ecm, int *done,
 		t30_set_rx_file(t, out.c_str(), -1);
 	if (getenv("SPANDSP_DEBUG"))
 		span_log_set_level(t30_get_logging_state(t),
-				   SPAN_LOG_SHOW_TAG | SPAN_LOG_FLOW);
+				   SPANDSP_LOG_FLOW_TAGGED);
 }
 
 struct GwSp {

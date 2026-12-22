@@ -62,6 +62,7 @@
 
 #include "dm_types.h"
 #include "usb_line.h"
+#include "usb_request.h"
 
 /* (to the log when it has a hook, as the app's: its stderr is lost) */
 #define ERR(fmt, ...) do { \
@@ -348,9 +349,8 @@ bool UsbLine::open_apple(u32 rate)
 		}
 		u8 f[3] = { static_cast<u8>(rate), static_cast<u8>(rate >> 8),
 			    static_cast<u8>(rate >> 16) };
-		err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_CLASS |
-					      LIBUSB_RECIPIENT_ENDPOINT |
-					      LIBUSB_ENDPOINT_OUT, SET_CUR,
+		err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_CLASS,
+							      LIBUSB_RECIPIENT_ENDPOINT), SET_CUR,
 					      SAMPLING_FREQ_CONTROL, ep, f, 3,
 					      TIMEOUT_MS);
 		if (err < 0) {
@@ -408,9 +408,8 @@ bool UsbLine::open_apple(u32 rate)
 bool UsbLine::apple_cmd(u8 cmd, u8 reg, u8 value)
 {
 	u8 b[3] = { cmd, reg, value };
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_CLASS |
-					  LIBUSB_RECIPIENT_INTERFACE |
-					  LIBUSB_ENDPOINT_OUT,
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_CLASS,
+							  LIBUSB_RECIPIENT_INTERFACE),
 					  SEND_ENCAPSULATED_COMMAND, 0,
 					  static_cast<u16>(apple_mgmt_), b, 3,
 					  TIMEOUT_MS);
@@ -459,9 +458,9 @@ bool UsbLine::apple_read(u8 reg, u8 *value)
 		apple_event(n, static_cast<s16>(got));
 	}
 	u8 r[2] = { 0, 0 };
-	int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_CLASS |
-					  LIBUSB_RECIPIENT_INTERFACE |
-					  LIBUSB_ENDPOINT_IN,
+	int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_CLASS,
+							  LIBUSB_RECIPIENT_INTERFACE,
+							  LIBUSB_ENDPOINT_IN),
 					  GET_ENCAPSULATED_RESPONSE, 0,
 					  static_cast<u16>(apple_mgmt_), r, 2,
 					  TIMEOUT_MS);
@@ -481,9 +480,8 @@ bool UsbLine::apple_read(u8 reg, u8 *value)
 bool UsbLine::apple_hook(bool off)
 {
 	if (!apple_hook_reg_) {
-		int err = libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_CLASS |
-						  LIBUSB_RECIPIENT_INTERFACE |
-						  LIBUSB_ENDPOINT_OUT, SET_HOOK_STATE,
+		int err = libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_CLASS,
+								  LIBUSB_RECIPIENT_INTERFACE), SET_HOOK_STATE,
 						  off ? 1 : 0,
 						  static_cast<u16>(apple_dlc_), nullptr,
 						  0, TIMEOUT_MS);

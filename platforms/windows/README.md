@@ -4,7 +4,7 @@ D-Modem on Windows. The clang-retro build runs on Windows 98 SE and later. The M
 
 | Path | What it does |
 |------|--------------|
-| `clang-retro.cmake` | Toolchain file to build with the toolchain of [clang-retro](https://github.com/clang-retro/dos-sdk), from Linux or Windows (the default method). `CLANG_RETRO_CONFIG` selects the oldest Windows, for example `win98` or `win7-x64` |
+| `clang-retro.cmake` | Toolchain file to build with the toolchain of [clang-retro](https://github.com/clang-retro/toolchain), from Linux or Windows (the default method). `CLANG_RETRO_CONFIG` selects the oldest Windows, for example `win98` or `win7-x64` |
 | `clang-retro/` | The functions that the old C library of Windows 98 does not have (`dmodem_retro.c`, `dmodem_retro.h`) |
 | `mingw-w64.cmake` | Toolchain file to build for Windows from Linux with MinGW-w64 (Clang or GCC) |
 | `clang-cl.cmake` | Toolchain file to build in the MSVC method from Linux, with clang-cl and lld-link |

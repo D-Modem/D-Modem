@@ -32,6 +32,7 @@
 
 #include "dm_types.h"
 #include "usb_line.h"
+#include "usb_request.h"
 
 /* (to the log when it has a hook, as the app's: its stderr is lost) */
 #define ERR(fmt, ...) do { \
@@ -211,9 +212,8 @@ void UsbLine::wb_carrier(dcore::Modem &m)
 /* see usb_line.h: (requests that may fail: the stick may be gone) */
 void UsbLine::wb_close()
 {
-	libusb_control_transfer(h_, LIBUSB_REQUEST_TYPE_VENDOR |
-				LIBUSB_RECIPIENT_INTERFACE |
-				LIBUSB_ENDPOINT_OUT, WP_SET_CARRIER,
+	libusb_control_transfer(h_, usb_request(LIBUSB_REQUEST_TYPE_VENDOR,
+						LIBUSB_RECIPIENT_INTERFACE), WP_SET_CARRIER,
 				WP_CARRIER_AUTO, 0, nullptr, 0, 1000);
 	libusb_set_interface_alt_setting(h_, 0, 0);
 }

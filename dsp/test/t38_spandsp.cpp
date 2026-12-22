@@ -23,6 +23,8 @@
 
 #include <spandsp.h>
 
+#include "spandsp_log.h"
+
 #include "dsp.h"
 #include "fax_util.h"
 #include "t30.h"
@@ -144,11 +146,11 @@ TEST_P(T38Spandsp, SendsTheDocument)
 		t30_set_rx_file(t30, out.c_str(), -1);
 	if (getenv("SPANDSP_DEBUG")) {
 		span_log_set_level(t38_terminal_get_logging_state(sp),
-				   SPAN_LOG_SHOW_TAG | SPAN_LOG_FLOW);
+				   SPANDSP_LOG_FLOW_TAGGED);
 		span_log_set_level(t38_core_get_logging_state(core),
-				   SPAN_LOG_SHOW_TAG | SPAN_LOG_FLOW);
+				   SPANDSP_LOG_FLOW_TAGGED);
 		span_log_set_level(t30_get_logging_state(t30),
-				   SPAN_LOG_SHOW_TAG | SPAN_LOG_FLOW);
+				   SPANDSP_LOG_FLOW_TAGGED);
 	}
 
 	/* ours */

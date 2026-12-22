@@ -31,6 +31,15 @@ struct Json {
 	std::vector<Json> a;
 	std::vector<std::pair<std::string, Json>> o;
 
+	/* (out of line, in json.cpp: Json is complete there, as the
+	   member o needs for its destructor) */
+	Json();
+	Json(const Json &);
+	Json(Json &&) noexcept;
+	Json &operator=(const Json &);
+	Json &operator=(Json &&) noexcept;
+	~Json();
+
 	/* member key of an object (null if none, or not an object) */
 	const Json &operator[](const char *key) const;
 	/* element i of an array (null if none) */
