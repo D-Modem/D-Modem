@@ -7,9 +7,16 @@
  *                   of D-PBX's app.worker, and answers each call that
  *                   D-PBX opens on it with the modem of the PBX modules
  *                   (frontend/pbx/dmodem_bridge.c), the profile from
- *                   dmodem.conf that the Open message names.
+ *                   dmodem.conf that the Open message names.  The
+ *                   application "fax" answers as a fax machine.  The
+ *                   diagnostic build (dmodem-dpbx-diag, with
+ *                   DMODEM_DIAG) has the application "diag": the modem
+ *                   of the debug line (docs/debug-line.md).
  */
+#include <cctype>
 #include <cerrno>
+#include <cinttypes>
+#include <ctime>
 #include <condition_variable>
 #include <csignal>
 #include <cstdarg>
@@ -27,6 +34,7 @@
 
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -132,6 +140,26 @@ const struct dmbridge_host host = {
 	bridge_log, bridge_true, nullptr, nullptr, nullptr,
 };
 
+/* The fax settings of the profile [name] into f: the built-in ones,
+   then those of [general], then the profile's own.  An empty name, or
+   "general", gives the settings of [general].  Returns false if there
+   is no such profile. */
+bool load_fax(const std::string &name, struct dmbridge_fax *f)
+{
+	dmbridge_fax_defaults(f, "/var/spool/dmodem/fax");
+	for (const auto &v : conf["general"])
+		dmbridge_fax_option(&host, f, v.first.c_str(), v.second.c_str());
+	if (name.empty() || name == "general")
+		return true;
+	auto s = conf.find(name);
+	if (s == conf.end())
+		return false;
+	/* (the options that are not fax options are not changed) */
+	for (const auto &v : s->second)
+		dmbridge_fax_option(&host, f, v.first.c_str(), v.second.c_str());
+	return true;
+}
+
 /* Loads the profile [name] into p, with the fax settings of [general]
    first. Returns false if there is no such profile or it is
    incomplete. */
@@ -145,14 +173,31 @@ bool load_profile(const std::string &name, struct dmbridge_profile *p)
 		say("ERROR dmodem.conf: no profile %s", where.c_str());
 		return false;
 	}
-	dmbridge_fax_defaults(&p->fax, "/var/spool/dmodem/fax");
-	for (const auto &v : conf["general"])
-		dmbridge_fax_option(&host, &p->fax, v.first.c_str(),
-				    v.second.c_str());
+	load_fax("general", &p->fax);
 	for (const auto &v : s->second)
 		dmbridge_profile_option(&host, p, where.c_str(),
 					v.first.c_str(), v.second.c_str());
 	return !dmbridge_profile_check(&host, p, where.c_str());
+}
+
+/* Makes the directory dir and the directories above it (mode 0755). */
+void make_dirs(const std::string &dir)
+{
+	for (size_t i = 1; i <= dir.size(); i++)
+		if (i == dir.size() || dir[i] == '/')
+			mkdir(dir.substr(0, i).c_str(), 0755);
+}
+
+/* A value of a Statistics event: no space, no control character (each
+   becomes '_'); "-" for an empty value. */
+std::string stats_value(const std::string &v)
+{
+	std::string r = v.empty() ? "-" : v;
+	for (char &ch : r)
+		if (isspace(static_cast<unsigned char>(ch)) ||
+		    iscntrl(static_cast<unsigned char>(ch)))
+			ch = '_';
+	return r;
 }
 
 /*
@@ -178,7 +223,7 @@ bool send(const bus::Message &m)
 	return true;
 }
 
-/* Sends a message with no body fields but the given ones. */
+/* Sends an Event of a kind, with its text, for a call. */
 void send_event(uint32_t call, bus::EventKind kind, const std::string &text)
 {
 	bus::Message m;
@@ -231,6 +276,10 @@ struct Call {
 	bool closed = false;    /* D-PBX sent Close, or the bus is gone */
 	uint16_t seq = 0;       /* our Audio's */
 	uint32_t timestamp = 0;
+	/* The frame in and the frame out of the call's thread.  They are
+	   here, not on the thread's stack: musl gives a thread 128 KiB. */
+	std::vector<uint8_t> in = std::vector<uint8_t>(bus::MAX_BODY);
+	std::vector<uint8_t> out = std::vector<uint8_t>(bus::MAX_BODY);
 };
 
 std::mutex calls_mu;
@@ -266,28 +315,175 @@ void send_audio(Call &c, const uint8_t *out, int n)
 	send(m);
 }
 
-/* The modem on one call until it ends; then Close to D-PBX. */
-void run_call(std::shared_ptr<Call> cp)
-{
-	Call &c = *cp;
-	struct dmbridge_profile p;
-	struct dmbridge_call bc;
-	uint8_t in[bus::MAX_BODY], out[bus::MAX_BODY];
-	char *who = const_cast<char *>(c.name.c_str());
-	std::string profile = c.open.args.empty() ? "dpbx" : c.open.args;
-	enum dmodem_law law = c.open.codec == bus::PCMA ? DMODEM_LAW_ALAW :
-		DMODEM_LAW_ULAW;
+/* The applications of this build, for the Hello: the core sends each
+   call to a worker that has the route's application. */
+#ifdef DMODEM_DIAG
+const char *const APPS = "diag fax";
+const char *const WORKER_NAME = "dmodem-dpbx-diag";
+#else
+const char *const APPS = "modem fax";
+const char *const WORKER_NAME = "dmodem-dpbx";
+#endif
 
-	if (c.open.app != "modem") {
-		say("ERROR %s: the application %s is not known", who,
-		    c.open.app.c_str());
-		send_close(c.id, 79, "unknown application " + c.open.app);
+/* The codec of the call as the PBX modules name it in DMODEM_CODEC. */
+const char *codec_name(bus::Codec codec)
+{
+	switch (codec) {
+	case bus::PCMA: return "alaw";
+	case bus::CLEARMODE: return "clearmode";
+	default: return "ulaw";
+	}
+}
+
+/* The end of a call to D-PBX: Event (kind 3) and Close with cause 16,
+   the two with the status. */
+void end_call(Call &c, const std::string &status)
+{
+	send_event(c.id, bus::DISCONNECT, status);
+	send_close(c.id, 16, status);
+	if (verbose >= 1)
+		say("%s: %s", c.name.c_str(), status.c_str());
+}
+
+/* Where a received fax goes: <dir>/<date>-<time>-<caller>-<call>.tif,
+   as the PBX modules name it ("unknown" if there is no caller ID). */
+std::string fax_file_name(const Call &c, const char *dir)
+{
+	char when[32];
+	time_t now = time(nullptr);
+	std::string caller;
+
+	strftime(when, sizeof(when), "%Y%m%d-%H%M%S", localtime(&now));
+	for (char ch : c.open.caller)
+		if ((isalnum(static_cast<unsigned char>(ch)) || ch == '+') &&
+		    caller.size() < 31)
+			caller += ch;
+	return std::string(dir) + "/" + when + "-" +
+		(caller.empty() ? "unknown" : caller) + "-call" +
+		std::to_string(c.id) + ".tif";
+}
+
+/* Receives a fax on the call's line as a fax machine, with the fax
+   settings fs, into a file of fs.dir.  Each fax phase goes to D-PBX as
+   a Progress event, and the result as a Statistics event:
+   fax=1 result=<code> pages= rate= resolution= ecm= remote= file=.
+   Returns the error code of the fax (NO_ERROR when the document came). */
+std::string receive_fax(Call &c, const struct dmbridge_fax &fs,
+			enum dmodem_law law)
+{
+	struct dmodem_fax_config cfg = {};
+	struct dmodem_fax_status st = {};
+	uint8_t *in = c.in.data(), *out = c.out.data();
+	const char *phase = nullptr;
+	std::string file;
+
+	make_dirs(fs.dir);
+	file = fax_file_name(c, fs.dir);
+	cfg.law = law;
+	cfg.dir = DMODEM_FAX_RECEIVE;
+	cfg.file = file.c_str();
+	cfg.ident = fs.ident;
+	cfg.max_bps = fs.max_bps;
+	cfg.min_bps = fs.min_bps;
+	cfg.no_ecm = !fs.ecm;
+	cfg.modems = fs.modems;
+	struct dmodem_fax *f = dmodem_fax_create(&cfg);
+	if (!f) {
+		say("WARNING %s: cannot write the fax file %s", c.name.c_str(),
+		    file.c_str());
+		send_event(c.id, bus::STATS, "fax=1 result=FILE file=" +
+			   stats_value(file));
+		return "FILE";
+	}
+	if (verbose >= 1)
+		say("%s: receiving a fax into %s", c.name.c_str(), file.c_str());
+	for (;;) {
+		int n = next_frame(c, in, c.in.size());
+		if (n <= 0) {
+			dmodem_fax_hangup(f);
+			break;
+		}
+		dmodem_fax_process_g711(f, in, out, n);
+		send_audio(c, out, n);
+		dmodem_fax_status(f, &st);
+		/* the phases for the log of D-PBX */
+		if (st.phase && (!phase || strcmp(phase, st.phase))) {
+			send_event(c.id, bus::PROGRESS,
+				   std::string("FAX ") + st.phase);
+			phase = st.phase;
+		}
+		if (st.done)
+			break;
+	}
+	dmodem_fax_status(f, &st);
+	/* (the received file is closed with it) */
+	dmodem_fax_destroy(f);
+	std::string error = st.error ? st.error : "HOST";
+	send_event(c.id, bus::STATS,
+		   "fax=1 result=" + error +
+		   " pages=" + std::to_string(st.pages) +
+		   " rate=" + std::to_string(st.bps) +
+		   " resolution=" + (st.fine ? "fine" : "standard") +
+		   " ecm=" + (st.ecm ? "yes" : "no") +
+		   " remote=" + stats_value(st.remote_ident) +
+		   " file=" + stats_value(file));
+	if (verbose >= 1)
+		say("%s: fax %s: %d pages at %" PRId32 " bit/s, remote '%s'",
+		    c.name.c_str(), error.c_str(), st.pages, st.bps,
+		    st.remote_ident);
+	return error;
+}
+
+/* The application "fax": the call's line to a fax machine of ours.
+   The argument is a profile for the fax settings (none: those of
+   [general]). */
+void run_fax_call(Call &c, enum dmodem_law law)
+{
+	struct dmbridge_fax fs;
+	const std::string &profile = c.open.args;
+
+	if (!load_fax(profile, &fs)) {
+		say("ERROR dmodem.conf: no profile [%s]", profile.c_str());
+		send_close(c.id, 47, "no profile " + profile);
 		return;
 	}
+	if (verbose >= 1)
+		say("%s: answering as a fax machine", c.name.c_str());
+	std::string error = receive_fax(c, fs, law);
+	end_call(c, error == "NO_ERROR" ? "FAX" : "FAX " + error);
+}
+
+/* The applications "modem" and "diag": the modem on the call until it
+   ends; a fax machine that calls a profile with fax on is received.
+   The arguments are the name of the profile (default dpbx); in the
+   diagnostic build, the words after it are AT commands for the init
+   of this call (as DMODEMDIAGINIT of the debug line, for example
+   "+MS=V34"). */
+void run_modem_call(Call &c, enum dmodem_law law)
+{
+	struct dmbridge_profile p;
+	/* (40 KiB: on the heap, as the frames) */
+	auto bcp = std::make_unique<struct dmbridge_call>();
+	struct dmbridge_call &bc = *bcp;
+	uint8_t *in = c.in.data(), *out = c.out.data();
+	char *who = const_cast<char *>(c.name.c_str());
+	std::string profile = c.open.args, extra;
+	bool fax = false;
+
+	size_t sp = profile.find(' ');
+	if (sp != std::string::npos) {
+		extra = profile.substr(sp + 1);
+		profile.erase(sp);
+	}
+	if (profile.empty())
+		profile = "dpbx";
 	if (!load_profile(profile, &p)) {
 		send_close(c.id, 47, "no profile " + profile);
 		return;
 	}
+#ifdef DMODEM_DIAG
+	dmbridge_diag_init(&p, extra.c_str());
+#endif
 	dmbridge_call_init(&bc);
 	/* CLEARMODE: an ISDN data call, the octets as they are */
 	bc.digital = c.open.codec == bus::CLEARMODE;
@@ -299,7 +495,7 @@ void run_call(std::shared_ptr<Call> cp)
 	if (verbose >= 1)
 		say("%s: answering (profile %s)", who, profile.c_str());
 	for (;;) {
-		int n = next_frame(c, in, sizeof(in));
+		int n = next_frame(c, in, c.in.size());
 		if (n <= 0) {
 			bc.status = "HANGUP";
 			break;
@@ -321,20 +517,30 @@ void run_call(std::shared_ptr<Call> cp)
 				"DMODEM_MODULATION", bc.modulation,
 				"DMODEM_PROTOCOL", bc.protocol,
 				"DMODEM_COMPRESSION", bc.compression,
+				"DMODEM_CODEC", codec_name(c.open.codec),
+				"DMODEM_CALLERID", c.open.caller.c_str(),
+				"DMODEM_CALLERNAME", c.open.caller_name.c_str(),
+				"DMODEM_DIALED", c.open.dialed.c_str(),
 				nullptr
 			};
 			ev = dmbridge_call_serve(&bc, env);
 		}
-		/* No fax receiver and no voice leg here (yet): those
-		   calls end. */
-		if (ev == DMBRIDGE_END || ev == DMBRIDGE_FAX ||
-		    ev == DMBRIDGE_VOICE)
+		if (ev == DMBRIDGE_FAX) {
+			/* the modem is gone: the line is the fax receiver's */
+			if (verbose >= 1)
+				say("%s: a fax machine is calling", who);
+			receive_fax(c, p.fax, law);
+			fax = true;
+			break;
+		}
+		/* No voice leg here: a person who calls ends the call. */
+		if (ev == DMBRIDGE_END || ev == DMBRIDGE_VOICE)
 			break;
 	}
-	if (dmbridge_call_hangup(&bc)) {
+	if (!fax && dmbridge_call_hangup(&bc)) {
 		/* the modem's goodbye (the link's DISC, V.34's cleardown) */
 		for (;;) {
-			int n = next_frame(c, in, sizeof(in));
+			int n = next_frame(c, in, c.in.size());
 			if (n <= 0)
 				break;
 			dmodem_process_g711(bc.d, in, out, n);
@@ -343,12 +549,44 @@ void run_call(std::shared_ptr<Call> cp)
 				break;
 		}
 	}
-	std::string status = bc.status ? bc.status : "ERROR";
-	send_event(c.id, bus::DISCONNECT, status);
-	send_close(c.id, 16, status);
-	if (verbose >= 1)
-		say("%s: %s", who, status.c_str());
+#ifdef DMODEM_DIAG
+	if (!fax) {
+		/* the statistics of the call, also of a call that did not
+		   connect (docs/debug-line.md) */
+		char stats[1024];
+		dmbridge_stats_text(&bc, 1, stats, sizeof(stats));
+		if (stats[0])
+			send_event(c.id, bus::STATS, stats);
+	}
+#endif
+	end_call(c, fax ? "FAX" : bc.status ? bc.status : "ERROR");
 	dmbridge_call_end(&bc);
+}
+
+/* A call from its Open message to its Close: the application of the
+   Open selects what answers. */
+void run_call(std::shared_ptr<Call> cp)
+{
+	Call &c = *cp;
+	enum dmodem_law law = c.open.codec == bus::PCMA ? DMODEM_LAW_ALAW :
+		DMODEM_LAW_ULAW;
+	const std::string &app = c.open.app;
+
+	if (app == "fax") {
+		run_fax_call(c, law);
+		return;
+	}
+#ifdef DMODEM_DIAG
+	if (app == "modem" || app == "diag") {
+#else
+	if (app == "modem") {
+#endif
+		run_modem_call(c, law);
+		return;
+	}
+	say("ERROR %s: the application %s is not known%s", c.name.c_str(),
+	    app.c_str(), app == "diag" ? " (it is in dmodem-dpbx-diag)" : "");
+	send_close(c.id, 79, "unknown application " + app);
 }
 
 /* Starts a call for an Open message. */
@@ -513,7 +751,8 @@ int main(int argc, char **argv)
 	bus::Message hello;
 	hello.type = bus::HELLO;
 	hello.role = bus::WORKER;
-	hello.name = "dmodem-dpbx";
+	hello.name = WORKER_NAME;
+	hello.apps = APPS;
 	if (!send(hello)) {
 		say("ERROR bus: the Hello did not go");
 		return 1;

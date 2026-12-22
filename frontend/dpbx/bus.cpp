@@ -89,6 +89,12 @@ struct Decoder {
 		return b ? std::string(reinterpret_cast<const char *>(b), n) :
 			std::string();
 	}
+	/* a string after the last field of version 1: "" when the body
+	   ends before it */
+	std::string opt_str()
+	{
+		return left ? str() : std::string();
+	}
 };
 
 } // namespace
@@ -102,6 +108,8 @@ bool encode(const Message &m, std::vector<uint8_t> &out)
 		put8(out, m.role);
 		put32(out, m.caps);
 		put_str(out, m.name);
+		if (!m.apps.empty())
+			put_str(out, m.apps);
 		break;
 	case OPEN:
 		put8(out, m.codec);
@@ -110,6 +118,12 @@ bool encode(const Message &m, std::vector<uint8_t> &out)
 		put8(out, m.mode);
 		put_str(out, m.app);
 		put_str(out, m.args);
+		if (!m.caller.empty() || !m.caller_name.empty() ||
+		    !m.dialed.empty()) {
+			put_str(out, m.caller);
+			put_str(out, m.caller_name);
+			put_str(out, m.dialed);
+		}
 		break;
 	case AUDIO:
 		put16(out, m.seq);
@@ -165,6 +179,7 @@ bool decode_body(const uint8_t *body, uint32_t len, Message *m)
 		m->role = static_cast<Role>(d.u8());
 		m->caps = d.u32();
 		m->name = d.str();
+		m->apps = d.opt_str();
 		break;
 	case OPEN:
 		m->codec = static_cast<Codec>(d.u8());
@@ -173,6 +188,9 @@ bool decode_body(const uint8_t *body, uint32_t len, Message *m)
 		m->mode = d.u8();
 		m->app = d.str();
 		m->args = d.str();
+		m->caller = d.opt_str();
+		m->caller_name = d.opt_str();
+		m->dialed = d.opt_str();
 		break;
 	case AUDIO:
 		m->seq = d.u16();
