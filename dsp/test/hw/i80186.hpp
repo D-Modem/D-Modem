@@ -68,6 +68,9 @@ public:
 	       IF = 0x200, DF = 0x400, OF = 0x800 };
 
 	unsigned long long icount = 0;
+	/* an INT n: true if the board answered it itself (the CPU then
+	   goes on after the INT, as if a handler had returned) */
+	std::function<bool(I80186 &, u8 type)> on_int;
 	/* debugging: before each instruction */
 	std::function<void(I80186 &, u32 at)> on_step;
 	/* the last 4096 instructions' addresses, for a debugger */
@@ -613,7 +616,12 @@ inline void I80186::exec(u8 op, u32 at)
 	case 0xca: { u16 n = fetch16(); ip = pop(); sr[CS] = pop(); r[SP] += n; return; }
 	case 0xcb: ip = pop(); sr[CS] = pop(); return;
 	case 0xcc: interrupt(3); return;
-	case 0xcd: { u8 t = fetch8(); interrupt(t); return; }
+	case 0xcd: {
+		u8 t = fetch8();
+		if (!on_int || !on_int(*this, t))
+			interrupt(t);
+		return;
+	}
 	case 0xce: if (flags & OF) interrupt(4); return;
 	case 0xcf: ip = pop(); sr[CS] = pop(); flags = (u16)((pop() & 0x0fd5) | 0xf002); return;
 	case 0xd4: { u8 k = fetch8(); u8 al = (u8)r[AX]; if (!k) { interrupt(0); return; }

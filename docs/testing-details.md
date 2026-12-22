@@ -132,7 +132,7 @@ noted):
 | `dtmf_test` | The DTMF detector of `dsp.h` on the digits of the generator, through G.711, with twist, and by length |
 | `call_tone_test`, `ring_detect_test` | The call progress tones that a voice dial hears (ringing, busy, answer tones) and the ring signal that a modem codec hears on hook (the `CallToneDetect` and `RingDetect` of `dsp.h`) |
 | `ring_tones_test` | The tones of each country (`tones.cpp`, from the list of national tones of the ITU: dial, ringing, busy and congestion tones, the ring signal): the table, and the ring signal through `RingDetect` to the core, with a RING for each ring and the auto answer at S0=2 |
-| `hw_test` | The hardware that the harnesses emulate (`hw/`), on a separate host: the bus masters of the ICH, and the commands and streams of the HD Audio controller with the Si3054 on it |
+| `hw_test` | The hardware that the harnesses emulate (`hw/`), on a separate host: the bus masters of the ICH, and the commands and streams of the HD Audio controller with the Si3054 on it; the parts of the TMS320C5x that the Courier 3453B uses (the 8K mask ROM, the program RAM of its own, XF, BIO, the timer, the frames of the serial port, the interrupts) and the master clock of the Si3034; the receiver of the 80C186EB at its own rate, its timer gate and its interrupt pins |
 | `rs_test` | The Reed-Solomon code (`rs.cpp`) |
 | `k56flex_test` | The data mode encoder of K56flex into its decoder at each rate, pad, law and a set of robbed-bit patterns (refer to [K56flex](dsp/k56flex-details.md#5-data-mode)) |
 | `k56flex_sm56` | The same encoder into the decoder of the SM56 client of Motorola, and our training against the digital-side transmitter that it carries (label `sm56`, 32 bit builds) |
