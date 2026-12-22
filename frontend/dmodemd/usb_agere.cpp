@@ -155,13 +155,24 @@ const s16 RING_AHEAD = 24;
 /* the IN packets that fail, with none good, before the log tells that
    the device sends nothing on its IN endpoint (100 ms at 4000 a second) */
 const u64 IN_ALL_BAD = 400;
-/* command 0x0c's fourth word for the other microframes, tried once when
-   no IN packet comes with Windows' 0x2aaa (agere_in_dead()). It writes
-   that word to 0x90000040. 0x2aaa has the odd bits set. Issue 347's
+/* command 0x0c's fourth words tried in turn when no IN packet comes
+   with Windows' 0x2aaa (agere_in_dead(), agere_retry()). The ROM writes
+   that word to 0x90000040, whose meaning is not known: possibly the
+   microframes that the isochronous endpoints operate in. Issue 347's
    usbmon trace showed an Intel xHCI host that served both endpoints at
    even microframes (start frames 5496, 5544, ...), and the device did
-   not answer there */
-const u16 UFRAMES_OTHER = 0x5555;
+   not answer there; 0x5555 alone did not repair it. Then Windows' word
+   again */
+const u16 UFRAMES_TRY[] = { 0x5555, 0xffff, 0x7fff, 0xaaaa, 0x00ff,
+			    0xff00, 0x3333, 0xcccc, 0x0f0f, 0xf0f0,
+			    0x1111, 0x2222, 0x4444, 0x8888, 0x0000 };
+const s16 UFRAMES_TRIES = static_cast<s16>(sizeof(UFRAMES_TRY) /
+					   sizeof(UFRAMES_TRY[0]));
+/* the USB controller's FIFO status registers: the IN FIFOs (2 bits an
+   endpoint: its two packets full; 0x2098 waits for one free) and the
+   OUT FIFOs (0x578 reads a packet while its bits are set); logged with
+   the ROM's ring indices when no IN packet comes */
+const u32 FIFO_IN_STATUS = 0x90002040, FIFO_OUT_STATUS = 0x90004040;
 /* its rate */
 const u32 AGERE_RATE = 8000;
 /* the rate measured over this long (ms) */
@@ -594,7 +605,10 @@ bool UsbLine::agere_streams()
 	agere_last_in_ms_ = 0;
 	agere_stopped_ = false;
 	agere_in_good_ = agere_in_bad_ = 0;
-	agere_in_dead_said_ = agere_retry_ = agere_retried_ = false;
+	agere_in_dead_said_ = agere_retry_ = agere_came_ = false;
+	/* (the words tried in turn only from Windows': not with
+	   DMODEM_AGERE_START) */
+	agere_try_ = std::equal(START, START + 4, agere_start_words_) ? 0 : -1;
 	/* (4 frames past pump()'s 3: the steady OUT transfers take the
 	   playback at an even pace, so more than that is a stall's catching
 	   up, a lag the call would keep: dropped) */
@@ -723,11 +737,14 @@ void UsbLine::agere_in(libusb_transfer *t)
 			agere_in_dead(p.status);
 			continue;
 		}
-		agere_in_good_++;
+		/* (a short one is no IN packet: issue 347's host had one among
+		   200000 that failed) */
 		if (p.actual_length < static_cast<unsigned>(ISO_HEAD)) {
 			agere_in_short_++;
 			continue;
 		}
+		if (!agere_in_good_++ && agere_start_words_[3] != START[3])
+			agere_came_ = true;
 		const u8 *b = libusb_get_iso_packet_buffer_simple(t, static_cast<unsigned>(i));
 		u16 count = static_cast<u16>(b[0] | u16{b[1]} << 8);
 		u16 status = static_cast<u16>(b[2] | u16{b[3]} << 8);
@@ -820,7 +837,7 @@ void UsbLine::agere_in_dead(int status)
 {
 	if (agere_in_dead_said_ || agere_in_good_ || agere_in_bad_ < IN_ALL_BAD)
 		return;
-	if (!agere_retried_ && agere_start_words_[3] == START[3]) {
+	if (agere_try_ >= 0 && agere_try_ <= UFRAMES_TRIES) {
 		agere_retry_ = true;
 		return;
 	}
@@ -833,17 +850,36 @@ void UsbLine::agere_in_dead(int status)
 	    agere_in_bad_, status, iso_.ep_in, agere_alt_);
 }
 
+/* see usb_line.h (pumped()): the ROM's ring indices and the FIFOs'
+   status, logged as no IN packet comes (the transmit ring's index moves
+   if the ROM takes the OUT packets; the IN FIFO stays full if the host
+   takes none of its packets) */
+void UsbLine::agere_fifo_log(const char *when)
+{
+	u8 r[16] = {}, in[4] = {}, out[8] = {};
+	if (!agere_read(RINGS, r, 16) || !agere_read(FIFO_IN_STATUS, in, 4) ||
+	    !agere_read(FIFO_OUT_STATUS, out, 8))
+		return;
+	DBG("Agere: %s: rings %u %u %u %u %u %u %u %u, IN FIFOs %08x, OUT "
+	    "FIFOs %08x %08x\n", when, r[0] | r[1] << 8, r[2] | r[3] << 8,
+	    r[4] | r[5] << 8, r[6] | r[7] << 8, r[8] | r[9] << 8,
+	    r[10] | r[11] << 8, r[12] | r[13] << 8, r[14] | r[15] << 8,
+	    le32(in), le32(out), le32(out + 4));
+}
+
 /* see usb_line.h (pumped()): the stream started again (0x0d, 0x0c) with
-   the fourth word of 0x0c for the other microframes, once, its IN packets
-   counted again */
+   the next fourth word of 0x0c (UFRAMES_TRY), then with Windows' again,
+   its IN packets counted again */
 void UsbLine::agere_retry()
 {
 	agere_retry_ = false;
-	agere_retried_ = true;
+	agere_fifo_log("without IN packets");
+	u16 next = agere_try_ < UFRAMES_TRIES ? UFRAMES_TRY[agere_try_] : START[3];
 	DBG("Agere: no IN packet came (%" PRIu64 " failed) with command 0x0c's "
 	    "word %04x: started again with %04x\n", agere_in_bad_,
-	    agere_start_words_[3], UFRAMES_OTHER);
-	agere_start_words_[3] = UFRAMES_OTHER;
+	    agere_start_words_[3], next);
+	agere_try_ = agere_try_ < UFRAMES_TRIES ? static_cast<s16>(agere_try_ + 1) : -1;
+	agere_start_words_[3] = next;
 	agere_in_good_ = agere_in_bad_ = 0;
 	/* (the OUT samples sent with none come are not a lead to correct) */
 	agere_lead_ = agere_lead_lo_ = agere_lead_hi_ = 0;
@@ -1393,6 +1429,12 @@ struct UsbLine::Agere final : UsbLine::Chip {
 		}
 		if (l.agere_retry_)
 			l.agere_retry();
+		if (l.agere_came_) {
+			l.agere_came_ = false;
+			DBG("Agere: IN packets come with command 0x0c's word "
+			    "%04x\n", l.agere_start_words_[3]);
+			l.agere_fifo_log("IN packets come");
+		}
 		if (!l.off_hook())
 			l.agere_ring_poll();
 	}

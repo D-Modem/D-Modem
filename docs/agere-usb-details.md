@@ -561,14 +561,36 @@ this:
 Other possible causes are a data PID that is not DATA0, or a device
 that answers too late.
 
-When 400 IN packets fail and none comes, and command 0x0c had the word
+A second test of the reporter gave more data:
+
+- With `DMODEM_AGERE_START=2,0,24,0x5555`, the register read 0x5555, but
+  each IN packet failed again. Thus the even bits alone do not repair it.
+- In the dump, made immediately after command 0x0c, the IN FIFO status
+  (`0x90002040`) was 0x30: the two packets of endpoint 2 were full. These
+  are the two packets of silence that 0x0c sends. The send function of the
+  ROM (0x2098) writes a packet only if one of the two is free. Thus the
+  device had packets ready, but the host did not receive them.
+
+When 400 IN packets fail and none comes, and command 0x0c had the words
 of Windows, dmodemd starts the stream again (command 0x0d, then 0x0c)
-with 0x5555 as the fourth word: the even bits. The log shows `no IN
-packet came (N failed) with command 0x0c's word 2aaa: started again with
-5555`. If 400 IN packets fail again, dmodemd records this error one
-time: `no IN packet came: N failed (libusb status S), on endpoint 82 of
-alternate setting A`. dmodemd does not start the stream again if
-`DMODEM_AGERE_START` sets the words. To find the cause, do these steps:
+with each of these fourth words in turn: 0x5555, 0xffff, 0x7fff, 0xaaaa,
+0x00ff, 0xff00, 0x3333, 0xcccc, 0x0f0f, 0xf0f0, 0x1111, 0x2222, 0x4444,
+0x8888 and 0x0000. Then it starts it again with the word of Windows. A
+short IN packet (fewer than 4 octets) does not count as a packet that
+came. Before each start, the log shows the ring indices of the ROM and
+the FIFO status (`without IN packets: rings ..., IN FIFOs ..., OUT FIFOs
+...`), and the word (`no IN packet came (N failed) with command 0x0c's
+word W: started again with X`). If IN packets come, the log shows `IN
+packets come with command 0x0c's word X`. If no word operates, dmodemd
+records this error one time: `no IN packet came: N failed (libusb status
+S), on endpoint 82 of alternate setting A`. dmodemd does not try the
+words if `DMODEM_AGERE_START` sets them.
+
+In these log lines, the fifth ring index (`0x70001024`) is the write
+index of the transmit ring. If it changes, the ROM takes the OUT packets.
+If the IN FIFO status stays 0x30, the host takes none of the IN packets.
+
+To find the cause, do these steps:
 
 1. Run `DMODEM_AGERE_DUMP=1 dmodemd --usb=auto -d2 dmodem0` and keep the
    log. The dump has the ROM (which contains the handlers of commands 0x0c
@@ -576,13 +598,12 @@ alternate setting A`. dmodemd does not start the stream again if
    `0x90000000`, and the descriptors. The register log at the start of the
    stream and after 10 s includes `0x90000018` and `0x90000040`.
 2. Record the USB traffic with usbmon at the same time.
-3. Try other values of the fourth word with `DMODEM_AGERE_START`, for
-   example `2,0,24,0x5555` (the other microframes) and `2,0,24,0x7fff`.
-   Try each value with `DMODEM_AGERE_ALT=1` and with `DMODEM_AGERE_ALT=3`.
-   If the log shows `samples a second` and no IN packet error, that
-   value operates. Tell us the value. These values are not known to be
-   safe. If the device stops answering commands, disconnect it and
-   connect it again.
+3. Look in the log for `IN packets come with command 0x0c's word`. If it
+   is there, tell us the word. To try a word yourself, use
+   `DMODEM_AGERE_START`, for example `2,0,24,0xffff`, with
+   `DMODEM_AGERE_ALT=1` and with `DMODEM_AGERE_ALT=3`. These words are
+   not known to be safe. If the device stops answering commands,
+   disconnect it and connect it again.
 
 The fake device models this failure. With `FAKE_AGERE_IN_EPROTO`, each
 IN packet fails. With `FAKE_AGERE_HOST_UFRAMES=<hex>`, the IN packets

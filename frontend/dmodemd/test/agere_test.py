@@ -225,16 +225,30 @@ try:
     m = Modem("1001", "dmodem40", "-uframes", args=["-d1"], FAKE_AGERE_HOST_UFRAMES="5555")
     check("-uframes: started again with the other microframes",
           m.expect_log(b"with command 0x0c's word 2aaa: started again with 5555", 10))
+    check("-uframes: IN packets come with 5555",
+          m.expect_log(b"IN packets come with command 0x0c's word 5555", 10))
     check("-uframes: its samples come", samples_come(m))
     log = open(m.log.name, "rb").read()
     check("-uframes: no error", b"no IN packet came:" not in log)
     m.stop()
 
-    # each IN packet fails whatever the microframes: tried again once,
-    # then the log says so once, with where to look
+    # a host that only 0xffff (the second word tried) reaches
+    m = Modem("1001", "dmodem40", "-uframes2", args=["-d1"], FAKE_AGERE_HOST_UFRAMES="8000")
+    check("-uframes2: 5555 tried, then ffff",
+          m.expect_log(b"with command 0x0c's word 5555: started again with ffff", 10))
+    check("-uframes2: IN packets come with ffff",
+          m.expect_log(b"IN packets come with command 0x0c's word ffff", 10))
+    check("-uframes2: the FIFOs logged", m.expect_log(b"IN packets come: rings ", 10))
+    check("-uframes2: its samples come", samples_come(m))
+    m.stop()
+
+    # each IN packet fails whatever the word: each word tried, then
+    # Windows' again, then the log says so once, with where to look
     m = Modem("1001", "dmodem40", "-eproto", args=["-d1"], FAKE_AGERE_IN_EPROTO="1")
     check("-eproto: started again with the other microframes",
           m.expect_log(b"started again with 5555", 10))
+    check("-eproto: the last word tried, then Windows' again",
+          m.expect_log(b"with command 0x0c's word 0000: started again with 2aaa", 20))
     check("-eproto: the log tells that no IN packet came",
           m.expect_log(b"no IN packet came: 400 failed (libusb status 1), on endpoint 82 "
                        b"of alternate setting 1", 10))
