@@ -276,6 +276,10 @@ struct Call {
 	bool closed = false;    /* D-PBX sent Close, or the bus is gone */
 	uint16_t seq = 0;       /* our Audio's */
 	uint32_t timestamp = 0;
+	/* The frame in and the frame out of the call's thread.  They are
+	   here, not on the thread's stack: musl gives a thread 128 KiB. */
+	std::vector<uint8_t> in = std::vector<uint8_t>(bus::MAX_BODY);
+	std::vector<uint8_t> out = std::vector<uint8_t>(bus::MAX_BODY);
 };
 
 std::mutex calls_mu;
@@ -369,7 +373,7 @@ std::string receive_fax(Call &c, const struct dmbridge_fax &fs,
 {
 	struct dmodem_fax_config cfg = {};
 	struct dmodem_fax_status st = {};
-	uint8_t in[bus::MAX_BODY], out[bus::MAX_BODY];
+	uint8_t *in = c.in.data(), *out = c.out.data();
 	const char *phase = nullptr;
 	std::string file;
 
@@ -394,7 +398,7 @@ std::string receive_fax(Call &c, const struct dmbridge_fax &fs,
 	if (verbose >= 1)
 		say("%s: receiving a fax into %s", c.name.c_str(), file.c_str());
 	for (;;) {
-		int n = next_frame(c, in, sizeof(in));
+		int n = next_frame(c, in, c.in.size());
 		if (n <= 0) {
 			dmodem_fax_hangup(f);
 			break;
@@ -458,8 +462,10 @@ void run_fax_call(Call &c, enum dmodem_law law)
 void run_modem_call(Call &c, enum dmodem_law law)
 {
 	struct dmbridge_profile p;
-	struct dmbridge_call bc;
-	uint8_t in[bus::MAX_BODY], out[bus::MAX_BODY];
+	/* (40 KiB: on the heap, as the frames) */
+	auto bcp = std::make_unique<struct dmbridge_call>();
+	struct dmbridge_call &bc = *bcp;
+	uint8_t *in = c.in.data(), *out = c.out.data();
 	char *who = const_cast<char *>(c.name.c_str());
 	std::string profile = c.open.args, extra;
 	bool fax = false;
@@ -489,7 +495,7 @@ void run_modem_call(Call &c, enum dmodem_law law)
 	if (verbose >= 1)
 		say("%s: answering (profile %s)", who, profile.c_str());
 	for (;;) {
-		int n = next_frame(c, in, sizeof(in));
+		int n = next_frame(c, in, c.in.size());
 		if (n <= 0) {
 			bc.status = "HANGUP";
 			break;
@@ -534,7 +540,7 @@ void run_modem_call(Call &c, enum dmodem_law law)
 	if (!fax && dmbridge_call_hangup(&bc)) {
 		/* the modem's goodbye (the link's DISC, V.34's cleardown) */
 		for (;;) {
-			int n = next_frame(c, in, sizeof(in));
+			int n = next_frame(c, in, c.in.size());
 			if (n <= 0)
 				break;
 			dmodem_process_g711(bc.d, in, out, n);
