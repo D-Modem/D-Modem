@@ -1,0 +1,12 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.27 ter/1988 § 2.5.1: the turn-on sequence. Not to scale.
+\begin{tikzpicture}[dmfigure, x=0.15cm]
+\dmfields{0}{18/neutral/1. Carrier/185--200 ms, 12/neutral/2. Silence/20--25 ms,
+  20/call/3. 180\textdegree\ changes/14 or 50 symbols,
+  24/call/4. Equalizer pattern/58 or 1074 symbols,
+  20/accent/5. Scrambled ONEs/8 symbols}
+\dmrowaxis{-0.35}{94}{circuit 105 ON}{circuit 106 ON}
+\node[note, anchor=north] at (15,-0.75) {only with talker echo protection};
+\draw[gap] (0,-0.9) -- (0,-0.8) -- (30,-0.8) -- (30,-0.9);
+\end{tikzpicture}

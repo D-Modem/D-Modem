@@ -1,0 +1,16 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.54/1988 § 3: the four test loops.
+\begin{tikzpicture}[dmfigure]
+\foreach \x/\w/\kind/\lab in {0/2.2/neutral/DTE A, 3.2/2.6/call/DCE A,
+    9.6/2.6/answer/DCE B, 13.2/2.2/neutral/DTE B}
+  \dmbox{\x}{0}{\x+\w}{\kind}{\lab}{}
+\draw (2.2,0.31) -- (3.2,0.31) (12.2,0.31) -- (13.2,0.31);
+\draw (5.8,0.31) -- node[above, note] {line} (9.6,0.31);
+% a loop: a U-turn under the boxes, with its number
+\foreach \x/\n in {1.7/1, 5.3/3, 7.7/4, 11.7/2} {
+  \draw[->] (\x-0.25,0) -- (\x-0.25,-0.55) arc (180:360:0.25) -- (\x+0.25,0);
+  \node[font=\sffamily\small\bfseries] at (\x,-1.1) {Loop \n};
+}
+\node[note, anchor=north, align=center] at (7.7,-1.4) {4-wire lines only};
+\end{tikzpicture}

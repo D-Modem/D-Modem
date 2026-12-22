@@ -1,0 +1,12 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.18/2000 § 5.1: the signals of a caller in automoding. The cycle
+% repeats. Not to scale.
+\begin{tikzpicture}[dmfigure, x=0.62cm]
+\renewcommand{\dmleft}{2.4}
+\dmlane{0}{Caller}{1.6/silence/1 s, 1.4/call/CI, 2.4/silence/2 s, 1.4/call/CI,
+  2.4/silence/2 s, 1.4/call/CI, 2.4/silence/2 s, 4/accent/XCI (3 s), 1.4/silence/again}
+\node[note, anchor=north west] at (\dmleft+1.6,-0.1) {CI: 4 sequences, 400 ms, V.21 channel 1};
+\node[note, anchor=north east] at (\dmleft+17,-0.1) {XCI: 1300 Hz with markers, V.23};
+\dmtimeaxis{-0.8}{\dmleft+18.4}
+\end{tikzpicture}

@@ -1,0 +1,15 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.23/1988 § 2, 4: the backward channel and the two modes of the
+% forward channel.
+\begin{tikzpicture}[dmfigure, x=0.42cm]
+\dmfreqaxis{300}{3400}{300, 1300, 1700, 2100, 3400}
+\renewcommand{\dmbandh}{2.6}
+\dmband{390}{450}{dmanswer}{Backward\\390 to 450\\75 baud}
+\dmband{1300}{2100}{dmcall}{Forward channel\\mode 1: 1300 to 1700\\mode 2: 1300 to 2100}
+\dmtone{390}{1.0}{}
+\dmtone{450}{1.0}{}
+\dmtone{1300}{1.0}{ONE}
+\dmtone{1700}{1.6}{ZERO (1)}
+\dmtone{2100}{1.0}{ZERO (2)}
+\end{tikzpicture}

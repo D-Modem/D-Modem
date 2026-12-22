@@ -1,0 +1,10 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.61/1996 § 5.3: a frame of 70 symbols. To scale.
+\begin{tikzpicture}[dmfigure, x=0.19cm]
+\node[anchor=east, note, align=right] at (-0.3,0.45) {3000\\symbols/s};
+\dmfields{0}{56/call/User data/symbols 1 to 56, 14/accent/Control/57 to 70}
+\node[anchor=east, note, align=right] at (-0.3,-1.15) {2800\\symbols/s};
+\dmfields{-1.6}{60/call/User data/symbols 1 to 60, 10/accent/Control/61 to 70}
+\dmrowaxis{-1.95}{70}{first symbol sent}{70 symbols}
+\end{tikzpicture}

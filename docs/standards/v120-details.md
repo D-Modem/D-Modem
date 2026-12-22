@@ -19,6 +19,10 @@ details](../isdn-details.md#atb29-v120).
 A frame that is not segmented has B 1 and F 1. Thus, the usual header
 is `83h`.
 
+![Bit 8 is E, bit 7 is BR, bits 6 and 5 are reserved, bits 4 and 3 are C2 and C1, bit 2 is B and bit 1 is F.](fig/v120-header.svg)
+
+*Figure 1 – The terminal adaption header. Bit 8 is at the left.*
+
 ## The control state octet – V.120/1996 § 3.1.2
 
 | Bit | Name | Function |

@@ -1,0 +1,13 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.17/1991 § 5.1, Table 3: the long and the short train. The symbol
+% counts are exact; the widths are not to scale.
+\begin{tikzpicture}[dmfigure, x=0.15cm]
+\node[anchor=west, font=\sffamily\small\bfseries] at (-17,0.45) {Long train};
+\dmfields{0}{18/call/1. ABAB\dots/256, 30/call/2. Equalizer training/2976,
+  16/accent/3. Bridge/64, 16/accent/4. ONEs/48}
+\node[anchor=west, font=\sffamily\small\bfseries] at (-17,-1.15) {Short train};
+\dmfields{-1.6}{18/call/1. ABAB\dots/256, 10/call/2./38, 16/accent/4. ONEs/48}
+\node[note, anchor=west] at (82,0.45) {3344 symbols};
+\node[note, anchor=west] at (46,-1.15) {342 symbols};
+\end{tikzpicture}

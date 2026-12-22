@@ -1,0 +1,10 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.29/1988 § 8: the synchronizing signal. The symbol counts are exact;
+% the widths are not to scale.
+\begin{tikzpicture}[dmfigure, x=0.15cm]
+\dmfields{0}{16/neutral/1. Silence/48 symbols, 24/call/2. ABAB\dots/128 symbols,
+  32/call/{3. Equalizer pattern, CD\dots}/384 symbols,
+  22/accent/4. Scrambled ONEs/48 symbols}
+\dmrowaxis{-0.35}{94}{circuit 105 ON}{circuit 106 ON (about 253 ms)}
+\end{tikzpicture}

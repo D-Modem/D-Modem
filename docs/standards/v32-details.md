@@ -122,6 +122,10 @@ A receiver detects a rate signal when it receives two identical words in
 a row. The bits B0 to B3, B7, B11 and B15 must be correct. The differential
 code of the rate signal starts from the last point of TRN.
 
+![Sixteen bits B0 to B15: four zeros, the rate bits, and the synchronization bits B7, B11 and B15.](fig/v32-rate.svg)
+
+*Figure 1 – The V.32 rate word, in the sequence of transmission.*
+
 ### The start-up sequence (5.4, Figure 4)
 
 | Step | Caller | Answerer |
@@ -143,6 +147,10 @@ R2 or R3 asks for a cleardown, the modems clear the call.
 A network echo canceller (G.165) needs 650 ms to learn. The TRN
 can be longer for it. The answerer must not disconnect for 3 s after it
 starts AC, for a manual caller.
+
+![The answerer sends ANS, AC, CA and AC. The caller sends AA and CC. Then the modems exchange S, S-bar, TRN and the rate signals R1, R2 and R3, then E, B1 and data.](fig/v32-startup.svg)
+
+*Figure 2 – The V.32 start-up. The dashed arrows show which received signal causes the next step. Not to scale.*
 
 ## Retrain – V.32/1993 § 5.5
 

@@ -74,6 +74,10 @@ data and symbols 57 to 70 are the control segment. At 2800 symbols/s,
 symbols 1 to 60 have user data and symbols 61 to 70 are the control
 segment.
 
+![A frame of 70 symbols: the user data, then the control segment. The control segment is 14 symbols at 3000 symbols/s and 10 symbols at 2800 symbols/s.](fig/v61-frame.svg)
+
+*Figure 1 – A frame at the two symbol rates. The widths are to scale.*
+
 - A frame with speech is sent at 4800 bit/s plus audio.
 - A data-only frame is sent at the data-only rate of the last start-up,
   retrain or rate renegotiation.

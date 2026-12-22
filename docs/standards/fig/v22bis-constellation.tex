@@ -4,15 +4,13 @@
 % 90 degrees for each next quadrant. The values agree with v22_points in
 % dsp/dp_v22.cpp. Filled: the points of 1200 bit/s.
 \begin{tikzpicture}[dmfigure, scale=0.85]
-\draw[axis] (-4,0) -- (4,0) node[below left, note] {I};
-\draw[axis] (0,-4) -- (0,4) node[below right, note] {Q};
-\foreach \v in {-3,-1,1,3} \node[note, below] at (\v,-0.05) {\v};
+\dmplane{4}{-3,-1,1,3}
 \foreach \q/\lab in {0/Quadrant 1, 90/Quadrant 2, 180/Quadrant 3, 270/Quadrant 4}
-  \node[note, font=\sffamily\footnotesize\itshape, rotate=0] at (\q+45:2.83) {\lab};
-\foreach \q in {0, 90, 180, 270}
-  \foreach \re/\im/\bits/\fill in {1/1/00/white, 3/1/01/dmink, 1/3/10/white, 3/3/11/white} {
-    \coordinate (p) at ({\re*cos(\q)-\im*sin(\q)}, {\re*sin(\q)+\im*cos(\q)});
-    \filldraw[fill=\fill] (p) circle (2.6pt);
-    \node[right=2pt, font=\ttfamily\footnotesize] at (p) {\bits};
-  }
+  \node[note, font=\sffamily\footnotesize\itshape] at (\q+45:2.83) {\lab};
+\foreach \q in {0, 90, 180, 270} {
+  \dmpoint{{cos(\q)-sin(\q)}}{{sin(\q)+cos(\q)}}{00}
+  \dmpoint*{{3*cos(\q)-sin(\q)}}{{3*sin(\q)+cos(\q)}}{01}
+  \dmpoint{{cos(\q)-3*sin(\q)}}{{sin(\q)+3*cos(\q)}}{10}
+  \dmpoint{{3*cos(\q)-3*sin(\q)}}{{3*sin(\q)+3*cos(\q)}}{11}
+}
 \end{tikzpicture}

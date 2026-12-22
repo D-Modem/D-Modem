@@ -17,6 +17,10 @@ numbers are the clause numbers of V.22 (11/1988).
 | Guard tone | 1800 Hz ± 20 Hz, 6 dB below the data, only from the high channel. A country can disable it or use 550 Hz. |
 | Equalizer | Fixed compromise equalizer, half in the transmitter and half in the receiver |
 
+![The low channel is 900 Hz to 1500 Hz around 1200 Hz. The high channel is 2100 Hz to 2700 Hz around 2400 Hz. The guard tone is at 1800 Hz.](fig/v22-channels.svg)
+
+*Figure 1 – The two V.22 channels and the 1800 Hz guard tone. Each band is the carrier ± 300 Hz.*
+
 ### The phase changes – V.22/1988 § 2.5.2
 
 At 1200 bit/s, the scrambled data is divided into dibits. The first bit
@@ -87,6 +91,10 @@ answer modem sends in the high channel.
    ms. Then send scrambled ONE bits.
 4. Wait 765 ms ± 10 ms. Then set circuit 109 ON and let circuit 106
    follow circuit 105.
+
+![The answer modem sends the answer tone and unscrambled ONE bits. The call modem replies with scrambled ONE bits. Then the answer modem sends scrambled ONE bits and the data starts.](fig/v22-handshake.svg)
+
+*Figure 2 – The V.22 handshake. The dashed arrows show the detection times. Not to scale.*
 
 In Alternative C, the call modem sends scrambled ZERO bits in step 3 to
 ask for mode v). The answer modem then replies in mode v).

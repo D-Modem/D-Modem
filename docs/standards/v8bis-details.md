@@ -56,6 +56,10 @@ Each message has this structure:
 4. A 16-bit FCS: the CRC of ISO/IEC 3309 (x<sup>16</sup> + x<sup>12</sup> + x<sup>5</sup> + 1).
 5. One to three flags.
 
+![A signal is 400 ms of two tones, then 100 ms of one tone. A message is a mark, flags, the information field, the FCS and flags.](fig/v8bis-signal.svg)
+
+*Figure 1 – A V.8 bis signal and a V.8 bis message. Not to scale.*
+
 The transmitter inserts a ZERO after five ONE bits in a sequence. The
 receiver removes it. A frame is invalid if one of these conditions is
 true:

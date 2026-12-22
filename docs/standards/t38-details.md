@@ -57,6 +57,10 @@ An IFP packet has a type, and for data a list of fields.
 A gateway need not send redundant packets. A receiving gateway can
 ignore them.
 
+![A two-octet sequence number, the primary IFP packet, and the error recovery field.](fig/t38-udptl.svg)
+
+*Figure 1 – The fields of a UDPTL packet.*
+
 ## The FEC (Annex C)
 
 | Item | Rule |
