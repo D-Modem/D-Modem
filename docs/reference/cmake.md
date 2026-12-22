@@ -14,6 +14,7 @@ What `cmake -B build -D<NAME>=<value>` takes, from the `option()`s and cache set
 | `DMODEM_APP_DMODEM` | OFF | Also build app_dmodem (local use only, not to be distributed: LICENSING.md) | `CMakeLists.txt` |
 | `DMODEM_FREESWITCH` | ON, but OFF on Windows | Build mod_dmodem when FreeSWITCH is found | `CMakeLists.txt` |
 | `DMODEM_ARI` | ON, but OFF on Windows | Build dmodem-ari (D-Modem as an Asterisk ARI application) | `CMakeLists.txt` |
+| `DMODEM_DPBX` | ON, but OFF on Windows | Build dmodem-dpbx (D-Modem as a worker of D-PBX) | `CMakeLists.txt` |
 | `DMODEM_TESTS` | ON | Build the test programs (ctest) | `CMakeLists.txt` |
 | `DMODEM_USB` | ON, but OFF before Mac OS X 10.4 | dmodemd's --usb on Windows and macOS (libusb, fetched) | `CMakeLists.txt` |
 | `DMODEM_WERROR` | OFF | Treat compiler warnings as errors (CI) | `CMakeLists.txt` |
