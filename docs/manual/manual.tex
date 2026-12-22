@@ -38,6 +38,11 @@
 \usepackage{titlesec}
 \usepackage{tocloft}
 \usepackage{tikz}
+\usepackage[font=small,labelfont=bf]{caption}   % the captions of the figures
+\usepackage{dmfig}                      % the TikZ figures (docs/figures)
+\usepackage{adjustbox}
+% \dmfigure{file}: a TikZ figure, made smaller if it is wider than the text
+\newcommand{\dmfigure}[1]{\adjustbox{max width=\linewidth}{\input{#1}}}
 \usepackage{listings}
 \usepackage[most]{tcolorbox}
 \usepackage{xurl}

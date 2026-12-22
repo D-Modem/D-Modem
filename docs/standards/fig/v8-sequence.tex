@@ -1,0 +1,13 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.8/2000 § 7: the format of one CI, CM or JM sequence.
+\begin{tikzpicture}[dmfigure, x=0.36cm]
+\dmfields{0}{10/neutral/Ten ONE bits/1111111111,
+  10/accent/Synchronization/{0000001111 (CM, JM)},
+  1.5/neutral/0/, 8/call/Octet 1/8 bits, 1.5/neutral/1/,
+  1.5/neutral/0/, 8/call/Octet 2/8 bits, 1.5/neutral/1/}
+\node at (43.5,0.45) {\dots};
+\draw[axis] (0,-0.35) -- (42,-0.35);
+\node[note, anchor=north west] at (0,-0.4) {first bit sent};
+\node[note, anchor=north east] at (42,-0.4) {300 bit/s on V.21};
+\end{tikzpicture}

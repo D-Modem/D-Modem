@@ -1,0 +1,16 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.25/1996 § 3, 4: the calling tone and the answer tone. Not to scale.
+\begin{tikzpicture}[dmfigure, x=0.85cm]
+\renewcommand{\dmleft}{3}
+\dmlane{0}{Call modem}{1.6/call/1300 Hz, 1.9/silence/1.5--2.0 s, 1.6/call/1300 Hz,
+  4.9/silence/, 2/call/Modulation}
+\dmlane{-1.5}{Answer modem}{3/silence/1.8--2.5 s,
+  6/answer/{Answer tone, 2100 Hz, 3.3 s $\pm$ 0.7 s}, 1/silence/75 ms,
+  2/answer/Modulation}
+% the optional phase reversals, each 425 ms to 475 ms
+\foreach \k in {1,...,11}
+  \draw[gap] (\dmleft+3+\k*0.5,-0.88) -- (\dmleft+3+\k*0.5,-1.0);
+\draw[event] (\dmleft+3.4,-0.88) -- (\dmleft+5.1,0) node[midway, right, note] {100--600 ms};
+\dmtimeaxis{-1.9}{\dmleft+12}
+\end{tikzpicture}

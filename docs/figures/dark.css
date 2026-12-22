@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * Copyright (C) 2026 D-Modem Authors
+ *
+ * dark.css: the colours of the figures in a dark theme. build.sh puts
+ * this style in each SVG file. The left side of each rule is a colour of
+ * dmfig.sty as dvisvgm writes it; keep the two files the same. A CSS
+ * rule has priority over the fill and stroke attributes. */
+@media (prefers-color-scheme: dark) {
+  [fill='#fff'] { fill: #0d1117 }              /* background, open points */
+  [fill='#1d1d1f'], [fill='#000'], [fill='black'] { fill: #e6edf3 }
+  [stroke='#1d1d1f'], [stroke='#000'], [stroke='black'] { stroke: #e6edf3 }
+  [fill='#6e6e73'] { fill: #9198a1 }           /* grey: notes and axes */
+  [stroke='#6e6e73'] { stroke: #9198a1 }
+  [fill='#dbe8fb'] { fill: #1d3557 }           /* call modem */
+  [stroke='#dbe8fb'] { stroke: #1d3557 }
+  [fill='#fde3cc'] { fill: #5c3a1a }           /* answer modem */
+  [stroke='#fde3cc'] { stroke: #5c3a1a }
+  [fill='#ececec'] { fill: #30363d }           /* neutral */
+  [fill='#d8f0dc'] { fill: #1e4429 }           /* accent */
+}

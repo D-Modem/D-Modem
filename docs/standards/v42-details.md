@@ -19,6 +19,10 @@ details](../link-details.md).
 
 ## The frames – V.42/2002 § 8.1, 8.2
 
+![Flag, address, control, information, FCS, flag.](fig/v42-frame.svg)
+
+*Figure 1 – The fields of a V.42 frame, in the sequence of transmission.*
+
 | Field | Content |
 |---|---|
 | Flag | 01111110. Zero bits are inserted in the data, so that the flag does not occur. |
