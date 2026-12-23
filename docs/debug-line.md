@@ -38,6 +38,7 @@ the diagnostic engine together with the usual engine and compare them.
 | Diagnostic library | `dmodem_diag` (static library) | `libdmodem` with `dmodem_stats()`, `dmodem_retrain()`, `dmodem_rate_limit()` and `dmodem_set_noise()`. |
 | Asterisk module | `app_dmodem_diag` | `app_dmodem_diag.so`. It registers the application `DModemDiag()` only. It loads together with `app_dmodem.so`. |
 | ARI program | `dmodem-ari-diag` | `dmodem-ari` on the diagnostic library. Run it with `-a dmodem-diag`, together with `dmodem-ari`. |
+| D-PBX worker | `dmodem-dpbx-diag` | `dmodem-dpbx` on the diagnostic library, for the application `diag` of D-PBX. Run it together with `dmodem-dpbx`. Refer to [dmodem-dpbx](dpbx.md#the-debug-line). |
 | FreeSWITCH module | `mod_dmodem_diag` | `mod_dmodem_diag.so`. It registers the application `dmodem_diag` only. It loads together with `mod_dmodem.so`. |
 | Program on the call | `tools/dmodem-diag` | The screens, the keys, and the spoken report. It is a Go program. |
 | Dialplan | `frontend/freepbx/testlines/dmodem-debugline.conf` | The numbers 9920, 9921 and 9922, and the hangup handler that saves the result of each call. |
@@ -315,7 +316,7 @@ The usual engines (`app_dmodem.so`, `dmodem-ari`, `mod_dmodem.so`) send
 
 | Variable | Set by | Function |
 |---|---|---|
-| `DMODEMSTATS` | `DModemDiag()`, `dmodem-ari-diag` | The final `STATS` items of the call, also for a call that did not connect. |
+| `DMODEMSTATS` | `DModemDiag()`, `dmodem-ari-diag` | The final `STATS` items of the call, also for a call that did not connect. `dmodem-dpbx-diag` sends the same items to D-PBX in a statistics event. |
 | `DMODEMDIAGINIT` | The dialplan | AT commands, without `AT`, that the engine adds to the `init` of the profile for this call. For example, `+MS=V34,0`. |
 | `dmodem_stats` | `dmodem_diag` (FreeSWITCH) | The same as `DMODEMSTATS`. |
 | `dmodem_diag_init` | The FreeSWITCH dialplan | The same as `DMODEMDIAGINIT`. |

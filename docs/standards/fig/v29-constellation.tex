@@ -1,0 +1,16 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.29/1988 § 2.2.1: the 16 points at 9600 bit/s. Each label is Q1.
+% Amplitude 3 or 5 at 0, 90, 180 and 270 degrees; amplitude sqrt(2) or
+% 3 sqrt(2) at 45, 135, 225 and 315 degrees.
+\begin{tikzpicture}[dmfigure, scale=0.62]
+\dmplane{6.5}{}
+\foreach \a in {0, 90, 180, 270} {
+  \dmpoint{{3*cos(\a)}}{{3*sin(\a)}}{0}
+  \dmpoint*{{5*cos(\a)}}{{5*sin(\a)}}{1}
+}
+\foreach \a in {45, 135, 225, 315} {
+  \dmpoint{{sqrt(2)*cos(\a)}}{{sqrt(2)*sin(\a)}}{0}
+  \dmpoint*{{3*sqrt(2)*cos(\a)}}{{3*sqrt(2)*sin(\a)}}{1}
+}
+\end{tikzpicture}

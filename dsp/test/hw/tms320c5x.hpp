@@ -26,6 +26,10 @@
  *    Courier firmware's AGC (resident 0x8847) depends on that.
  *    NDX = 0 (PMST bit 2): a write to AR0 writes INDX and ARCR too.
  *    (PMST bit 0 is BRAF.)
+ *    A block repeat (RPTB) goes back to the block's start after its
+ *    last word, also when that word ends a call (CALL, CC) or is in the
+ *    delay slots of a CALLD or of a delayed jump not taken: a call's
+ *    return address is then the block's start while BRCR counts.
  *
  */
 
@@ -281,6 +285,18 @@ public:
 		if (j >= 0 && (j & DELAYED)) {
 			pc = nxt;
 			w16 end = (w16)(nxt + 2);
+			/* the block's last word in a CALLD's delay slot: the
+			   fetch after it is the block's start, thus the
+			   return address too */
+			if (rptb_on() && nxt <= rptb_end() && rptb_end() < end &&
+			    sp_ == sp0 + 1 && top() == end) {
+				if (D[0x09] > 0) {
+					D[0x09]--;
+					stack_[sp_ - 1] = rptb_start();
+				} else {
+					rptb_off();
+				}
+			}
 			while (pc < end) {
 				w16 p2 = pc, o2 = pr(p2);
 				u32 sacc2 = acc;
@@ -315,12 +331,12 @@ public:
 			} else {
 				rptb_off();
 			}
-		} else if (flat && rptb_on() && j >= 0 && !(j & DELAYED) &&
+		} else if (rptb_on() && j >= 0 && !(j & DELAYED) &&
 			   at <= rptb_end() && rptb_end() < nxt &&
 			   sp_ == sp0 + 1 && top() == nxt) {
-			/* a CALL as the block's last instruction (TC110's
-			   I2C loops): the repeat has taken the return
-			   address to the block's start already */
+			/* a CALL or CC as the block's last instruction
+			   (TC110's I2C loops): the repeat has taken the
+			   return address to the block's start already */
 			if (D[0x09] > 0) {
 				D[0x09]--;
 				stack_[sp_ - 1] = rptb_start();
@@ -869,10 +885,17 @@ private:
 				return pop();
 			return -1;
 		}
-		if (b >= 0xf0 && b <= 0xf3)
-			return cond(op) ? (imm | DELAYED) : ((w16)(at + 4) | DELAYED);
+		/* (not taken: the delay slots run as in sequence, and a block
+		   ending in them repeats) */
+		if (b >= 0xf0 && b <= 0xf3) {
+			if (cond(op))
+				return imm | DELAYED;
+			fall_ = true;
+			return (w16)(at + 4) | DELAYED;
+		}
 		if (b >= 0xf8 && b <= 0xfb) {
 			if (cond(op)) { push(at + 4u); return imm | DELAYED; }
+			fall_ = true;
 			return (w16)(at + 4) | DELAYED;
 		}
 		if (b >= 0xfc) {

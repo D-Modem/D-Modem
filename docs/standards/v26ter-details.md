@@ -29,6 +29,10 @@ The first bit of the dibit is the first bit after the scrambler.
 
 At 1200 bit/s, each bit is a phase change: 0° for ZERO and 180° for ONE.
 
+![Four phase changes: 00 is 0 degrees, 01 is 90 degrees, 11 is 180 degrees, 10 is 270 degrees.](fig/v26ter-phases.svg)
+
+*Figure 1 – The phase change of each dibit at 2400 bit/s.*
+
 ### Synchronizing signals – V.26 ter/1988 § 2.7
 
 | Segment | Content |

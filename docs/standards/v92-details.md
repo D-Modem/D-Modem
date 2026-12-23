@@ -44,6 +44,10 @@ at once if ANSam was there for 1 s before. It sends TONEq for at least
 50 ms. When ANSpcm stops, it stops TONEq, sends silence for 75 ms ± 5 ms
 and starts phase 2.
 
+![The analogue modem sends QC1a. The digital modem replies with QCA1d, QTS and ANSpcm. The analogue modem sends TONEq. Then both start phase 2.](fig/v92-quick-connect.svg)
+
+*Figure 1 – Quick connect, when the digital modem answers. Not to scale.*
+
 ## Short phase 2 – V.92/2000 § 9.4
 
 Short phase 2 has no line probe. INFO0d (bit 26) and INFO0a (bit 27)

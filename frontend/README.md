@@ -10,6 +10,7 @@ and `link/`). Each one builds into `build/<its name>/`, for example
 | `embed/` | `libdmodem_embed`: `dmodemd` as a library, for the desktop app ([docs/embed.md](../docs/embed.md)) |
 | `asterisk/` | `app_dmodem` and `codec_clearmode`, modules for Asterisk |
 | `ari/` | `dmodem-ari`, the modem for Asterisk as an ARI application |
+| `dpbx/` | `dmodem-dpbx`, the modem as a worker of D-PBX, on its media bus |
 | `freepbx/` | The FreePBX module (PHP) for `app_dmodem` or `dmodem-ari` |
 | `freeswitch/` | `mod_dmodem`, the module for FreeSWITCH |
 | `capi/` | `dmodem-capid`, a CAPI 2.0 controller on a D-Modem |

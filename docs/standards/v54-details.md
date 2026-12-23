@@ -15,6 +15,10 @@ summary, refer to [V.54](v54.md).
 Only one loop can be closed in a DCE at a time. Circuit 142 tells the
 DTE that a loop is closed.
 
+![Loop 1 is in DTE A. Loop 3 is in DCE A at the line. Loop 4 is on the line. Loop 2 is in DCE B at the interface.](fig/v54-loops.svg)
+
+*Figure 1 – The locations of the four test loops.*
+
 ## The control of the loops – V.54/1988 § 4
 
 - Manual control: a switch on the DCE.

@@ -1,0 +1,15 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% X.75/1996 § 2.3: the three formats of the control field (modulo 8).
+% Bit 8 at the left; bit 1 is sent first.
+\begin{tikzpicture}[dmfigure, x=0.9cm]
+\foreach \b in {8,...,1} \node[note] at (8.5-\b,1.15) {\b};
+\node[anchor=east, font=\sffamily\small\bfseries] at (-0.2,0.45) {I};
+\dmfields{0}{3/call/N(R)/, 1/accent/P/, 3/call/N(S)/, 1/neutral/0/}
+\node[anchor=east, font=\sffamily\small\bfseries] at (-0.2,-0.85) {S};
+\dmfields{-1.3}{3/call/N(R)/, 1/accent/{P/F}/, 2/answer/S S/, 1/neutral/0/, 1/neutral/1/}
+\node[anchor=east, font=\sffamily\small\bfseries] at (-0.2,-2.15) {U};
+\dmfields{-2.6}{3/answer/M M M/, 1/accent/{P/F}/, 2/answer/M M/, 1/neutral/1/, 1/neutral/1/}
+\node[note, anchor=north west, align=left] at (0,-2.8)
+  {S S: RR 00, RNR 01, REJ 10. M: the type of the U frame (SABM, DISC, UA, DM, FRMR).};
+\end{tikzpicture}

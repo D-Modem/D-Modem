@@ -30,6 +30,10 @@ same last two bits always give the same point, relative to the quadrant.
 At 1200 bit/s, the modem uses only the point "01" of each quadrant.
 This is the signal of V.22.
 
+![Sixteen points at plus or minus 1 and 3 on each axis, four in each quadrant.](fig/v22bis-constellation.svg)
+
+*Figure 1 – The 16 points of V.22 bis. The label of a point is the last two bits of the quadbit. The filled points are the four points of 1200 bit/s.*
+
 ## Circuit 109 – V.22 bis/1988 § 3.2, 3.3
 
 | Item | Value |

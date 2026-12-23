@@ -1,0 +1,12 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.21/1988 § 2, 3: the frequencies of the two channels.
+\begin{tikzpicture}[dmfigure, x=0.42cm]
+\dmfreqaxis{300}{3400}{300, 1000, 1500, 2000, 2500, 3000, 3400}
+\dmband{980}{1180}{dmfigcall}{Channel 1\\call modem}
+\dmband{1650}{1850}{dmfiganswer}{Channel 2\\answer modem}
+\dmtone{980}{1.4}{ONE 980}
+\dmtone{1180}{2.0}{ZERO 1180}
+\dmtone{1650}{1.4}{ONE 1650}
+\dmtone{1850}{2.0}{ZERO 1850}
+\end{tikzpicture}

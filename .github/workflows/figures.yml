@@ -1,0 +1,64 @@
+# The SVG files of the TikZ figures (docs/<folder>/fig/<name>.tex), made by
+# docs/figures/build.sh for the pages on GitHub and on the site.
+# A pull request builds only the figures that it changes (all figures if
+# it changes dmfig.sty or the script), to show that they compile, and
+# uploads the SVG files.  On main, all figures are built and the SVG files
+# are committed when they change, so they never fall behind the TikZ.
+name: Figures
+on:
+  push:
+    branches: [main]
+    paths: ['docs/figures/**', 'docs/**/fig/*.tex', '.github/workflows/figures.yml']
+  pull_request:
+    paths: ['docs/figures/**', 'docs/**/fig/*.tex', '.github/workflows/figures.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: figures-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install LaTeX
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            texlive-latex-recommended texlive-latex-extra \
+            texlive-fonts-recommended texlive-pictures dvisvgm
+      - name: Select the figures
+        id: select
+        run: |
+          files=""
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            base=${{ github.event.pull_request.base.sha }}
+            changed=$(git diff --name-only "$base"...HEAD)
+            # a change to the shared style or the script: all figures
+            if ! echo "$changed" | grep -q '^docs/figures/\|^\.github/workflows/figures.yml'; then
+              files=$(echo "$changed" | grep '^docs/.*/fig/.*\.tex$' \
+                | while read -r f; do [ -f "$f" ] && echo "$f"; done | tr '\n' ' ')
+            fi
+          fi
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+      - name: Build the figures
+        run: sh docs/figures/build.sh ${{ steps.select.outputs.files }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: figures
+          path: docs/*/fig/*.svg
+      - name: Commit the SVG files
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          git add docs/*/fig/*.svg
+          if git diff --cached --quiet; then
+            echo "The SVG files are up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Figures: rebuild the SVG files from the TikZ"
+          git push origin HEAD:main

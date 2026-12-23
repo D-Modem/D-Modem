@@ -1,0 +1,11 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.120/1996 § 3.1.1: the terminal adaption header. Bit 8 at the left.
+\begin{tikzpicture}[dmfigure, x=0.9cm]
+\foreach \b in {8,...,1} \node[note] at (8.5-\b,1.15) {\b};
+\dmfields{0}{1/accent/E/, 1/call/BR/, 2/neutral/Reserved/0 0, 1/answer/C2/,
+  1/answer/C1/, 1/call/B/, 1/call/F/}
+\node[note, anchor=north west, align=left] at (0,-0.15)
+  {E = 1: one octet. BR: break or idle. C2 C1: errors. B, F: the first and the last\\
+   segment of a frame. A frame that is not segmented: 83h.};
+\end{tikzpicture}

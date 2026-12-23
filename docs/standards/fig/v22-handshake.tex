@@ -1,0 +1,14 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.22/1988 § 6.3.1: the handshake at 1200 bit/s. Not to scale.
+\begin{tikzpicture}[dmfigure, x=0.75cm]
+\renewcommand{\dmleft}{3.4}
+\dmlane{0}{Call modem}{4/silence/, 1.6/silence/456 ms,
+  4.4/call/Scrambled ONEs, 6/call/Data}
+\dmlane{-1.5}{Answer modem}{2.4/answer/Answer tone,
+  4.6/answer/Unscrambled ONEs, 3/answer/Scrambled ONEs, 6/answer/Data}
+\draw[event] (\dmleft+3.6,-0.88) -- (\dmleft+4,0) node[midway, left, note] {155 ms};
+\draw[event] (\dmleft+6.2,0) -- (\dmleft+7,-0.88) node[midway, right, note] {270 ms};
+\draw[event] (\dmleft+9.4,-0.88) -- (\dmleft+10,0) node[midway, right, note] {765 ms};
+\dmtimeaxis{-1.9}{\dmleft+16}
+\end{tikzpicture}

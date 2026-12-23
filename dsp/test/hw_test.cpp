@@ -20,6 +20,7 @@
 #include "hw/hda.hpp"
 #include "hw/ich.hpp"
 #include "hw/si3054_hda.hpp"
+#include "hw/tms320c5x.hpp"
 
 using namespace half;
 
@@ -338,3 +339,81 @@ TEST_F(Hda_, HookAndMonitor)
 	EXPECT_EQ(h.si3054_out_tag(), 2);
 }
 
+/*
+ *    the TMS320C5x core: block repeats that end with a call
+ */
+
+namespace {
+
+/* a C5x that runs the words of code from program 0x8000 */
+void c5x_load(C5x &d, std::initializer_list<C5x::w16> code)
+{
+	unsigned a = 0x8000;
+	for (C5x::w16 w : code)
+		d.pw(a++, w);
+	d.pc = 0x8000;
+	d.dp = 0;
+}
+
+/* steps until pc is at, at most n of them */
+void c5x_run_to(C5x &d, C5x::w16 at, int n)
+{
+	for (int i = 0; i < n && d.pc != at; i++)
+		d.step();
+}
+
+}
+
+/* a CALL as a block's last instruction returns to the block's start
+   while BRCR counts */
+TEST(C5x, RptbCallLast)
+{
+	C5x d;
+	c5x_load(d, { 0xb902,         /* LACL #2 */
+		      0x8809,         /* SAMM BRCR */
+		      0xbec6, 0x8005, /* RPTB 8005h */
+		      0x7a80, 0x9000, /* CALL 9000h: the block */
+		      0x8b00 });      /* NOP */
+	d.pw(0x9000, 0xb801);         /* ADD #1 */
+	d.pw(0x9001, 0xef00);         /* RET */
+	c5x_run_to(d, 0x8006, 40);
+	EXPECT_EQ(d.pc, 0x8006);
+	EXPECT_EQ(d.acc, 5u);
+}
+
+/* a block whose last word is a CALLD's delay slot: the call returns to
+   the block's start while BRCR counts */
+TEST(C5x, RptbCalldSlotLast)
+{
+	C5x d;
+	c5x_load(d, { 0xb902,         /* LACL #2 */
+		      0x8809,         /* SAMM BRCR */
+		      0xbec6, 0x8008, /* RPTB 8008h */
+		      0x8b00,         /* NOP: the block's start */
+		      0x7e80, 0x9000, /* CALLD 9000h */
+		      0x8b00,         /* NOP: a delay slot */
+		      0x8b00,         /* NOP: a delay slot, the block's end */
+		      0x8b00 });      /* NOP */
+	d.pw(0x9000, 0xb801);         /* ADD #1 */
+	d.pw(0x9001, 0xef00);         /* RET */
+	c5x_run_to(d, 0x8009, 60);
+	EXPECT_EQ(d.pc, 0x8009);
+	EXPECT_EQ(d.acc, 5u);
+}
+
+/* a block whose last word is the delay slot of a CCD not taken repeats */
+TEST(C5x, RptbCcdNotTakenSlotLast)
+{
+	C5x d;
+	c5x_load(d, { 0xb902,         /* LACL #2 */
+		      0x8809,         /* SAMM BRCR */
+		      0xbec6, 0x8008, /* RPTB 8008h */
+		      0xb801,         /* ADD #1: the block's start */
+		      0xfb88, 0x9000, /* CCD 9000h, EQ: not taken */
+		      0x8b00,         /* NOP: a delay slot */
+		      0x8b00,         /* NOP: a delay slot, the block's end */
+		      0x8b00 });      /* NOP */
+	c5x_run_to(d, 0x8009, 60);
+	EXPECT_EQ(d.pc, 0x8009);
+	EXPECT_EQ(d.acc, 5u);
+}

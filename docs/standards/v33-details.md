@@ -44,6 +44,10 @@ x<sup>-18</sup> + x<sup>-23</sup>. It runs at 4800 bit/s during segments
 
 The total is 3344 symbols (1393 ms).
 
+![Four segments: ABAB, the equalizer conditioning pattern, the rate signal and scrambled ONE bits.](fig/v33-sync.svg)
+
+*Figure 1 – The synchronizing signal of V.33. Not to scale.*
+
 - Segment 2: scrambled ONE bits at 4800 bit/s, without the differential
   code. 00 is C, 01 is D, 11 is A, 10 is B. The first points are
   CDCDCDCDCDCDBDBD.

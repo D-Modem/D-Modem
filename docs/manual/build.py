@@ -550,10 +550,40 @@ def style(tex):
     return tex
 
 
+# A figure in a page: the image, an empty line, and the caption in
+# italics. The caption starts with "Figure <n> – ". LaTeX gives the
+# numbers in the manual, so the number of the page is not used.
+FIGURE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\.svg\)\n\n\*Figure [0-9]+ – (.+?)\*\n")
+
+
+def figures(md, page, docs):
+    """Replace each figure of a page with a LaTeX figure.
+
+    md: the Markdown of the page.
+    page: the path of the page, relative to docs.
+    docs: the docs directory.
+
+    The SVG file of a figure is made from a TikZ file with the same name
+    (docs/figures/build.sh). The manual inputs the TikZ file, so the
+    figure has the fonts of the manual. A figure wider than the text
+    gets the width of the text.
+    """
+    def sub(m):
+        tex = os.path.normpath(os.path.join(docs, os.path.dirname(page), m.group(1) + ".tex"))
+        if not os.path.exists(tex):
+            raise SystemExit(f"build.py: {page}: no TikZ source {tex}")
+        caption = convert(m.group(2), 0).strip()
+        return ("```{=latex}\n\\begin{figure}[htbp]\\centering\n"
+                f"\\dmfigure{{{tex}}}\n"
+                f"\\caption{{{caption}}}\n\\end{{figure}}\n```\n")
+    return FIGURE.sub(sub, md)
+
+
 def page_tex(page, docs, pages, shift):
     """Return the LaTeX of one page."""
     md = open(os.path.join(docs, page), encoding="utf-8").read()
     md = manual_text(md, page)
+    md = figures(md, page, docs)
     md = rewrite_links(md, page, pages)
     md = add_ids(md, page)
     return style(convert(md, shift))

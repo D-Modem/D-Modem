@@ -1,0 +1,13 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.8 bis/2000 § 6, 7.1, 7.2: a signal (two segments) and a message.
+% The widths are not to scale.
+\begin{tikzpicture}[dmfigure, x=0.15cm]
+\node[anchor=west, font=\sffamily\small\bfseries] at (-17,0.45) {Signal};
+\dmfields{0}{50/call/Segment 1: two tones/400 ms, 26/accent/Segment 2: one tone/100 ms}
+\node[anchor=west, font=\sffamily\small\bfseries] at (-17,-1.25) {Message};
+\dmfields{-1.7}{14/neutral/Mark/100 ms, 12/neutral/Flags/2 to 5,
+  28/call/Information/{64 octets or fewer}, 12/accent/FCS/16 bits,
+  12/neutral/Flags/1 to 3}
+\dmrowaxis{-2.05}{78}{first bit sent}{V.21(L) or V.21(H)}
+\end{tikzpicture}

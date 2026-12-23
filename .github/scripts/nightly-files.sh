@@ -36,9 +36,9 @@ pack() {
   tar -czf "out/$name.tar.gz" -C pkg --owner=0 --group=0 "$name"
 }
 pack dmodem-linux-x86_64 dmodem-linux-x86_64 \
-  dmodemd/dmodemd ari/dmodem-ari capi/dmodem-capid
+  dmodemd/dmodemd ari/dmodem-ari capi/dmodem-capid dpbx/dmodem-dpbx
 pack dmodem-linux-musl-x86_64 dmodem-linux-musl-x86_64 \
-  dmodemd/dmodemd ari/dmodem-ari capi/dmodem-capid
+  dmodemd/dmodemd ari/dmodem-ari capi/dmodem-capid dpbx/dmodem-dpbx
 take dmodemd-windows-x86_64 dmodemd.exe dmodemd-win7-x64.exe
 take dmodemd-windows-98-x86 dmodemd.exe dmodemd-win98.exe
 take dmodemd-windows-95-x86 dmodemd.exe dmodemd-win95.exe
@@ -69,7 +69,7 @@ fi
   echo
   echo "| File | What it is |"
   echo "| --- | --- |"
-  echo "| \`dmodem-linux-x86_64.tar.gz\` | \`dmodemd\`, \`dmodem-ari\` and \`dmodem-capid\` for Linux (glibc), x86_64, built on Ubuntu 24.04. They need the shared libraries that they link, for example libusb-1.0 and ALSA (\`ldd\` shows them) |"
+  echo "| \`dmodem-linux-x86_64.tar.gz\` | \`dmodemd\`, \`dmodem-ari\`, \`dmodem-capid\` and \`dmodem-dpbx\` for Linux (glibc), x86_64, built on Ubuntu 24.04. They need the shared libraries that they link, for example libusb-1.0 and ALSA (\`ldd\` shows them) |"
   echo "| \`dmodem-linux-musl-x86_64.tar.gz\` | The same programs for Linux with musl libc, x86_64, built on Alpine 3.22 |"
   echo "| \`dmodemd-win7-x64.exe\` | \`dmodemd\` for Windows 7 and later, x86_64 (clang-retro) |"
   echo "| \`dmodemd-win98.exe\` | \`dmodemd\` for Windows 98 SE, ME, NT 4.0 and later, 32 bit (clang-retro) |"

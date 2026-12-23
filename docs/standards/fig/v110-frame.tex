@@ -1,0 +1,26 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.110/2000 § 5.1.2.1, Table 2: the 80-bit frame. Bit 1 at the left;
+% the bits go from left to right and from octet 0 to octet 9.
+\begin{tikzpicture}[dmfigure, x=0.85cm, y=0.62cm]
+\foreach \b in {1,...,8} \node[note] at (\b-0.5,0.55) {\b};
+% octet 0: eight zeros of the alignment pattern
+\node[anchor=east, note] at (-0.15,-0.5) {Octet 0};
+\foreach \b in {0,...,7} {
+  \path[accent] (\b,0) rectangle (\b+1,-1);
+  \node[font=\ttfamily\small] at (\b+0.5,-0.5) {0};
+}
+\foreach \r/\mid/\last in {1/D1--D6/S1, 2/D7--D12/X, 3/D13--D18/S3,
+    4/D19--D24/S4, 5/E1--E6/E7, 6/D25--D30/S6, 7/D31--D36/X, 8/D37--D42/S8,
+    9/D43--D48/S9} {
+  \node[anchor=east, note] at (-0.15,-\r-0.5) {Octet \r};
+  \path[accent] (0,-\r) rectangle (1,-\r-1);
+  \node[font=\ttfamily\small] at (0.5,-\r-0.5) {1};
+  \path[call] (1,-\r) rectangle (7,-\r-1);
+  \node at (4,-\r-0.5) {\mid};
+  \path[neutral] (7,-\r) rectangle (8,-\r-1);
+  \node[font=\sffamily\footnotesize] at (7.5,-\r-0.5) {\last};
+}
+\node[note, anchor=north west, align=left] at (0,-10.15)
+  {0 and 1 at the left and in octet 0: the 17 bits of the alignment pattern. D: data. S, X: status. E: the E bits.};
+\end{tikzpicture}

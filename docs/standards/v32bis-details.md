@@ -44,6 +44,10 @@ modem that operates with a V.32 modem uses the rules of V.32.
 If B4 or B8 is 0 in a word that a modem sends or receives, the two
 modems use V.32 only. In E, only the rate of the data that follows is 1.
 
+![Sixteen bits B0 to B15: four zeros, B4 and B8 set, the rate bits, and the synchronization bits.](fig/v32bis-rate.svg)
+
+*Figure 1 – The V.32 bis rate word, in the sequence of transmission.*
+
 ## Start-up and retrain – V.32 bis/1991 § 5, 6, 7
 
 The start-up and the retrain are the same as in V.32 (Figures 3 and 4).

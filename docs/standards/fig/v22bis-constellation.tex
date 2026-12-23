@@ -1,0 +1,16 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Copyright (C) 2026 D-Modem Authors
+% V.22 bis/1988 § 2.5.2: the 16 points. The points of quadrant 1 turn by
+% 90 degrees for each next quadrant. The values agree with v22_points in
+% dsp/dp_v22.cpp. Filled: the points of 1200 bit/s.
+\begin{tikzpicture}[dmfigure, scale=0.85]
+\dmplane{4}{-3,-1,1,3}
+\foreach \q/\lab in {0/Quadrant 1, 90/Quadrant 2, 180/Quadrant 3, 270/Quadrant 4}
+  \node[note, font=\sffamily\footnotesize\itshape] at (\q+45:2.83) {\lab};
+\foreach \q in {0, 90, 180, 270} {
+  \dmpoint{{cos(\q)-sin(\q)}}{{sin(\q)+cos(\q)}}{00}
+  \dmpoint*{{3*cos(\q)-sin(\q)}}{{3*sin(\q)+cos(\q)}}{01}
+  \dmpoint{{cos(\q)-3*sin(\q)}}{{sin(\q)+3*cos(\q)}}{10}
+  \dmpoint{{3*cos(\q)-3*sin(\q)}}{{3*sin(\q)+3*cos(\q)}}{11}
+}
+\end{tikzpicture}

@@ -159,6 +159,10 @@ Each category has a 4-bit ID and 12 bits of information:
    CONNECT with its local link.
 7. The data flows as I_OCTET. CLEARDOWN ends the call.
 
+![Each modem connects to a gateway on the telephone network. The two gateways connect through the IP network.](fig/v150-1-relay.svg)
+
+*Figure 1 – The parts of a modem relay call. Each gateway terminates the modulation and V.42 of its modem.*
+
 ## V.150.1 in D-Modem
 
 | Item | D-Modem (`frontend/dmodemd/v150.cpp`) |
