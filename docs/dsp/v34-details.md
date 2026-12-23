@@ -138,6 +138,7 @@ Now the caller also takes L1 in `P2C_B`, `P2C_B_40` and `P2C_BBAR_10`, after the
 ## Phases 3 and 4
 
 - **The sequences.** S, S-bar, PP, TRN, J, J', MP and E, as the original library sends them. TRN starts with a cleared scrambler, because the receiver of the original library trains on a copy of it.
+- **S.** The receiver waits for S: 24 symbols in a row that repeat every other symbol, with the mean power of the last two at the trained level or more. The two symbols are measured together, not each one. Before the receiver trains, the Gardner timing loop can stay at a phase between the symbols of S for all of S. Then every other symbol is small. This occurred at approximately one start in three with the S of a USR 5637 through the high pass below. Before, each symbol had to be at the level, so S was not found, and the receiver waited until the remote retrained with tone A. With the USR through an ATA, 10 of 30 calls failed in this way, and none after the change.
 - **The equalizer.** The receiver solves it by least squares over 1500 TRN symbols (`LS_LEN` in `dsp/v34_modem.cpp`). LMS is much too slow for the accuracy that 33600 bit/s needs on a band limited line.
 - **The clock offset.** Two solutions in phase 3 and one in phase 4 measure the sample clock offset from the drift of the delay of the equalizer.
 - **Timing.** From then on, the timing is decision directed. The error is calculated against the slope of the equalizer output. This operates for all constellations.

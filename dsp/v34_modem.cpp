@@ -1109,9 +1109,13 @@ void V34Rx::symbol()
 				tap, sym, z.re, z.im, s_score, qam.power,
 				ref_power);
 		/* S: the symbols repeat every other symbol (and are there:
-		   silence repeats as well) */
-		if (s_score < 0.05f && cplx_pow(z) > 0.5f &&
-		    cplx_pow(z2) > 0.5f) {
+		   silence repeats as well).  The two together, not each:
+		   at a symbol phase between S's symbols (where the timing
+		   loop can stay through all of S: about one start in three
+		   with a USR 5637's S through the high pass) every other
+		   symbol is small, and S never came */
+		if (s_score < 0.05f &&
+		    cplx_pow(z) + cplx_pow(z2) > 1.0f) {
 			if (++s_count >= 24) {
 				ev_s = 1;
 				DSP_DBG("v34 rx: S at symbol %" PRId32 "\n",
