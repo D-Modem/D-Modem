@@ -1201,6 +1201,90 @@ TEST(V34J, RandomBitsAreNoJ)
 	EXPECT_EQ(rx.ev_jp, 1);
 }
 
+/* V.34's S detection (V34Rx, idle stage): the symbols come to the
+   receiver directly, after 40 symbols of silence.  S repeats every
+   other symbol.  The second and fourth arguments are the powers of the
+   even and odd symbols: at a timing phase between S's symbols (where
+   the untrained timing loop can stay through all of S, as with a USR
+   5637's S through the receive high pass) every other symbol is small */
+static dsp::V34Rx v34_s_rx(dsp::cplx even, f32 pw_even, dsp::cplx odd,
+			   f32 pw_odd, s32 symbols)
+{
+	dsp::V34Rx rx{};
+	for (s32 i = 0; i < 40; i++) {
+		rx.qam.z = dsp::cplx{ 0, 0 };
+		rx.symbol();
+	}
+	const f32 ke = sqrtf(pw_even / dsp::cplx_pow(even));
+	const f32 ko = sqrtf(pw_odd / dsp::cplx_pow(odd));
+	for (s32 i = 0; i < symbols; i++) {
+		rx.qam.z = i & 1 ? dsp::cplx{ odd.re * ko, odd.im * ko } :
+				   dsp::cplx{ even.re * ke, even.im * ke };
+		rx.symbol();
+	}
+	return rx;
+}
+
+/* S at the trained level is found (24 symbols in a row) */
+TEST(V34S, Found)
+{
+	const dsp::cplx a{ 1, 1 }, b{ -1, 1 };
+	dsp::V34Rx rx = v34_s_rx(a, 1.0f, b, 1.0f, 60);
+	EXPECT_EQ(rx.ev_s, 1);
+	EXPECT_EQ(rx.stage, dsp::V34_RX_S);
+	/* (not before 24 symbols of it) */
+	rx = v34_s_rx(a, 1.0f, b, 1.0f, 20);
+	EXPECT_EQ(rx.ev_s, 0);
+	EXPECT_EQ(rx.stage, dsp::V34_RX_IDLE);
+}
+
+/* S sampled between its symbols: every other symbol small (|z|^2 of
+   about 1.9, then 0.09, as in the logs of the USR 5637's calls).  The
+   two symbols' power together is at the level, so it is S (#358:
+   before, each symbol had to be, and S never came) */
+TEST(V34S, FoundAtTheTimingPhaseBetweenItsSymbols)
+{
+	const dsp::cplx a{ 1, 1 }, b{ -1, 1 };
+	dsp::V34Rx rx = v34_s_rx(a, 1.9f, b, 0.09f, 60);
+	EXPECT_EQ(rx.ev_s, 1);
+	EXPECT_EQ(rx.stage, dsp::V34_RX_S);
+	/* the small symbol first: the same */
+	rx = v34_s_rx(b, 0.09f, a, 1.9f, 60);
+	EXPECT_EQ(rx.ev_s, 1);
+	EXPECT_EQ(rx.stage, dsp::V34_RX_S);
+}
+
+/* what is not S: a weak repeating signal (the two symbols together
+   under the level), and symbols that do not repeat every other symbol */
+TEST(V34S, NotFound)
+{
+	const dsp::cplx a{ 1, 1 }, b{ -1, 1 };
+	dsp::V34Rx rx = v34_s_rx(a, 0.3f, b, 0.3f, 200);
+	EXPECT_EQ(rx.ev_s, 0);
+	EXPECT_EQ(rx.stage, dsp::V34_RX_IDLE);
+	rx = v34_s_rx(a, 0.9f, b, 0.05f, 200);
+	EXPECT_EQ(rx.ev_s, 0) << "together 0.95 of the level: not S";
+
+	/* the four points in turn at the level: no symbol repeats two
+	   symbols later */
+	rx = dsp::V34Rx{};
+	const dsp::cplx pts[4] = { { 1, 1 }, { -1, 1 }, { -1, -1 },
+				   { 1, -1 } };
+	for (s32 i = 0; i < 40; i++) {
+		rx.qam.z = dsp::cplx{ 0, 0 };
+		rx.symbol();
+	}
+	u32 r = 12345;
+	for (s32 i = 0; i < 400; i++) {
+		r = r * 1103515245u + 12345u;
+		const dsp::cplx p = pts[(r >> 16) & 3];
+		rx.qam.z = dsp::cplx{ p.re * 0.7071f, p.im * 0.7071f };
+		rx.symbol();
+	}
+	EXPECT_EQ(rx.ev_s, 0);
+	EXPECT_EQ(rx.stage, dsp::V34_RX_IDLE);
+}
+
 /* ZyX at each of its rates (MDMPRM_MAX_RATE), on a clean line: that
    rate both ways, no errors; and the rate follows the line: 19200 bit/s
    at 40 dB of SNR, the framed 14400 at 26, 12000 at 20 (16800's band
