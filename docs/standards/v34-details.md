@@ -130,6 +130,7 @@ T.30 signals between the pages.
 | Phase 2 answers | 40 ms ± 1 ms on the line, at 9600 Hz and at 8000 Hz (`V34.ToneReversalDelay`) |
 | INFO0 recovery | As in 11.2.2, also with V.90 and V.92 |
 | No L1 in phase 2 | Not in V.34. When L1 does not come 3 s after the reversals, the modem retrains (`P2_L1_WAIT_MS`). Refer to [No L1 after the reversals](../dsp/v34-details.md#no-l1-after-the-reversals). |
+| Early L1 in phase 2 | Not in V.34. The caller also takes the answerer's L1 before the answer to its B-bar, and its probe from L1. Refer to [An L1 before the answer to our B-bar](../dsp/v34-details.md#an-l1-before-the-answer-to-our-b-bar). |
 | INFO1c recovery | As in 11.2.2.1.6 and 11.2.2.2.4. With V.90, as in 9.2.1.2.6 and 9.2.2.2.4/V.90. Off with `DSP_V34_INFO1_RESEND=0`. |
 | Half-duplex mode | Source and recipient, with the control channel at 1200 bit/s |
 | Leased lines (V.34/1998 § 11.8) | Not implemented |
