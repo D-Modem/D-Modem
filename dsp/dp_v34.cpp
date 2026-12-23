@@ -761,6 +761,9 @@ struct V34Probe {
 	f32 pblock_e, pblock_eh;
 	s16 probe_blocks;
 	s32 l1_start;
+	/* the caller: the remote's L1 came before our B-bar's answer
+	   (no round trip measured from it); its own L1 is the probe */
+	s16 l1_early;
 	/* the samples of L2 come through a high pass (Butterworth, 8th
 	   order, PROBE_HP_HZ): a tone under the band that is not on a
 	   multiple of 150 Hz (100 Hz of a 50 Hz supply, a railway's
@@ -951,6 +954,15 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 		return ms2samples(40, V34_SRATE) - cc_tx_delay() -
 			cc_rx_delay();
 	}
+	/* phase 2's caller with our tone B or B-bar on the line, the INFO0s
+	   in: the remote's L1 counts here too.  An answerer may send it
+	   without an A-bar and without waiting for our B-bar (a USR 5637
+	   after phase 2's INFO0 recovery: about 290 ms of tone A, then L1);
+	   its L2 ends as soon as it hears our tone B */
+	bool l1_early_state() const;
+	/* the caller after that early L1: silence for it and for what
+	   comes of the remote's L2 (no round trip from its reversals) */
+	void p2c_early_l1();
 	s16 analog;             /* an analogue line: 9600 Hz, or 8000 Hz
 				   with dp_runtime_set_analog() */
 	s16 digital_line;       /* not an analogue line: 8000 Hz with the
@@ -1202,6 +1214,9 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	void v90a_reneg(s16 who, const char *why = "");
 	s16 v90a_v34;           /* V.90 failed: V.34 after the next retrain */
 	s16 test_no_l1;         /* DSP_V34_NO_L1: no L1 and L2, once */
+	s32 test_early_l1;      /* DSP_V34_EARLY_L1: L1 with no A-bar,
+				   this many samples into tone A, once */
+	s32 early_l1_from;      /* (when that tone A began to count) */
 	s16 v90a_fail(s16 no_pcm);
 	f64 v90a_limit, v90a_cpt_pw;	/* Table 15's, CPt's power */
 	s16 primary_start();
@@ -3871,6 +3886,25 @@ void V34Retrain<P>::rt_tone(f32 x)
 	}
 }
 
+/* whether the remote's L1 counts as early now: phase 2's caller in
+   tone B or B-bar, the INFO0s in (see the declaration) */
+bool V34Pump::l1_early_state() const
+{
+	return (state == P2C_B || state == P2C_B_40 ||
+		state == P2C_BBAR_10) && ev_info0 && !short2 && !x2c_on &&
+		!(retraining && !rt_heard);
+}
+
+/* the caller's silence after an early L1 (see the declaration) */
+void V34Pump::p2c_early_l1()
+{
+	DSP_DBG("v34: the remote's L1 before its answer to our B-bar: "
+		"no round trip from it\n");
+	set_state(P2C_SILENCE);
+	cc_silence();
+	ev_rev = 0;
+}
+
 /* one received sample at 9600 Hz: before phase 2 V.8 (V.21, ANSam,
    QC1a, TONEq) and INFO0 after it; from phase 3 on the primary channel
    receiver after the echo canceller; otherwise the control channel, the
@@ -4024,16 +4058,22 @@ void V34Pump::pump_rx_sample(f32 x)
 		probe_blocks = k ? probe_blocks + 1 : 0;
 		if (probe_blocks == 2 && !l1_start &&
 		    (state == P2A_SILENCE || state == P2C_SILENCE ||
-		     state == P2H_R_PROBE)) {
+		     state == P2H_R_PROBE || l1_early_state())) {
 			l1_start = total - 2 * PROBE_PERIOD;
-			DSP_DBG("v34: remote L1 at %ld ms\n",
-				static_cast<long>(l1_start) * 1000 / srate);
+			l1_early = l1_early_state();
+			DSP_DBG("v34: remote L1 at %ld ms%s\n",
+				static_cast<long>(l1_start) * 1000 / srate,
+				l1_early ? ", before the answer to our B-bar" :
+				"");
 		}
 	}
 	/* measure L2: from 20 ms after L1 to the end of our wait (the high
-	   pass runs all through phase 2: settled when L2 comes) */
-	if (l1_start && total - l1_start >= ms2samples(180, srate) &&
-	    total - l1_start < ms2samples(460, srate))
+	   pass runs all through phase 2: settled when L2 comes).  After an
+	   early L1 (l1_early) the remote's L2 is cut short by our tone B:
+	   L1 itself, from 30 to 150 ms */
+	if (l1_start &&
+	    total - l1_start >= ms2samples(l1_early ? 30 : 180, srate) &&
+	    total - l1_start < ms2samples(l1_early ? 150 : 460, srate))
 		probe_collect(xh);
 }
 
@@ -5200,6 +5240,7 @@ void V34Retrain<P>::probe_rearm()
 	self.pblock_e = self.pblock_eh = 0;
 	self.probe_hp_init(self.srate);
 	self.l1_start = 0;
+	self.l1_early = 0;
 	zero(self.pacc);
 	zero(self.pprev);
 	self.ptotal = self.pdiff = 0;
@@ -6890,6 +6931,19 @@ s16 V34Pump::handshake()
 		if (c >= ms2samples(50, srate) && ev_info0 &&
 		    (!info0_recovered ||
 		     total - info0_at >= ms2samples(100, srate))) {
+			/* test (DSP_V34_EARLY_L1): tone A a while, then L1
+			   with no reversal */
+			if (test_early_l1 && !retraining) {
+				if (!early_l1_from)
+					early_l1_from = total;
+				if (total - early_l1_from < test_early_l1)
+					break;
+				DSP_DBG("v34: test: L1 with no A-bar\n");
+				test_early_l1 = 0;
+				set_state(P2A_L1);
+				start_probe();
+				break;
+			}
 			set_state(P2A_ABAR);
 			cc_rev = 1;
 			ev_rev = 0;
@@ -7076,6 +7130,11 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2C_B:
+		/* the remote's L1 already, before its A-bar */
+		if (l1_early) {
+			p2c_early_l1();
+			break;
+		}
 		/* phase 2's recovery: our INFO0 again */
 		if (info0_resend(c))
 			break;
@@ -7128,6 +7187,11 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2C_B_40:
+		/* (the reversal we took was its L1 starting) */
+		if (l1_early) {
+			p2c_early_l1();
+			break;
+		}
 		if (c >= rev_wait()) {
 			set_state(P2C_BBAR_10);
 			cc_rev = 1;
@@ -7135,13 +7199,17 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2C_BBAR_10:
+		if (l1_early) {
+			p2c_early_l1();
+			break;
+		}
 		if (rev_on_line() >= ms2samples(10, srate)) {
 			set_state(P2C_SILENCE);
 			cc_silence();
 		}
 		break;
 	case P2C_SILENCE:
-		if (ev_rev && !rtd) {
+		if (ev_rev && !rtd && !l1_early) {
 			rtd = rev_time - rev_sent - cc_tx_delay() -
 				cc_rx_delay() - ms2samples(40, srate);
 			DSP_DBG("v34: round trip %ld ms\n",
@@ -7163,8 +7231,10 @@ s16 V34Pump::handshake()
 			cc_tone();
 			break;
 		}
+		/* (after an early L1, tone B once L1 is in: the remote's
+		   L2 has ended at our tone B already) */
 		if (l1_start && total - l1_start >=
-		    ms2samples(465, srate)) {
+		    ms2samples(l1_early ? 155 : 465, srate)) {
 			max_rate_rx = probe_analyse();
 			set_state(P2C_B2);
 			cc_tone();
@@ -7182,6 +7252,10 @@ s16 V34Pump::handshake()
 			retrain("phase 2: no L1");
 		break;
 	case P2C_B2:
+		/* (after an early L1: not a reversal in it or at its end) */
+		if (ev_rev && l1_early &&
+		    rev_time - l1_start < ms2samples(170, srate))
+			ev_rev = 0;
 		if (ev_rev) {
 			set_state(P2C_B2_40);
 			count = total - rev_time;
@@ -7206,6 +7280,20 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2C_L2:
+		/* after an early L1, no round trip yet: the remote's tone A
+		   comes about 465 ms after our L1 reaches it (as our own
+		   answerer's: P2A_SILENCE), and three blocks of it are in */
+		if (l1_early && !rtd && tone_blocks >= 3) {
+			rtd = total - 3 * PROBE_PERIOD - probe_start -
+				cc_tx_delay() - cc_rx_delay() -
+				ms2samples(465, srate);
+			if (rtd < 1)
+				rtd = 1;
+			DSP_DBG("v34: round trip %ld ms (from the remote's tone "
+				"A after our L1)\n",
+				static_cast<long>(rtd) * 1000 / srate);
+			stat_rtd(rtd);
+		}
 		if (tone_blocks >= 3 || c >= ms2samples(2000, srate)) {
 			set_state(P2C_B3);
 			cc_tone();
@@ -8986,6 +9074,13 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	   of the first L1 and L2 (no L1 comes, as from a USR 5637 after
 	   phase 2's INFO0 recovery) */
 	test_no_l1 = env_set_on("DSP_V34_NO_L1") ? 1 : 0;
+	/* test: DSP_V34_EARLY_L1=<ms>: as phase 2's answerer (V.90's
+	   analogue modem, whichever modem called), once the caller's INFO0
+	   and tone B are in, tone A for <ms> and then L1, with no A-bar
+	   and no wait for the caller's B-bar (a USR 5637 after phase 2's
+	   INFO0 recovery: about 290 ms) */
+	test_early_l1 = ms2samples(env_int("DSP_V34_EARLY_L1", 0), srate);
+	early_l1_from = 0;
 	/* test: DSP_V34_PRECODE_MIN=<dB>: ask for precoding from that gain
 	   on (V34_PRECODE_MIN) */
 	precode_min = static_cast<f32>(env_double("DSP_V34_PRECODE_MIN",

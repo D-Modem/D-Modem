@@ -558,6 +558,18 @@ std::vector<Call> calls()
 	      "EXPECT_A=(?s)phase 3 done \\(no DIL\\).*CP: D 42 .*"
 	      "B1d: 0 bit errors in 48 frames of 42 bits",
 	      "EXPECT_B=V.90 connect 56000/" });
+	/* the analogue modem (phase 2's answerer) sends L1 290 ms into its
+	   tone A, with no A-bar and no wait for our B-bar, as a USR 5637
+	   after phase 2's INFO0 recovery (DSP_V34_EARLY_L1): the digital
+	   modem takes it, probes from L1, and the call is V.90 with no
+	   retrain */
+	add("open", "open_v90a_early_l1", "open", "open8", "ATX3;AT+MS=90",
+	    { "NET=9600:8000:ulaw", "DSP_V34_EARLY_L1=290",
+	      "EXPECT_A=(?s)test: L1 with no A-bar.*V.90 connect "
+	      "[0-9]+/56000 \\(analogue modem\\)",
+	      "EXPECT_B=(?s)before the answer to our B-bar.*round trip "
+	      "[0-9]+ ms \\(from the remote's tone A after our L1\\).*"
+	      "V.90 connect 56000/" });
 	/* K56flex: the open modem as the analogue modem (9600 Hz) calls
 	   the open digital modem: V.8bis (MRe, CRd, CL, MS, ACK(1)), V.8
 	   for V.34, INFO1c and INFO1a marked; the PCM receiver trains on

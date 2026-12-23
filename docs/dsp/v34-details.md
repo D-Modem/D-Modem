@@ -114,9 +114,26 @@ The analogue modem of a V.90 call (the V.34 answerer in phase 2) can lose our IN
 
 After the reversals of phase 2, the caller waits in `P2C_SILENCE` for the L1 of the answerer. The answerer waits in `P2A_SILENCE` for the L1 of the caller. If L1 does not come in 3 s (`P2_L1_WAIT_MS`), the modem retrains. The log shows `retrain 1 (phase 2: no L1)`. Before, the modem waited until the start-up timeout (S7). This limit is not in V.34.
 
-A USR 5637 caused this wait after the recovery of a lost INFO0, on a line with a round trip of 291 ms or more. Our caller took a reversal that came before one round trip for the answer of the USR. Then no L1 came. With a round trip of 220 ms, the same USR completed phase 2 after the recovery.
+`DSP_V34_NO_L1=1` makes the answerer of phase 2 send silence in place of its first L1 and L2. It is for tests: `V34Phase2` of `v34_p2_l1_test`. With V.34, the two modems retrain and connect. With V.90, the call connects at V.34, because that loopback has no PCM network: V.90 fails there also with no retrain. In interop_test, which has the network, V.90 connects after the retrain.
 
-`DSP_V34_NO_L1=1` makes the answerer of phase 2 send silence in place of its first L1 and L2. It is for tests: `V34Phase2` of `v34_p2_l1_test`. With V.34, the two modems retrain and connect. With V.90, V.90 fails after the retrain, and the call connects at V.34.
+### An L1 before the answer to our B-bar
+
+A USR 5637 caused the wait for L1 after the recovery of a lost INFO0, on lines with a round trip of 291 ms or more. Recordings of its calls (through an ATA, round trip 325 ms) show what it does:
+
+1. After its last INFO0, the USR sends tone A for approximately 290 ms. It does not reverse tone A.
+2. Then it sends L1. It does not wait for our B-bar.
+3. Our tone B is still on the line. Thus the USR stops L2 after approximately 30 ms. It sends tone A for 50 ms, reverses it, and is silent. It waits for our L1.
+
+Before, our caller took the start of L1 for the A-bar, sent B-bar and waited in `P2C_SILENCE`. The detector of L1 counts only in that state. Thus it did not see the L1 that had come. The next reversal of the USR gave a round trip of 169 to 176 ms. Then the two modems waited for each other until the retrain after 3 s. With a round trip of 220 ms, the B-bar gets to the USR before its L1, and phase 2 is correct.
+
+Now the caller also takes L1 in `P2C_B`, `P2C_B_40` and `P2C_BBAR_10`, after the INFO0s (`l1_early_state()`). The log shows `remote L1 at ... ms, before the answer to our B-bar`. Then:
+
+- The caller is silent (`P2C_SILENCE`). It does not measure the round trip from a reversal.
+- It measures the probe from L1, from 30 to 150 ms, because L2 is too short.
+- 155 ms after the start of L1, it sends tone B (`P2C_B2`). It does not take a reversal in the 170 ms of L1 as the answer.
+- When it hears tone A after its own L1, it calculates the round trip. Our answerer sends tone A 465 ms after L1 comes. The log shows `round trip ... ms (from the remote's tone A after our L1)`.
+
+`DSP_V34_EARLY_L1=<ms>` makes the answerer of phase 2 send tone A for that time after the INFO0s, then L1, with no A-bar. Its L2 stops when it hears tone B. Thus it does what the USR does. It is for tests: `V34Phase2.EarlyL1NoRetrain` and `V34Phase2.EarlyL1NoDelay` of `v34_p2_l1_test`, and `open_v90a_early_l1` in interop_test. The calls connect with no retrain.
 
 ## Phases 3 and 4
 
