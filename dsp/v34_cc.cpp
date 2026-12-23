@@ -380,8 +380,8 @@ void V34CcRx::acquire()
 	z4 = cplx_add(z4, cplx_mul(z2, z2));
 	if (level_n == V34CC_ACQ_PHASE) {
 		/* the phase error, -45 to 45 degrees */
-		f32 d = static_cast<f32>(std::atan2(static_cast<double>(-z4.im),
-						    static_cast<double>(-z4.re))) / 4;
+		f32 d = static_cast<f32>(std::atan2(static_cast<f64>(-z4.im),
+						    static_cast<f64>(-z4.re))) / 4;
 		if (d > M_PI / 8 || d < -M_PI / 8) {
 			DSP_DBG("v34 cc rx: the carrier's phase %.1f degrees "
 				"on\n", d * 180 / M_PI);
