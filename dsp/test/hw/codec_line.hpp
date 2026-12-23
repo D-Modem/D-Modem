@@ -11,6 +11,11 @@
  *    automode needs it not to be.  Its rms is 5 by default (about -76 dB
  *    of full scale), <PREFIX>_NOISE else.
  *
+ *    <PREFIX>_CODEC_PPM=<ppm>: the codec's clock that many parts per
+ *    million fast of the line's (negative: slow); <PREFIX>_CODEC_PHASE=
+ *    <fraction>: its first sample that fraction of a line sample late.
+ *    Without them its samples keep step with the line's.
+ *
  *    The harness (Host, a half::HalfModem) calls codec_line_sample() for
  *    each line sample, with the line's rate over the codec's and what
  *    a codec sample does (its ADC's in, its DAC's out).
@@ -41,7 +46,13 @@ public:
 		if (noise_rms_ < 0) {
 			const char *s = host().env("NOISE");
 			noise_rms_ = s ? (f32)atof(s) : 5;
+			s = host().env("CODEC_PPM");
+			ppm_ = s ? 1 + atof(s) * 1e-6 : 1;
+			s = host().env("CODEC_PHASE");
+			if (s)
+				up_ph_ = atof(s) - floor(atof(s));
 		}
+		r /= ppm_;
 		push(up_, in + noise());
 		while (up_ph_ < 1) {
 			short dac = codec(sat(at(up_, up_ph_, r > 1 ? 1 / r : 1)));
@@ -60,6 +71,7 @@ private:
 				   line's sample before the newest, in line
 				   samples */
 	f32 noise_rms_ = -1;  /* (not read yet) */
+	f64 ppm_ = 1;           /* the codec's clock over its nominal */
 	u32 seed_ = 1;
 
 	/* the harness */

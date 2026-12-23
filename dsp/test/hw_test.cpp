@@ -6,7 +6,12 @@
  *                  the test's own: the ICH's bus masters as the soft
  *                  modems' drivers run them; the HD Audio controller's
  *                  immediate commands and streams, with the Si3054 modem
- *                  codec on it
+ *                  codec on it; the TMS320C5x's parts and the Si3034's
+ *                  master clock that the Courier 3453B uses (the 8K mask
+ *                  ROM, the program RAM of its own, XF, BIO, the timer,
+ *                  the serial port's frames, the interrupts); the
+ *                  80C186EB's serial receiver at its own rate, its timer
+ *                  gate and its interrupt pins
  *
  *    The bus addresses are offsets into an arena (the mixin's bus
  *    offset), so the test runs as a 64 bit program too.
@@ -17,8 +22,12 @@
 
 #include <string.h>
 
+#include "hw/c5x_periph.hpp"
+#include "hw/codec_line.hpp"
 #include "hw/hda.hpp"
+#include "hw/i80186eb.hpp"
 #include "hw/ich.hpp"
+#include "hw/si3034.hpp"
 #include "hw/si3054_hda.hpp"
 #include "hw/tms320c5x.hpp"
 
@@ -339,6 +348,17 @@ TEST_F(Hda_, HookAndMonitor)
 	EXPECT_EQ(h.si3054_out_tag(), 2);
 }
 
+namespace {
+
+/* a harness for the Si3034 mixin: no log */
+struct SiHost : Si3034<SiHost> {
+	int dbg = 0;
+	/* (the mixin's log: nothing) */
+	void log(const char *, ...) const {}
+};
+
+}
+
 /*
  *    the TMS320C5x core: block repeats that end with a call
  */
@@ -416,4 +436,322 @@ TEST(C5x, RptbCcdNotTakenSlotLast)
 	c5x_run_to(d, 0x8009, 60);
 	EXPECT_EQ(d.pc, 0x8009);
 	EXPECT_EQ(d.acc, 5u);
+}
+
+/* the mask ROM is 0x800 words unless rom_words says 0x2000 (the 3453B) */
+TEST(C5x, RomWords)
+{
+	C5x d;
+	d.P[0x1000] = 0xabcd;
+	d.D[0x1000] = 0x1111;
+	EXPECT_EQ(d.pr(0x1000), 0x1111);
+	d.rom_words = 0x2000;
+	EXPECT_EQ(d.pr(0x1000), 0xabcd);
+	d.pw(0x1000, 5);
+	EXPECT_EQ(d.pr(0x1000), 0xabcd);
+	EXPECT_EQ(d.D[0x1000], 0x1111);
+}
+
+/* program 0x2400 to 0x7fff: the Courier's alias to data, or PX */
+TEST(C5x, ProgramRamOfItsOwn)
+{
+	C5x d;
+	d.pw(0x3000, 7);
+	EXPECT_EQ(d.D[0xb000], 7);
+	d.PX.assign(0x8000, 0);
+	d.pw(0x3000, 9);
+	d.pw(0x2400, 3);
+	EXPECT_EQ(d.pr(0x3000), 9);
+	EXPECT_EQ(d.pr(0x2400), 3);
+	EXPECT_EQ(d.D[0xb000], 7);
+	EXPECT_EQ(d.D[0x2400], 0);
+	/* the single-access RAM and the shared RAM as before */
+	d.pw(0x2000, 4);
+	EXPECT_EQ(d.D[0x800], 4);
+	d.pw(0x8100, 6);
+	EXPECT_EQ(d.D[0x8100], 6);
+}
+
+/* data 0xff50 to 0xff6f: the host interface's ports (io_high, the 20
+   MHz Courier's), or RAM (the 3453B's) */
+TEST(C5x, HighPortWindow)
+{
+	C5x d;
+	unsigned writes = 0;
+	d.io_wr = [&](unsigned, C5x::w16) { writes++; };
+	d.io_rd = [](unsigned) { return (C5x::w16)0x1234; };
+	d.wr(0xff61, 7);
+	EXPECT_EQ(writes, 1u);
+	EXPECT_EQ(d.rdm(0xff61), 0x1234);
+	d.io_high = false;
+	d.wr(0xff61, 7);
+	EXPECT_EQ(writes, 1u);
+	EXPECT_EQ(d.rdm(0xff61), 7);
+	d.wr(0x57, 1);                  /* the low window stays */
+	EXPECT_EQ(writes, 2u);
+}
+
+/* SETC and CLRC XF, LST #1 and SST #1 see XF; a RETE does not restore it */
+TEST(C5x, Xf)
+{
+	C5x d;
+	std::vector<int> seen;
+	d.on_xf = [&](C5x &, int v) { seen.push_back(v); };
+	d.D[0x60] = 0;
+	c5x_load(d, { 0xbe4c,        /* CLRC XF */
+		  0x8f61,        /* SST #1, 61h */
+		  0xbe4d,        /* SETC XF */
+		  0x0f60,        /* LST #1, 60h: XF 0 */
+		  0xbe4d });     /* SETC XF */
+	for (int i = 0; i < 5; i++)
+		d.step();
+	EXPECT_EQ(seen, (std::vector<int>{ 0, 1, 0, 1 }));
+	EXPECT_EQ(d.D[0x61] & 0x10, 0);
+	EXPECT_EQ(d.xf, 1);
+
+	/* an interrupt routine clears it: it stays clear after RETE */
+	d.pw(0x9000, 0xbe4c);   /* CLRC XF */
+	d.pw(0x9001, 0xbe3a);   /* RETE */
+	d.pc = 0x8005;
+	d.intr(0x9000, d.pc);
+	d.step();
+	d.step();
+	EXPECT_EQ(d.pc, 0x8005);
+	EXPECT_EQ(d.xf, 0);
+}
+
+/* BCND on BIO: taken only while the harness says the pin is low */
+TEST(C5x, Bio)
+{
+	C5x d;
+	c5x_load(d, { 0xe000, 0x9000 });   /* BCND 9000h, BIO */
+	d.step();
+	EXPECT_EQ(d.pc, 0x8002);
+	bool low = true;
+	d.bio_low = [&] { return low; };
+	d.pc = 0x8000;
+	d.step();
+	EXPECT_EQ(d.pc, 0x9000);
+	low = false;
+	d.pc = 0x8000;
+	d.step();
+	EXPECT_EQ(d.pc, 0x8002);
+}
+
+/* a step reports an RPT's executions */
+TEST(C5x, Reps)
+{
+	C5x d;
+	c5x_load(d, { 0xbb04,         /* RPT #4 */
+		  0x8b00 });      /* NOP */
+	d.step();
+	EXPECT_EQ(d.reps, 1u);
+	d.step();
+	EXPECT_EQ(d.reps, 5u);
+}
+
+/* the timer: TINT each (TDDR + 1) (PRD + 1) cycles; TRB loads it */
+TEST(C5xPeriph, Timer)
+{
+	C5x d;
+	C5xPeriph per(d);
+	d.wr(0x25, 4);          /* PRD */
+	d.wr(0x26, 0x21);       /* TRB, TDDR 1 */
+	EXPECT_EQ(d.D[0x24], 4);
+	EXPECT_EQ(d.D[0x26] & 0x20, 0);
+	per.cycles(9);
+	EXPECT_EQ(d.D[6] & 8, 0);
+	per.cycles(1);
+	EXPECT_EQ(d.D[6] & 8, 8);
+	per.cycles(10);
+	EXPECT_EQ(per.tints, 2u);
+	d.wr(0x26, 0x10);       /* TSS: stopped */
+	per.cycles(100);
+	EXPECT_EQ(per.tints, 2u);
+}
+
+/* a frame: DXR out and XINT at the sync, DRR and RINT rx_delay later;
+   the interrupts taken lowest first, at vectors 0Ah and 0Ch */
+TEST(C5xPeriph, SerialFrame)
+{
+	C5x d;
+	C5xPeriph per(d);
+	d.wr(0x22, C5xPeriph::SPC_XRST | C5xPeriph::SPC_RRST);
+	d.wr(0x21, 0x1234);
+	EXPECT_EQ(d.D[0x22] & C5xPeriph::SPC_XRDY, 0);
+	EXPECT_EQ(per.fsync(0x5678), 0x1234);
+	EXPECT_EQ(d.D[6], 0x20);
+	EXPECT_NE(d.D[0x22] & C5xPeriph::SPC_XRDY, 0);
+	per.cycles(per.rx_delay - 1);
+	EXPECT_NE(d.D[0x20], 0x5678);
+	per.cycles(1);
+	EXPECT_EQ(d.D[0x20], 0x5678);
+	EXPECT_EQ(d.D[6], 0x30);
+
+	d.D[4] = 0x30;          /* IMR: RINT, XINT */
+	d.pc = 0x8000;
+	EXPECT_FALSE(per.interrupt());  /* INTM */
+	d.intm = 0;
+	EXPECT_TRUE(per.interrupt());
+	EXPECT_EQ(d.pc, 0x0a);
+	EXPECT_FALSE(per.interrupt());  /* INTM again */
+	d.intm = 0;
+	EXPECT_TRUE(per.interrupt());
+	EXPECT_EQ(d.pc, 0x0c);
+	EXPECT_EQ(d.D[6], 0);
+}
+
+/* the Si3034's rate from its PLL on its master clock: the Courier
+   3453B's call progress (registers 7 to 9 = 04 3f 11) at 2.88 MHz is
+   7200 Hz, on the 4 MHz default 10000 Hz */
+TEST(Si3034, MasterClock)
+{
+	SiHost h;
+	h.si3034_cmd(0x0704);
+	h.si3034_cmd(0x083f);
+	h.si3034_cmd(0x0911);
+	EXPECT_EQ(h.si3034_rate, 10000u);
+	SiHost k;
+	k.si3034_mclk = 2880000;
+	k.si3034_cmd(0x0704);
+	k.si3034_cmd(0x083f);
+	k.si3034_cmd(0x0911);
+	EXPECT_EQ(k.si3034_rate, 7200u);
+}
+
+namespace {
+
+/* an 80C186EB's peripherals on a CPU of their own; serial channel 0's
+   receiver on (mode 1, REN) at 2 (cmp + 1) counts a bit */
+struct Eb {
+	I80186 cpu;
+	I80186EB eb{ cpu, 25.8048e6 };
+	/* the receiver set to cmp */
+	explicit Eb(unsigned cmp)
+	{
+		eb.pcb_wr16(0xff60, (u16)(0x8000 | cmp));       /* B0CMP */
+		eb.pcb_wr16(0xff64, 0x21);                      /* S0CON */
+	}
+	/* an octet on RXD at bit counts a bit (start, 8 bits, stop), the
+	   receiver sampling between the edges; then two bits idle */
+	void send(u8 b, f64 bit)
+	{
+		auto run = [&](f64 n) {
+			while (n > 0) {
+				f64 s = eb.rx_due() < n ? eb.rx_due() : n;
+				eb.rx_clocks(s);
+				n -= s;
+			}
+		};
+		eb.rxd0(false);
+		run(bit);
+		for (int i = 0; i < 8; i++) {
+			eb.rxd0((b >> i) & 1);
+			run(bit);
+		}
+		eb.rxd0(true);
+		run(3 * bit);
+	}
+};
+
+}
+
+/* serial channel 0's receiver at the DTE's rate: the octet, RI, no
+   framing error */
+TEST(I80186EB, ReceiverAtItsRate)
+{
+	Eb e(0x14f);                    /* 672 counts: 9600 bit/s */
+	e.send(0x41, 672);
+	EXPECT_EQ(e.eb.reg(0x68), 0x41);
+	EXPECT_EQ(e.eb.reg(0x66) & (I80186EB::S_RI | I80186EB::S_FE),
+		  I80186EB::S_RI);
+}
+
+/* the receiver at 115200 bit/s, an "A" at 9600: the start bit alone
+   fills its character, a 0 with a framing error (what the supervisor's
+   autobaud reads) */
+TEST(I80186EB, ReceiverAtAnotherRate)
+{
+	Eb e(0x1b);                     /* 56 counts: 115200 bit/s */
+	e.send(0x41, 672);
+	EXPECT_EQ(e.eb.reg(0x68), 0x00);
+	EXPECT_NE(e.eb.reg(0x66) & I80186EB::S_FE, 0);
+}
+
+/* timer 1 counts only while its input pin is high (EXT and RTG clear) */
+TEST(I80186EB, TimerGate)
+{
+	I80186 cpu;
+	I80186EB eb(cpu, 25.8048e6);
+	bool high = false;
+	eb.t_in = [&](int t) { return t != 1 || high; };
+	eb.pcb_wr16(0xff3a, 0xffff);    /* T1CMPA */
+	eb.pcb_wr16(0xff3e, 0xc001);    /* T1CON: EN (INH), CONT */
+	eb.clocks(100);
+	EXPECT_EQ(eb.reg(0x38), 0);
+	high = true;
+	eb.clocks(100);
+	EXPECT_EQ(eb.reg(0x38), 100);
+}
+
+/* an edge-triggered pin (INT1) requests on its rising edge, and the
+   request stays after the pin falls */
+TEST(I80186EB, PinRisingEdge)
+{
+	I80186 cpu;
+	I80186EB eb(cpu, 25.8048e6);
+	eb.pin(I80186EB::INT1, false);
+	EXPECT_EQ(eb.pcb_rd(0xff0e) & 0x20, 0);         /* REQST */
+	eb.pin(I80186EB::INT1, true);
+	EXPECT_EQ(eb.pcb_rd(0xff0e) & 0x20, 0x20);
+	eb.pin(I80186EB::INT1, false);
+	EXPECT_EQ(eb.pcb_rd(0xff0e) & 0x20, 0x20);
+}
+
+namespace {
+
+/* a harness of CodecLine: its settings from a list, no noise */
+struct LineHost : CodecLine<LineHost> {
+	const char *ppm = nullptr, *phase = nullptr;
+	/* <PREFIX>_<what>: the test's values */
+	const char *env(const char *what) const
+	{
+		if (!strcmp(what, "NOISE"))
+			return "0";
+		if (!strcmp(what, "CODEC_PPM"))
+			return ppm;
+		if (!strcmp(what, "CODEC_PHASE"))
+			return phase;
+		return nullptr;
+	}
+};
+
+}
+
+/* CODEC_PPM: a codec that much fast takes that many more samples than
+   the line gives; CODEC_PHASE: its samples between the line's */
+TEST(CodecLine, ClockOffsetAndPhase)
+{
+	LineHost a, b;
+	b.ppm = "1000";
+	long na = 0, nb = 0;
+	for (int i = 0; i < 100000; i++) {
+		a.codec_line_sample(0, 1.0, [&](short) { na++; return (short)0; });
+		b.codec_line_sample(0, 1.0, [&](short) { nb++; return (short)0; });
+	}
+	EXPECT_NEAR(na, 100000, 1);
+	EXPECT_NEAR(nb, 100100, 1);
+
+	/* a ramp of 100 a line sample: at phase 0 the codec's samples are
+	   multiples of 100, at phase 0.5 (half a line sample later) 50
+	   higher */
+	LineHost c, d;
+	d.phase = "0.5";
+	short lc = 0, ld = 0;
+	for (int i = 0; i < 200; i++) {
+		c.codec_line_sample((short)(i * 100), 1.0, [&](short v) { lc = v; return (short)0; });
+		d.codec_line_sample((short)(i * 100), 1.0, [&](short v) { ld = v; return (short)0; });
+	}
+	EXPECT_NEAR(lc % 100, 0, 2);
+	EXPECT_NEAR(ld - lc, 50, 3);
 }

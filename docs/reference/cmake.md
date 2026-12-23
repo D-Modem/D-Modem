@@ -50,6 +50,9 @@ What `cmake -B build -D<NAME>=<value>` takes, from the `option()`s and cache set
 | `DMODEM_BROADCOM_DIR` | `(depends on the system)` | path | BCMSM.sys and BCMSMwxp.inf of the Broadcom soft modem (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_ESS_DIR` | `(depends on the system)` | path | es56hpi.sys and mdmzn.inf of the ESS soft modem (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_USR_DIR` | `(depends on the system)` | path | IDSDL302.ROM, c51-mask.rom and courier-nvram.bin of the Courier (interop tests) | `dsp/test/CMakeLists.txt` |
+| `DMODEM_COURIER3453B_XMF` | `` | filepath | 3453Bv2.1.1.xmf, the Courier 3453B's 2.1.1 update image (interop tests) | `dsp/test/CMakeLists.txt` |
+| `DMODEM_COURIER3453B_ROM` | `` | filepath | the Courier 3453B DSP's 8K word mask ROM (interop tests) | `dsp/test/CMakeLists.txt` |
+| `DMODEM_COURIER3453B_PARAMS` | `` | filepath | a Courier 3453B parameter sector, 4 or 16 KiB (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_3COM_DIR` | `(depends on the system)` | path | tc110.bin, the 3Com TC110 flash (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_INTEL_DIR` | `(depends on the system)` | path | 537core.lib and wwh_dflt.c of the Intel 537EP soft modem (interop tests) | `dsp/test/CMakeLists.txt` |
 | `DMODEM_SYSTEMD_UNIT_DIR` | `lib/systemd/system` | string | Where cmake --install puts dmodem-ari.service | `frontend/ari/CMakeLists.txt` |

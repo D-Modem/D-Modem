@@ -92,6 +92,9 @@ const std::map<std::string, const char *> &programs()
 #ifdef HALF_COURIER
 		{ "courier", HALF_COURIER },
 #endif
+#ifdef HALF_COURIER3453B
+		{ "courier3453b", HALF_COURIER3453B },
+#endif
 #ifdef HALF_3COM
 		{ "3com", HALF_3COM },
 #endif

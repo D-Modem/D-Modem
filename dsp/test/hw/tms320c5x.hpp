@@ -6,20 +6,24 @@
  *                       run the Courier's DSP firmware (half_courier)
  *
  *    The instruction set from TI's C5x User's Guide (SPRU056D).  Memory
- *    is the Courier's: data 64 K words, program below 0x0800 the mask
- *    ROM, program 0x2000 to 0x23ff the C51's single-access RAM (data
- *    0x0800 to 0x0bff: the firmware sets RAM and OVLY in PMST),
- *    program 0x2c00 to 0x7fff the same RAM as data 0xac00 to 0xffff,
- *    the rest of program the same words as data (the board's external
- *    RAM is one array, the overlays loaded into it as data).
- *    With CNF set program 0xfe00 to 0xffff is block B0 (data 0x100).
+ *    is the Courier's: data 64 K words, program below rom_words (0x0800;
+ *    the 3453B's C51: 0x2000) the mask ROM, program 0x2000 to 0x23ff
+ *    the C51's single-access RAM (data 0x0800 to 0x0bff: the firmware
+ *    sets RAM and OVLY in PMST), program 0x2c00 to 0x7fff the same RAM
+ *    as data 0xac00 to 0xffff (the 3453B: program 0x2400 to 0x7fff a
+ *    RAM of its own, PX), the rest of program the same words as data
+ *    (the board's external RAM is one array, the overlays loaded into
+ *    it as data).  With CNF set program 0xfe00 to 0xffff is block B0
+ *    (data 0x100).
  *
  *    What is not modelled: the serial ports, the timer, wait states,
- *    pipeline effects other than the delayed branches' two words, BIO
- *    (never low).  The harness gives the codec's samples by an
- *    interrupt of its own (intr()), and the host interface's registers
- *    through io_rd and io_wr (data 0x50-0x5f and 0xff50-0xff6f, I/O
- *    ports 0x50-0x6f), or by hooks on program addresses (hook()).
+ *    pipeline effects other than the delayed branches' two words.  The
+ *    harness gives the codec's samples by an interrupt of its own
+ *    (intr(); or hw/c5x_periph.hpp's serial port and timer), and the
+ *    host interface's registers through io_rd and io_wr (data
+ *    0x50-0x5f and 0xff50-0xff6f, I/O ports 0x50-0x6f), or by hooks on
+ *    program addresses (hook()).  XF (ST1 bit 4) is an output to the
+ *    harness (on_xf), BIO an input (bio_low; none: never low).
  *
  *    TRM = 0 (PMST bit 1): an instruction's load of TREG0 sets TREG1
  *    and TREG2 too, a store to it as memory (SAMM) does not; the
@@ -49,7 +53,13 @@ public:
 	typedef uint16_t w16;
 	typedef uint32_t u32;
 
-	w16 P[0x800];                   /* the mask ROM */
+	w16 P[0x2000];                  /* the mask ROM */
+	/* program 0 to rom_words - 1 is the mask ROM (at most 0x2000) */
+	unsigned rom_words = 0x800;
+	/* not empty (0x8000 words): program 0x2400 to 0x7fff is a RAM of
+	   its own (the 3453B's), not the Courier's alias of 0x2c00 to
+	   0x7fff to data 0xac00 to 0xffff */
+	std::vector<w16> PX;
 	std::vector<w16> D = std::vector<w16>(0x10000);
 	u32 acc = 0, accb = 0, p = 0;
 	int c = 0, ov = 0, tc = 0, sxm = 1, ovm = 0, pm = 1, cnf = 0;
@@ -58,6 +68,15 @@ public:
 	bool idle = false;              /* IDLE: until an interrupt */
 	w16 pc = 0;
 	unsigned long long steps = 0;
+	/* the last step()'s executions: 1, an RPT's count + 1, 0 if a
+	   hook moved pc (the harness's cycles) */
+	unsigned reps = 0;
+	/* XF, the external flag (ST1 bit 4; 1 at reset), and fn on each
+	   change of it */
+	int xf = 1;
+	std::function<void(C5x &, int xf)> on_xf;
+	/* BIO: true while the pin is low (none: never low) */
+	std::function<bool()> bio_low;
 	/* an unknown instruction: its address, the core stopped */
 	bool stopped = false;
 	unsigned stop_op = 0, stop_pc = 0;
@@ -111,7 +130,11 @@ public:
 	/* a data word in d_wr_lo to d_wr_hi written (a test's) */
 	std::function<void(u32 a, w16 v)> d_wr;
 	u32 d_wr_lo = 0, d_wr_hi = 0;
-	/* flat: a program memory word written (a test's) */
+	/* a program memory word read (fetched or read as data: a test's;
+	   the Courier's map) */
+	std::function<void(u32 a)> pr_read;
+	/* a program memory word written (a test's; the Courier's map: not
+	   the ROM's) */
 	std::function<void(u32 a)> pr_wr;
 	/* flat: a read of a ROM word not known (0xffff) */
 	std::function<void(u32 a)> rom_unknown;
@@ -120,8 +143,8 @@ public:
 	/* debugging: each data read from 0x0800 to shared_lo */
 	std::function<void(u32 a)> d_read;
 	u32 dr_lo = 0x800, dr_hi = 0;
-	/* flat: after a write to data 0x20 to 0x2f (the serial port and
-	   the timer), with the word's old value: the harness's peripherals */
+	/* after a write to data 0x20 to 0x2f (the serial port and the
+	   timer), with the word's old value: the harness's peripherals */
 	std::function<void(u32 a, w16 old)> mmr_wr;
 
 	/* program memory */
@@ -142,12 +165,16 @@ public:
 				return D[a];
 			return a < 0x8000 ? PR[a] : win ? win[a & 0x7fff] : 0;
 		}
+		if (pr_read)
+			pr_read(a);
 		if (cnf && a >= 0xfe00)
 			return D[a - 0xfe00 + 0x100];
-		if (a < 0x800)
+		if (a < rom_words && a < 0x2000)
 			return P[a];
 		if (a >= 0x2000 && a < 0x2400)
 			return D[a - 0x2000 + 0x800];
+		if (!PX.empty() && a >= 0x2400 && a < 0x8000)
+			return PX[a];
 		if (a >= 0x2c00 && a < 0x8000)
 			a += 0x8000;
 		return D[a];
@@ -167,11 +194,16 @@ public:
 				pr_wr(a);
 			return;
 		}
-		if (a < 0x800)
+		if (a < rom_words && a < 0x2000)
 			return;
+		if (pr_wr)
+			pr_wr(a);
 		if (a >= 0x2000 && a < 0x2400)
 			a = a - 0x2000 + 0x800;
-		else if (a >= 0x2c00 && a < 0x8000)
+		else if (!PX.empty() && a >= 0x2400 && a < 0x8000) {
+			PX[a] = (w16)v;
+			return;
+		} else if (a >= 0x2c00 && a < 0x8000)
 			a += 0x8000;
 		D[a] = (w16)v;
 	}
@@ -180,12 +212,15 @@ public:
 	   decodes A0-A3 and A5: key = address & 0x2f, data 0x5n key n) */
 	std::function<w16(unsigned key)> io_rd;
 	std::function<void(unsigned key, w16 v)> io_wr;
+	/* data 0xff50 to 0xff6f the host interface's too (the 20 MHz
+	   Courier's ASIC window); false: RAM there (the 3453B's) */
+	bool io_high = true;
 	/* a data address's port key for io_rd and io_wr, or -1 */
-	static int io_key(u32 a)
+	int io_key(u32 a) const
 	{
 		if (a >= 0x50 && a < 0x60)
 			return a & 0x0f;
-		if (a >= 0xff50 && a < 0xff70)
+		if (io_high && a >= 0xff50 && a < 0xff70)
 			return a & 0x2f;
 		return -1;
 	}
@@ -225,7 +260,7 @@ public:
 			D[6] &= (w16)~v;
 			return;
 		}
-		if (flat && a >= 0x20 && a < 0x30 && mmr_wr) {
+		if (a >= 0x20 && a < 0x30 && mmr_wr) {
 			w16 old = D[a];
 			D[a] = (w16)v;
 			mmr_wr(a, old);
@@ -260,6 +295,7 @@ public:
 	void step()
 	{
 		w16 at = pc;
+		reps = 0;
 		if (on_step)
 			on_step(*this);
 		if (hooks_[at]) {
@@ -357,7 +393,16 @@ public:
 	w16 st1() const
 	{
 		return (w16)((arb << 13) | (cnf << 12) | (tc << 11) |
-			     (sxm << 10) | (c << 9) | 0x1f0 | pm);
+			     (sxm << 10) | (c << 9) | 0x1e0 | (xf << 4) | pm);
+	}
+	/* XF set to v (fn told of a change) */
+	void set_xf(int v)
+	{
+		if (v == xf)
+			return;
+		xf = v;
+		if (on_xf)
+			on_xf(*this, v);
 	}
 	/* ST0 loaded */
 	void lst0(w16 v)
@@ -595,7 +640,7 @@ private:
 			ok = ok && c == (v & 1);
 		int tp = (op >> 8) & 3;
 		if (tp == 0)
-			ok = false;     /* BIO: never low */
+			ok = ok && bio_low && bio_low();     /* BIO low */
 		else if (tp == 1)
 			ok = ok && tc == 1;
 		else if (tp == 2)
@@ -652,6 +697,7 @@ private:
 			times = rptc_ + 1;
 			rptc_ = -1;
 		}
+		reps += times;
 		for (int it = 0; it < times; it++) {
 			int r = exe1(op, at, b, lo, imm, it);
 			if (r >= 0)
@@ -687,7 +733,12 @@ private:
 			return -1;
 		case 0x0d: dp = rdm(ea(op)) & 0x1ff; return -1;
 		case 0x0e: lst0(rdm(ea(op))); return -1;
-		case 0x0f: lst1(rdm(ea(op))); return -1;
+		case 0x0f: {    /* LST #1: XF too (a RETE's restore not) */
+			w16 v = rdm(ea(op));
+			lst1(v);
+			set_xf((v >> 4) & 1);
+			return -1;
+		}
 		}
 		if (b >= 0x10 && b <= 0x1f) { acc = ld(rdm(ea(op)), b & 15); return -1; }
 		if (b >= 0x20 && b <= 0x2f) { addacc(ld(rdm(ea(op)), b & 15)); return -1; }
@@ -999,7 +1050,8 @@ private:
 		case 0x47: sxm = 1; return -1;
 		case 0x4a: tc = 0; return -1;
 		case 0x4b: tc = 1; return -1;
-		case 0x4c: case 0x4d: return -1;
+		case 0x4c: set_xf(0); return -1;      /* CLRC XF */
+		case 0x4d: set_xf(1); return -1;      /* SETC XF */
 		case 0x4e: c = 0; return -1;
 		case 0x4f: c = 1; return -1;
 		case 0x58: p = 0; return -1;

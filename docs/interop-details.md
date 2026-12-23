@@ -1591,6 +1591,125 @@ Not yet:
   finish, and they retrain again and again. The emulation does not have
   some item there.
 
+## Against the USRobotics Courier 3453B (emulated)
+
+`half_courier3453b` emulates a different Courier V.Everything: the
+3453B board with supervisor and DSP 2.1.1. On this board, the DSP has an
+on-chip ROM of 8 K words. The supervisor downloads the DSP code through
+the loader in this ROM. Thus, the emulation does not copy the DSP code
+directly, as `half_courier` does.
+
+- **The board.** `hw/courier3453b.hpp` models it:
+  - An 80C186EB with CLKOUT at 25.8048 MHz. Its peripherals (the
+    interrupt controller, the timers, serial channel 0 and the ports) are
+    in `hw/i80186eb.hpp`. The receiver of serial channel 0 samples RXD at
+    its own rate. The supervisor finds the rate of the DTE itself: INT1
+    is RXD, and timer 1 measures the start bit of the "A".
+  - The XMF image (the 2.1.1 update file) at 0x40000, and the parameter
+    flash at 0xf8000. An XMF image does not have the boot block. Thus,
+    the supervisor starts at 5b5e:0410, and the board gives the two flash
+    services (`int 0Ah`: erase and write) that the parameter flash uses.
+  - A TMS320C51 with the ROM at program 0 to 0x1fff. Its timer, its
+    serial port and its interrupts are in `hw/c5x_periph.hpp`. The DSP
+    sees the host interface at data 0x50 to 0x5f only. Its data 0xff50
+    to 0xff6f is RAM, not a second window to the ports as on the 20 MHz
+    board. Its XF
+    output is INT0 of the 80C186EB (the mailbox interrupt). The board
+    pulses BIO at the reset of the DSP, which selects the loader of the
+    ROM.
+  - An Si3034 DAA on the serial port of the DSP, with MCLK at 2.88 MHz.
+    For call progress, 2.1.1 sets a sample rate of 7200 Hz.
+- **The files.** None of the files are in this repository. Give their
+  paths to CMake: `-DDMODEM_COURIER3453B_XMF=` (the 2.1.1 image,
+  753664 bytes), `-DDMODEM_COURIER3453B_ROM=` (the ROM of the DSP, read
+  from a board, 16384 bytes) and `-DDMODEM_COURIER3453B_PARAMS=` (a
+  parameter sector, 4 KiB or 16 KiB). CMake builds `half_courier3453b`
+  only if the three files are there.
+- **Settings.** `COURIER3453B_DTE_BAUD` is the rate of the DTE (115200 by
+  default). `COURIER3453B_MCLK` is the master clock of the codec.
+  `COURIER3453B_DEBUG` (1 to 3) and `COURIER3453B_HW_DEBUG` give logs.
+
+The status:
+
+- The modem boots, the DSP code loads through the ROM (7546 groups), and
+  `AT` gives `OK`. `ATI7` shows the supervisor, the DSP and the DAA
+  (revision 0013). `ATX4DT` does the line check and starts the call
+  progress of the DSP. With no dial tone on the line, the result is
+  `NO CARRIER`.
+- The autobaud of the supervisor finds 2400 to 38400 and 115200 bit/s.
+  It does not find 57600 bit/s.
+- `ATZ` boots the modem again. A DTE must wait (`COURIER3453B_ATZ_WAIT`)
+  before its next command.
+- A call from the Courier to `half_open8` (`ATX1&B1`) connects in V.90:
+  `CONNECT 53333/ARQ` at the Courier, 31200 bit/s upstream, 19.3 s
+  after the start. The data goes through in the two directions.
+- Use `&B1` (a fixed DTE rate) if the parameter sector has `&B0`. With
+  `&B0`, the supervisor sets its serial port to the rate of the
+  connection at `CONNECT`, but the DTE of the harness stays at
+  `COURIER3453B_DTE_BAUD`. The characters from the DTE are then
+  incorrect. The characters to the DTE are correct, because the
+  emulation gives each byte to the DTE directly.
+- What the DSP does in phase 3 (traced in the emulation): the Jd frame
+  receiver (0xc052) decodes Jd with a correct CRC. The Courier then
+  sends S (its transmit table 0xa7af; 0xe1cc), and the open modem sends
+  Jd'. The Courier finds the 12 zeros of Jd' (0xe201, at the next 6-bit
+  boundary after the CRC) and continues (0xe216). It asks for a DIL of
+  197 segments of 66 symbols. It lets one round go by (0xe274), then
+  measures 101 segments (0xe27a), the mean of each data frame interval
+  for each Ucode (0xe447, 0xe48c). Then 0xe2ca makes the constellations
+  from the measurement: 0xee36 finds the points of each interval, and
+  0xee98 writes the table at 0xcc00 + 12 k. When the table is 0 at
+  0xef2d, the DSP goes to the retrain (0x8ef6).
+- Two loops of that phase 3 end with a call: the block of 0xe48c ends
+  in the delay slot of a CALLD, and the block of 0xee56 ends with a CC.
+  The chip goes back to the start of the block after the call, while
+  BRCR counts (`hw/tms320c5x.hpp`). Before the emulation did this, it
+  kept the mean of interval 0 only and found no points, and the
+  Courier retrained 2.9 s after the start of Jd'.
+- In phase 4, 0xf0ad makes the level table of each interval for the
+  points of CPt (0xf8ce + 128 k). Its block at 0xf0d0 ends in the delay
+  slot of a CCD that is taken only for some points. When the CCD is not
+  taken, the block also repeats. Before the emulation did this, the
+  tables stayed empty: the equaliser trained on TRN2d against a wrong
+  reference (0xe7c8), its taps fell to approximately 1/50, MP did not
+  decode (0xc052), and the Courier retrained approximately 4 s after
+  the rates.
+- A hardware Courier 3453B (2.1.1) that calls `dmodemd` through an ATA
+  connects in V.90 or retrains in phase 3. The ATA decides which:
+  - Through a Vonage VDV-23, the Courier retrained in most calls. In 53
+    of the 68 calls with a DIL, the moduli in its CPt were not equal,
+    and each of these calls retrained. The 15 calls with equal moduli
+    connected.
+  - Through a Grandstream HT818 (PCMU, 20 ms), 19 of 21 calls connected
+    in V.90 at the first attempt (50666 to 54666 bit/s), all with equal
+    moduli.
+
+  Thus, the cause of the retrains is in the path through the VDV-23,
+  not in `dmodemd`.
+- The bit 5 of data 0xffe9 is clear in these attempts (0xffe9 is 0 at
+  the retrain). When it is set, the Courier sends Su (V.92 PCM upstream)
+  and waits for Jp. The two Jd words that the Courier keeps (data 0xd2a0)
+  are those of the open modem's Jd: ffff 403f.
+- The clock loops of the DSP: its timer routine (0x8251) reads port 0x51
+  and compares it with the phase that its timing recovery writes to
+  data 0xfff4, and then sets PRD. The board gives port 0x51 as the DSP
+  cycles from the last frame sync to the last expiry of the timer. This
+  is an inference from the code (the scale of [0xfff5], 0x1f35 / 256,
+  makes 2100 cycles, one frame at 9600 Hz, a full turn). It is not a
+  measurement. What the timer controls on the board is not known. The
+  INT2 routine (0x8228: port 0x52, data 0xffff) runs only after tag 4e,
+  which 2.1.1 does not send.
+- `COURIER3453B_CODEC_PPM` and `COURIER3453B_CODEC_PHASE` (`hw/codec_line.hpp`)
+  set the clock offset and the sample phase of the codec against the
+  line. `COURIER3453B_DWATCH=<lo>-<hi>` logs the writes of the DSP to
+  those data words (`COURIER3453B_DWATCH_FROM=<s>`: from that line time
+  on). `COURIER3453B_PCS` logs the registers at DSP addresses (with
+  `COURIER3453B_PEEK`, data words too; `COURIER3453B_PCS_FROM=<s>` and
+  `COURIER3453B_PCS_MAX=<n>`: from that time, the first n times),
+  `COURIER3453B_RING=<n>:<addr>` the last n jumps before an address, and
+  `COURIER3453B_DUMPAT=<addr>:<lo>-<hi>:<file>` writes data words to a
+  file at an address.
+
 ## Against the 3Com TC110 PC Card (emulated)
 
 `half_3com` emulates the 3Com Megahertz TC110 PC Card (XJ5560 and
