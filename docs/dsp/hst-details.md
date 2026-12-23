@@ -235,7 +235,12 @@ start-up:
   above) at that rate.
 - The caller finds the rate and the start of the data. It compares what it
   receives with the rate training that each rate would send. Each of
-  these sequences is known.
+  these sequences is known. A symbol is "off" the 4800 bit/s training
+  when its decision is not the expected point, or when its distance from
+  the expected point is more than 10 times the measured noise power
+  (minimum 1.0). Some points of the higher rates are near the 4800 bit/s
+  points. Without the distance test, the caller can find the change
+  approximately 13 symbols late, and then it selects 4800 bit/s.
 
 Then the two sides send `CONNECT` with the forward rate in one direction
 and 300 in the other direction. The link layer (V.42 by default) runs
