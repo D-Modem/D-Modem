@@ -411,7 +411,8 @@ private:
 	void wb_close();
 	/* the interrupt's transfer and the streams' (start_iso()) */
 	bool start_isos();
-	/* the Agere modem's (usb_agere.cpp): its start-up, a vendor command
+	/* the Agere modem's (usb_agere.cpp): its start-up (the settings,
+	   then agere_init(): again after a USB reset), a vendor command
 	   (cmd, wLength, wIndex, wValue: IN or OUT as the command is), its
 	   ARM's memory and its codec's registers, the ROM's clock, the
 	   codec's start-up, the ROM's function table put back as it has it,
@@ -419,6 +420,7 @@ private:
 	   transfers, an IN one done, an OUT one filled; DMODEM_AGERE_DUMP=1:
 	   its descriptors and memory logged */
 	bool open_agere();
+	bool agere_init();
 	bool agere_cmd(u8 cmd, u16 len, u16 index, u16 value, u8 *buf);
 	bool agere_read(u32 addr, u8 *buf, u16 len);
 	bool agere_read16(u32 addr, u16 *v);
@@ -455,11 +457,13 @@ private:
 	void agere_in(libusb_transfer *t);
 	/* many IN packets failed and none came (the last one's libusb
 	   status): the stream started again with each of the other words
-	   in turn, then the log told once; the ring indices and FIFOs'
-	   status logged */
+	   in turn, then the log told once; a device that stops answering
+	   after a word reset and started again (false: not brought back);
+	   the ring indices and FIFOs' status logged (false: no answer) */
 	void agere_in_dead(int status);
 	void agere_retry();
-	void agere_fifo_log(const char *when);
+	bool agere_recover();
+	bool agere_fifo_log(const char *when);
 	void agere_fill(libusb_transfer *t);
 	/* an OUT transfer filled (agere_fill()) and submitted (parked if
 	   that fails); whether the playback has a transfer's samples (else
@@ -718,6 +722,8 @@ private:
 	   none); IN packets come after a try (logged by pump()) */
 	bool agere_retry_ = false, agere_came_ = false;
 	s16 agere_try_ = -1;
+	/* the words of 0x0c after which the device stopped answering */
+	std::vector<u16> agere_hung_;
 	/* the isochronous alternate setting (1, or 3 with
 	   DMODEM_AGERE_ALT), command 0x0c's four words (Windows', or
 	   DMODEM_AGERE_START's) */

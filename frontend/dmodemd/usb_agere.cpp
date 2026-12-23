@@ -158,15 +158,17 @@ const s16 RING_AHEAD = 24;
 const u64 IN_ALL_BAD = 400;
 /* command 0x0c's fourth words tried in turn when no IN packet comes
    with Windows' 0x2aaa (agere_in_dead(), agere_retry()). The ROM writes
-   that word to 0x90000040, whose meaning is not known: possibly the
-   microframes that the isochronous endpoints operate in. Issue 347's
-   usbmon trace showed an Intel xHCI host that served both endpoints at
-   even microframes (start frames 5496, 5544, ...), and the device did
-   not answer there; 0x5555 alone did not repair it. Then Windows' word
-   again */
-const u16 UFRAMES_TRY[] = { 0x5555, 0xffff, 0x7fff, 0xaaaa, 0x00ff,
-			    0xff00, 0x3333, 0xcccc, 0x0f0f, 0xf0f0,
-			    0x1111, 0x2222, 0x4444, 0x8888, 0x0000 };
+   that word to 0x90000040, whose meaning is not known. Issue 347: on an
+   Intel xHCI host, 0x2aaa and 0x5555 gave no IN packet, and 0xffff made
+   the device stop answering commands. Read as 2 bits for each of 8
+   items, 0x2aaa has 2 in seven of them and 0x5555 has 1 in all; 0xffff
+   has 3. Thus the words with no 3 in them come first; the others (each
+   with a 3) come last, each after a USB reset if the one before stopped
+   the device (agere_recover()). Then Windows' word again */
+const u16 UFRAMES_TRY[] = { 0x5555, 0xaaaa, 0x0000, 0x1555, 0x6aaa,
+			    0x9555, 0x1111, 0x2222, 0x4444, 0x8888,
+			    0x7fff, 0xffff, 0x3333, 0xcccc, 0x00ff,
+			    0xff00, 0x0f0f, 0xf0f0 };
 const s16 UFRAMES_TRIES = static_cast<s16>(sizeof(UFRAMES_TRY) /
 					   sizeof(UFRAMES_TRY[0]));
 /* the USB controller's FIFO status registers: the IN FIFOs (2 bits an
@@ -282,11 +284,23 @@ bool UsbLine::codec_write(u16 reg, u16 v)
    head), up to its codec on hook; the stream is agere_streams()' */
 bool UsbLine::open_agere()
 {
+	if (voice_law_ != VoiceLaw::None)
+		ERR("Agere USB modem: no voice codec (--usb-voice-codec)\n");
+	agere_settings();
+	if (!agere_init())
+		return false;
+	agere_led_probe();
+	fifo_samples_ = RING_AHEAD;
+	return true;
+}
+
+/* see usb_line.h: the device's start-up from SET_CONFIGURATION to its
+   codec on hook (open_agere(); again after a USB reset, agere_recover()) */
+bool UsbLine::agere_init()
+{
 	int err;
 	u8 b[2] = { 0, 0 };
 
-	if (voice_law_ != VoiceLaw::None)
-		ERR("Agere USB modem: no voice codec (--usb-voice-codec)\n");
 	if (libusb_get_device_speed(libusb_get_device(h_)) != LIBUSB_SPEED_HIGH) {
 		ERR("Agere USB modem: not at high speed: it streams only on a "
 		    "USB 2.0 port (docs/agere-usb.md)\n");
@@ -310,7 +324,6 @@ bool UsbLine::open_agere()
 	TRACE("Agere: SET_CONFIGURATION %u: %d\n", cfg_value, err);
 	/* (once more from alternate setting 0 if it fails: a stream left
 	   from the last time) */
-	agere_settings();
 	if ((err = libusb_set_interface_alt_setting(h_, 0, agere_alt_)) < 0) {
 		DBG("Agere: alternate setting %u: %s; again from 0\n", agere_alt_,
 		    libusb_strerror(err));
@@ -399,11 +412,7 @@ bool UsbLine::open_agere()
 	agere_polaris_ = codec_read(MER_HOOK, &v) && (v & POL_FLAG);
 	agere_codec_ = true;
 	DBG("Agere: a %s\n", agere_polaris_ ? "Polaris DAA" : "Mercury codec");
-	if (!(agere_polaris_ ? agere_polaris() : agere_mercury()))
-		return false;
-	agere_led_probe();
-	fifo_samples_ = RING_AHEAD;
-	return true;
+	return agere_polaris_ ? agere_polaris() : agere_mercury();
 }
 
 /* see usb_line.h: the ARM's clock lowered (at start) or raised (for the
@@ -606,6 +615,7 @@ bool UsbLine::agere_streams()
 	agere_stopped_ = false;
 	agere_in_good_ = agere_in_bad_ = 0;
 	agere_in_dead_said_ = agere_retry_ = agere_came_ = false;
+	agere_hung_.clear();
 	/* (the words tried in turn only from Windows': not with
 	   DMODEM_AGERE_START) */
 	agere_try_ = std::equal(START, START + 4, agere_start_words_) ? 0 : -1;
@@ -842,6 +852,15 @@ void UsbLine::agere_in_dead(int status)
 		return;
 	}
 	agere_in_dead_said_ = true;
+	if (!agere_hung_.empty()) {
+		char list[128];
+		int n = 0;
+		for (u16 w : agere_hung_)
+			if (n < static_cast<int>(sizeof(list)) - 6)
+				n += snprintf(list + n, sizeof(list) - n, " %04x", w);
+		ERR("Agere USB modem: these words of command 0x0c stopped the "
+		    "device (a USB reset brought it back):%s\n", list);
+	}
 	ERR("Agere USB modem: no IN packet came: %" PRIu64 " failed (libusb "
 	    "status %d), on endpoint %02x of alternate setting %u. The host "
 	    "controller does not receive the device's packets. Send the log "
@@ -854,26 +873,33 @@ void UsbLine::agere_in_dead(int status)
    status, logged as no IN packet comes (the transmit ring's index moves
    if the ROM takes the OUT packets; the IN FIFO stays full if the host
    takes none of its packets) */
-void UsbLine::agere_fifo_log(const char *when)
+bool UsbLine::agere_fifo_log(const char *when)
 {
 	u8 r[16] = {}, in[4] = {}, out[8] = {};
 	if (!agere_read(RINGS, r, 16) || !agere_read(FIFO_IN_STATUS, in, 4) ||
 	    !agere_read(FIFO_OUT_STATUS, out, 8))
-		return;
+		return false;
 	DBG("Agere: %s: rings %u %u %u %u %u %u %u %u, IN FIFOs %08x, OUT "
 	    "FIFOs %08x %08x\n", when, r[0] | r[1] << 8, r[2] | r[3] << 8,
 	    r[4] | r[5] << 8, r[6] | r[7] << 8, r[8] | r[9] << 8,
 	    r[10] | r[11] << 8, r[12] | r[13] << 8, r[14] | r[15] << 8,
 	    le32(in), le32(out), le32(out + 4));
+	return true;
 }
 
 /* see usb_line.h (pumped()): the stream started again (0x0d, 0x0c) with
    the next fourth word of 0x0c (UFRAMES_TRY), then with Windows' again,
-   its IN packets counted again */
+   its IN packets counted again. If the device does not answer (the word
+   before stopped it), it is reset first (agere_recover()) */
 void UsbLine::agere_retry()
 {
 	agere_retry_ = false;
-	agere_fifo_log("without IN packets");
+	if (!agere_fifo_log("without IN packets")) {
+		if (!agere_recover())
+			return;
+		agere_in_good_ = agere_in_bad_ = 0;
+		return;
+	}
 	u16 next = agere_try_ < UFRAMES_TRIES ? UFRAMES_TRY[agere_try_] : START[3];
 	DBG("Agere: no IN packet came (%" PRIu64 " failed) with command 0x0c's "
 	    "word %04x: started again with %04x\n", agere_in_bad_,
@@ -886,8 +912,34 @@ void UsbLine::agere_retry()
 	agere_ins_.clear();
 	agere_outs_.clear();
 	agere_drift_ = agere_pending_ = 0;
-	if (!agere_start())
-		ERR("Agere USB modem: its stream not started again\n");
+	if (!agere_start() && agere_recover())
+		agere_in_good_ = agere_in_bad_ = 0;
+}
+
+/* see usb_line.h: the device does not answer after command 0x0c with
+   agere_start_words_[3]: a USB reset, its start-up again
+   (agere_init()), and the stream started with Windows' word, from which
+   agere_retry() goes on to the next word. Not brought back: the words
+   stop, logged (the device must be disconnected) */
+bool UsbLine::agere_recover()
+{
+	u16 bad = agere_start_words_[3];
+	agere_hung_.push_back(bad);
+	DBG("Agere: no answer after command 0x0c's word %04x: a USB reset\n", bad);
+	agere_start_words_[3] = START[3];
+	int err = libusb_reset_device(h_);
+	if (err < 0 || !agere_init() || !agere_table() || !agere_clock(true) ||
+	    !agere_start()) {
+		ERR("Agere USB modem: no answer after command 0x0c's word %04x, "
+		    "and a USB reset (%s) did not bring it back. Disconnect it "
+		    "and connect it again (docs/agere-usb-details.md#no-in-packets)\n",
+		    bad, err < 0 ? libusb_strerror(err) : "done");
+		agere_try_ = -1;
+		agere_in_dead_said_ = true;
+		return false;
+	}
+	DBG("Agere: back after the USB reset, with word %04x\n", START[3]);
+	return true;
 }
 
 /* see usb_line.h: an OUT transfer filled: 2 samples a packet, 48 a

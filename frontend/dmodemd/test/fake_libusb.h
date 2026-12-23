@@ -111,6 +111,8 @@ public:
 	virtual int poll_fd() const = 0;
 	/* what the device has done since, its transfers completed */
 	virtual void run() = 0;
+	/* a USB reset (libusb_reset_device()): none by default */
+	virtual int reset() { return LIBUSB_ERROR_NOT_SUPPORTED; }
 	/* a synchronous interrupt transfer (the Apple USB Modem's line
 	   and the Cadmus 2's start-up ask): none by default */
 	virtual int interrupt(unsigned char endpoint, unsigned char *data,
@@ -311,6 +313,12 @@ int LIBUSB_CALL libusb_set_interface_alt_setting(libusb_device_handle *,
 						 int n, int alt)
 {
 	return fake_usb::device().set_alt(n, alt);
+}
+
+/* a USB reset (Device::reset()) */
+int LIBUSB_CALL libusb_reset_device(libusb_device_handle *)
+{
+	return fake_usb::device().reset();
 }
 
 /* its configuration (Device::set_config()) */

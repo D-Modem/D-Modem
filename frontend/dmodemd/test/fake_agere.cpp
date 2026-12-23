@@ -54,6 +54,10 @@
  *    347: a host that served even microframes, with 0x2aaa from 0x0c).
  *    Command 0x0c's first three words must be Windows'; its fourth word
  *    is any.
+ *    FAKE_AGERE_HANG_WORDS=<hex>,<hex>...: the fourth words of command
+ *    0x0c after which the device answers no command (a timeout) until a
+ *    USB reset (issue 347: 0xffff). FAKE_AGERE_RESET_FAILS=1: a USB reset
+ *    does not bring it back.
  *    FAKE_AGERE_LOG=1: the commands on stderr.
  *
  */
@@ -116,6 +120,10 @@ struct Fake {
 	   command 0x0c's fourth word */
 	bool in_eproto = false;
 	uint16_t uframes = START[3], host_uframes = 0;
+	/* (FAKE_AGERE_HANG_WORDS) the words that stop it, and stopped;
+	   (FAKE_AGERE_RESET_FAILS) a reset does not bring it back */
+	std::vector<uint16_t> hang_words;
+	bool hung = false, reset_fails = false;
 	unsigned long long stuck_until = 0;
 	unsigned ac = 0;
 	unsigned since = 0;             /* the samples come since a slot */
@@ -168,7 +176,7 @@ bool table_as_rom()
 /* the ARM's memory and the codec after reset: the ROM's function table
    (a bulk patch's entries in it with FAKE_AGERE_PATCHED), the PLL locked,
    the clock's divider, the USB speed, the codec ready */
-void reset()
+void power_on()
 {
 	fake.mem.clear();
 	fake.codec.clear();
@@ -352,7 +360,7 @@ bool slot()
 	}
 	r->iso_packet_desc[i].actual_length = 4 + 2 * (k ? k : 2);
 	r->iso_packet_desc[i].status = LIBUSB_TRANSFER_COMPLETED;
-	if (fake.in_eproto ||
+	if (fake.in_eproto || fake.hung ||
 	    (fake.host_uframes && !(fake.uframes & fake.host_uframes))) {
 		r->iso_packet_desc[i].actual_length = 0;
 		r->iso_packet_desc[i].status = LIBUSB_TRANSFER_ERROR;
@@ -588,6 +596,9 @@ int command_out(uint8_t cmd, uint16_t index, uint16_t value,
 				return LIBUSB_ERROR_PIPE;
 			}
 		fake.uframes = (uint16_t)(data[6] | data[7] << 8);
+		for (uint16_t w : fake.hang_words)
+			if (w == fake.uframes)
+				fake.hung = true;
 		if (fake.log)
 			fprintf(stderr, "fake Agere: microframes %04x\n", fake.uframes);
 		fake.streaming = true;
@@ -620,6 +631,15 @@ struct Agere final : fake_usb::Device {
 		fake.polaris = getenv("FAKE_AGERE_POLARIS") != nullptr;
 		fake.sticks = getenv("FAKE_AGERE_RING_STICKS") != nullptr;
 		fake.in_eproto = getenv("FAKE_AGERE_IN_EPROTO") != nullptr;
+		fake.reset_fails = getenv("FAKE_AGERE_RESET_FAILS") != nullptr;
+		if (const char *w = getenv("FAKE_AGERE_HANG_WORDS"))
+			for (const char *p = w; *p;) {
+				char *end;
+				fake.hang_words.push_back((uint16_t)strtoul(p, &end, 16));
+				if (end == p)
+					break;
+				p = *end == ',' ? end + 1 : end;
+			}
 		if (const char *w = getenv("FAKE_AGERE_HOST_UFRAMES"))
 			fake.host_uframes = (uint16_t)strtoul(w, nullptr, 16);
 		if (const char *e = getenv("FAKE_AGERE_DRIFT"))
@@ -672,7 +692,7 @@ struct Agere final : fake_usb::Device {
 			fake.cap = fake.play = fake.ctl = -1;
 			return LIBUSB_ERROR_IO;
 		}
-		reset();
+		power_on();
 		switch_to(1, true);
 		fake.open = true;
 		return 0;
@@ -728,6 +748,8 @@ struct Agere final : fake_usb::Device {
 
 		if (fake.gone)
 			return LIBUSB_ERROR_NO_DEVICE;
+		if (fake.hung)
+			return LIBUSB_ERROR_TIMEOUT;
 		if ((type & LIBUSB_REQUEST_TYPE_VENDOR) != LIBUSB_REQUEST_TYPE_VENDOR ||
 		    (type & 0x1f) != LIBUSB_RECIPIENT_DEVICE)
 			r = LIBUSB_ERROR_PIPE;
@@ -739,6 +761,23 @@ struct Agere final : fake_usb::Device {
 			fprintf(stderr, "fake Agere: %02x command %02x index %04x value "
 				"%04x %u: %d\n", type, request, index, value, length, r);
 		return r;
+	}
+
+	/* a USB reset: a stopped device answers again, its stream stopped,
+	   its memory and codec as at power-on (not with
+	   FAKE_AGERE_RESET_FAILS) */
+	int reset() override
+	{
+		if (fake.log)
+			fprintf(stderr, "fake Agere: USB reset\n");
+		if (fake.gone)
+			return LIBUSB_ERROR_NO_DEVICE;
+		if (!fake.reset_fails) {
+			fake.hung = false;
+			fake.streaming = false;
+			power_on();
+		}
+		return 0;
 	}
 
 	/* t queued at its endpoint (isochronous ones only, in alternate

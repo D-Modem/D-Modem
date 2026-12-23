@@ -14,6 +14,8 @@
 #   entries left in the ROM's function table (FAKE_AGERE_PATCHED) they are
 #   put back first, and it streams; a ROM 1.0.6 streams, its clock left
 #   as it is; DMODEM_AGERE_TRANSFERS and DMODEM_AGERE_DUMP;
+# - a word that stops the device (FAKE_AGERE_HANG_WORDS): a USB reset,
+#   then the next word; a reset that does not help: said;
 # - a host that serves the other microframes (FAKE_AGERE_HOST_UFRAMES,
 #   issue 347): started again with 0x5555, its samples come; each IN
 #   packet failed (FAKE_AGERE_IN_EPROTO): started again, then said once;
@@ -232,14 +234,37 @@ try:
     check("-uframes: no error", b"no IN packet came:" not in log)
     m.stop()
 
-    # a host that only 0xffff (the second word tried) reaches
+    # a host that only 0xaaaa (the second word tried) reaches
     m = Modem("1001", "dmodem40", "-uframes2", args=["-d1"], FAKE_AGERE_HOST_UFRAMES="8000")
-    check("-uframes2: 5555 tried, then ffff",
-          m.expect_log(b"with command 0x0c's word 5555: started again with ffff", 10))
-    check("-uframes2: IN packets come with ffff",
-          m.expect_log(b"IN packets come with command 0x0c's word ffff", 10))
+    check("-uframes2: 5555 tried, then aaaa",
+          m.expect_log(b"with command 0x0c's word 5555: started again with aaaa", 10))
+    check("-uframes2: IN packets come with aaaa",
+          m.expect_log(b"IN packets come with command 0x0c's word aaaa", 10))
     check("-uframes2: the FIFOs logged", m.expect_log(b"IN packets come: rings ", 10))
     check("-uframes2: its samples come", samples_come(m))
+    m.stop()
+
+    # issue 347: a word that stops the device (0x0000 here, the third
+    # tried): a USB reset, then the next word; 0x1555 reaches the host
+    m = Modem("1001", "dmodem40", "-hang", args=["-d1"], FAKE_AGERE_HOST_UFRAMES="0001",
+              FAKE_AGERE_HANG_WORDS="5555,0000")
+    check("-hang: 5555 stops it: a USB reset",
+          m.expect_log(b"no answer after command 0x0c's word 5555: a USB reset", 15))
+    check("-hang: back after the reset", m.expect_log(b"back after the USB reset", 15))
+    check("-hang: aaaa tried after it",
+          m.expect_log(b"with command 0x0c's word 2aaa: started again with aaaa", 15))
+    check("-hang: 0000 stops it too: a USB reset",
+          m.expect_log(b"no answer after command 0x0c's word 0000: a USB reset", 15))
+    check("-hang: IN packets come with 1555",
+          m.expect_log(b"IN packets come with command 0x0c's word 1555", 15))
+    check("-hang: its samples come", samples_come(m))
+    m.stop()
+
+    # a reset that does not bring it back: the words stop, said once
+    m = Modem("1001", "dmodem40", "-hangdead", args=["-d1"], FAKE_AGERE_IN_EPROTO="1",
+              FAKE_AGERE_HANG_WORDS="5555", FAKE_AGERE_RESET_FAILS="1")
+    check("-hangdead: said",
+          m.expect_log(b"no answer after command 0x0c's word 5555, and a USB reset", 20))
     m.stop()
 
     # each IN packet fails whatever the word: each word tried, then
@@ -248,7 +273,7 @@ try:
     check("-eproto: started again with the other microframes",
           m.expect_log(b"started again with 5555", 10))
     check("-eproto: the last word tried, then Windows' again",
-          m.expect_log(b"with command 0x0c's word 0000: started again with 2aaa", 20))
+          m.expect_log(b"with command 0x0c's word f0f0: started again with 2aaa", 30))
     check("-eproto: the log tells that no IN packet came",
           m.expect_log(b"no IN packet came: 400 failed (libusb status 1), on endpoint 82 "
                        b"of alternate setting 1", 10))

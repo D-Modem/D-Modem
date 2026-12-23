@@ -571,20 +571,46 @@ A second test of the reporter gave more data:
   ROM (0x2098) writes a packet only if one of the two is free. Thus the
   device had packets ready, but the host did not receive them.
 
+A third test (a run of the sweep below) gave this:
+
+- With 0x2aaa, the ring indices of the ROM moved in the first 100 ms:
+  the read index of the receive ring (`0x70001020`) from 0 to 12, and
+  the write index of the transmit ring (`0x70001024`) from 0 to 22. Thus
+  the ROM took the OUT packets and made IN packets. The IN FIFO status
+  was 0x20: one packet was full, thus the device sent packets. The host
+  received each of them as an error.
+- 0x5555 gave no IN packets.
+- After 0xffff, the device did not answer commands. Thus no later word
+  had a real test.
+
 When 400 IN packets fail and none comes, and command 0x0c had the words
 of Windows, dmodemd starts the stream again (command 0x0d, then 0x0c)
-with each of these fourth words in turn: 0x5555, 0xffff, 0x7fff, 0xaaaa,
-0x00ff, 0xff00, 0x3333, 0xcccc, 0x0f0f, 0xf0f0, 0x1111, 0x2222, 0x4444,
-0x8888 and 0x0000. Then it starts it again with the word of Windows. A
-short IN packet (fewer than 4 octets) does not count as a packet that
+with each of these fourth words in turn. If you read each word as 8
+fields of 2 bits, 0x2aaa has the value 2 in seven fields, 0x5555 has 1 in
+all fields, and 0xffff has 3 in all fields. Thus the words with no field
+of 3 come first: 0x5555, 0xaaaa, 0x0000, 0x1555, 0x6aaa, 0x9555, 0x1111,
+0x2222, 0x4444 and 0x8888. The words with a field of 3 come last:
+0x7fff, 0xffff, 0x3333, 0xcccc, 0x00ff, 0xff00, 0x0f0f and 0xf0f0. Then
+dmodemd starts the stream again with the word of Windows.
+
+If the device does not answer a command after a word, dmodemd resets it
+on the bus (`libusb_reset_device`), does the full start-up again, starts
+the stream with the word of Windows, and then goes on to the next word.
+The log shows `no answer after command 0x0c's word W: a USB reset`, and
+then `back after the USB reset`. If the reset does not bring the device
+back, the words stop, and dmodemd records an error: disconnect the device
+and connect it again.
+
+A short IN packet (fewer than 4 octets) does not count as a packet that
 came. Before each start, the log shows the ring indices of the ROM and
 the FIFO status (`without IN packets: rings ..., IN FIFOs ..., OUT FIFOs
 ...`), and the word (`no IN packet came (N failed) with command 0x0c's
 word W: started again with X`). If IN packets come, the log shows `IN
 packets come with command 0x0c's word X`. If no word operates, dmodemd
-records this error one time: `no IN packet came: N failed (libusb status
-S), on endpoint 82 of alternate setting A`. dmodemd does not try the
-words if `DMODEM_AGERE_START` sets them.
+records the words that stopped the device, and then this error one time:
+`no IN packet came: N failed (libusb status S), on endpoint 82 of
+alternate setting A`. dmodemd does not try the words if
+`DMODEM_AGERE_START` sets them.
 
 In these log lines, the fifth ring index (`0x70001024`) is the write
 index of the transmit ring. If it changes, the ROM takes the OUT packets.
@@ -607,7 +633,10 @@ To find the cause, do these steps:
 
 The fake device models this failure. With `FAKE_AGERE_IN_EPROTO`, each
 IN packet fails. With `FAKE_AGERE_HOST_UFRAMES=<hex>`, the IN packets
-fail if the fourth word of command 0x0c has none of these bits.
+fail if the fourth word of command 0x0c has none of these bits. With
+`FAKE_AGERE_HANG_WORDS=<hex>,...`, the device answers no command after
+one of these words, until a USB reset. With `FAKE_AGERE_RESET_FAILS`, a
+USB reset does not bring it back.
 
 ### The first device
 
