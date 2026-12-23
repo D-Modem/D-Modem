@@ -35,7 +35,7 @@ fields:
 
 | Message | Field | Contents |
 | --- | --- | --- |
-| `Hello` | applications (string) | The applications of the worker, with a space between them. `dmodem-dpbx` sends `modem fax`. `dmodem-dpbx-diag` sends `diag fax`. |
+| `Hello` | applications (string) | The applications of the worker, with a space between them. `dmodem-dpbx` sends `modem fax faxsend`. `dmodem-dpbx-diag` sends `diag fax faxsend`. |
 | `Open` | caller (string), caller name (string), dialled number (string) | The caller ID, the caller ID name and the number that the caller dialled. If the body ends before them, they are empty. |
 
 The core can use the applications to send a call only to a worker that
@@ -61,6 +61,7 @@ D-PBX specification.
     | `modem` | both | The profile (default `dpbx`) | The modem |
     | `diag` | `dmodem-dpbx-diag` | The profile, then AT commands | The modem with the statistics of the debug line |
     | `fax` | both | A profile for the fax settings (none: `[general]`) | A fax receiver |
+    | `faxsend` | both | The TIFF file to send (no spaces in the path), then optionally a profile for the fax settings | A fax sender, on a call that D-PBX made and the far end answered |
 
     The codec gives the law: PCMA is A-law; PCMU is mu-law. CLEARMODE
     starts the clear channel pump (an ISDN data call).
@@ -122,6 +123,14 @@ and `fax_ecm`. The T.38 settings have no effect.
     | `ecm` | `yes` or `no` |
     | `remote` | The identity of the sender (TSI), with `_` for each space |
     | `file` | The TIFF file |
+
+The fax sender (`faxsend`) is `dmodem_fax` in send mode. It reads the
+file of `Open`, which must be readable by `dmodem-dpbx`. It uses the same
+settings, and `fax_header` for the header line of each page. Its
+`Event` (kind 4) has `send=1` after `fax=1`, and the same other items:
+`pages` are the pages sent, `remote` is the identity of the receiver
+(CSI), and `file` is the file that was sent. If the file cannot be
+read, `result` is `FILE`.
 
 4. The status of the call is `FAX`. For the application `fax`, a fax
    that failed has the status `FAX <code>`, for example

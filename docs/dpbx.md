@@ -68,6 +68,11 @@ Use it for a fax number or for a fax test line:
 You can give a profile after `fax`. Then the fax settings of that
 profile apply.
 
+The application `faxsend` sends a TIFF file. D-PBX uses it for email to
+fax: D-PBX makes the call, and when the far end answers, the worker
+sends the file. The `fax_header` setting gives the text of the header
+line on each page.
+
 ## The debug line
 
 `dmodem-dpbx-diag` is the diagnostic version of `dmodem-dpbx`. It
