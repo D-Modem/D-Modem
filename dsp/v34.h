@@ -846,7 +846,7 @@ enum v34_ccseg {
 	V34CC_PPH,      /* 32 symbols (10.2.4.5/V.34) */
 	V34CC_ALT,      /* scrambled 0 1 alternations, the scrambler from 0 */
 	V34CC_MPH,      /* MPh again and again, E after the one sent when
-			   mp_to_e is set */
+			   mp_to_e is set (one at least) */
 	V34CC_E,        /* 20 scrambled ones, then data */
 	V34CC_DATA,
 	V34CC_SH,       /* Sh, then S-bar h (10.2.3.3/V.34) */
@@ -901,6 +901,12 @@ struct V34CcRx {
 	f32 pin;              /* the power in the band (fast) */
 	f32 level;            /* and its level when there (slow) */
 	s16 level_n;            /* the symbols in level (to V34CC_LEVEL_N) */
+	/* the start of the signal (acquire()): the shares of the power
+	   between the symbol instants less those at them, for the
+	   timing's phase; the symbols to the fourth power, for the
+	   carrier's phase */
+	f32 tdiff;
+	cplx z4;
 	s32 sym;
 	f32 mse;
 	/* what came: PPh, Sh then S-bar h, AC, an MPh, E */
@@ -920,6 +926,8 @@ struct V34CcRx {
 	/* wait for PPh or Sh again, the equalizer and the carrier kept */
 	void resync();
 	void bit(s16 b);
+	s16 new_start(s16 on_) const;
+	void acquire();
 	void symbol();
 	void sample(f32 x);
 };

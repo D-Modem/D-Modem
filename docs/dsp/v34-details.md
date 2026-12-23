@@ -343,9 +343,31 @@ while the primary channel has the line. It adapts only on decisions that
 look correct. Thus, the signal of the primary channel does not disturb
 it.
 
+At the start of the signal, the receiver sets the phases of its loops
+(`V34CcRx::acquire()`). The timing loop does not move from a point half
+a symbol from the correct phase. The carrier loop does not move from a
+point between two constellation points, because no decision there is
+good enough to adapt on. Line noise moves the loops from these points.
+On digital silence (samples of exactly 0), the loops can stay there, and
+the start-up fails.
+
+- Symbols 9 to 16 of the signal: if the power between the symbol
+  instants is higher than the power at the symbol instants, the timing
+  moves half a symbol.
+- Symbols 17 to 24: the symbols to the fourth power give the carrier's
+  phase error. An error of more than 22.5 degrees is corrected at once.
+- If the signal stops before it has its level, or a signal that is 4
+  times stronger comes before PPh or Sh, the receiver starts again. The
+  first signal was the end of another signal, or noise.
+
+The transmitter sends one MPh at least before E. The remote's MPh can
+come before our MPh starts, and the remote waits for our MPh.
+
 **Tests.** `V34Hdx.CallerSends` and `V34Hdx.AnswererSendsToAPoll` operate
 two modems that are connected to each other. They send messages on the control channel in the two
 directions, and two pages, each about 3 s at 31200 bit/s.
+`V34Hdx.DigitalSilence` starts the control channel on a line without
+noise, at each of the 16 phases of the line's delay to a symbol.
 
 **Not implemented:** a change of the rate of the primary channel between
 pages.

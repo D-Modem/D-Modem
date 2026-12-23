@@ -130,7 +130,8 @@ int errors(const std::vector<u8> &rx, size_t from, const std::vector<u8> &want)
 }
 
 /* two modems, the caller and the answerer, on a line of 0.5 gain, 3 ms
-   each way, white noise snr dB under the signal */
+   and delay more samples each way, white noise snr dB under the signal
+   (INFINITY: none, digital silence) */
 struct Call {
 	Host host[2];
 	V34Hdx *m[2] = { nullptr, nullptr };
@@ -141,14 +142,15 @@ struct Call {
 	bool failed = false;
 
 	/* the two modems, the caller sending (else the answerer) */
-	Call(bool caller_sends, f32 snr_) : snr(snr_)
+	Call(bool caller_sends, f32 snr_, int delay = 0) : snr(snr_)
 	{
 		for (int k = 0; k < 2; k++) {
 			V34HdxHost h = { &host[k], Host::get_bit,
 					 Host::put_bit, Host::event };
 			m[k] = v34_hdx_create(nullptr, k == 0, caller_sends,
 					      9600, &h);
-			line[k].assign(29 + 96, 0.0f);
+			line[k].assign(static_cast<size_t>(29 + delay + 96),
+				       0.0f);
 		}
 	}
 	/* (the modems freed) */
@@ -258,6 +260,24 @@ TEST(V34Hdx, CallerSends)
 TEST(V34Hdx, AnswererSendsToAPoll)
 {
 	fax_call(false, 35);
+}
+
+/* on digital silence (no noise at all), the receiver of the control
+   channel can start at the wrong phase of the symbol timing or of the
+   carrier, where the loops do not move it: at each phase of the line's
+   delay to a symbol (16 samples), the control channel must come up,
+   the caller sending and polling */
+TEST(V34Hdx, DigitalSilence)
+{
+	for (int k = 0; k < 16; k++)
+		for (bool caller_sends : { true, false }) {
+			Call c(caller_sends, INFINITY, k);
+			EXPECT_TRUE(c.run(20, [&] {
+				return c.host[0].count(V34HDX_CC_UP) &&
+					c.host[1].count(V34HDX_CC_UP);
+			})) << "delay " << k << (caller_sends ? ", caller sends" :
+						 ", answerer sends");
+		}
 }
 
 } // namespace

@@ -106,7 +106,9 @@ cplx V34CcTx::symbol()
 		/* a whole MPh out: E, or the next */
 		if (nbits)
 			mp_sent++;
-		if (mp_to_e)
+		/* (one MPh at least: the remote's can be in before ours
+		   starts, and the remote waits for ours) */
+		if (mp_to_e && mp_sent > 0)
 			segment(V34CC_E);
 		else {
 			nbits = mp.build(bits);
@@ -322,6 +324,72 @@ void V34CcRx::symbol()
    timing and the gain (see V34CcRx::sample()) */
 #define V34CC_LEVEL_N 32
 
+/* the symbols of the signal (counted in level_n) that set the receiver
+   at its start: after V34CC_ACQ_FROM, to V34CC_ACQ_TO the phase of the
+   symbol timing, then to V34CC_ACQ_PHASE the carrier's phase */
+#define V34CC_ACQ_FROM  8
+#define V34CC_ACQ_TO    16
+#define V34CC_ACQ_PHASE 24
+/* the sum of the shares (of the 8 symbols) that moves the timing: PPh
+   gives 2 half a symbol off, -2 at the right phase; noise cannot move
+   a timing that is near right */
+#define V34CC_ACQ_MARGIN 1.0f
+
+/* the level and the start must be found again, before a signal is
+   known (no PPh or Sh yet): a signal went before it had its level (the
+   end of another one), or a much stronger one comes after the start
+   (the start was on noise) */
+s16 V34CcRx::new_start(s16 on_) const
+{
+	if (decoding)
+		return 0;
+	return (!on_ && on && level_n < V34CC_LEVEL_N) ||
+	       (on_ && level_n >= V34CC_ACQ_PHASE && pin > 4.0f * level);
+}
+
+/* the phase of the symbol timing, then the carrier's phase, at the
+   start of the signal.  The timing loop has a point of no correction
+   half a symbol from the right phase, and the carrier loop one between
+   two points (where no decision is good enough to adapt on).  On a line
+   without noise (digital silence before the signal) the loops can stay
+   there, and the start-up fails.
+
+   When the power between the symbol instants is the higher, the timing
+   goes half a symbol on.  The carrier's phase then comes from the
+   symbols to the fourth power: the four points (45, 135, 225 and 315
+   degrees) give -1 each.  Only an error of more than 22.5 degrees is
+   corrected: the carrier loop takes a smaller one, and noise makes the
+   estimate less sure */
+void V34CcRx::acquire()
+{
+	if (level_n <= V34CC_ACQ_FROM || level_n > V34CC_ACQ_PHASE)
+		return;
+	if (level_n <= V34CC_ACQ_TO) {
+		/* (each symbol's share, as the gain still moves) */
+		f32 y = cplx_pow(qam.y), m = cplx_pow(qam.mid);
+		if (y + m > 0)
+			tdiff += (m - y) / (y + m);
+		if (level_n == V34CC_ACQ_TO && tdiff > V34CC_ACQ_MARGIN) {
+			DSP_DBG("v34 cc rx: the timing half a symbol on "
+				"(%.3g)\n", tdiff);
+			qam.half = !qam.half;
+		}
+		return;
+	}
+	cplx z2 = cplx_mul(qam.z, qam.z);
+	z4 = cplx_add(z4, cplx_mul(z2, z2));
+	if (level_n == V34CC_ACQ_PHASE) {
+		/* the phase error, -45 to 45 degrees */
+		f32 d = static_cast<f32>(std::atan2(static_cast<double>(-z4.im),
+						    static_cast<double>(-z4.re))) / 4;
+		if (d > M_PI / 8 || d < -M_PI / 8) {
+			DSP_DBG("v34 cc rx: the carrier's phase %.1f degrees "
+				"on\n", d * 180 / M_PI);
+			qam.theta += d;
+		}
+	}
+}
+
 /* a line sample at 9600 Hz */
 void V34CcRx::sample(f32 x)
 {
@@ -348,6 +416,14 @@ void V34CcRx::sample(f32 x)
 			"level %.0f)\n", on_ ? "on" : "off", sym, pin, level);
 	if (!on_ && on && data_on)
 		ended = 1;
+	if (new_start(on_)) {
+		DSP_DBG("v34 cc rx: a new start at symbol %" PRId32 " (%.0f, "
+			"level %.0f)\n", sym, pin, level);
+		level_n = 0;
+		level = 0;
+		tdiff = 0;
+		z4 = cplx_make(0, 0);
+	}
 	on = on_;
 	if (on && !ended) {
 		/* the mean of the first V34CC_LEVEL_N symbols, then slowly:
@@ -358,6 +434,7 @@ void V34CcRx::sample(f32 x)
 			level_n++;
 		level += (level_n < V34CC_LEVEL_N ? 1.0f / level_n : 0.01f) *
 			(pin - level);
+		acquire();
 		symbol();
 	}
 }
