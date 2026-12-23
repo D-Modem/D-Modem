@@ -1783,9 +1783,12 @@ void Modem::connect_reports(s16 m)
 		line("+ILRR: " + dec(kept("+IPR")[0]));
 }
 
-/* the call's compression, as CONNECT and ATI11 name it */
+/* the call's compression, as CONNECT and ATI11 name it (HST's link
+   has none, whatever the XID before it agreed) */
 const char *Modem::compression_name() const
 {
+	if (link_->protocol() == dlink::Protocol::Hst)
+		return "NONE";
 	if (cfg_.mnp_on)
 		return cfg_.comp ? "V42bis" : cfg_.mnp7 ? "MNP7" :
 			cfg_.mnp5 ? "MNP5" : "NONE";
