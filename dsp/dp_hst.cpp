@@ -64,6 +64,7 @@
  *
  */
 
+#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 #include <cstdlib>
@@ -113,6 +114,12 @@ namespace dsp {
 #define HST_TRN_WIN     12
 /* and is checked over this many symbols after that */
 #define HST_TRN_CHECK   16
+
+/* a symbol of the scrambled training is off it (for the search of the
+   rate) this far from its point at the least (squared), or this many
+   times the training's mean square error if more */
+#define HST_OFF_MIN     1.0f
+#define HST_OFF_MSE     10.0f
 
 /* the back channel's training (symbols, the silent ones counted) */
 #define HST_BC_TRN_SYMS 17
@@ -716,7 +723,14 @@ void HstPump::rx_symbol()
 		s16 e = model.next(0);
 		cplx d = v32_points_4800[e];
 		bool miss = e != k;
-		misses = static_cast<s16>((misses << 1 | (miss ? 1 : 0)) & 7);
+		/* off the training for the change's search: another
+		   decision, or far from the point the training sends (most
+		   of the rates' points decide to a training point, and a run
+		   of them can follow the training's own: the change seen
+		   late, too late for the search) */
+		bool off = miss || cplx_pow(cplx_sub(z, d)) >
+			std::max(HST_OFF_MIN, HST_OFF_MSE * rx_mse * HST_POWER);
+		misses = static_cast<s16>((misses << 1 | (off ? 1 : 0)) & 7);
 		if (rxp == RX_TRN && trn_seen < HST_TRN_CHECK) {
 			/* noise can pass for the training's start: if what
 			   follows is not the training, look for it again */
