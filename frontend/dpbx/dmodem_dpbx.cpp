@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -318,10 +319,10 @@ void send_audio(Call &c, const uint8_t *out, int n)
 /* The applications of this build, for the Hello: the core sends each
    call to a worker that has the route's application. */
 #ifdef DMODEM_DIAG
-const char *const APPS = "diag fax";
+const char *const APPS = "diag fax faxsend";
 const char *const WORKER_NAME = "dmodem-dpbx-diag";
 #else
-const char *const APPS = "modem fax";
+const char *const APPS = "modem fax faxsend";
 const char *const WORKER_NAME = "dmodem-dpbx";
 #endif
 
@@ -363,40 +364,49 @@ std::string fax_file_name(const Call &c, const char *dir)
 		std::to_string(c.id) + ".tif";
 }
 
-/* Receives a fax on the call's line as a fax machine, with the fax
-   settings fs, into a file of fs.dir.  Each fax phase goes to D-PBX as
-   a Progress event, and the result as a Statistics event:
-   fax=1 result=<code> pages= rate= resolution= ecm= remote= file=.
-   Returns the error code of the fax (NO_ERROR when the document came). */
-std::string receive_fax(Call &c, const struct dmbridge_fax &fs,
-			enum dmodem_law law)
+/* Runs a fax machine on the call's line with the fax settings fs: it
+   receives into a new file of fs.dir, or (dir DMODEM_FAX_SEND) sends
+   the TIFF file send.  Each fax phase goes to D-PBX as a Progress
+   event, and the result as a Statistics event:
+   fax=1 result=<code> pages= rate= resolution= ecm= remote= file=, with
+   send=1 after fax=1 for a sent fax.  Returns the error code of the fax
+   (NO_ERROR when the document went through). */
+std::string run_fax(Call &c, const struct dmbridge_fax &fs,
+		    enum dmodem_law law, enum dmodem_fax_dir dir,
+		    const std::string &send)
 {
 	struct dmodem_fax_config cfg = {};
 	struct dmodem_fax_status st = {};
 	uint8_t *in = c.in.data(), *out = c.out.data();
 	const char *phase = nullptr;
-	std::string file;
+	const char *what = dir == DMODEM_FAX_SEND ? "fax=1 send=1" : "fax=1";
+	std::string file = send;
 
-	make_dirs(fs.dir);
-	file = fax_file_name(c, fs.dir);
+	if (dir == DMODEM_FAX_RECEIVE) {
+		make_dirs(fs.dir);
+		file = fax_file_name(c, fs.dir);
+	}
 	cfg.law = law;
-	cfg.dir = DMODEM_FAX_RECEIVE;
+	cfg.dir = dir;
 	cfg.file = file.c_str();
 	cfg.ident = fs.ident;
+	if (dir == DMODEM_FAX_SEND && fs.header[0])
+		cfg.header = fs.header;
 	cfg.max_bps = fs.max_bps;
 	cfg.min_bps = fs.min_bps;
 	cfg.no_ecm = !fs.ecm;
 	cfg.modems = fs.modems;
 	struct dmodem_fax *f = dmodem_fax_create(&cfg);
 	if (!f) {
-		say("WARNING %s: cannot write the fax file %s", c.name.c_str(),
-		    file.c_str());
-		send_event(c.id, bus::STATS, "fax=1 result=FILE file=" +
-			   stats_value(file));
+		say("WARNING %s: cannot %s the fax file %s", c.name.c_str(),
+		    dir == DMODEM_FAX_SEND ? "read" : "write", file.c_str());
+		send_event(c.id, bus::STATS, std::string(what) +
+			   " result=FILE file=" + stats_value(file));
 		return "FILE";
 	}
 	if (verbose >= 1)
-		say("%s: receiving a fax into %s", c.name.c_str(), file.c_str());
+		say("%s: %s %s", c.name.c_str(), dir == DMODEM_FAX_SEND ?
+		    "sending the fax" : "receiving a fax into", file.c_str());
 	for (;;) {
 		int n = next_frame(c, in, c.in.size());
 		if (n <= 0) {
@@ -420,7 +430,7 @@ std::string receive_fax(Call &c, const struct dmbridge_fax &fs,
 	dmodem_fax_destroy(f);
 	std::string error = st.error ? st.error : "HOST";
 	send_event(c.id, bus::STATS,
-		   "fax=1 result=" + error +
+		   std::string(what) + " result=" + error +
 		   " pages=" + std::to_string(st.pages) +
 		   " rate=" + std::to_string(st.bps) +
 		   " resolution=" + (st.fine ? "fine" : "standard") +
@@ -449,7 +459,32 @@ void run_fax_call(Call &c, enum dmodem_law law)
 	}
 	if (verbose >= 1)
 		say("%s: answering as a fax machine", c.name.c_str());
-	std::string error = receive_fax(c, fs, law);
+	std::string error = run_fax(c, fs, law, DMODEM_FAX_RECEIVE, "");
+	end_call(c, error == "NO_ERROR" ? "FAX" : "FAX " + error);
+}
+
+/* The application "faxsend": a fax machine of ours that sends a TIFF
+   file on a call that D-PBX made.  The arguments are the path of the
+   file, then optionally a profile for the fax settings (none: those of
+   [general]); the path has no spaces.  The far end answered already. */
+void run_faxsend_call(Call &c, enum dmodem_law law)
+{
+	struct dmbridge_fax fs;
+	std::string file, profile;
+	std::istringstream words(c.open.args);
+
+	words >> file >> profile;
+	if (file.empty()) {
+		say("ERROR %s: faxsend: no file", c.name.c_str());
+		send_close(c.id, 47, "no file to send");
+		return;
+	}
+	if (!load_fax(profile, &fs)) {
+		say("ERROR dmodem.conf: no profile [%s]", profile.c_str());
+		send_close(c.id, 47, "no profile " + profile);
+		return;
+	}
+	std::string error = run_fax(c, fs, law, DMODEM_FAX_SEND, file);
 	end_call(c, error == "NO_ERROR" ? "FAX" : "FAX " + error);
 }
 
@@ -529,7 +564,7 @@ void run_modem_call(Call &c, enum dmodem_law law)
 			/* the modem is gone: the line is the fax receiver's */
 			if (verbose >= 1)
 				say("%s: a fax machine is calling", who);
-			receive_fax(c, p.fax, law);
+			run_fax(c, p.fax, law, DMODEM_FAX_RECEIVE, "");
 			fax = true;
 			break;
 		}
@@ -574,6 +609,10 @@ void run_call(std::shared_ptr<Call> cp)
 
 	if (app == "fax") {
 		run_fax_call(c, law);
+		return;
+	}
+	if (app == "faxsend") {
+		run_faxsend_call(c, law);
 		return;
 	}
 #ifdef DMODEM_DIAG

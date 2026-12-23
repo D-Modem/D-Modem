@@ -109,15 +109,16 @@ private:
 	int frames_ = 0;
 };
 
-/* A fax machine that sends the two pages of the test document. */
+/* A fax machine that sends the two pages of the test document, or
+   receives a document into a file. */
 class FaxPeer : public Peer {
 public:
-	/* file: the TIFF to send */
-	explicit FaxPeer(const std::string &file)
+	/* file: the TIFF to send, or with receive, the TIFF to write */
+	explicit FaxPeer(const std::string &file, bool receive = false)
 	{
 		struct dmodem_fax_config cfg = {};
 		cfg.law = DMODEM_LAW_ULAW;
-		cfg.dir = DMODEM_FAX_SEND;
+		cfg.dir = receive ? DMODEM_FAX_RECEIVE : DMODEM_FAX_SEND;
 		cfg.file = file.c_str();
 		cfg.ident = "+1 555 0100";
 		f_ = dmodem_fax_create(&cfg);
@@ -358,7 +359,7 @@ TEST_F(DpbxCall, Hello)
 	ASSERT_TRUE(start(DPBX_WORKER, &h));
 	EXPECT_EQ(h.role, bus::WORKER);
 	EXPECT_EQ(h.name, "dmodem-dpbx");
-	EXPECT_EQ(h.apps, "modem fax");
+	EXPECT_EQ(h.apps, "modem fax faxsend");
 }
 
 /* A modem calls the profile [echo]: CONNECT, the data back from cat,
@@ -421,6 +422,43 @@ TEST_F(DpbxCall, FaxCallerOnModemProfile)
 	EXPECT_EQ(faxes().size(), 1u);
 }
 
+/* The application "faxsend": the worker sends a TIFF file to a fax
+   machine that answered.  The pages arrive, and the Statistics event
+   has send=1 and the result. */
+TEST_F(DpbxCall, FaxSend)
+{
+	bus::Message h;
+	std::string doc = fax_file("dpbx_send_doc.tif");
+	std::string got = fax_file("dpbx_send_got.tif");
+	ASSERT_TRUE(write_test_doc(doc, true));
+	unlink(got.c_str());
+	ASSERT_TRUE(start(DPBX_WORKER, &h));
+	FaxPeer fax(got, true);
+	ASSERT_TRUE(fax.ready());
+	Result r = call("faxsend", doc, fax, 50 * 600);
+	ASSERT_TRUE(r.closed);
+	EXPECT_EQ(r.reason, "FAX");
+	std::string stats = r.event(bus::STATS);
+	EXPECT_NE(stats.find("fax=1 send=1 result=NO_ERROR pages=2 "),
+		  std::string::npos) << stats;
+	EXPECT_TRUE(same_pages(doc, got));
+	EXPECT_TRUE(faxes().empty()) << "a sent fax is not received";
+}
+
+/* "faxsend" with no file, or a file that is not there. */
+TEST_F(DpbxCall, FaxSendNoFile)
+{
+	bus::Message h;
+	ASSERT_TRUE(start(DPBX_WORKER, &h));
+	FaxPeer fax(fax_file("dpbx_send_none.tif"), true);
+	Result r = call("faxsend", "", fax, 50);
+	ASSERT_TRUE(r.closed);
+	EXPECT_EQ(r.cause, 47);
+	r = call("faxsend", dir_ + "/missing.tif", fax, 50);
+	ASSERT_TRUE(r.closed);
+	EXPECT_NE(r.event(bus::STATS, "fax=1 send=1 result=FILE"), "");
+}
+
 /* The usual worker refuses the application "diag" (cause 79). */
 TEST_F(DpbxCall, NoDiagInUsualWorker)
 {
@@ -442,7 +480,7 @@ TEST_F(DpbxCall, DiagCall)
 	bus::Message h;
 	ASSERT_TRUE(start(DPBX_WORKER_DIAG, &h));
 	EXPECT_EQ(h.name, "dmodem-dpbx-diag");
-	EXPECT_EQ(h.apps, "diag fax");
+	EXPECT_EQ(h.apps, "diag fax faxsend");
 	ModemPeer modem("ATE0Q1X3\r");
 	Result r = call("diag", "echo +MS=V22B", modem, 50 * 120);
 	std::string connect = r.event(bus::CONNECT, "CONNECT ");
