@@ -667,8 +667,9 @@ TEST_P(V22bisDrop, ErrorsEndSoon)
 	ASSERT_TRUE(a.connected) << a.text("answerer");
 	ASSERT_EQ(a.rx_rate, 2400) << a.text("answerer");
 	/* (a step costs more bits than the BER of ok() allows in 30 s) */
-	if (d.gain == 0)
+	if (d.gain == 0) {
 		EXPECT_TRUE(a.ok()) << a.text("answerer");
+	}
 	EXPECT_GE(a.carried, a.expected * 0.99) << a.text("answerer");
 	ASSERT_GE(a.first_error, 0) << "the drop was not in the bits checked";
 	EXPECT_LE((f64)(a.last_error - a.first_error) / a.rx_rate, d.wrong_s)
