@@ -584,6 +584,7 @@ public:
 		long score = 0;
 
 		r.checked = r.errors = r.resyncs = 0;
+		r.first_error = r.last_error = -1;
 		if (len < CHECK_MIN)
 			return;
 		long j = start, o = align(start, 0);
@@ -597,6 +598,9 @@ public:
 			if (rx[j] != tx[o]) {
 				r.errors++;
 				score++;
+				if (r.first_error < 0)
+					r.first_error = r.checked - 1;
+				r.last_error = r.checked - 1;
 				if (show)
 					fprintf(stderr, "%s: bit error at "
 						"%ld\n", name, j);
@@ -841,11 +845,10 @@ LoopbackResult loopback_run(const LoopbackConfig &cfg)
 	block_at = 0;
 	run_cfg = &cfg;
 	cut_at = cfg.cut_s > 0 ? (long)(cfg.cut_s * cfg.srate) : -1;
-	/* the answerer's silent samples: [hole_at, hole_end) */
+	/* the answerer's silent input: its first sample and its end */
 	const long hole_at = cfg.hole_s > 0 ?
-		(long)(cfg.hole_s * cfg.srate) : n;
-	const long hole_end = hole_at +
-		(long)(cfg.hole_ms * cfg.srate / 1000);
+		(long)(cfg.hole_s * cfg.srate) : -1;
+	const long hole_end = hole_at + (long)(cfg.hole_ms * cfg.srate / 1000);
 	line.init(cfg, n);
 	memset(in, 0, sizeof(in));
 
@@ -866,9 +869,9 @@ LoopbackResult loopback_run(const LoopbackConfig &cfg)
 				    t, cfg, res);
 		}
 		line.run(out, in);
-		for (int i = 0; i < FRAG; i++)
-			if (t + i >= hole_at && t + i < hole_end)
-				in[1][i] = 0;
+		for (long i = std::max(hole_at - t, 0L);
+		     hole_at >= 0 && i < FRAG && t + i < hole_end; i++)
+			in[1][i] = (s16)lrintf(in[1][i] * cfg.hole_gain);
 		for (int k = 0; k < 2; k++)
 			if (dump[k])
 				fwrite(in[k], sizeof(s16), FRAG, dump[k]);

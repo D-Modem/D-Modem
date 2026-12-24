@@ -205,10 +205,15 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	f32 l2_fast, l2_ref;  /* the matched filter's power: now (2 ms),
 				   and the line signal's (100 ms) */
 	s32 l2_low, l2_high;    /* samples below and above it */
-	s16 l2_hold;            /* B in the loop, the line signal 20 dB
-				   down now (A's termination): the
-				   receiver does not adapt to what is left
-				   (our own echo) */
+	s16 rx_hold;            /* the receiver does not adapt (AGC,
+				   timing, carrier PLL, equalizer): B in
+				   the loop with the line signal 20 dB down
+				   (A's termination: what is left is our
+				   own echo), or a short drop in data
+				   (drop_n) */
+	s32 drop_n;             /* samples to hold for after a drop of
+				   the line signal in data */
+	s32 drop_low;           /* samples of the drop so far */
 	s16 tx_rev;             /* the next bit of TX_L2_REV */
 
 	const char *mode_name() const;
@@ -247,6 +252,7 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 	void loop2_event(s16 ev);
 	void loop2_cmd();
 	void loop2_symbol(const u8 *bits, s16 n, s16 raw, s16 q34_raw);
+	bool drop_hold();
 	void loop2_level(f32 p);
 	s16 sample(f32 x, f32 *y);
 	/* cnt samples in and out, through sample() */
@@ -571,6 +577,45 @@ void V22Pump::loop2_symbol(const u8 *bits, s16 n, s16 raw, s16 q34_raw)
 	}
 }
 
+/* a short drop of the line signal in data: the matched filter's power
+   below this part of the line signal's (10 dB down), for this long at
+   most (circuit 109 is OFF after V22_OFF_MS), and the hold after the
+   signal is back (the matched filter and the equalizer's delay line
+   are full of it again) */
+#define V22_DROP_LEVEL   0.1f
+#define V22_DROP_MAX_MS  60
+#define V22_DROP_HOLD_MS 30
+
+/* whether the receiver holds for a short drop of the line signal in
+   data (a sample, after l2_fast): a lost packet over VoIP, which
+   circuit 109 does not see.  The decisions on the silence are not data,
+   and the decision directed loops (the carrier PLL and the normalized
+   LMS, whose step grows as the input falls) that adapt on them lose the
+   16 point solution: wrong data for seconds, with no retrain.  A drop
+   longer than V22_DROP_MAX_MS is no packet: the signal is gone
+   (circuit 109) or the line's level fell, which is the reference from
+   then on (not for B in the loop: the drop is A's termination) */
+bool V22Pump::drop_hold()
+{
+	const s32 max = ms2samples(V22_DROP_MAX_MS, srate);
+
+	if (l2_fast >= V22_DROP_LEVEL * l2_ref) {
+		drop_low = 0;
+		if (drop_n > 0)
+			drop_n--;
+		return drop_n > 0;
+	}
+	if (drop_low < max) {
+		drop_low++;
+		drop_n = ms2samples(V22_DROP_HOLD_MS, srate);
+		return true;
+	}
+	drop_n = 0;
+	if (l2 != L2_B_LOOP)
+		l2_ref = l2_fast;
+	return false;
+}
+
 /* the matched filter's power p, a sample in data: B in the loop finds
    A's termination (7.1.2/V.22, 7.1.2/V.22 bis), the line signal 20 dB
    down for 17 ms (V.22: 17 +- 7) or 45 ms (V.22 bis: 40 to 65), then
@@ -580,8 +625,9 @@ void V22Pump::loop2_symbol(const u8 *bits, s16 n, s16 raw, s16 q34_raw)
 void V22Pump::loop2_level(f32 p)
 {
 	l2_fast += (p - l2_fast) * (1000.0f / (2 * srate));
+	const bool drop = drop_hold();
 	const bool low = l2_fast < 0.01f * l2_ref;
-	l2_hold = low && l2 == L2_B_LOOP;
+	rx_hold = (low && l2 == L2_B_LOOP) || drop;
 	if (!low && !l2_off)
 		l2_ref += (p - l2_ref) * (1000.0f / (100 * srate));
 	if (l2 != L2_B_LOOP) {
@@ -816,7 +862,7 @@ void V22Pump::rx_sample(f32 x)
 
 	/* AGC to the constellation power (held while the line signal is
 	   gone in data: loop2_level()) */
-	if (!l2_hold)
+	if (!rx_hold)
 		agc_pwr += agc_alpha * (cplx_pow(y) - agc_pwr);
 	g = agc_pwr > 1e-3f ?
 		sqrtf(V22_SYM_POWER * (1 - V22_ALPHA / 4) / agc_pwr) : 0;
@@ -851,7 +897,7 @@ void V22Pump::rx_sample(f32 x)
 				   mid.im * (prev_sym.im - s.im)) /
 				V22_SYM_POWER;
 			if (e > 1) e = 1; else if (e < -1) e = -1;
-			if (carrier.on() && !l2_hold) {
+			if (carrier.on() && !rx_hold) {
 				t_adj += 0.001f * sps * e;
 				/* +-1000 ppm at most */
 				if (t_adj > 0.001f * sps)
@@ -871,7 +917,7 @@ void V22Pump::rx_sample(f32 x)
 	   the slicer may not match what the remote sends (1200 -> 2400) */
 	mu = state == V22_DATA ? 0.01f : 0.05f;
 	adapt = carrier.on() && carrier_run > ms2samples(20, srate) &&
-		!l2_hold;
+		!rx_hold;
 	eq_freeze = remote_bis && rx_rate == 1200 &&
 		total - s1_seen > ms2samples(350, srate);
 	eq_mu = mu;
