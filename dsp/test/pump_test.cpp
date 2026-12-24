@@ -632,6 +632,39 @@ TEST(Loopback, StalledCallFails)
 	}
 }
 
+/* the length of the silence, in ms */
+class V34Hole : public testing::TestWithParam<int> {};
+
+/* V.34 data mode, a short silence at the answerer's input (two lost
+   20 ms packets): the signal detector goes off and on again, but no
+   retrain starts.  Only the bits of the silence are wrong: the
+   receiver's framing keeps in step with the remote's through it.
+   Before, it skipped the silence's symbols, and all the data after
+   it was wrong (about 70000 errors in the bits checked) */
+TEST_P(V34Hole, OnlyTheHoleIsLost)
+{
+	LoopbackConfig c = line(34, 40, 20, 8000);
+	c.hole_s = 12;
+	c.hole_ms = GetParam();
+	LoopbackResult r = loopback_run(c);
+	const LoopbackSide &a = r.side[1];
+	/* the bits of the silence at 31200 bit/s, half of them wrong */
+	const long hole_bits = 31200L * GetParam() / 1000;
+
+	EXPECT_FALSE(r.dp_failed);
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	ASSERT_TRUE(a.connected) << a.text("answerer");
+	/* no retrain: the data goes on */
+	EXPECT_GE(a.carried, a.expected * 0.99) << a.text("answerer");
+	EXPECT_GT(a.checked, 150000) << a.text("answerer");
+	EXPECT_LE(a.errors, hole_bits) << a.text("answerer");
+}
+
+INSTANTIATE_TEST_SUITE_P(Loopback, V34Hole, testing::Values(20, 30, 40, 50),
+			 [](const testing::TestParamInfo<int> &i) {
+				 return std::to_string(i.param) + "ms";
+			 });
+
 /* the caller's INFO0 offering only some of the symbol rates and carriers
    (DSP_V34_INFO0=<bits 12:19>,c): the answerer keeps to them, and the
    caller retrains on an INFO1a that does not */

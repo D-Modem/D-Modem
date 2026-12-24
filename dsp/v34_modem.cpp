@@ -1547,7 +1547,12 @@ void V34Rx::sample(f32 x)
 		s_count = 0;
 	}
 	on = on_;
-	if (on_)
+	/* in data mode every symbol goes to the decoder, also in a
+	   silence: the remote's framing (4D symbols, mapping frames,
+	   superframes) goes on, and a skipped symbol puts ours off for
+	   the rest of the call.  level_ok() keeps the adaptation off in
+	   the silence; a long one is a retrain (dp_v34.cpp) */
+	if (on_ || stage == V34_RX_DATA)
 		symbol();
 }
 

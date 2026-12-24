@@ -446,6 +446,7 @@ line.
 | `FLAT=1` | Removes the low-pass filter |
 | `DUMP=<prefix>` | Records what each side hears |
 | `CODEC=amr:12.2` | Puts a speech codec on the line in each direction (at 8000 Hz, where the AMR libraries are installed) |
+| `HOLE=<seconds>:<ms>` | Sets the answerer's input to silence at that time for that number of milliseconds (lost packets) |
 
 V.34 between two open modems (`dsp_loopback 8 ...`, with the low-pass
 filter, no bit errors):

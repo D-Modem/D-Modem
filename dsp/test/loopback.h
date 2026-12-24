@@ -38,6 +38,9 @@ struct LoopbackConfig {
 				   more at 3400 Hz than at 300 Hz) */
 	f32 cut_s = 0;        /* > 0: what the pumps receive from then
 				   on dropped (a call that stalls) */
+	f32 hole_s = 0;       /* > 0: the answerer's input silent from
+				   then on for hole_ms (lost packets) */
+	f32 hole_ms = 0;
 	bool ulaw = false;      /* each way through G.711 mu-law (the
 				   network's PCM, its noise in step with
 				   the signal), at 8000 Hz alone */

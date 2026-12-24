@@ -841,6 +841,11 @@ LoopbackResult loopback_run(const LoopbackConfig &cfg)
 	block_at = 0;
 	run_cfg = &cfg;
 	cut_at = cfg.cut_s > 0 ? (long)(cfg.cut_s * cfg.srate) : -1;
+	/* the answerer's silent samples: [hole_at, hole_end) */
+	const long hole_at = cfg.hole_s > 0 ?
+		(long)(cfg.hole_s * cfg.srate) : n;
+	const long hole_end = hole_at +
+		(long)(cfg.hole_ms * cfg.srate / 1000);
 	line.init(cfg, n);
 	memset(in, 0, sizeof(in));
 
@@ -861,6 +866,9 @@ LoopbackResult loopback_run(const LoopbackConfig &cfg)
 				    t, cfg, res);
 		}
 		line.run(out, in);
+		for (int i = 0; i < FRAG; i++)
+			if (t + i >= hole_at && t + i < hole_end)
+				in[1][i] = 0;
 		for (int k = 0; k < 2; k++)
 			if (dump[k])
 				fwrite(in[k], sizeof(s16), FRAG, dump[k]);

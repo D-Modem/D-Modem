@@ -15,6 +15,8 @@
  *    FLAT=1: no band limitation; DUMP=<name>: what each side hears into
  *    <name>.a and <name>.c; CODEC=<spec>: a speech codec on the
  *    line each way (codec_sim.h, 8000 Hz: CODEC=amr:12.2);
+ *    HOLE=<seconds>:<ms>: the answerer's input silent at that time
+ *    for that many ms (lost packets);
  *    DSP_DEBUG=<level>: the pumps' log.
  *
  *    echo_db adds an echo of each modem's own signal to its input
@@ -64,6 +66,8 @@ int main(int argc, char **argv)
 	c.flat = getenv("FLAT") != nullptr;
 	c.dump = getenv("DUMP");
 	c.codec = getenv("CODEC");
+	if (getenv("HOLE"))
+		sscanf(getenv("HOLE"), "%f:%f", &c.hole_s, &c.hole_ms);
 	if (getenv("VOICE"))
 		sscanf(getenv("VOICE"), "%d:%d", &c.voice_hz[0],
 		       &c.voice_hz[1]);
