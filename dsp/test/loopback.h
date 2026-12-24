@@ -38,6 +38,10 @@ struct LoopbackConfig {
 				   more at 3400 Hz than at 300 Hz) */
 	f32 cut_s = 0;        /* > 0: what the pumps receive from then
 				   on dropped (a call that stalls) */
+	f32 hole_s = 0;       /* > 0: the answerer's input is silent */
+	f32 hole_ms = 0;      /* from then on for this long (a lost
+				   packet) */
+	f32 hole_gain = 0;    /* the gain in it (0: silence) */
 	bool ulaw = false;      /* each way through G.711 mu-law (the
 				   network's PCM, its noise in step with
 				   the signal), at 8000 Hz alone */
@@ -72,6 +76,9 @@ struct LoopbackSide {
 	   CONNECT to the end (the bits kept at most) */
 	long carried = 0, expected = 0;
 	long checked = 0, errors = 0, resyncs = 0;
+	/* the first and the last bit error, counted from the first bit
+	   checked (-1: no error) */
+	long first_error = -1, last_error = -1;
 	/* with a voice path: whether the pump turned it on, the far end's
 	   speech it played (samples), the share of its last second's
 	   energy at the far end's tone (voice_hz) */

@@ -18,7 +18,7 @@
    9860 A: ping\r\n
   11300 A: \r\n
   11300 A: NO CARRIER\r\n
-  12080 B: $0\xcf9j\xb6{\xde\xb2\xb3\r\n
+  12080 B: $P\x9fh\xf6yl{^Y\r\n
   12080 B: NO CARRIER\r\n
   12080 until B 'NO CARRIER': yes
   12580 A< ATS48=128\r
@@ -36,7 +36,7 @@
   20960 B: hello world\r\n
   22380 A: \r\n
   22380 A: NO CARRIER\r\n
-  23160 B: \xe5.\x9bsx\xb6{\xde\xf2\xb1\r\n
+  23160 B: \xe5\xd7\x93W\xdc\xf2\xb1\xedy\xbe\r\n
   23160 B: NO CARRIER\r\n
   23160 until B 'NO CARRIER': yes
   23660 A< ATS48?\r
