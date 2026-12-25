@@ -794,12 +794,25 @@ TEST(Core, SecondaryChannel)
 	delete m;
 }
 
+/* DMODEM_QUIRKS set to v (nullptr: not set); Windows has no setenv() */
+static void set_quirks_env(const char *v)
+{
+#ifdef _WIN32
+	_putenv_s("DMODEM_QUIRKS", v ? v : "");
+#else
+	if (v)
+		setenv("DMODEM_QUIRKS", v, 1);
+	else
+		unsetenv("DMODEM_QUIRKS");
+#endif
+}
+
 /* the quirks of the line's equipment: AT+QRK sets them
    (MDMPRM_QUIRKS), AT&F and ATZ go back to DMODEM_QUIRKS's, a bit that
    is not a quirk is an ERROR; DMODEM_QUIRKS takes names and numbers */
 TEST(Core, Quirks)
 {
-	unsetenv("DMODEM_QUIRKS");
+	set_quirks_env(nullptr);
 	Line l;
 	Modem *m = make(l, "quirks");
 	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS), 0);
@@ -814,13 +827,13 @@ TEST(Core, Quirks)
 	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS), 0);
 
 	/* the default from DMODEM_QUIRKS, at AT&F */
-	setenv("DMODEM_QUIRKS", "FritzBox", 1);
+	set_quirks_env("FritzBox");
 	EXPECT_EQ(cmd(m, l, "ATE0&F\r"), "ATE0&F\r\r\nOK\r\n");
 	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS),
 		  MODEM_QUIRK_FRITZBOX);
 	EXPECT_EQ(cmd(m, l, "ATE0+QRK=0\r"), "ATE0+QRK=0\r\r\nOK\r\n");
 	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS), 0);
-	unsetenv("DMODEM_QUIRKS");
+	set_quirks_env(nullptr);
 	delete m;
 
 	using dcore::quirks::parse;
