@@ -9078,7 +9078,9 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 		v90 = v91 = v92 = 0;
 
 	ec.init();
-	ansam.set_freq(2100, srate_);
+	/* DSP_V8_ANSAM_HZ=<Hz>: our ANSam's frequency (for a router that
+	   replaces ANSam at 2100 Hz with a tone without its AM) */
+	ansam.set_freq(env_int("DSP_V8_ANSAM_HZ", 2100), srate_);
 	ansam_am.set_freq(15, srate_);
 	ansam_sign = 1;
 	ans_lo.set_freq(-2100, srate_);
