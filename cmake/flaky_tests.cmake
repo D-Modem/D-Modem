@@ -20,8 +20,7 @@
 # load, and no failure in CI since 2026-12-10: agere_v90_reneg_open,
 # broadcom_fax_97_broadcom_sends, open_v90a_alaw, ess_fax_96_open_sends,
 # open_vcvm_amrwb2385; dmodemd_alsa once its speaker check waited for the
-# file's last write.)
-set(DMODEM_FLAKY_TESTS
-	# #296: V.34 stalls in phase 3, or the woken call does not connect
-	dmodemd_usb
-)
+# file's last write.  dmodemd_usb taken off then too: 15 runs under
+# load passed, and it failed in no CI run since 2026-11-20; a failed
+# run prints a digest of its logs.)
+set(DMODEM_FLAKY_TESTS)

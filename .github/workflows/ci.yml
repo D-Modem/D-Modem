@@ -637,8 +637,10 @@ jobs:
           ctest --test-dir build-mac -R 'dmodemd_(usb|pico_line|pico_wb|agere)$' \
             --repeat until-pass:2 --output-on-failure
 
+      # (also when the USB step passed on its second try: the logs of a
+      # failed first try are all that test_run.sh keeps)
       - name: Test logs
-        if: failure()
+        if: always() && hashFiles('build-mac/test-logs/*/*/result.txt') != ''
         uses: actions/upload-artifact@v7
         with:
           name: test-logs-macos
