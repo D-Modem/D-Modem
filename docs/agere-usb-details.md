@@ -253,10 +253,14 @@ This procedure follows the drivers of Agere (`uss_probe`,
 
 1. **Speed.** If the device is not at high speed, dmodemd tells you that
    it must have a USB 2.0 port, and stops.
-2. **Configuration.** `SET_CONFIGURATION` 1, the one configuration of the
-   ROM (its descriptors are at 0x39bc and 0x39dc). dmodemd ignores the
-   answer. (The Linux driver sends 2 with `bmRequestType` 0x0b: its
-   arguments to `usb_control_msg` are in the incorrect sequence.)
+2. **Configuration.** `SET_CONFIGURATION` with the value of the one
+   configuration descriptor. dmodemd ignores the answer. At boot, the ROM
+   makes its descriptors in its RAM from the descriptors at 0x39bc and
+   0x39dc. At high speed, the configuration value is 2 (the descriptor
+   at `0x70000b28`). At full speed, it is 1. The Linux driver also sends 2.
+   The ROM does not examine the value (its handler is at 0xdf0). It
+   writes the value to `0x90000010` and sets alternate setting 0 of
+   interface 0. Before issue 347, dmodemd sent 1.
 3. **Alternate setting.** Alternate setting 1 of interface 0, the
    isochronous endpoints. If this fails (because a stream from the last
    run continues), dmodemd selects setting 0 and then 1 again.
@@ -477,6 +481,8 @@ one time.
 | `DMODEM_AGERE_DUMP=1` | During the stream, also records in the log the endpoints of the configuration and the memory of the ARM as hex: the ROM from 0 (64 KB, until a read fails), its RAM (`0x70000000`, 8 KB), and the registers of the controller, the codec and the endpoints. |
 | `DMODEM_AGERE_TRANSFERS=<n>` | The transfers in flight in each direction, 2 to 32 (16 by default). |
 | `DMODEM_AGERE_ROM=<hex>` | Uses this as the version of the ROM instead of the value from command 1. |
+| `DMODEM_AGERE_ALT=<n>` | The isochronous alternate setting: 1 (the default, as Windows) or 3 (a packet each microframe). dmodemd ignores other values and records an error. |
+| `DMODEM_AGERE_START=<a>,<b>,<c>,<d>` | The four words of command 0x0c, in decimal or with `0x` in hex, instead of the values of Windows (`2,0,24,0x2aaa`). dmodemd ignores a value that is not four words of 0 to 0xffff and records an error. If a setting is not the default, the log shows the values that dmodemd uses. |
 | `DMODEM_AGERE_LED_PROBE=1` or `=<ms>` | The LED probe ([above](#the-line)). |
 | `DMODEM_USB_TX_GAIN=<dB>` | All USB modems: increases or decreases the level of the samples from the modem to the line (-20 to 20 dB), clipped at full scale (the log tells about the clipping one time). |
 | `DMODEM_USB_TX_GAIN=auto` | All USB modems: sets that gain for each call from the answer tone of the remote (below). |
@@ -518,6 +524,119 @@ them.
 
 If it does not operate correctly, send us that log, with the dump (and a
 recording of a call).
+
+### No IN packets
+
+On one device ([issue 347](https://github.com/D-Modem/D-Modem/issues/347):
+ROM 1.2.1, Polaris revision 2, an Intel xHCI host controller on Linux),
+the start-up, the commands and the ring detection operated correctly.
+The OUT packets completed. But each IN packet failed: libusb status 1,
+and in usbmon -71 (`EPROTO`) with 0 octets. No samples came. The failures
+started at the first transfer. More transfers, a different port,
+alternate setting 3 and 30 ms of OUT packets before the IN transfers did
+not change this.
+
+On an xHCI host, -71 on an isochronous IN packet is a transaction error.
+The host received no correct packet from the device in that microframe:
+the device did not answer, or its packet had a CRC or PID error. The
+host does not try a failed isochronous packet again. Thus each IN packet
+fails. The host tries control transfers again, thus they can operate.
+
+The cause is not yet known for certain. The data of the reporter show
+this:
+
+- Command 0x0c (the ROM at 0x2a78) writes its fourth word (0x2aaa from
+  Windows) to the USB controller register `0x90000040`. In 0x2aaa, the
+  odd bits are set. Possibly, the device operates its isochronous
+  endpoints only in the microframes that this word selects.
+- The usbmon trace shows that the xHCI host served the IN and the OUT
+  endpoint at the same microframes: start frames 5496, 5544 and so on,
+  each a multiple of 8. Thus the host used microframe 0, 2, 4 and 6 of
+  each frame: the even microframes.
+- The ROM puts an IN packet in its queue only for each OUT packet that
+  it takes. If the device does not take the OUT packets, it has no IN
+  packets to send. The host does not know if the device took an
+  isochronous OUT packet, thus the OUT packets complete.
+
+Other possible causes are a data PID that is not DATA0, or a device
+that answers too late.
+
+A second test of the reporter gave more data:
+
+- With `DMODEM_AGERE_START=2,0,24,0x5555`, the register read 0x5555, but
+  each IN packet failed again. Thus the even bits alone do not repair it.
+- In the dump, made immediately after command 0x0c, the IN FIFO status
+  (`0x90002040`) was 0x30: the two packets of endpoint 2 were full. These
+  are the two packets of silence that 0x0c sends. The send function of the
+  ROM (0x2098) writes a packet only if one of the two is free. Thus the
+  device had packets ready, but the host did not receive them.
+
+A third test (a run of the sweep below) gave this:
+
+- With 0x2aaa, the ring indices of the ROM moved in the first 100 ms:
+  the read index of the receive ring (`0x70001020`) from 0 to 12, and
+  the write index of the transmit ring (`0x70001024`) from 0 to 22. Thus
+  the ROM took the OUT packets and made IN packets. The IN FIFO status
+  was 0x20: one packet was full, thus the device sent packets. The host
+  received each of them as an error.
+- 0x5555 gave no IN packets.
+- After 0xffff, the device did not answer commands. Thus no later word
+  had a real test.
+
+When 400 IN packets fail and none comes, and command 0x0c had the words
+of Windows, dmodemd starts the stream again (command 0x0d, then 0x0c)
+with each of these fourth words in turn. If you read each word as 8
+fields of 2 bits, 0x2aaa has the value 2 in seven fields, 0x5555 has 1 in
+all fields, and 0xffff has 3 in all fields. Thus the words with no field
+of 3 come first: 0x5555, 0xaaaa, 0x0000, 0x1555, 0x6aaa, 0x9555, 0x1111,
+0x2222, 0x4444 and 0x8888. The words with a field of 3 come last:
+0x7fff, 0xffff, 0x3333, 0xcccc, 0x00ff, 0xff00, 0x0f0f and 0xf0f0. Then
+dmodemd starts the stream again with the word of Windows.
+
+If the device does not answer a command after a word, dmodemd resets it
+on the bus (`libusb_reset_device`), does the full start-up again, starts
+the stream with the word of Windows, and then goes on to the next word.
+The log shows `no answer after command 0x0c's word W: a USB reset`, and
+then `back after the USB reset`. If the reset does not bring the device
+back, the words stop, and dmodemd records an error: disconnect the device
+and connect it again.
+
+A short IN packet (fewer than 4 octets) does not count as a packet that
+came. Before each start, the log shows the ring indices of the ROM and
+the FIFO status (`without IN packets: rings ..., IN FIFOs ..., OUT FIFOs
+...`), and the word (`no IN packet came (N failed) with command 0x0c's
+word W: started again with X`). If IN packets come, the log shows `IN
+packets come with command 0x0c's word X`. If no word operates, dmodemd
+records the words that stopped the device, and then this error one time:
+`no IN packet came: N failed (libusb status S), on endpoint 82 of
+alternate setting A`. dmodemd does not try the words if
+`DMODEM_AGERE_START` sets them.
+
+In these log lines, the fifth ring index (`0x70001024`) is the write
+index of the transmit ring. If it changes, the ROM takes the OUT packets.
+If the IN FIFO status stays 0x30, the host takes none of the IN packets.
+
+To find the cause, do these steps:
+
+1. Run `DMODEM_AGERE_DUMP=1 dmodemd --usb=auto -d2 dmodem0` and keep the
+   log. The dump has the ROM (which contains the handlers of commands 0x0c
+   and of the endpoints), the registers of the USB controller from
+   `0x90000000`, and the descriptors. The register log at the start of the
+   stream and after 10 s includes `0x90000018` and `0x90000040`.
+2. Record the USB traffic with usbmon at the same time.
+3. Look in the log for `IN packets come with command 0x0c's word`. If it
+   is there, tell us the word. To try a word yourself, use
+   `DMODEM_AGERE_START`, for example `2,0,24,0xffff`, with
+   `DMODEM_AGERE_ALT=1` and with `DMODEM_AGERE_ALT=3`. These words are
+   not known to be safe. If the device stops answering commands,
+   disconnect it and connect it again.
+
+The fake device models this failure. With `FAKE_AGERE_IN_EPROTO`, each
+IN packet fails. With `FAKE_AGERE_HOST_UFRAMES=<hex>`, the IN packets
+fail if the fourth word of command 0x0c has none of these bits. With
+`FAKE_AGERE_HANG_WORDS=<hex>,...`, the device answers no command after
+one of these words, until a USB reset. With `FAKE_AGERE_RESET_FAILS`, a
+USB reset does not bring it back.
 
 ### The first device
 

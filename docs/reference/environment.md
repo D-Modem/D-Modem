@@ -6,9 +6,11 @@ The `SIP_` and `DMODEM_` variables that D-Modem's programs read, and the variabl
 
 | variable | | described in | in the code |
 |---|---|---|---|
+| `DMODEM_AGERE_ALT` | read | [The Agere USB 2.0 soft modem: technical details](../agere-usb-details.md) | `frontend/dmodemd/usb_agere.cpp` |
 | `DMODEM_AGERE_DUMP` | read | [The Agere USB 2.0 soft modem: technical details](../agere-usb-details.md), [The Agere USB 2.0 soft modem](../agere-usb.md), [Softmodem hardware: dmodemd on ALSA and USB: technical details](../hardware-details.md) | `frontend/dmodemd/usb_agere.cpp` |
 | `DMODEM_AGERE_LED_PROBE` | read | [The Agere USB 2.0 soft modem: technical details](../agere-usb-details.md), [Softmodem hardware: dmodemd on ALSA and USB: technical details](../hardware-details.md) | `frontend/dmodemd/usb_agere.cpp` |
 | `DMODEM_AGERE_ROM` | read | [The Agere USB 2.0 soft modem: technical details](../agere-usb-details.md) | `frontend/dmodemd/usb_agere.cpp` |
+| `DMODEM_AGERE_START` | read | [The Agere USB 2.0 soft modem: technical details](../agere-usb-details.md) | `frontend/dmodemd/usb_agere.cpp` |
 | `DMODEM_AGERE_TRANSFERS` | read | [The Agere USB 2.0 soft modem: technical details](../agere-usb-details.md), [Softmodem hardware: dmodemd on ALSA and USB: technical details](../hardware-details.md) | `frontend/dmodemd/usb_agere.cpp` |
 | `DMODEM_ARI_PASSWORD` | read | [dmodem-ari: D-Modem as an Asterisk ARI application: technical details](../ari-details.md) | `frontend/ari/dmodem_ari.cpp` |
 | `DMODEM_BINMODEM_PIPE` | read | [Building and testing the DSP: technical details](../testing-details.md) | `dsp/test/varc_wide_test.cpp` |

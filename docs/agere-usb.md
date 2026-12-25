@@ -38,6 +38,9 @@ These settings help you to find the cause:
 
 - `-d2` logs each step of the start of the device.
 - `DMODEM_AGERE_DUMP=1` also logs the memory of the device.
+- If the log shows `no IN packet came`, the computer receives no sound
+  from the device. Refer to
+  [No IN packets](agere-usb-details.md#no-in-packets).
 - `DMODEM_USB_REC=<path>` records each call to a WAV file. You can then
   listen to the audio that went in and out.
 - `DMODEM_USB_TX_GAIN=<dB>` (or `auto`) makes the modem louder or softer
