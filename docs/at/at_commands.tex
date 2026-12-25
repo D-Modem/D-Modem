@@ -864,7 +864,7 @@ the terms that are less frequent.
 \cmdl[plusPCW]{+PCW, +PIG} & \std{V.92} options (kept). & \cmdl[plusPMH]{+PMH, +PMHT} & Modem-on-hold. \\ \hline
 \cmdl[plusPMHR]{+PMHR} & Ask for modem-on-hold. & \cmdl[plusCVM]{+CVM} & \std{V.cvm}. \\ \hline
 \cmdl[minusSEC]{-SEC} & \std{MNP~10EC} (kept). & \cmdl[plusFCLASS]{+FCLASS} & Data, fax or voice. \\ \hline
-\cmdl[plusCEER]{+CEER} & Cause of the last call end. & & \\ \hline
+\cmdl[plusCEER]{+CEER} & Cause of the last call end. & \cmdl[plusQRK]{+QRK} & Line equipment quirks. \\ \hline
 \cmdl[plusEF]{+EF} & \std{ETC} transmit filter. & \cmdl[etc]{\&F5, \&F6} & \std{ETC} settings (S116). \\ \hline
 \cmdl[plusX2UP]{+X2UP} & x2 upgrade host. & \cmdl[plusDEBC]{+DEBC} & EBCDIC \std{DTE}. \\ \hline
 \cmdl[plusFAA]{+FAA} & Adaptive answer. & \cmdl[plusFMI]{+FMI, +FMM, +FMR} & Fax identification. \\ \hline
@@ -3382,6 +3382,34 @@ not change the data.  \p{cp} is the IBM code page.  The default is 37
 \item +DEBC=? (gives \rc{+DEBC: (0-2),(0,1),}\allowbreak
 \rc{(37,273,275,277,278,280,}\allowbreak
 \rc{284,285,297,500,871,1047)})
+\end{syntax}
+\begin{results}
+\res{\rc{OK}}{Always.}
+\res{\rc{ERROR}}{For a value outside its range.}
+\end{results}
+\end{command}
+
+\begin{command}{plusQRK}{+QRK}{Line Equipment Quirks}
+This command is from D-Modem (\texttt{docs/quirks.md}).  It tells the
+modem about equipment on the line that changes the signals of the
+modem.  The modem then changes its signals to go through that
+equipment.  \p{set} is the sum of the quirks:
+\begin{vtable}{2}{|C{0.16\textwidth}|L{0.7\textwidth}|}{+QRK Quirks}
+  {\thd{Value} & \thd{Quirk}}
+0 & None (\emph{default}). \\ \hline
+1 & An AVM FRITZ!Box between an analogue or \std{ISDN} port and
+VoIP.  The router replaces \std{ANSam} with a plain 2100~Hz tone.
+The modem sends its \std{ANSam} at 2090~Hz.  This is not in
+\std{V.8}. \\ \hline
+\end{vtable}
+The environment variable \texttt{DMODEM\_QUIRKS} sets the value at
+the start, and the value that \cmdl[Z]{Z} and \cmdl[ampF]{\&F} set.
+It accepts names or numbers, for example
+\texttt{DMODEM\_QUIRKS=fritzbox}.
+\begin{syntax}
+\item +QRK=\p{set}
+\item +QRK? (gives \rc{+QRK: 0})
+\item +QRK=? (gives \rc{+QRK: (0,1)})
 \end{syntax}
 \begin{results}
 \res{\rc{OK}}{Always.}

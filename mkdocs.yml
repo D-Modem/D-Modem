@@ -24,6 +24,8 @@ nav:
     - What the modem does: features.md
     - How it works: how-it-works.md
     - Known issues: known-issues.md
+    - Line equipment quirks: quirks.md
+    - "Line equipment quirks: technical details": quirks-details.md
     - Documentation index: README.md
   - Reference:
     - dmodemd's command line: reference/dmodemd.md

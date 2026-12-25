@@ -261,7 +261,7 @@ it.
 | `v8_x2c_msg` (the x2 client) | `0xC1 0x45 0x10 0x10 0x0D` | Data call. V.34 duplex only. No protocol octet. PSTN access. This is the CM of a Courier. |
 
 ANSam is at 2100 Hz, with a phase reversal each 450 ms.
-`DSP_V8_ANSAM_HZ` changes its frequency (not in V.8, 2100 by default).
+The FRITZ!Box quirk (`AT+QRK=1`) and `DSP_V8_ANSAM_HZ` change its frequency (not in V.8, 2100 by default).
 Refer to [V.8 and V.34: technical details](../dsp/v34-details.md).
 
 With V.90 or V.92, the code sets bit b5 of the first modulation octet and

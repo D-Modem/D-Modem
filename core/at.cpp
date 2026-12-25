@@ -30,6 +30,7 @@
 #include "dm_types.h"
 #include "dcore.h"
 #include "config.h"
+#include "quirks.h"
 #include "str.h"
 #include "reinit.h"
 #include "voice_codec.h"
@@ -301,6 +302,11 @@ const struct Kept {
 	   data, <bits> a symbol; 0 leaves each to the modem; interface.cpp
 	   reads it (MDMPRM_VARC_ASK) */
 	{ "+VARC", 3, { 0, 0, 0 }, "(0,250-128000),(0-99),(0-24)" },
+	/* D-Modem's own: the quirks of the line's equipment that the pumps
+	   work around, a set of MODEM_QUIRK_* bits (1 an AVM FRITZ!Box:
+	   ANSam at 2090 Hz).  DMODEM_QUIRKS gives the value at the start
+	   (kept_init()); interface.cpp reads it (MDMPRM_QUIRKS) */
+	{ "+QRK", 1, { 0 }, "(0,1)" },
 };
 const s16 KEPT_COUNT = static_cast<s16>(std::size(kept_params));
 static_assert(KEPT_COUNT <= Modem::KEPT_PARAMS,
@@ -3386,6 +3392,9 @@ void Modem::kept_init()
 		dsp::copy_array(kept_[i], kept_params[i].values);
 		kept_n_[i] = kept_params[i].n;
 	}
+	/* (+QRK starts at the quirks of DMODEM_QUIRKS) */
+	static const s16 quirk = kept_index("+QRK");
+	kept_[quirk][0] = quirks::from_env();
 }
 
 /* the values of the kept parameter called name (as kept_params spells

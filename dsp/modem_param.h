@@ -193,6 +193,11 @@ enum MODEM_PARAMETER_NAMES {
 	MDMPRM_ANALOG       = 87,  /* 1: the line is an analogue one
 				      (Host::analog_line()), 0: a digital
 				      one (SIP, ISDN) */
+	MDMPRM_QUIRKS       = 88,  /* the quirks of the line's equipment
+				      that the pumps work around
+				      (+QRK, DMODEM_QUIRKS): a set of
+				      MODEM_QUIRK_* bits; -1 from a core
+				      that has none */
 };
 
 /*

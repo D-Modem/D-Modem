@@ -117,6 +117,7 @@ struct Side {
 	int voice_hz;
 	int max_rate;           /* LoopbackConfig::max_rate */
 	int v34_aux;            /* LoopbackConfig::v34_aux */
+	int quirks;             /* LoopbackConfig::quirks */
 	bool voice_on;
 	long mic_sent;
 	std::vector<s16> ear;
@@ -245,6 +246,8 @@ intptr_t modem_get_param(struct modem *m, unsigned name)
 		return side_of(m).max_rate > 0 ? side_of(m).max_rate : -1;
 	case MDMPRM_V34_AUX:
 		return side_of(m).v34_aux;
+	case MDMPRM_QUIRKS:
+		return side_of(m).quirks;
 	default:
 		return -1;
 	}
@@ -834,6 +837,7 @@ LoopbackResult loopback_run(const LoopbackConfig &cfg)
 		s.voice_hz = cfg.voice_hz[k];
 		s.max_rate = cfg.max_rate;
 		s.v34_aux = cfg.v34_aux[k];
+		s.quirks = cfg.quirks[k];
 		s.voice_on = false;
 		s.mic_sent = 0;
 		s.ear.clear();

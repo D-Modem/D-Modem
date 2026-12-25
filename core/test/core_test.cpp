@@ -26,6 +26,8 @@
 #include <dcore.h>
 #include <v54.h>
 #include <log.h>
+#include <quirks.h>
+#include <modem_defs.h>
 #include <modem_param.h>
 #include <dsp.h>
 #include <t4.h>
@@ -790,6 +792,47 @@ TEST(Core, SecondaryChannel)
 	EXPECT_EQ(cmd(m, l, "AT*S1&F\r"), "\r\nOK\r\n");
 	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_V34_AUX), 0);
 	delete m;
+}
+
+/* the quirks of the line's equipment: AT+QRK sets them
+   (MDMPRM_QUIRKS), AT&F and ATZ go back to DMODEM_QUIRKS's, a bit that
+   is not a quirk is an ERROR; DMODEM_QUIRKS takes names and numbers */
+TEST(Core, Quirks)
+{
+	unsetenv("DMODEM_QUIRKS");
+	Line l;
+	Modem *m = make(l, "quirks");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS), 0);
+	EXPECT_EQ(cmd(m, l, "ATE0+QRK=1\r"), "ATE0+QRK=1\r\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS),
+		  MODEM_QUIRK_FRITZBOX);
+	EXPECT_EQ(cmd(m, l, "AT+QRK?\r"), "\r\n+QRK: 1\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+QRK=?\r"),
+		  "\r\n+QRK: (0,1)\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+QRK=2\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(cmd(m, l, "AT&F\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS), 0);
+
+	/* the default from DMODEM_QUIRKS, at AT&F */
+	setenv("DMODEM_QUIRKS", "FritzBox", 1);
+	EXPECT_EQ(cmd(m, l, "ATE0&F\r"), "ATE0&F\r\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS),
+		  MODEM_QUIRK_FRITZBOX);
+	EXPECT_EQ(cmd(m, l, "ATE0+QRK=0\r"), "ATE0+QRK=0\r\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS), 0);
+	unsetenv("DMODEM_QUIRKS");
+	delete m;
+
+	using dcore::quirks::parse;
+	std::string bad;
+	EXPECT_EQ(parse("fritzbox", &bad), (u32)MODEM_QUIRK_FRITZBOX);
+	EXPECT_EQ(parse(" 1 ", &bad), (u32)MODEM_QUIRK_FRITZBOX);
+	EXPECT_EQ(parse("", &bad), 0u);
+	EXPECT_EQ(parse(nullptr, &bad), 0u);
+	EXPECT_TRUE(bad.empty());
+	EXPECT_EQ(parse("fritz,FRITZBOX,2,1x", &bad),
+		  (u32)MODEM_QUIRK_FRITZBOX);
+	EXPECT_EQ(bad, "fritz,2,1x");
 }
 
 /* adaptive answer (+FAA=1): answering, a T.38 offer makes the call a

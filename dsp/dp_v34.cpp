@@ -8886,6 +8886,44 @@ s16 V34Pump::process(void *in, void *out, s32 cnt)
 	return ret;
 }
 
+/* the frequencies of our ANSam that DSP_V8_ANSAM_HZ can set: V.25's
+   tolerance of the answer tone (2100 Hz +- 15 Hz) */
+static const s32 ANSAM_HZ_MIN = 2085, ANSAM_HZ_MAX = 2115;
+/* our ANSam's frequency with the FRITZ!Box quirk: below the router's
+   2094 Hz to 2106 Hz, and within what the interop modems identify
+   (docs/dsp/v34-details.md) */
+static const s32 ANSAM_HZ_FRITZBOX = 2090;
+
+/* The frequency of our ANSam (Hz) for modem m.  log: tell the choice
+   (the answerer, which sends ANSam).
+   1. DSP_V8_ANSAM_HZ, from ANSAM_HZ_MIN to ANSAM_HZ_MAX.  A value out
+      of that range is not used.
+   2. ANSAM_HZ_FRITZBOX with MODEM_QUIRK_FRITZBOX (AT+QRK,
+      DMODEM_QUIRKS).
+   3. 2100 Hz, as V.8 specifies. */
+static s32 ansam_hz(struct modem *m, bool log)
+{
+	s32 hz = 2100;
+	const char *e = env("DSP_V8_ANSAM_HZ");
+	s32 asked = e ? env_int("DSP_V8_ANSAM_HZ") : 0;
+	intptr_t quirks = modem_get_param(m, MDMPRM_QUIRKS);
+
+	if (asked >= ANSAM_HZ_MIN && asked <= ANSAM_HZ_MAX)
+		hz = asked;
+	else if (quirks > 0 && (quirks & MODEM_QUIRK_FRITZBOX))
+		hz = ANSAM_HZ_FRITZBOX;
+	if (!log)
+		return hz;
+	if (e && hz != asked)
+		dsplibs_debug_printf("dsp: v34: DSP_V8_ANSAM_HZ=%s is not %d "
+				     "to %d Hz: not used\n", e,
+				     static_cast<int>(ANSAM_HZ_MIN),
+				     static_cast<int>(ANSAM_HZ_MAX));
+	if (hz != 2100)
+		DSP_DBG("v34: ANSam at %d Hz\n", static_cast<int>(hz));
+	return hz;
+}
+
 /* PumpOps' create: what V.8 offers for id (V.90, V.92 and V.91 only
    at 8000 Hz), the DSP_* test settings, S7 and S10; srate_ 9600, or
    8000 through converters (-1 for any other) */
@@ -9078,9 +9116,9 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 		v90 = v91 = v92 = 0;
 
 	ec.init();
-	/* DSP_V8_ANSAM_HZ=<Hz>: our ANSam's frequency (for a router that
-	   replaces ANSam at 2100 Hz with a tone without its AM) */
-	ansam.set_freq(env_int("DSP_V8_ANSAM_HZ", 2100), srate_);
+	/* (2100 Hz, else away from a router that replaces ANSam with a
+	   tone without its AM: ansam_hz()) */
+	ansam.set_freq(ansam_hz(m, !caller_), srate_);
 	ansam_am.set_freq(15, srate_);
 	ansam_sign = 1;
 	ans_lo.set_freq(-2100, srate_);

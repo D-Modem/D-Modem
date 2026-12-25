@@ -39,17 +39,27 @@ Only V.21 does this. The other low speed modulations connect without V.8. After 
 
 Some routers replace ANSam with a plain 2100 Hz tone. The firmware of the AVM FRITZ!Box 6591 (161.08.26) does this on calls between an analogue or ISDN port and VoIP. The router replaces the tone from 0.3 s to 0.8 s after its start, and its own tone has no amplitude modulation. A calling modem that did not identify ANSam before that does not send CM. Then the call continues in V.32bis, or it fails.
 
-`DSP_V8_ANSAM_HZ=<Hz>` sets the frequency of our ANSam. The default is 2100. This router replaces only a tone from 2094 Hz to 2106 Hz, so use 2090:
+The router replaces only a tone from 2094 Hz to 2106 Hz. Thus with the FRITZ!Box quirk (`AT+QRK=1` or `DMODEM_QUIRKS=fritzbox`, refer to [Line equipment quirks](../quirks.md)), our ANSam is at 2090 Hz. The modulation and the phase reversals do not change. These results are for 2090 Hz:
 
 - The Smart Link, Agere, SM56, PCTel, HSF, Broadcom, ESS, Intel 537EP and 3Com modems connect in V.34 or V.90 with ANSam at 2090 Hz.
 - The ESS modem does not identify ANSam at 2106 Hz or higher.
 - The PCTel modem connects with 2086 Hz to 2092 Hz. It does not connect with 2084 Hz, 2085 Hz, 2094 Hz or 2095 Hz.
 
+`ansam_hz()` in `dsp/dp_v34.cpp` selects the frequency in this sequence:
+
+1. `DSP_V8_ANSAM_HZ=<Hz>`, from 2085 Hz to 2115 Hz (V.25 permits ± 15 Hz for the plain answer tone). The answerer logs a value out of this range, and does not use it.
+2. 2090 Hz with `MODEM_QUIRK_FRITZBOX` in `MDMPRM_QUIRKS` (`+QRK`).
+3. 2100 Hz, as V.8 specifies (2100 Hz ± 1 Hz).
+
 Disable T.38 in the router. If not, the router can change the call to T.38 fax when ANSam ends.
 
-This is not in the recommendations. V.8 permits 2100 Hz ± 1 Hz. V.25 permits ± 15 Hz for the plain answer tone. At 2090 Hz, `dmodemd` can miss the phase reversals of ANSam. Then it does not send NSE 193 (echo canceller off) to a Cisco gateway.
+The NSE tone watch of `dmodemd` (`frontend/dmodemd/rtp_nse.cpp`) is set to 2100 Hz. It finds the tone and its phase reversals from 2085 Hz to 2115 Hz too, thus it sends NSE 192 and NSE 193 (echo canceller off) to a Cisco gateway. At 10 Hz from 2100 Hz, the phase of the tone changes by 36° in each block of 10 ms. A reversal is then 144° or more, and the limit is 120°.
 
-`V8Ansam` of pump_test measures the frequency at the caller, without the variable and with 2090.
+Tests:
+
+- `V8Ansam.Frequency` (pump_test) measures the frequency of our ANSam at the caller. It is 2100 Hz with no setting, 2090 Hz with the quirk, the value of `DSP_V8_ANSAM_HZ` before the quirk, and 2100 Hz for a value out of the range. V.34 connects in each case.
+- `Nse.AnsamOffFrequency` (rtp_nse_test) finds NSE 192 and 193 at 2085 Hz, 2090 Hz, 2110 Hz and 2115 Hz.
+- `Core.Quirks` (core_test) examines `+QRK`, `DMODEM_QUIRKS` and `MDMPRM_QUIRKS`.
 
 ### Automode fallback without V.8
 
