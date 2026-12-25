@@ -858,8 +858,9 @@ TEST(Link, Lapm)
 }
 
 /* +DS's and +DS44's directions (Config::comp42, comp44): V.44 alone,
-   V.42bis alone, none in common, V.42bis one way only; the data both
-   ways each time */
+   V.42bis alone, none in common (either way round: an answerer with
+   V.42bis alone does not take it from the P0 of a V.44 set), V.42bis
+   one way only; the data both ways each time */
 TEST(Link, LapmDirections)
 {
 	struct Case {
@@ -871,6 +872,8 @@ TEST(Link, LapmDirections)
 		{ "V.44 alone (caller +DS=0)", 0, 3, 3, 3, true, 3, 3 },
 		{ "V.42bis alone (both +DS44=0)", 3, 0, 3, 0, false, 3, 3 },
 		{ "none in common", 3, 0, 0, 3, false, 0, 0 },
+		{ "none in common (the caller V.44 alone)", 0, 3, 3, 0, false,
+		  0, 0 },
 		{ "V.42bis from the caller only", 2, 0, 3, 0, false, 2, 1 },
 	};
 	for (const Case &k : cases) {

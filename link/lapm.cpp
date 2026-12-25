@@ -1532,10 +1532,14 @@ bool Lapm::rx_xid(Frame *f, bool response)
 	r.v44_history_r = p3r >= 0 ? p3r : 3 * r.v44_codewords_r;
 
 	/* V.44 when its set is named and it asks for a direction: its P0
-	   then says which */
+	   then says which.  Each set's P0 gives the directions offered (or
+	   agreed) for its algorithm alone (Config::comp42, comp44) */
 	r.v44 = v44_set && v44_p0;
+	const s16 p0_42 = p0, p0_44 = r.v44 ? static_cast<s16>(v44_p0 & 3) : 0;
+	r.comp42 = response ? swap_dirs(p0_42) : p0_42;
+	r.comp44 = response ? swap_dirs(p0_44) : p0_44;
 	if (r.v44)
-		p0 = v44_p0 & 3;
+		p0 = static_cast<s16>(p0 | p0_44);
 	/* zstd likewise (a response that names it has only it) */
 	r.zstd = zstd_set && zstd_p0;
 	if (r.zstd)
@@ -1619,7 +1623,7 @@ void Lapm::xid_defaults()
 	tx_info_ = rx_info_ = LAPM_DFLT_INFO;
 	link_->hdlc().set_tx_fcs32(false);
 	link_->hdlc().set_rx_fcs(RX_FCS16);
-	r.comp = 0;
+	r.comp = r.comp42 = r.comp44 = 0;
 	r.v44 = r.zstd = false;
 	r.hst = 0;
 	r.fcs32 = false;

@@ -628,8 +628,10 @@ bool Link::update_config(const Config &remote)
 		return true;
 	}
 	cfg_.zstd = false;
-	/* V.44 and V.42bis in the directions each may have */
-	const s16 dir44 = dir & cfg_.comp44, dir42 = dir & cfg_.comp42;
+	/* V.44 and V.42bis in the directions each may have, and the
+	   remote offered for it (the P0 of its own set) */
+	const s16 dir44 = dir & cfg_.comp44 & remote.comp44;
+	const s16 dir42 = dir & cfg_.comp42 & remote.comp42;
 	if (dir44 && remote.v44 && cfg_.v44 && enc44_.ready()) {
 		if (remote.v44_codewords < V44_MIN_CODEWORDS ||
 		    remote.v44_codewords_r < V44_MIN_CODEWORDS ||

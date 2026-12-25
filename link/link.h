@@ -120,7 +120,8 @@ struct Config {
 					   receive), bit 1 encoder */
 	/* the directions (as comp's bits) V.42bis and V.44 may each have
 	   (+DS's and +DS44's <direction>): their XID sets' P0 within
-	   comp's, and what each can be agreed for; zstd has comp's */
+	   comp's, and what each can be agreed for; zstd has comp's.  In
+	   the remote's XID, the P0 of its V.42bis and V.44 sets */
 	s16 comp42 = 3, comp44 = 3;
 	s32 dict_size = V42BIS_MAX_CODEWORDS;
 	s32 max_string = V42BIS_MAX_STRING;
