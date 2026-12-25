@@ -35,6 +35,22 @@ With `AT+MS=21`, a calling modem gives a 2100 Hz answer tone to the V.8 pump (`d
 
 Only V.21 does this. The other low speed modulations connect without V.8. After V.8, the PCTel and HSF modems, as the answerer, use opposite sides of the two rates of V.23.
 
+### ANSam at a different frequency
+
+Some routers replace ANSam with a plain 2100 Hz tone. The firmware of the AVM FRITZ!Box 6591 (161.08.26) does this on calls between an analogue or ISDN port and VoIP. The router replaces the tone from 0.3 s to 0.8 s after its start, and its own tone has no amplitude modulation. A calling modem that did not identify ANSam before that does not send CM. Then the call continues in V.32bis, or it fails.
+
+`DSP_V8_ANSAM_HZ=<Hz>` sets the frequency of our ANSam. The default is 2100. This router replaces only a tone from 2094 Hz to 2106 Hz, so use 2090:
+
+- The Smart Link, Agere, SM56, PCTel, HSF, Broadcom, ESS, Intel 537EP and 3Com modems connect in V.34 or V.90 with ANSam at 2090 Hz.
+- The ESS modem does not identify ANSam at 2106 Hz or higher.
+- The PCTel modem connects with 2086 Hz to 2092 Hz. It does not connect with 2084 Hz, 2085 Hz, 2094 Hz or 2095 Hz.
+
+Disable T.38 in the router. If not, the router can change the call to T.38 fax when ANSam ends.
+
+This is not in the recommendations. V.8 permits 2100 Hz ± 1 Hz. V.25 permits ± 15 Hz for the plain answer tone. At 2090 Hz, `dmodemd` can miss the phase reversals of ANSam. Then it does not send NSE 193 (echo canceller off) to a Cisco gateway.
+
+`V8Ansam` of pump_test measures the frequency at the caller, without the variable and with 2090.
+
 ### Automode fallback without V.8
 
 As in V.32bis Annex A, a caller that gets no answer falls back one step at a time. Each step occurs after 3 s:

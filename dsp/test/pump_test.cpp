@@ -1060,6 +1060,64 @@ TEST(V34ProbeHf, HighTonesUp)
 	EXPECT_NEAR(power12, power0, 0.5);
 }
 
+/* the frequency of the answerer's ANSam as the caller hears it on a flat
+   line (cfg.dump), with DSP_V8_ANSAM_HZ=hz (0: not set): the median of
+   the phase steps from one block of 10 ms to the next in the tone's
+   first second (the reversals are not in it); the call in *r */
+static f64 ansam_hz(int hz, LoopbackResult *r)
+{
+	LoopbackConfig c = line(8, 50, 20);
+	c.flat = true;
+	c.dump = "ansam_hz";
+	if (hz)
+		setenv("DSP_V8_ANSAM_HZ", std::to_string(hz).c_str(), 1);
+	*r = loopback_run(c);
+	unsetenv("DSP_V8_ANSAM_HZ");
+
+	std::vector<s16> x(6 * c.srate);
+	FILE *f = fopen("ansam_hz.c", "rb");
+	x.resize(f ? fread(x.data(), sizeof(s16), x.size(), f) : 0);
+	if (f)
+		fclose(f);
+	remove("ansam_hz.a");
+	remove("ansam_hz.c");
+
+	const size_t N = c.srate / 100;
+	std::complex<f64> last = 0;
+	std::vector<f64> step;
+	for (size_t at = 0; at + N <= x.size() && step.size() < 100; at += N) {
+		std::complex<f64> z = 0;
+		f64 e = 0;
+		for (size_t i = 0; i < N; i++) {
+			f64 v = x[at + i];
+			z += std::polar(v, -2 * M_PI * 2100 * i / c.srate);
+			e += v * v;
+		}
+		/* (a block with most of its power near 2100 Hz) */
+		if (e / N < 100 || 2 * std::norm(z) < 0.7 * N * e)
+			z = 0;
+		if (z != 0. && last != 0.)
+			step.push_back(std::arg(z / last));
+		last = z;
+	}
+	if (step.size() < 100)
+		return 0;
+	std::sort(step.begin(), step.end());
+	return 2100 + step[step.size() / 2] / (2 * M_PI) * 100;
+}
+
+/* ANSam at 2100 Hz (V.8), and at 2090 Hz with DSP_V8_ANSAM_HZ=2090: V.8
+   and V.34 connect with each */
+TEST(V8Ansam, Frequency)
+{
+	for (int hz : { 0, 2090 }) {
+		LoopbackResult r;
+		EXPECT_NEAR(ansam_hz(hz, &r), hz ? hz : 2100, 0.5);
+		EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+		EXPECT_TRUE(r.side[1].ok()) << r.side[1].text("answerer");
+	}
+}
+
 /* the pre-emphasis filters (5.4/V.34) at every symbol rate and carrier:
    the magnitude over d/e - 0.45 to d/e + 0.45 of the symbol rate within
    the templates' 1 dB of their shape (Figures 1 and 2; the level is the
