@@ -211,7 +211,7 @@ s16 QamRx::sample(f32 x)
 		f = p - k;
 		s = mf_dot(&mf[static_cast<size_t>(k) * mf_stride], f,
 			   mf_pos + 1);
-		if (!agc_hold) {
+		if (!agc_hold && !drop_hold) {
 			agc_pwr += agc_alpha * (cplx_pow(s) - agc_pwr);
 			agc_gain = agc_pwr > 1e-3f ?
 				sqrtf(agc_target / agc_pwr) : 0;
@@ -225,7 +225,7 @@ s16 QamRx::sample(f32 x)
 
 		if (half) {
 			cplx out = { 0, 0 };
-			if (!timing_hold && !timing_freeze) {
+			if (!timing_hold && !timing_freeze && !drop_hold) {
 				/* Gardner timing error detector */
 				f32 e = (mid.re * (prev_sym.re - s.re) +
 					   mid.im * (prev_sym.im - s.im)) /
@@ -274,6 +274,8 @@ void QamRx::adapt(cplx d, f32 mu, f32 k1, f32 k2)
 {
 	f32 p = cplx_pow(d), perr;
 
+	if (drop_hold)
+		return;
 	if (p > 0 && (k1 > 0 || k2 > 0)) {
 		perr = (z.im * d.re - z.re * d.im) / p;
 		if (perr > 0.5f)

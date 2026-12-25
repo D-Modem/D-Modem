@@ -632,6 +632,138 @@ TEST(Loopback, StalledCallFails)
 	}
 }
 
+/* the length of the silence, in ms */
+class V34Hole : public testing::TestWithParam<int> {};
+
+/* V.34 data mode, a short silence at the answerer's input (two lost
+   20 ms packets): the signal detector goes off and on again, but no
+   retrain starts.  Only the bits of the silence are wrong: the
+   receiver's framing keeps in step with the remote's through it.
+   Before, it skipped the silence's symbols, and all the data after
+   it was wrong (about 70000 errors in the bits checked) */
+TEST_P(V34Hole, OnlyTheHoleIsLost)
+{
+	LoopbackConfig c = line(34, 40, 20, 8000);
+	c.hole_s = 12;
+	c.hole_ms = GetParam();
+	LoopbackResult r = loopback_run(c);
+	const LoopbackSide &a = r.side[1];
+	/* the bits of the silence at 31200 bit/s, half of them wrong */
+	const long hole_bits = 31200L * GetParam() / 1000;
+
+	EXPECT_FALSE(r.dp_failed);
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	ASSERT_TRUE(a.connected) << a.text("answerer");
+	/* no retrain: the data goes on */
+	EXPECT_GE(a.carried, a.expected * 0.99) << a.text("answerer");
+	EXPECT_GT(a.checked, 150000) << a.text("answerer");
+	EXPECT_LE(a.errors, hole_bits) << a.text("answerer");
+}
+
+INSTANTIATE_TEST_SUITE_P(Loopback, V34Hole, testing::Values(20, 30, 40, 50),
+			 [](const testing::TestParamInfo<int> &i) {
+				 return std::to_string(i.param) + "ms";
+			 });
+
+/* a data pump and the length of a silence (ms) */
+struct HoleCase {
+	int dp;
+	int ms;
+};
+
+class QamHole : public testing::TestWithParam<HoleCase> {};
+
+/* a short silence at the answerer's input in data (one or two lost 20
+   ms packets) on the pumps with the QAM receiver's hold (drop_hold.h):
+   V.32, V.32 bis, V.32terbo, ZyX and V.61.  Before, a silence of 20 ms
+   started a retrain (2 s of errors, the mse past its limit) or the
+   equalizer lost its solution (V.32terbo: wrong data to the end).  Now
+   only the bits of the silence and the hold after it are wrong */
+TEST_P(QamHole, OnlyTheHoleIsLost)
+{
+	const HoleCase &h = GetParam();
+	LoopbackConfig c = line(h.dp, 40, 20, 8000);
+	c.hole_s = 12;
+	c.hole_ms = static_cast<f32>(h.ms);
+	LoopbackResult r = loopback_run(c);
+	const LoopbackSide &a = r.side[1];
+
+	EXPECT_FALSE(r.dp_failed);
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	ASSERT_TRUE(a.connected) << a.text("answerer");
+	/* no retrain: the data goes on */
+	EXPECT_GE(a.carried, a.expected * 0.99) << a.text("answerer");
+	ASSERT_GE(a.first_error, 0) << "the hole was not in the bits checked";
+	EXPECT_LE((f64)(a.last_error - a.first_error) / a.rx_rate,
+		  (h.ms + 30) / 1000.0) << a.text("answerer");
+}
+
+INSTANTIATE_TEST_SUITE_P(Loopback, QamHole, testing::Values(
+	HoleCase{ 32, 20 }, HoleCase{ 132, 20 }, HoleCase{ 132, 40 },
+	HoleCase{ 232, 30 }, HoleCase{ 234, 20 }, HoleCase{ 61, 20 },
+	HoleCase{ 61, 40 }),
+	[](const testing::TestParamInfo<HoleCase> &i) {
+		return "dp" + std::to_string(i.param.dp) + "_" +
+			std::to_string(i.param.ms) + "ms";
+	});
+
+/* V.22bis at 2400 bit/s with a short drop of the answerer's input in
+   data (issue 364): a lost packet over VoIP (20 or 40 ms of silence,
+   shorter than circuit 109's OFF time) gave wrong data for 8 to 26 s,
+   because the equalizer and the carrier PLL adapted on the silence.  Now
+   the bits are wrong only during the drop.  A lasting step down in the
+   level (gain > 0) is no drop: the receiver adapts to it, and does not
+   hold for the rest of the call */
+struct DropCase {
+	const char *name;
+	f32 at;                 /* s */
+	f32 ms;                 /* its length */
+	f32 gain;               /* in it (0: silence) */
+	f32 wrong_s;            /* the most time from the first bit error
+				   to the last */
+};
+
+class V22bisDrop : public testing::TestWithParam<DropCase> {};
+
+/* the case's drop in the answerer's input: the call ok (a drop) or
+   carried (a step), the answerer's bit errors over in wrong_s, none at
+   the caller */
+TEST_P(V22bisDrop, ErrorsEndSoon)
+{
+	const DropCase &d = GetParam();
+	LoopbackConfig c = line(122, 40, 30, 8000);
+	c.hole_s = d.at;
+	c.hole_ms = d.ms;
+	c.hole_gain = d.gain;
+	LoopbackResult r = loopback_run(c);
+	const LoopbackSide &a = r.side[1];
+
+	EXPECT_FALSE(r.dp_failed);
+	ASSERT_TRUE(a.connected) << a.text("answerer");
+	ASSERT_EQ(a.rx_rate, 2400) << a.text("answerer");
+	/* (a step costs more bits than the BER of ok() allows in 30 s) */
+	if (d.gain == 0) {
+		EXPECT_TRUE(a.ok()) << a.text("answerer");
+	}
+	EXPECT_GE(a.carried, a.expected * 0.99) << a.text("answerer");
+	ASSERT_GE(a.first_error, 0) << "the drop was not in the bits checked";
+	EXPECT_LE((f64)(a.last_error - a.first_error) / a.rx_rate, d.wrong_s)
+		<< a.text("answerer");
+	/* (the caller's input has no drop) */
+	EXPECT_EQ(r.side[0].errors, 0) << r.side[0].text("caller");
+}
+
+/* the issue's places and lengths that were wrong for the longest */
+INSTANTIATE_TEST_SUITE_P(Loopback, V22bisDrop, testing::Values(
+	DropCase{ "silence_20ms_at_14s", 14, 20, 0, 0.1f },
+	DropCase{ "silence_20ms_at_14_5s", 14.5f, 20, 0, 0.1f },
+	DropCase{ "silence_40ms_at_14_1s", 14.1f, 40, 0, 0.1f },
+	DropCase{ "silence_40ms_at_14_217s", 14.217f, 40, 0, 0.1f },
+	DropCase{ "step_down_26db", 14, 60000, 0.05f, 1 }),
+	[](const testing::TestParamInfo<DropCase> &i) {
+		return std::string(i.param.name);
+	});
+
 /* the caller's INFO0 offering only some of the symbol rates and carriers
    (DSP_V34_INFO0=<bits 12:19>,c): the answerer keeps to them, and the
    caller retrains on an INFO1a that does not */

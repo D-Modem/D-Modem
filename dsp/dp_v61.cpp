@@ -907,6 +907,14 @@ void V61Pump::rx_control_end()
 			v = static_cast<s16>(v << 1 | c[at + i]);
 		return v;
 	};
+	/* in a short drop of the line signal (rx.drop_hold) the segment's
+	   bits are noise: the next frame keeps this one's kind and gains */
+	if (rx.drop_hold) {
+		rx_next_ad = rx_cur_ad;
+		rx_ng[0] = rx_g[0];
+		rx_ng[1] = rx_g[1];
+		return;
+	}
 	/* the checks are the bits sent twice (5.6.1): D, L and G4 G3 G2
 	   (G4 G3 at 2800/s) in a frame with speech, D and C7 to C4 (C7 to
 	   C5) in data alone.  The bits marked * in Table 6 are only the
@@ -1045,12 +1053,16 @@ void V61Pump::rx_data_symbol(cplx z)
 	if (pre_hold) {
 		/* (nothing) */
 	} else if (!rx_cur_ad) {
-		rx_mse += 0.01f * (cplx_pow(cplx_sub(z, d)) / V61_POWER -
-				   rx_mse);
-		if (rx_mse > lost_mse)
-			lost_syms++;
-		else
-			lost_syms = 0;
+		/* (the decisions on a drop's silence are no measure of the
+		   equalization: rx.drop_hold) */
+		if (!rx.drop_hold) {
+			rx_mse += 0.01f * (cplx_pow(cplx_sub(z, d)) /
+					   V61_POWER - rx_mse);
+			if (rx_mse > lost_mse)
+				lost_syms++;
+			else
+				lost_syms = 0;
+		}
 		rx.adapt(d, b1 ? 0.04f : 0.02f, 0.02f, 0.0002f);
 	} else if (!rx_lock)
 		rx.adapt(d, 0.002f, 0.01f, 0.0001f);
@@ -1208,6 +1220,8 @@ void V61Pump::rx_sample(f32 x)
 			ev_grev = 1;
 	}
 
+	/* a short drop of the line signal in data: the receiver holds */
+	drop_watch = state == V61_DATA && rxp == RX_DATA;
 	qam_rx(x);
 }
 
@@ -1874,6 +1888,7 @@ s16 V61Pump::start(struct modem *m, enum DP_ID, s16 caller_, s32 srate_,
 	tx_srd_s = !want_2800;
 	ans.set_freq(2100, srate_);
 	carrier.init(150, 90);
+	drop.init(srate_);
 	baud = 3000;
 	ctrl_at = 56;
 	tx.init(srate_, 1800, 3000, V61_ALPHA, V61_SPAN, sqrtf(V61_POWER),

@@ -15,6 +15,9 @@
  *    FLAT=1: no band limitation; DUMP=<name>: what each side hears into
  *    <name>.a and <name>.c; CODEC=<spec>: a speech codec on the
  *    line each way (codec_sim.h, 8000 Hz: CODEC=amr:12.2);
+ *    HOLE=<s>:<ms>[:<gain>]: the answerer's input silent (or at that
+ *    gain) at <s> for <ms> (a lost packet, a step in the level), and the
+ *    time from the first bit error to the last;
  *    DSP_DEBUG=<level>: the pumps' log.
  *
  *    echo_db adds an echo of each modem's own signal to its input
@@ -67,10 +70,17 @@ int main(int argc, char **argv)
 	if (getenv("VOICE"))
 		sscanf(getenv("VOICE"), "%d:%d", &c.voice_hz[0],
 		       &c.voice_hz[1]);
+	if (getenv("HOLE"))
+		sscanf(getenv("HOLE"), "%f:%f:%f", &c.hole_s, &c.hole_ms,
+		       &c.hole_gain);
 	r = loopback_run(c);
 	fail = r.dp_failed;
 	for (int k = 0; k < 2; k++) {
-		printf("%s\n", r.side[k].text(k ? "answerer" : "caller").c_str());
+		const LoopbackSide &s = r.side[k];
+		printf("%s\n", s.text(k ? "answerer" : "caller").c_str());
+		if (s.first_error >= 0 && s.rx_rate)
+			printf("  bit errors for %.3f s\n",
+			       (f64)(s.last_error - s.first_error) / s.rx_rate);
 		fail |= !r.side[k].ok();
 	}
 	printf("%s\n", fail ? "FAIL" : "PASS");
