@@ -1026,6 +1026,73 @@ TEST(T30Nsf, SendsNsfAndNss)
 	}
 }
 
+/* T.30 5.3.6.1.4: a calling host polls an answerer that has the test
+   document (standard, then fine: EOM between them). The poller's DIS
+   after EOM has its X bit, the DTC's octet: the polled one takes it as
+   the DIS, and both end OK with the 2 pages */
+TEST(T30Poll, EomAfterPoll)
+{
+	std::string in = fax_file("in.tif"), out = fax_file("out.tif");
+	ASSERT_TRUE(write_test_doc(in, true));
+	for (int ecm = 0; ecm < 2; ecm++) {
+		Doc tx, rx;
+		struct t30_config c = {};
+		struct t30_status sa = {}, sb = {};
+		short ab[160] = { 0 }, ba[160] = { 0 }, oa[160], ob[160];
+		int polls = 0;
+
+		ASSERT_EQ(tx.in.open(in.c_str()), 0);
+		ASSERT_EQ(rx.out.open(out.c_str()), 0);
+		c.srate = 8000;
+		c.max_bps = 14400;
+		c.ecm = static_cast<s16>(ecm);
+		/* the poller: calling, a host, no pages of its own */
+		c.sending = 1;
+		c.host = 1;
+		c.ident = "+1 555 0100";
+		c.page_received = page_received;
+		c.ctx = &rx;
+		T30 *a = t30_create(&c);
+		/* the polled one: answering, with the document */
+		c.sending = 0;
+		c.host = 0;
+		c.polled = 1;
+		c.ident = "+1 555 0199";
+		c.page_received = NULL;
+		c.next_page = next_page;
+		c.ctx = &tx;
+		T30 *b = t30_create(&c);
+		for (long n = 0; n < 8000L * 600; n += 160) {
+			t30_process(a, ba, oa, 160);
+			t30_process(b, ab, ob, 160);
+			for (int i = 0; i < 160; i++) {
+				ab[i] = g711_ulaw(oa[i]);
+				ba[i] = g711_ulaw(ob[i]);
+			}
+			t30_get_status(a, &sa);
+			t30_get_status(b, &sb);
+			if (sa.waiting == T30_WAIT_DCS) {
+				ASSERT_TRUE(sa.remote_poll);
+				ASSERT_EQ(t30_poll(a), 0);
+				polls++;
+			}
+			if (sa.result != T30_RUNNING && sb.result != T30_RUNNING)
+				break;
+		}
+		rx.out.close();
+		tx.in.close();
+		EXPECT_EQ(polls, 1) << "ecm " << ecm;
+		EXPECT_EQ(sa.result, T30_OK) << "poller: " << t30_result_text(sa.result);
+		EXPECT_EQ(sb.result, T30_OK) << "polled: " << t30_result_text(sb.result);
+		EXPECT_EQ(sa.pages, 2) << "ecm " << ecm;
+		EXPECT_EQ(sb.pages, 2) << "ecm " << ecm;
+		EXPECT_STREQ(sa.remote_ident, "+1 555 0199");
+		t30_free(a);
+		t30_free(b);
+		EXPECT_TRUE(same_pages(in, out)) << "ecm " << ecm;
+	}
+}
+
 /* a call of in to out on G.711 as wide_call() makes it (A4; ECM if
    ecm), with the interrupts of t30_config as a_int and b_int (and its
    duplex as a_dup and b_dup); step(a, b, sa, sb) after each 20 ms; the
