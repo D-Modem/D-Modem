@@ -297,9 +297,12 @@ struct MqDec {
 	{
 		if (byte(pos) == 0xff) {
 			if (byte(pos + 1) > 0x8f) {
+				/* a marker: 1 bits, which add 0 to the
+				   inverted C of this decoder (Figure E.19).
+				   (Not 0xFF00, as the decoder of T.800 adds:
+				   then the last decisions can be wrong.) */
 				if (past < 0xffffffffu)
 					past++;
-				c += 0xff00;
 				ct = 8;
 			} else {
 				pos++;
@@ -2265,16 +2268,20 @@ static s16 dict_decode(const unsigned char *d, size_t len, const DictParams &p,
 
 	/* the exported symbols (6.5.10). The runs must add up to all the
 	   symbols. Some encoders (the T.88 sample software of Annex K)
-	   write two runs of 0 only. If the runs are not valid, all the
-	   symbols are exported, as those decoders do. */
+	   write two runs of 0 only: then, and if the runs are not valid,
+	   all the symbols are exported, as those decoders do. */
 	{
 		u32 idx = 0, steps = 0;
 		s16 cur = 0;
 		size_t ev_at = tape_on() ? g_tape->ev.size() : 0;
 		std::vector<unsigned char> flags(total, 0);
 		while (idx < total) {
-			if ((p.huff ? std_table(1)->decode(&in, &v)
-				    : ia_decode(&m, &iaex, &v)) ||
+			s16 bad = p.huff ? std_table(1)->decode(&in, &v)
+					 : ia_decode(&m, &iaex, &v);
+			/* the second run, and both runs 0 */
+			s16 sample_runs = !bad && steps == 1 && idx == 0 &&
+					  v == 0;
+			if (bad || sample_runs ||
 			    v < 0 || (u64)idx + (u32)v > total ||
 			    ++steps > 2 * (u64)total + 2) {
 				std::fill(flags.begin(), flags.end(), 1);

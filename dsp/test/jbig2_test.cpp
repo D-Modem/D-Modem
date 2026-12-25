@@ -240,6 +240,27 @@ TEST(Jbig2, MqAnnexH2)
 	EXPECT_EQ(back, bits);
 }
 
+/* the MQ coder on random decisions in a few contexts, of each length
+   to 120: the decoder gives each decision back, the last ones too (the
+   decoder adds no 1 bits to C at the marker at the end) */
+TEST(Jbig2, MqRoundTrip)
+{
+	std::mt19937 rng(1);
+	for (int it = 0; it < 20000; it++) {
+		size_t n = 1 + rng() % 120;
+		u32 ncx = 1 + rng() % 8, p = rng() % 100;
+		Bytes d(n), out, back;
+		std::vector<u32> cx(n);
+		for (size_t i = 0; i < n; i++) {
+			d[i] = rng() % 100 < p;
+			cx[i] = rng() % ncx;
+		}
+		jbig2_mq_encode(d.data(), cx.data(), n, ncx, &out);
+		jbig2_mq_decode(out.data(), out.size(), cx.data(), n, ncx, &back);
+		ASSERT_EQ(back, d) << it;
+	}
+}
+
 /* codes of the standard tables, as Annex B lists them */
 TEST(Jbig2, HuffmanTables)
 {
