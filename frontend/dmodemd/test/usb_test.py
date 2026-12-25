@@ -160,6 +160,28 @@ class Modem:
         self.dte.write(c + b"\r")
         return self.expect(pat, t)
 
+# the lines of a log that tell what a call did (a failed run's digest:
+# CI's output has it without the logs downloaded)
+DIGEST = re.compile(rb"v34: (state|round trip|retrain|INFO|connect|reneg)|"
+                    rb"result:|call over|usb: (resumed|suspended)|"
+                    rb"remote wakeup|unplugged|error|fail", re.I)
+
+
+def digest(n=80):
+    """Print the last n lines of each log in logs that DIGEST takes
+    (exchange.log whole)."""
+    for name in sorted(os.listdir(logs)):
+        path = os.path.join(logs, name)
+        if not name.endswith(".log") or not os.path.isfile(path):
+            continue
+        lines = open(path, "rb").read().splitlines()
+        if name != "exchange.log":
+            lines = [l for l in lines if DIGEST.search(l)][-n:]
+        print("--- %s (%d lines) ---" % (name, len(lines)))
+        for l in lines:
+            print(l.decode(errors="replace"))
+    sys.stdout.flush()
+
 ok = True
 def check(what, cond):
     global ok
@@ -480,6 +502,9 @@ try:
         check("%s exits once unplugged" % m.n, r is not None and r != 0 and
               b"SmartUSB56: unplugged" in log_of(m))
 finally:
+    # (an exception counts too)
+    if not ok or sys.exc_info()[0]:
+        digest()
     cleanup()
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
