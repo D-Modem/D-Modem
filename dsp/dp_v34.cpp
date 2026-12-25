@@ -2686,9 +2686,13 @@ void V34Cc<P>::info_frame(CcRx *r)
 	P &self = static_cast<P &>(*this);
 	s16 len = self.info_expected();
 
-	/* no reversals within the frame */
-	if (ev_rev && self.total - rev_time <
-	    static_cast<s32>(len) * CC_SPS)
+	/* no reversals within the frame; in phase 2 none before the
+	   remote's first INFO0 either (its tone's reversal comes after
+	   that, 11.2.1/V.34: one before it was the tone starting, and
+	   taken as the reversal it gave a round trip of 0 ms) */
+	if (ev_rev && (self.total - rev_time <
+		       static_cast<s32>(len) * CC_SPS ||
+		       (!ev_info0 && !self.retraining)))
 		ev_rev = 0;
 	r->zeros = 0;
 	r->rev_cand = 0;
@@ -2880,8 +2884,14 @@ bool V34Info0<P>::info0_resend(s32 c)
 	   resend would hide its reversal, and ours, in the frame) */
 	bool qc_late = self.qc_done && self.ev_info0 && !info0_again &&
 		info0_at - info0_tx_end > ms2samples(30, self.srate);
+	/* (the remote's INFO0 acknowledges ours, and our last acknowledges
+	   its: on a long line, e.g. through USB or VoIP buffers, that one
+	   crossed ours and is not a sign of a lost INFO0.  It counts only
+	   when the remote keeps on for longer than a round trip can be) */
+	bool crossed = info0_rep_ack && info0_again;
 	bool repeated = info0_rep > 0 &&
-		self.total - info0_tx_at >= ms2samples(400, self.srate);
+		self.total - info0_tx_at >=
+			ms2samples(crossed ? 1200 : 400, self.srate);
 	bool missed = !self.ev_info0 && self.tone_blocks >= 3 &&
 		c >= ms2samples(500, self.srate);
 

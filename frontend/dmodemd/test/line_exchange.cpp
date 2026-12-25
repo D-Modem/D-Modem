@@ -293,7 +293,16 @@ void control(Line &l, int sw, bool on)
 			l.peer = c;
 			set_mode(*c, Mode::Talk);
 			c->peer = &l;
-			say("%s %s talk", c->number.c_str(), l.number.c_str());
+			say("%s %s talk (backlog %zu and %zu samples)",
+			    c->number.c_str(), l.number.c_str(),
+			    c->played.size(), l.played.size());
+			/* (what a card played before the call is no part
+			   of it: kept, it would be a delay of its own one
+			   way, up to the 0.5 s that tick() allows, for the
+			   whole call) */
+			for (Line *e : { c, &l })
+				while ((int)e->played.size() > frame)
+					e->played.pop_front();
 			return;
 		}
 		say("%s off hook", l.number.c_str());

@@ -16,18 +16,12 @@
 #
 # Each by its ctest name: <suite>.<test> for a gtest program's.
 
+# (Taken off on 2026-12-25 after 15 to 30 runs each under a full CPU
+# load, and no failure in CI since 2026-12-10: agere_v90_reneg_open,
+# broadcom_fax_97_broadcom_sends, open_v90a_alaw, ess_fax_96_open_sends,
+# open_vcvm_amrwb2385; dmodemd_alsa once its speaker check waited for the
+# file's last write.)
 set(DMODEM_FLAKY_TESTS
-	# #188: the Agere modem's V.90 renegotiation
-	agere.agere_v90_reneg_open
-	# #197: A's AT+FRH=3 gets an empty frame
-	broadcom.broadcom_fax_97_broadcom_sends
-	# #237
-	open.open_v90a_alaw
-	dmodemd_alsa
-	# #259: ESS's V.29 receiver
-	ess.ess_fax_96_open_sends
 	# #296: V.34 stalls in phase 3, or the woken call does not connect
 	dmodemd_usb
-	# #297
-	open.open_vcvm_amrwb2385
 )
