@@ -813,7 +813,8 @@ static void set_quirks_env(const char *v)
 
 /* the quirks of the line's equipment: AT+QRK sets them
    (MDMPRM_QUIRKS), AT&F and ATZ go back to DMODEM_QUIRKS's, a bit that
-   is not a quirk is an ERROR; DMODEM_QUIRKS takes names and numbers */
+   is not a quirk is an ERROR; +QRK and DMODEM_QUIRKS take names and
+   numbers */
 TEST(Core, Quirks)
 {
 	set_quirks_env(nullptr);
@@ -827,6 +828,16 @@ TEST(Core, Quirks)
 	EXPECT_EQ(cmd(m, l, "AT+QRK=?\r"),
 		  "\r\n+QRK: (0,1)\r\n\r\nOK\r\n");
 	EXPECT_EQ(cmd(m, l, "AT+QRK=2\r"), "\r\nERROR\r\n");
+	/* by name, in any case, and another command after the ';' */
+	EXPECT_EQ(cmd(m, l, "AT+QRK=0\r"), "\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+QRK=FritzBox;+QRK?\r"),
+		  "\r\n+QRK: 1\r\n\r\nOK\r\n");
+	EXPECT_EQ(cmd(m, l, "AT+QRK=0;+QRK=fritzbox\r"), "\r\nOK\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS),
+		  MODEM_QUIRK_FRITZBOX);
+	EXPECT_EQ(cmd(m, l, "AT+QRK=fritz\r"), "\r\nERROR\r\n");
+	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS),
+		  MODEM_QUIRK_FRITZBOX);
 	EXPECT_EQ(cmd(m, l, "AT&F\r"), "\r\nOK\r\n");
 	EXPECT_EQ(modem_get_param(m->handle(), MDMPRM_QUIRKS), 0);
 

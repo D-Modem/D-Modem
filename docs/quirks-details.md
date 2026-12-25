@@ -19,6 +19,10 @@ or a `+` separates them, for example `DMODEM_QUIRKS=fritzbox` or
 `DMODEM_QUIRKS=1`. The core logs a word that is not a quirk, and does
 not use it.
 
+`AT+QRK` accepts the same names, with a comma between them, for
+example `AT+QRK=fritzbox`. A name that is not a quirk gives `ERROR`,
+and the value does not change. `AT+QRK?` gives the value as a number.
+
 `AT+QRK` changes the value after the start. Thus `AT+QRK=0` sets a
 quirk off that `DMODEM_QUIRKS` set.
 
@@ -48,7 +52,7 @@ frequency" in [V.8 and V.34: technical details](dsp/v34-details.md).
 
 ## Tests
 
-- `Core.Quirks` (core_test): `+QRK`, `+QRK?`, `+QRK=?`, a value out of
-  the range, `AT&F`, `DMODEM_QUIRKS` and `quirks::parse()`.
+- `Core.Quirks` (core_test): `+QRK` with numbers and names, `+QRK?`,
+  `+QRK=?`, a value or a name that is not a quirk, `AT&F`, `DMODEM_QUIRKS` and `quirks::parse()`.
 - `V8Ansam.Frequency` (pump_test): the frequency of ANSam with and
   without the `fritzbox` quirk.

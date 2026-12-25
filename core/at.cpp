@@ -304,7 +304,7 @@ const struct Kept {
 	{ "+VARC", 3, { 0, 0, 0 }, "(0,250-128000),(0-99),(0-24)" },
 	/* D-Modem's own: the quirks of the line's equipment that the pumps
 	   work around, a set of MODEM_QUIRK_* bits (1 an AVM FRITZ!Box:
-	   ANSam at 2090 Hz).  DMODEM_QUIRKS gives the value at the start
+	   ANSam at 2090 Hz), or their names (at_kept()).  DMODEM_QUIRKS gives the value at the start
 	   (kept_init()); interface.cpp reads it (MDMPRM_QUIRKS) */
 	{ "+QRK", 1, { 0 }, "(0,1)" },
 };
@@ -3350,6 +3350,18 @@ s16 Modem::at_kept(const char *p, s16 *len)
 		puts(std::string(name) + ": " + k.ranges);
 		crlf();
 		*len = static_cast<s16>(q + 1 - p);
+		return 0;
+	}
+	/* +QRK=<names>: the quirks by name (quirks.cpp), with ',' between
+	   them, up to the ';' or the line's end */
+	if (name == "+QRK" && std::isalpha(static_cast<unsigned char>(*q))) {
+		size_t end = std::strcspn(q, ";");
+		std::string words(q, end), bad;
+		u32 set = quirks::parse(words.c_str(), &bad);
+		if (!bad.empty())
+			return -1;
+		kept_[i][0] = set;
+		*len = static_cast<s16>(q + end - p);
 		return 0;
 	}
 	if (*q && *q != ',' && *q != ';' && !is_digit(*q))

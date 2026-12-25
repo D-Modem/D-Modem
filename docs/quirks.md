@@ -16,9 +16,9 @@ Use one of these two methods:
 - **The environment variable**: start `dmodemd` with
   `DMODEM_QUIRKS=fritzbox`. This sets the quirk for each call, and
   after `ATZ` and `AT&F`.
-- **The AT command**: send `AT+QRK=1`. This sets the quirk until the
-  next `ATZ` or `AT&F`. `AT+QRK=0` sets it off. `AT+QRK?` shows the
-  current value.
+- **The AT command**: send `AT+QRK=fritzbox` (or `AT+QRK=1`). This
+  sets the quirk until the next `ATZ` or `AT&F`. `AT+QRK=0` sets it
+  off. `AT+QRK?` shows the current value as a number.
 
 ## The quirks
 

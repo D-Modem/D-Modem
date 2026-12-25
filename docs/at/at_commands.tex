@@ -3405,15 +3405,17 @@ The modem sends its \std{ANSam} at 2090~Hz.  This is not in
 The environment variable \texttt{DMODEM\_QUIRKS} sets the value at
 the start, and the value that \cmdl[Z]{Z} and \cmdl[ampF]{\&F} set.
 It accepts names or numbers, for example
-\texttt{DMODEM\_QUIRKS=fritzbox}.
+\texttt{DMODEM\_QUIRKS=fritzbox}.  \cmd{+QRK} also accepts the names,
+with a comma between them, for example \cmd{+QRK=fritzbox}.
 \begin{syntax}
 \item +QRK=\p{set}
+\item +QRK=\p{name}[,\p{name}\ldots]
 \item +QRK? (gives \rc{+QRK: 0})
 \item +QRK=? (gives \rc{+QRK: (0,1)})
 \end{syntax}
 \begin{results}
 \res{\rc{OK}}{Always.}
-\res{\rc{ERROR}}{For a value outside its range.}
+\res{\rc{ERROR}}{For a value outside its range, or a name that is not a quirk.}
 \end{results}
 \end{command}
 

@@ -39,7 +39,7 @@ Only V.21 does this. The other low speed modulations connect without V.8. After 
 
 Some routers replace ANSam with a plain 2100 Hz tone. The firmware of the AVM FRITZ!Box 6591 (161.08.26) does this on calls between an analogue or ISDN port and VoIP. The router replaces the tone from 0.3 s to 0.8 s after its start, and its own tone has no amplitude modulation. A calling modem that did not identify ANSam before that does not send CM. Then the call continues in V.32bis, or it fails.
 
-The router replaces only a tone from 2094 Hz to 2106 Hz. Thus with the FRITZ!Box quirk (`AT+QRK=1` or `DMODEM_QUIRKS=fritzbox`, refer to [Line equipment quirks](../quirks.md)), our ANSam is at 2090 Hz. The modulation and the phase reversals do not change. These results are for 2090 Hz:
+The router replaces only a tone from 2094 Hz to 2106 Hz. Thus with the FRITZ!Box quirk (`AT+QRK=fritzbox` or `DMODEM_QUIRKS=fritzbox`, refer to [Line equipment quirks](../quirks.md)), our ANSam is at 2090 Hz. The modulation and the phase reversals do not change. These results are for 2090 Hz:
 
 - The Smart Link, Agere, SM56, PCTel, HSF, Broadcom, ESS, Intel 537EP and 3Com modems connect in V.34 or V.90 with ANSam at 2090 Hz.
 - The ESS modem does not identify ANSam at 2106 Hz or higher.
