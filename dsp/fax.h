@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "dm_types.h"
+#include "drop_hold.h"
 #include "qam.h"
 
 namespace dsp {
@@ -109,6 +110,8 @@ struct FaxRx {
 	s16 short_train;
 	s32 srate;
 	QamRx qam;
+	LevelDropHold drop;             /* qam holds through a short drop of
+					   the signal in data */
 	FskDemod fsk;
 	s16 nstates;                    /* phase states for training sync */
 	/* searching for the training; in it (found on its reference

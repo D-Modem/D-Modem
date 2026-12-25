@@ -20,6 +20,7 @@
 
 #include "dm_types.h"
 #include "dsp.h"
+#include "drop_hold.h"
 #include "qam.h"
 
 namespace dsp {
@@ -28,12 +29,16 @@ template <class P>
 struct QamRxCore {
 	QamRx rx;
 	CarrierDetect carrier;
+	LevelDropHold drop;
+	bool drop_watch;        /* P in data: rx holds through a drop */
 
-	/* one received sample x (the echo cancelled): a symbol to P when
-	   one is done, the carrier's changes to P, the carrier counted */
+	/* one received sample x (the echo cancelled): the drop's hold, a
+	   symbol to P when one is done, the carrier's changes to P, the
+	   carrier counted.  (drop.init() is P's, with rx.init()) */
 	void qam_rx(f32 x)
 	{
 		P &p = static_cast<P &>(*this);
+		rx.drop_hold = drop.run(x, drop_watch);
 		if (rx.sample(x))
 			p.rx_symbol();
 		switch (carrier.run(rx.power)) {

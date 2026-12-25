@@ -622,6 +622,7 @@ s16 FaxRx::init(enum fax_mod mod_, s16 short_train_, s32 srate_, fax_put_bit_t p
 	if (qam.init(srate_, info(mod_).carrier, info(mod_).baud,
 			info(mod_).alpha, 6, 32, info(mod_).power))
 		return -1;
+	drop.init(srate_);
 	det_alpha = 1.0f / (0.005f * srate_);
 	det_on_amp = 150;
 	det_off_amp = 100;
@@ -790,6 +791,18 @@ void FaxRx::data_symbol()
 				bits_out(bits, 3, 1);
 		}
 	}
+	/* the timing loop slows down once it has surely settled (a short
+	   train leaves it little time) */
+	if (data_sym == V17_ST_FAST_SYMS)
+		qam.kt_p = 0.015f * qam.sps;
+	if (data_sym == 1000) {
+		qam.kt_p = 0.005f * qam.sps;
+		qam.kt_gi = 0.003f;
+	}
+	/* the decisions on a drop's silence (qam.drop_hold) are no
+	   measure of the signal: the bits only */
+	if (qam.drop_hold)
+		return;
 	mse += 0.01f * (cplx_pow(cplx_sub(z, d)) / info(mod).data_power - mse);
 	zpow += 0.01f * (cplx_pow(z) - zpow);
 	/* V.17: the original library's data constellation comes some 1.4 dB
@@ -826,14 +839,6 @@ void FaxRx::data_symbol()
 		DSP_DBG("fax rx: data mse %.5f (%.1f dB), power %.3f of the "
 			"constellation's\n", mse, -10 * log10f(mse + 1e-9f),
 			zpow / info(mod).data_power);
-	/* the timing loop slows down once it has surely settled (a short
-	   train leaves it little time) */
-	if (data_sym == V17_ST_FAST_SYMS)
-		qam.kt_p = 0.015f * qam.sps;
-	if (data_sym == 1000) {
-		qam.kt_p = 0.005f * qam.sps;
-		qam.kt_gi = 0.003f;
-	}
 	/* nothing to learn once the carrier is gone */
 	if (carrier)
 		/* the training of V.29 and V.27ter only covers one axis: the
@@ -1070,6 +1075,9 @@ void FaxRx::sample(f32 x)
 			(carrier_run < 0 ? carrier_run - 1 : -1);
 		return;
 	}
+	/* a short drop of the signal in data (a lost packet): the
+	   receiver holds */
+	qam.drop_hold = drop.run(x, stage == RXS_DATA);
 	if (qam.sample(x))
 		symbol();
 	/* the 20 ms power of the demodulator would bridge the short gap

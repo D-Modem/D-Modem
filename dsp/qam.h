@@ -103,6 +103,9 @@ struct QamRx {
 	f32 kt_p, kt_i, kt_gi;  /* proportional gain, integrator range and gain */
 	s16 timing_hold;        /* no timing corrections (but the frequency) */
 	s16 timing_freeze;      /* none at all */
+	s16 drop_hold;          /* a short drop of the line signal
+				   (drop_hold.h): no AGC, timing, carrier or
+				   equalizer adaptation */
 	s16 half;
 	cplx mid, prev_sym;
 	/* equalizer and carrier */

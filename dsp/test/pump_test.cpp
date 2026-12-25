@@ -665,6 +665,48 @@ INSTANTIATE_TEST_SUITE_P(Loopback, V34Hole, testing::Values(20, 30, 40, 50),
 				 return std::to_string(i.param) + "ms";
 			 });
 
+/* a data pump and the length of a silence (ms) */
+struct HoleCase {
+	int dp;
+	int ms;
+};
+
+class QamHole : public testing::TestWithParam<HoleCase> {};
+
+/* a short silence at the answerer's input in data (one or two lost 20
+   ms packets) on the pumps with the QAM receiver's hold (drop_hold.h):
+   V.32, V.32 bis, V.32terbo, ZyX and V.61.  Before, a silence of 20 ms
+   started a retrain (2 s of errors, the mse past its limit) or the
+   equalizer lost its solution (V.32terbo: wrong data to the end).  Now
+   only the bits of the silence and the hold after it are wrong */
+TEST_P(QamHole, OnlyTheHoleIsLost)
+{
+	const HoleCase &h = GetParam();
+	LoopbackConfig c = line(h.dp, 40, 20, 8000);
+	c.hole_s = 12;
+	c.hole_ms = static_cast<f32>(h.ms);
+	LoopbackResult r = loopback_run(c);
+	const LoopbackSide &a = r.side[1];
+
+	EXPECT_FALSE(r.dp_failed);
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	ASSERT_TRUE(a.connected) << a.text("answerer");
+	/* no retrain: the data goes on */
+	EXPECT_GE(a.carried, a.expected * 0.99) << a.text("answerer");
+	ASSERT_GE(a.first_error, 0) << "the hole was not in the bits checked";
+	EXPECT_LE((f64)(a.last_error - a.first_error) / a.rx_rate,
+		  (h.ms + 30) / 1000.0) << a.text("answerer");
+}
+
+INSTANTIATE_TEST_SUITE_P(Loopback, QamHole, testing::Values(
+	HoleCase{ 32, 20 }, HoleCase{ 132, 20 }, HoleCase{ 132, 40 },
+	HoleCase{ 232, 30 }, HoleCase{ 234, 20 }, HoleCase{ 61, 20 },
+	HoleCase{ 61, 40 }),
+	[](const testing::TestParamInfo<HoleCase> &i) {
+		return "dp" + std::to_string(i.param.dp) + "_" +
+			std::to_string(i.param.ms) + "ms";
+	});
+
 /* V.22bis at 2400 bit/s with a short drop of the answerer's input in
    data (issue 364): a lost packet over VoIP (20 or 40 ms of silence,
    shorter than circuit 109's OFF time) gave wrong data for 8 to 26 s,

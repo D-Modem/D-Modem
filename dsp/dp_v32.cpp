@@ -1046,8 +1046,10 @@ void V32Pump::rx_symbol()
 			bool b1 = !uncoded && b1_point(n, z, &d);
 			/* the gain held only while the level stays within 3 dB
 			   of data's: through a burst of noise or a level step
-			   the AGC follows, and for 100 ms after */
-			if (state == V32_DATA && data_power > 0) {
+			   the AGC follows, and for 100 ms after (not through a
+			   drop: rx.drop_hold) */
+			if (state == V32_DATA && data_power > 0 &&
+			    !rx.drop_hold) {
 				if (rx.power > 2 * data_power ||
 				    rx.power < 0.5f * data_power) {
 					rx.agc_hold = 0;
@@ -1055,12 +1057,16 @@ void V32Pump::rx_symbol()
 				} else if (agc_free > 0 && --agc_free == 0)
 					rx.agc_hold = 1;
 			}
-			rx_mse += 0.01f * (cplx_pow(cplx_sub(z, d)) / V32_POWER -
-					      rx_mse);
-			if (rx_mse > lost_mse)
-				lost_syms++;
-			else
-				lost_syms = 0;
+			/* (the decisions on a drop's silence are no measure
+			   of the equalization: rx.drop_hold) */
+			if (!rx.drop_hold) {
+				rx_mse += 0.01f * (cplx_pow(cplx_sub(z, d)) /
+						   V32_POWER - rx_mse);
+				if (rx_mse > lost_mse)
+					lost_syms++;
+				else
+					lost_syms = 0;
+			}
 			if (rx.symbols % 50 == 0)
 				DSP_TRACE("%s data mse %.4f t %.3f tadj %.5f th %.2f dth %.5f\n",
 					  caller ? "C" : "A", rx_mse, rx.t_next,
@@ -1198,6 +1204,8 @@ void V32Pump::rx_sample(f32 x)
 	ev_usb1 = fb_tones && usb1.on && !ac.on &&
 		cplx_pow(usb1.lp2) > 4 * cplx_pow(ans2100.lp2);
 
+	/* a short drop of the line signal in data: the receiver holds */
+	drop_watch = state == V32_DATA && rxp == RX_DATA;
 	qam_rx(x);
 }
 
@@ -1970,6 +1978,7 @@ s16 V32Pump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	tx.t = 0.25f;
 	ans.set_freq(2100, srate_);
 	carrier.init(150, 90);
+	drop.init(srate_);
 	if (rx.init(srate_, 1800, V32_BAUD, V32_ALPHA, V32_SPAN,
 			V32_EQ_LEN, V32_POWER) ||
 	    ec.init(V32_EC_LEN))

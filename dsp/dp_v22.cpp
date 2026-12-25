@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "dm_types.h"
+#include "drop_hold.h"
 #include "dsp.h"
 #include "pump.h"
 #include "qam.h"
@@ -210,10 +211,9 @@ struct V22Pump : PumpBase<V22Pump, v22_state> {
 				   the loop with the line signal 20 dB down
 				   (A's termination: what is left is our
 				   own echo), or a short drop in data
-				   (drop_n) */
-	s32 drop_n;             /* samples to hold for after a drop of
+				   (drop) */
+	DropHold drop;          /* the hold through a short drop of
 				   the line signal in data */
-	s32 drop_low;           /* samples of the drop so far */
 	s16 tx_rev;             /* the next bit of TX_L2_REV */
 
 	const char *mode_name() const;
@@ -577,43 +577,24 @@ void V22Pump::loop2_symbol(const u8 *bits, s16 n, s16 raw, s16 q34_raw)
 	}
 }
 
-/* a short drop of the line signal in data: the matched filter's power
-   below this part of the line signal's (10 dB down), for this long at
-   most (circuit 109 is OFF after V22_OFF_MS), and the hold after the
-   signal is back (the matched filter and the equalizer's delay line
-   are full of it again) */
-#define V22_DROP_LEVEL   0.1f
-#define V22_DROP_MAX_MS  60
-#define V22_DROP_HOLD_MS 30
-
 /* whether the receiver holds for a short drop of the line signal in
    data (a sample, after l2_fast): a lost packet over VoIP, which
    circuit 109 does not see.  The decisions on the silence are not data,
    and the decision directed loops (the carrier PLL and the normalized
    LMS, whose step grows as the input falls) that adapt on them lose the
-   16 point solution: wrong data for seconds, with no retrain.  A drop
-   longer than V22_DROP_MAX_MS is no packet: the signal is gone
-   (circuit 109) or the line's level fell, which is the reference from
+   16 point solution: wrong data for seconds, with no retrain.  The
+   limits are drop_hold.h's (10 dB down, 60 ms at most, 30 ms of hold
+   after it; circuit 109 is OFF after V22_OFF_MS).  A drop longer than
+   DROP_MAX_MS is no packet: the signal is gone (circuit 109) or the
+   line's level fell, which is the reference from
    then on (not for B in the loop: the drop is A's termination) */
 bool V22Pump::drop_hold()
 {
-	const s32 max = ms2samples(V22_DROP_MAX_MS, srate);
+	const bool hold = drop.run(l2_fast, l2_ref);
 
-	if (l2_fast >= V22_DROP_LEVEL * l2_ref) {
-		drop_low = 0;
-		if (drop_n > 0)
-			drop_n--;
-		return drop_n > 0;
-	}
-	if (drop_low < max) {
-		drop_low++;
-		drop_n = ms2samples(V22_DROP_HOLD_MS, srate);
-		return true;
-	}
-	drop_n = 0;
-	if (l2 != L2_B_LOOP)
+	if (drop.over() && l2 != L2_B_LOOP)
 		l2_ref = l2_fast;
-	return false;
+	return hold;
 }
 
 /* the matched filter's power p, a sample in data: B in the loop finds
@@ -1209,6 +1190,7 @@ s16 V22Pump::start(struct modem *m, enum DP_ID id, s16 caller_,
 	f32 sum;
 
 	pump_setup(m, srate_, caller_);
+	drop.init(srate_);
 	bis = !(id == DP_V22 || id == DP_B212);
 	sps = static_cast<f32>(srate_) / V22_BAUD;
 	i = static_cast<s16>(modem_get_sreg(m, SREG_FAST_CONNECT));

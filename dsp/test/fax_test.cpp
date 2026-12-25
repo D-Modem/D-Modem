@@ -54,7 +54,9 @@ struct Loopback {
 			   (bits: at least so many a row), 0: PRBS */
 };
 
-class FaxModulation : public testing::TestWithParam<Loopback> {
+/* a modulation's transmitter into its receiver (FaxModulation's and
+   FaxHole's) */
+class FaxLoop : public testing::Test {
 protected:
 	unsigned prbs = 0x1234567;
 	std::vector<u8> txb, rxb;
@@ -62,13 +64,17 @@ protected:
 	Biquad tilt;
 	f32 noise = 0;
 	T4Bits page = {};
+	f32 hole_s = 0;       /* > 0: the receiver's input silent from
+				   then on (s after the signal starts) */
+	f32 hole_ms = 0;      /* for this long (a lost packet) */
+	long first_err = -1, last_err = -1;  /* bits, after a run() */
 
 	/* the test page's bits freed */
-	~FaxModulation() override { page.release(); }
+	~FaxLoop() override { page.release(); }
 	/* the transmitter's next bit: the page's or PRBS 2^23-1, kept in
 	   txb; FAX_BIT_END after maxbits */
 	static s16 get_bit(void *ctx) {
-		FaxModulation *t = static_cast<FaxModulation *>(ctx);
+		FaxLoop *t = static_cast<FaxLoop *>(ctx);
 		int b;
 		if (t->ntx >= t->maxbits)
 			return FAX_BIT_END;
@@ -83,22 +89,28 @@ protected:
 	}
 	/* a received bit into rxb (2 * maxbits at most) */
 	static void put_bit(void *ctx, s16 bit) {
-		FaxModulation *t = static_cast<FaxModulation *>(ctx);
+		FaxLoop *t = static_cast<FaxLoop *>(ctx);
 		if (t->nrx < 2 * t->maxbits)
 			t->rxb[t->nrx++] = bit;
 	}
 
-	/* one transmission: all bits must arrive intact */
+	/* one transmission: all bits must arrive intact (with a hole: all
+	   but the bits within hole_ms + 60 ms of it) */
 	testing::AssertionResult run(enum fax_mod mod, int short_train,
 				     int srate, FaxRxMemory *mem);
 };
+
+class FaxModulation : public FaxLoop,
+		      public testing::WithParamInterface<Loopback> {};
 
 /* 0.1 s of silence, the signal through a delay of 64 samples, the tilt,
    a gain of 0.5 and the noise, and silence until the receiver loses
    the carrier (120 s at most); the offset of the received bits with
    the fewest errors in the first 256 sent (2000 at most), then every
-   bit sent must have come at it, the last 64 excepted */
-testing::AssertionResult FaxModulation::run(enum fax_mod mod, int short_train,
+   bit sent must have come at it, the last 64 excepted.  With hole_ms,
+   the input is silent for that time hole_s after the signal starts,
+   and the bit errors may span hole_ms + 60 ms of bits */
+testing::AssertionResult FaxLoop::run(enum fax_mod mod, int short_train,
 					    int srate, FaxRxMemory *mem)
 {
 	FaxTx tx;
@@ -106,6 +118,10 @@ testing::AssertionResult FaxModulation::run(enum fax_mod mod, int short_train,
 	f32 delay[64] = { 0 };
 	long n, best = -1, err, i, off;
 	const char *train = short_train ? " (short train)" : "";
+	/* the silent input's samples: [hole_at, hole_end) */
+	const long hole_at = hole_ms > 0 ?
+		srate / 10 + (long)(hole_s * srate) : -1;
+	const long hole_end = hole_at + (long)(hole_ms * srate / 1000);
 
 	ntx = nrx = 0;
 	prbs = 0x1234567;
@@ -118,6 +134,8 @@ testing::AssertionResult FaxModulation::run(enum fax_mod mod, int short_train,
 		f32 x = delay[n & 63];
 		delay[n & 63] = y;
 		x = tilt.run(x) * 0.5f + noise * gauss();
+		if (n >= hole_at && n < hole_end)
+			x = 0;
 		rx.sample(x);
 		if (tx.done && n % srate == 0 && !rx.carrier)
 			break;
@@ -138,12 +156,23 @@ testing::AssertionResult FaxModulation::run(enum fax_mod mod, int short_train,
 		return testing::AssertionFailure() << "sent " << ntx <<
 			", received " << nrx << " bits" << train <<
 			": no alignment";
+	first_err = last_err = -1;
 	for (err = 0, i = 0; i < ntx && best + i < nrx; i++)
-		err += rxb[best + i] != txb[i];
+		if (rxb[best + i] != txb[i]) {
+			err++;
+			if (first_err < 0)
+				first_err = i;
+			last_err = i;
+		}
+	/* (a hole: the errors within its bits and 60 ms) */
+	const long hole_bits = (long)((hole_ms + 60) * fax_mod_bps(mod) / 1000);
+	if (hole_ms > 0 && err && last_err - first_err <= hole_bits)
+		err = 0;
 	if (err || i < ntx - 64)
 		return testing::AssertionFailure() << train << " sent " << ntx <<
 			", received " << nrx << " (offset " << best <<
-			"), compared " << i << ", errors " << err;
+			"), compared " << i << ", errors " << err <<
+			" (bits " << first_err << " to " << last_err << ")";
 	return testing::AssertionSuccess();
 }
 
@@ -214,6 +243,48 @@ INSTANTIATE_TEST_SUITE_P(Class1, FaxModulation, testing::Values(
 
 /* the data bits that v27_get_bit() gave */
 static int v27_bits;
+
+/* a class 1 code and the length of a hole (ms) */
+struct HoleCase {
+	int code;
+	int ms;
+};
+
+class FaxHole : public FaxLoop,
+		public testing::WithParamInterface<HoleCase> {};
+
+/* a lost packet in the data (the receiver's input silent for 10 to 40
+   ms, 1.5 s after the signal starts): only the bits near the hole are
+   wrong, the receiver does not lose the data after it */
+TEST_P(FaxHole, OnlyTheHoleIsLost)
+{
+	const HoleCase &p = GetParam();
+	enum fax_mod mod;
+	s16 short_train;
+	FaxRxMemory mem;
+
+	debug_level();
+	ASSERT_TRUE(fax_mod_from_code(p.code, &mod, &short_train));
+	maxbits = 4 * fax_mod_bps(mod);
+	txb.assign(maxbits, 0);
+	rxb.assign(2 * maxbits, 0);
+	srand(1);
+	noise = fax_tx_rms(mod) * 0.5f * powf(10, -30.0f / 20);
+	tilt.lowpass(3000, 0.6f, 9600);
+	hole_s = 1.5f;
+	hole_ms = static_cast<f32>(p.ms);
+	memset(&mem, 0, sizeof(mem));
+	EXPECT_TRUE(run(mod, short_train, 9600, &mem));
+}
+
+INSTANTIATE_TEST_SUITE_P(Class1, FaxHole, testing::Values(
+	HoleCase{ 48, 20 }, HoleCase{ 48, 40 }, HoleCase{ 96, 20 },
+	HoleCase{ 96, 40 }, HoleCase{ 145, 10 }, HoleCase{ 145, 20 },
+	HoleCase{ 145, 40 }),
+	[](const testing::TestParamInfo<HoleCase> &i) {
+		return "m" + std::to_string(i.param.code) + "_" +
+			std::to_string(i.param.ms) + "ms";
+	});
 
 /* the V.27 ter transmitter's data: 400 ones, then FAX_BIT_END */
 static s16 v27_get_bit(void *)

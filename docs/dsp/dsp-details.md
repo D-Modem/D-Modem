@@ -293,6 +293,42 @@ which to find it. Over SIP, this problem caused the answerer to identify a
 V.22bis caller (a caller that tried V.34 and V.32bis first) as a V.22
 caller at 1200 bit/s.
 
+### Short drops of the line signal
+
+Over VoIP, a lost packet makes a drop of 20 to 60 ms in the line signal.
+Circuit 109 and the carrier detectors usually stay ON through a drop
+this short. If the receiver continues to adapt on the silence, these
+problems occur:
+
+- The normalized LMS step of the equalizer increases as the input
+  decreases. The equalizer moves far from its solution.
+- The carrier PLL, the timing loop and the AGC follow the noise.
+- A pump that monitors its mse finds a loss of equalization and starts
+  a retrain (2 s or more without data).
+
+`drop_hold.h` gives the hold that prevents this. While the power of the
+signal is more than 10 dB below the line signal, and for 30 ms after the
+signal comes back, the receiver does not adapt. A drop longer than 60 ms
+is not a lost packet. The hold then stops, and the new level becomes the
+reference.
+
+| Receiver | Where | Hold |
+|---|---|---|
+| V.22 bis | `dp_v22.cpp` | `DropHold`, on the power of its matched filter |
+| V.32, V.32 bis, V.32terbo, ZyX | `dp_v32.cpp` | `LevelDropHold` of `QamRxCore`, in data |
+| V.61 | `dp_v61.cpp` | `LevelDropHold` of `QamRxCore`, in data. A control segment in the drop does not change the kind of the next frame |
+| V.17, V.29, V.27ter (fax and 4-wire leased lines) | `fax_modems.cpp` | `LevelDropHold` of `FaxRx`, in data |
+| V.34, V.90, V.92 | `v34_modem.cpp` | The symbols of the drop go to the decoder, and `level_ok()` stops the adaptation |
+
+During the hold, `QamRx` (`drop_hold`) does not change the AGC, the
+timing, the carrier PLL or the equalizer. The pump does not add the
+errors of the drop to its mse. Only the bits of the drop are wrong.
+
+V.21, V.23, Bell 103 and HST had no problem with drops. V.22 at 1200
+bit/s and V.26 ter turn circuit 109 OFF after 11 ms and 5 ms, as their
+Recommendations tell. A drop longer than that stops the data for the
+time that circuit 109 is OFF (110 ms and 40 ms more).
+
 ## Code structure
 
 All of the code here is in `namespace dsp`, except the C entry points of
@@ -387,7 +423,7 @@ The building blocks are small classes of plain data with methods:
 
 - Signal processing: `Osc`, `Biquad`, `Goertzel`, `PowerMeter`,
   `Resampler`, `FskMod`, `FskDemod`, `FskBitTx`, `CarrierDetect`,
-  `Bell103Detect`, `DtmfGen`.
+  `Bell103Detect`, `DtmfGen`, `DropHold`, `LevelDropHold`.
 - QAM: `QamTx`, `QamRx`, `TrellisEnc`, `Viterbi`, `EchoCanceller`.
 - V.34 and V.90: `V34Tx`, `V34Rx`, `V34DataTx`, `V34DataRx`,
   `V34Precoder`, `SyncFrames`, `V90Enc` and others.
