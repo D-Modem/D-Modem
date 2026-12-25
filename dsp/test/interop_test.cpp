@@ -1041,6 +1041,16 @@ std::vector<Call> calls()
 	      "V.92 connect [34][0-9]+/5[0-9]+ \\(analogue modem\\)",
 	      "EXPECT_B=(?s)V.8 CM received.*short phase 2 1.*"
 	      "V.92 connect 5[0-9]+/" });
+	/* the same without PCM upstream (DSP_V92A_UP=0): no short phase 2,
+	   so the full one after the quick connect, where both send INFO0 at
+	   once (75 ms after TONEq) and the digital modem must not send its
+	   INFO0d again over the analogue modem's reversal */
+	add("open", "open_v92a_qc_v90", "open", "open8", "ATX3",
+	    { "NET=9600:8000:ulaw", "DSP_V92A_UP=0",
+	      "EXPECT_A=(?s)V.92 QC1a.*QCA1d: quick connect.*"
+	      "ANSpcm ended.*V.90 connect [0-9]+/5[0-9]+ \\(analogue modem\\)",
+	      "EXPECT_B=(?s)V.92 quick connect, UQTS 79.*TONEq heard.*"
+	      "connect 5[0-9]+/" });
 	add("open", "open_v92a_qc_unanswered", "open", "open8", "ATX3",
 	    { "NET=9600:8000:ulaw", "DSP_V92_QC=0",
 	      "EXPECT_A=(?s)V.92 QC1a.*V.8 JM received.*"
