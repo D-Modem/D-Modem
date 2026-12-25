@@ -64,6 +64,19 @@ with open(conf, "w") as f:
     f.write('pcm.speaker { type file slave.pcm { type null } file "%s" format "raw" }\n'
             % speaker_raw)
 
+def settled_size(path, quiet=0.5, t=5):
+    """Return the size of the file at path (0 if there is none) when it
+    has not changed for quiet s, or after t s at most."""
+    end = time.time() + t
+    size = os.path.getsize(path) if os.path.exists(path) else 0
+    since = time.time()
+    while time.time() < end and time.time() - since < quiet:
+        time.sleep(0.05)
+        now = os.path.getsize(path) if os.path.exists(path) else 0
+        if now != size:
+            size, since = now, time.time()
+    return size
+
 procs = []
 def cleanup():
     for p in reversed(procs):
@@ -217,8 +230,11 @@ try:
     check("both CONNECT", ca and cb and ca.group(1).startswith(b"CONNECT")
           and cb.group(1).startswith(b"CONNECT"))
     check("the exchange heard 1002 dialled", "1001 dialled 1002" in events)
-    # (the speaker's samples: 16 bit, the codec's rate)
-    heard = os.path.getsize(speaker_raw) if os.path.exists(speaker_raw) else 0
+    # (the speaker's samples: 16 bit, the codec's rate.  The speaker goes
+    # off just after CONNECT, and ALSA's file plugin can write its last
+    # period after that: the size is taken when it no longer changes)
+    a.logged(b"speaker: off", 5)
+    heard = settled_size(speaker_raw)
     peak = 0
     if heard:
         raw = open(speaker_raw, "rb").read()

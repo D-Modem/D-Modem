@@ -281,6 +281,12 @@ equalizers and retrains. Levels 6 and higher log each bit and symbol
 the levels of the tests themselves. With all of this, a full run takes
 about a tenth more time.
 
+The log levels must not change what the modems do. Thus
+`pump_test_no_log` runs the V.34, V.32 and V.61 cases of `pump_test`
+with `DMODEM_TEST_DEBUG=0`. Do not put an increment or another call that
+changes state in the arguments of `DSP_DBG` or `DSP_TRACE`, because they
+are evaluated only at a higher level.
+
 `dmodem_bridge_test` does not use `DMODEM_DEBUG`. Its 16 modems at level
 5 write more log data than ctest can read, and on macOS the calls then do
 not end in time. Use `BRIDGE_DEBUG=<level>` to get its log.
