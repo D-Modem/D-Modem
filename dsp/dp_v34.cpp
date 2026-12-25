@@ -732,6 +732,8 @@ struct V34Info0 {
 	s16 info0_recovered;    /* (in this phase 2) */
 	s16 info0_acked;        /* the remote's acknowledgement in that */
 	s32 info0_tx_at;        /* when ours last went out */
+	s32 info0_tx_end;       /* when our first in phase 2 ended (the
+				   caller's) */
 	s32 info0_at;           /* when the remote's INFO0 last came */
 	s16 lose_info0;         /* test: our first INFO0 spoilt */
 	s16 info0_rates;        /* our INFO0's bits 12:19 (rates, carriers,
@@ -2873,7 +2875,11 @@ template <class P>
 bool V34Info0<P>::info0_resend(s32 c)
 {
 	P &self = static_cast<P &>(*this);
-	bool qc_late = self.qc_done && self.ev_info0 && !info0_again;
+	/* (both start 75 ms after TONEq, so the analogue modem's INFO0a
+	   ends with ours when it came in time and has taken ours: then a
+	   resend would hide its reversal, and ours, in the frame) */
+	bool qc_late = self.qc_done && self.ev_info0 && !info0_again &&
+		info0_at - info0_tx_end > ms2samples(30, self.srate);
 	bool repeated = info0_rep > 0 &&
 		self.total - info0_tx_at >= ms2samples(400, self.srate);
 	bool missed = !self.ev_info0 && self.tone_blocks >= 3 &&
@@ -7123,6 +7129,8 @@ s16 V34Pump::handshake()
 
 	/* phase 2 caller */
 	case P2C_INFO0:
+		if (!cc_busy() && !info0_rec)
+			info0_tx_end = total;
 		if (!cc_busy() && !info0_more()) {
 			set_state(!hdx_on ? P2C_B : hdx_source ? P2H_S_TONE :
 				  P2H_R_TONE);
