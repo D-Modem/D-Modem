@@ -1964,8 +1964,19 @@ void T30::sender_message()
 
 	switch (state) {
 	case S_CNG:
-		if (fcf == FCF_DIS && msg[nmsg - 1][2] != FCF_DTC)
+		/* a poller's DIS after EOM has its X bit: it is the DTC's
+		   octet; polled, we take it as the DIS */
+		if (fcf == FCF_DIS && msg[nmsg - 1][2] == FCF_DTC &&
+		    cfg.polled) {
+			s16 n = msg_len[nmsg - 1] > 3 ? msg_len[nmsg - 1] - 3 : 0;
+			if (n > static_cast<s16>(sizeof(dis)))
+				n = sizeof(dis);
+			memcpy(dis, msg[nmsg - 1] + 3, n);
+			dis_len = n;
 			got_dis();
+		} else if (fcf == FCF_DIS && msg[nmsg - 1][2] != FCF_DTC) {
+			got_dis();
+		}
 		break;
 	case S_WAIT_CFR:
 		if (fcf == FCF_CFR) {
