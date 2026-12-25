@@ -1060,6 +1060,88 @@ TEST(V34ProbeHf, HighTonesUp)
 	EXPECT_NEAR(power12, power0, 0.5);
 }
 
+/* the frequency of the answerer's ANSam as the caller hears it on a flat
+   line (cfg.dump), with DSP_V8_ANSAM_HZ=env (nullptr: not set) and the
+   answerer's MDMPRM_QUIRKS: the median of the phase steps from one block
+   of 10 ms to the next in the tone's first second (the reversals are not
+   in it); 0 if the tone is not there that long; the call in *r */
+static f64 ansam_hz(const char *env, int quirks, LoopbackResult *r)
+{
+	LoopbackConfig c = line(8, 50, 20);
+	c.flat = true;
+	c.dump = "ansam_hz";
+	c.quirks[1] = quirks;
+	if (env)
+		setenv("DSP_V8_ANSAM_HZ", env, 1);
+	else
+		unsetenv("DSP_V8_ANSAM_HZ");
+	*r = loopback_run(c);
+	unsetenv("DSP_V8_ANSAM_HZ");
+
+	std::vector<s16> x(6 * c.srate);
+	FILE *f = fopen("ansam_hz.c", "rb");
+	x.resize(f ? fread(x.data(), sizeof(s16), x.size(), f) : 0);
+	if (f)
+		fclose(f);
+	remove("ansam_hz.a");
+	remove("ansam_hz.c");
+
+	const size_t N = c.srate / 100;
+	std::complex<f64> last = 0;
+	std::vector<f64> step;
+	for (size_t at = 0; at + N <= x.size() && step.size() < 100; at += N) {
+		std::complex<f64> z = 0;
+		f64 e = 0;
+		for (size_t i = 0; i < N; i++) {
+			/* (std::polar() wants a magnitude of 0 or more) */
+			f64 v = x[at + i];
+			z += v * std::polar(1.0, -2 * M_PI * 2100 * i / c.srate);
+			e += v * v;
+		}
+		/* (a block with most of its power near 2100 Hz) */
+		if (e / N < 100 || 2 * std::norm(z) < 0.7 * N * e)
+			z = 0;
+		if (z != 0. && last != 0.)
+			step.push_back(std::arg(z / last));
+		last = z;
+	}
+	if (step.size() < 100)
+		return 0;
+	std::sort(step.begin(), step.end());
+	return 2100 + step[step.size() / 2] / (2 * M_PI) * 100;
+}
+
+/* our ANSam's frequency, and the call: V.8 and V.34 connect with each.
+   2100 Hz (V.8) by default; DSP_V8_ANSAM_HZ in V.25's 2085 Hz to
+   2115 Hz; 2090 Hz with the FRITZ!Box quirk; DSP_V8_ANSAM_HZ before the
+   quirk; and 2100 Hz for a value out of the range or not a number */
+TEST(V8Ansam, Frequency)
+{
+	static const struct {
+		const char *env;
+		int quirks;
+		f64 hz;
+	} cases[] = {
+		{ nullptr, 0, 2100 },
+		{ "2090", 0, 2090 },
+		{ nullptr, MODEM_QUIRK_FRITZBOX, 2090 },
+		{ "2088", MODEM_QUIRK_FRITZBOX, 2088 },
+		{ "0", 0, 2100 },
+		{ "abc", 0, 2100 },
+		{ "2000", 0, 2100 },
+		{ "2000", MODEM_QUIRK_FRITZBOX, 2090 },
+	};
+	for (const auto &t : cases) {
+		SCOPED_TRACE(std::string("DSP_V8_ANSAM_HZ=") +
+			     (t.env ? t.env : "(not set)") + ", quirks " +
+			     std::to_string(t.quirks));
+		LoopbackResult r;
+		EXPECT_NEAR(ansam_hz(t.env, t.quirks, &r), t.hz, 0.5);
+		EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+		EXPECT_TRUE(r.side[1].ok()) << r.side[1].text("answerer");
+	}
+}
+
 /* the pre-emphasis filters (5.4/V.34) at every symbol rate and carrier:
    the magnitude over d/e - 0.45 to d/e + 0.45 of the symbol rate within
    the templates' 1 dB of their shape (Figures 1 and 2; the level is the

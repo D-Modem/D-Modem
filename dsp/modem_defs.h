@@ -57,6 +57,19 @@ enum codec_types {
 };
 
 /*
+ *    Quirks: equipment on the line that changes our signals, and that
+ *    the pumps work around (MDMPRM_QUIRKS, AT+QRK, DMODEM_QUIRKS).
+ *    Each one is a bit; core/quirks.cpp gives each its name.
+ */
+enum MODEM_QUIRK {
+	/* an AVM FRITZ!Box between an analogue or ISDN port and VoIP: it
+	   replaces ANSam from 2094 Hz to 2106 Hz with a plain 2100 Hz
+	   tone, so our ANSam is at 2090 Hz (dp_v34.cpp) */
+	MODEM_QUIRK_FRITZBOX = 1 << 0,
+	MODEM_QUIRK_ALL      = MODEM_QUIRK_FRITZBOX,
+};
+
+/*
  *    S-registers: the numbers of the bytes of the core's 256 byte
  *    register file, as ATSn, AT&V and modem_get_sreg() know them.  The
  *    library reads S7, S16, S56 and S221 (the last one unnamed) by number.

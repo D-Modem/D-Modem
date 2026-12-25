@@ -106,6 +106,24 @@ TEST(Nse, AnsamReversalsAreEcOff)
 	EXPECT_LE(ev[1].second, 23u);
 }
 
+/* ANSam away from 2100 Hz (DSP_V8_ANSAM_HZ, the FRITZ!Box quirk at
+   2090 Hz): over V.25's 2085 Hz to 2115 Hz, 192 and then 193 as at
+   2100 Hz, with a reversal at a block's edge and inside one */
+TEST(Nse, AnsamOffFrequency)
+{
+	for (f64 hz : { 2085.0, 2090.0, 2110.0, 2115.0 })
+		for (int rev_ms : { 450, 455 }) {
+			SCOPED_TRACE(std::to_string(hz) + " Hz, reversals each " +
+				     std::to_string(rev_ms) + " ms");
+			nse::ToneWatch w;
+			auto ev = watch(w, tone(hz, 3300, 16050 * 0.25, rev_ms,
+						0.2));
+			ASSERT_EQ(ev.size(), 2u);
+			EXPECT_EQ(ev[0].first, nse::UPSPEED);
+			EXPECT_EQ(ev[1].first, nse::EC_OFF);
+		}
+}
+
 /* a reversal inside a block (not at its edge) is found too */
 TEST(Nse, ReversalInsideABlock)
 {

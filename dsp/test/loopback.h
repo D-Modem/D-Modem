@@ -65,6 +65,9 @@ struct LoopbackConfig {
 	/* each side's MDMPRM_V34_AUX (AT*S1: V.34's auxiliary channel
 	   asked for), the caller's first */
 	int v34_aux[2] = { 0, 0 };
+	/* each side's MDMPRM_QUIRKS (AT+QRK: MODEM_QUIRK_* bits), the
+	   caller's first */
+	int quirks[2] = { 0, 0 };
 };
 
 struct LoopbackSide {

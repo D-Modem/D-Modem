@@ -260,6 +260,10 @@ it.
 | `v8_fax_msg` (fax, V.34 half-duplex) | `0x81 0x85 0xD4 0x90 0x0D` | Fax call (the code changes the call function to `0xA1` for a poll). V.34 half-duplex. V.17, V.29, V.27ter. V.21. PSTN access. |
 | `v8_x2c_msg` (the x2 client) | `0xC1 0x45 0x10 0x10 0x0D` | Data call. V.34 duplex only. No protocol octet. PSTN access. This is the CM of a Courier. |
 
+ANSam is at 2100 Hz, with a phase reversal each 450 ms.
+The FRITZ!Box quirk (`AT+QRK=1`) and `DSP_V8_ANSAM_HZ` change its frequency (not in V.8, 2100 by default).
+Refer to [V.8 and V.34: technical details](../dsp/v34-details.md).
+
 With V.90 or V.92, the code sets bit b5 of the first modulation octet and
 adds a PCM modem availability octet (`V8_CAT_PCM`). It also sets the
 digital network bit of the PSTN access octet on a digital line.
