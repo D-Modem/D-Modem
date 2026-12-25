@@ -33,7 +33,9 @@
 namespace dsp {
 
 /* debug output (dsplibs_debug_printf), routed through modem_debug.cpp like
-   the original library; the format, a literal, comes first */
+   the original library; the format, a literal, comes first.  The
+   arguments are evaluated only at a debug level above 1 (DSP_TRACE:
+   above 4): put no increment or other call that changes state in them */
 #define DSP_DBG(...) do { if (dsplibs_debug_level > 1) \
 	dsplibs_debug_printf("dsp: " __VA_ARGS__); } while (0)
 /* per symbol traces, only for development */
