@@ -3819,8 +3819,11 @@ void V34Pump::ec_schedule()
 				e->roll_hold = 1;
 				e->roll_dth = 0;
 			} else if (e->far_on) {
+				/* (decided here at every debug level, not in
+				   the DSP_DBG arguments) */
+				f32 hz = e->roll_decide(srate);
 				DSP_DBG("v34: the far echo's phase rolls at "
-					"%.2f Hz\n", e->roll_decide(srate));
+					"%.2f Hz\n", hz);
 			}
 		}
 	}
@@ -4422,8 +4425,9 @@ s16 V34Pump::v92a_next_seq(s16 fpe)
    (the digital modem's own limit): a retrain */
 void V34Pump::v92a_reneg(s16 who, const char *why)
 {
+	v92a_renegs++;
 	DSP_DBG("v34: V.92 renegotiation %d (%s%s%s), downstream error %.2f "
-		"rms\n", ++v92a_renegs,
+		"rms\n", v92a_renegs,
 		who == 1 ? "the digital modem's Rd" : "ours", *why ? ": " : "",
 		why, sqrtf(v90rx.data_mse()));
 	v90a_bad = v90a_good = 0;
@@ -4448,8 +4452,9 @@ void V34Pump::v92a_fpe(s16 who, const char *why)
 		pf |= d.coef[2][i] != 0;
 	for (i = 0; i < d.len[3]; i++)
 		pf |= d.coef[3][i] != 0;
+	v92a_fpes++;
 	DSP_DBG("v34: V.92 fast parameter exchange %d (%s%s%s)%s, "
-		"downstream error %.2f rms\n", ++v92a_fpes,
+		"downstream error %.2f rms\n", v92a_fpes,
 		who == 1 ? "the digital modem's Rf" : "ours",
 		*why ? ": " : "", why, pf ? ", the prefilter anew" : "",
 		sqrtf(v90rx.data_mse()));
@@ -5269,7 +5274,8 @@ template <class P>
 void V34Retrain<P>::retrain(const char *why, s16 by)
 {
 	P &self = static_cast<P &>(*this);
-	DSP_DBG("v34: retrain %d (%s)\n", ++retrains, why);
+	retrains++;
+	DSP_DBG("v34: retrain %d (%s)\n", retrains, why);
 	if (by != RT_HOLD)
 		self.stat_retrain(by == RT_REMOTE);
 	retraining = 1;
@@ -5366,8 +5372,9 @@ template <class P>
 void V34Retrain<P>::renegotiate(const char *why, s16 n, bool remote)
 {
 	P &self = static_cast<P &>(*this);
+	renegs++;
 	DSP_DBG("v34: renegotiation %d (%s): receive at most %" PRId32
-		", mse %.3f\n", ++renegs, why, n * INT32_C(2400),
+		", mse %.3f\n", renegs, why, n * INT32_C(2400),
 		self.prx.mse);
 	self.stat_reneg(remote);
 	renegotiating = 1;
@@ -5390,8 +5397,9 @@ void V34Retrain<P>::renegotiate(const char *why, s16 n, bool remote)
    until CP, Rt, Rt-bar, MP. */
 void V34Pump::v90_renegotiate(const char *why, s16 n, s16 remote)
 {
+	renegs++;
 	DSP_DBG("v34: V.90 renegotiation %d (%s): upstream at most %" PRId32
-		", mse %.3f\n", ++renegs, why, n * INT32_C(2400), prx.mse);
+		", mse %.3f\n", renegs, why, n * INT32_C(2400), prx.mse);
 	stat_reneg(remote);
 	renegotiating = 1;
 	max_rate_rx = n;

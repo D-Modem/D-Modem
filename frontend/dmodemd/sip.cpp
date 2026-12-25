@@ -2752,6 +2752,7 @@ struct Call {
 	struct sipsess *sess = nullptr;
 	bool incoming = false;
 	bool ringing = false;           /* came in, not answered yet */
+	bool modem_on = false;          /* the modem took its audio */
 	bool confirmed = false;
 	bool closed = false;            /* by the far end, or failed */
 	u64 up = 0;                     /* confirmed then (ms) */
@@ -3392,7 +3393,8 @@ bool attach(Call *c, int fd)
 	}
 	c->media.reset(new Media(fd, c->rtp, c->rtcp, family, c->serial,
 				 mq_));
-	return c->media->start();
+	c->modem_on = c->media->start();
+	return c->modem_on;
 }
 
 /* the far end's audio, line m of s: where our RTP goes, in what, and
@@ -4024,6 +4026,14 @@ void do_dial(const std::string &number, int fd)
 		    "(sip:user@host) can be dialled", number.c_str());
 		dmd::fd_close(fd);
 		return;
+	}
+	/* the modem dials only on hook: a call it took is over for it,
+	   though the audio thread has not seen its socket close yet
+	   (MQ_MODEM_GONE comes after this request) */
+	if (cur && cur->modem_on) {
+		say(3, "call %" PRIu32 ": the modem has gone (it dials "
+		    "again)", cur->serial);
+		end_call();
 	}
 	if (cur) {
 		say(3, "dial %s: the line is busy", number.c_str());

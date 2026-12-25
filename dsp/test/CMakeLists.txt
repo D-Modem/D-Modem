@@ -71,6 +71,13 @@ target_link_libraries(dsp_loopback PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_test_exe(pump_test pump_test.cpp)
 target_link_libraries(pump_test PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_gtest(pump_test LABELS quick)
+# the V.34, V.32 and V.61 pumps once more with no log: ctest gives the
+# others DSP_DEBUG 5 (test_run.sh), and code that runs only in a log
+# call's arguments is then not tested as the user has it
+dmodem_add_test(pump_test_no_log $<TARGET_FILE:pump_test>
+	--gtest_filter=*v34*:*v32*:*v61*)
+set_tests_properties(pump_test_no_log PROPERTIES LABELS quick
+	ENVIRONMENT DMODEM_TEST_DEBUG=0 TIMEOUT 300)
 # the PCM encoders against unusable CPs (the core's calls and the log
 # from dmodem_loopback)
 dmodem_test_exe(pcm_cp_test pcm_cp_test.cpp)

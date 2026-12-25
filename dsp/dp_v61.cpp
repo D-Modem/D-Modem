@@ -1268,7 +1268,8 @@ s16 V61Pump::connect()
    answers in kind when it hears it */
 void V61Pump::retrain(bool remote)
 {
-	DSP_DBG("v61: retrain %d (%s)\n", ++retrains, caller ? "G" : "F");
+	retrains++;
+	DSP_DBG("v61: retrain %d (%s)\n", retrains, caller ? "G" : "F");
 	stat_retrain(remote);
 	retraining = 1;
 	reneg = 0;
@@ -1295,7 +1296,8 @@ void V61Pump::retrain(bool remote)
 void V61Pump::renegotiate(bool remote)
 {
 	if (!remote) {
-		DSP_DBG("v61: rate renegotiation %d (ours)\n", ++renegs);
+		renegs++;
+		DSP_DBG("v61: rate renegotiation %d (ours)\n", renegs);
 		stat_reneg(false);
 	}
 	retraining = 1;
@@ -1585,8 +1587,9 @@ s16 V61Pump::handshake()
 		}
 		if (ev_r) {
 			ev_r = 0;
+			renegs++;
 			DSP_DBG("v61: rate renegotiation %d (remote)\n",
-				++renegs);
+				renegs);
 			stat_reneg(true);
 			set_state(RN_PRE);
 			set_tx(TXM_PRE);

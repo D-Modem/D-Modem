@@ -1263,7 +1263,8 @@ s16 V32Pump::connect()
    signal */
 void V32Pump::retrain(bool remote)
 {
-	DSP_DBG("v32: retrain %d (%s)\n", ++retrains,
+	retrains++;
+	DSP_DBG("v32: retrain %d (%s)\n", retrains,
 		caller ? "AA" : "AC");
 	stat_retrain(remote);
 	retraining = 1;
@@ -1300,7 +1301,8 @@ void V32Pump::retrain(bool remote)
 void V32Pump::renegotiate(bool remote)
 {
 	if (!remote) {
-		DSP_DBG("v32: rate renegotiation %d (ours)\n", ++renegs);
+		renegs++;
+		DSP_DBG("v32: rate renegotiation %d (ours)\n", renegs);
 		stat_reneg(false);
 	}
 	retraining = 1;
@@ -1650,8 +1652,9 @@ s16 V32Pump::handshake()
 		}
 		if (ev_r) {
 			ev_r = 0;
+			renegs++;
 			DSP_DBG("v32: rate renegotiation %d (remote)\n",
-				++renegs);
+				renegs);
 			stat_reneg(true);
 			preamble();
 		}

@@ -12,6 +12,7 @@
 # link /dev/ttyDM<n>, its data file /var/lib/dmodem/data.dmodem<n>,
 # removed after (the directory too if made here).  No SIP server: the
 # modem neither calls nor registers.
+import errno
 import os
 import grp
 import re
@@ -221,7 +222,13 @@ finally:
     if os.path.exists(data):
         os.unlink(data)
     if made_dir:
-        os.rmdir(datadir)
+        # (ctest can run other dmodemd tests as root beside this one:
+        # their data files are theirs, and the folder stays with them)
+        try:
+            os.rmdir(datadir)
+        except OSError as e:
+            if e.errno != errno.ENOTEMPTY:
+                raise
 
 print("FAIL: %d" % len(failed) if failed else "PASS")
 sys.exit(1 if failed else 0)
