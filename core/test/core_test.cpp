@@ -798,7 +798,11 @@ TEST(Core, SecondaryChannel)
 static void set_quirks_env(const char *v)
 {
 #ifdef _WIN32
-	_putenv_s("DMODEM_QUIRKS", v ? v : "");
+	/* (_putenv(): Windows 98's msvcrt.dll has no _putenv_s(); the
+	   string must stay while it is in the environment) */
+	static std::string s;
+	s = std::string("DMODEM_QUIRKS=") + (v ? v : "");
+	_putenv(s.c_str());
 #else
 	if (v)
 		setenv("DMODEM_QUIRKS", v, 1);
