@@ -240,7 +240,12 @@ struct EchoCanceller {
 	/* the end of the training: what did it take away (dB)?  Below 6 dB
 	   there was no echo to cancel (a 4-wire network, or the remote was
 	   not silent) and the canceller stays off rather than add noise */
-	f32 judge();
+	f32 judge() { return judge_out(pw_err); }
+	/* judge() with the power of the output given: the power after a
+	   second canceller (the far echo canceller) after this one.  The
+	   far echo that this one cannot reach stays in its own output: on
+	   that it would go off with the near echo still on the line */
+	f32 judge_out(f32 pw_out);
 	void  release();        /* the buffers init took */
 	/* returns rx with the echo of the transmitted signal removed; adapts
 	   when mu > 0 */

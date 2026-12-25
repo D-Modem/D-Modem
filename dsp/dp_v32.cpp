@@ -1585,7 +1585,11 @@ s16 V32Pump::handshake()
 				ec_mu = 0.05f;
 		} else if (txm == TXM_TRN4 && sym >= V32_TRN_LEN) {
 			if (ec_mu > 0) {
-				f32 erle = ec.judge();
+				/* with a far echo: on what both cancellers
+				   left (the far echo stays in our output) */
+				f32 erle = !fec.empty() && fec[0].far_on ?
+					ec.judge_out(fec[0].pw_err) :
+					ec.judge();
 				DSP_DBG("v32: echo canceller took %.1f dB "
 					"away%s\n", erle, ec.off ? ": off" : "");
 			}

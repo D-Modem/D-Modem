@@ -109,6 +109,12 @@ INSTANTIATE_TEST_SUITE_P(Line, PumpLoopback, testing::Values(
 	Pumps{ "v32bis_8000", line(132, 30, 20, 8000) },
 	Pumps{ "v32bis_300ppm", line(132, 30, 30, 9600, 0.5f, 300) },
 	Pumps{ "v32bis_echo6", line(132, 30, 20, 9600, 0.5f, 0, -6) },
+	/* a near echo (-10 dB) and a stronger far echo (-8.5 dB) 200 ms
+	   later (VoIP's gain before the far hybrid): the near canceller is
+	   judged on what both cancellers left.  The far echo stays in its
+	   own output: judged on that, it went off with the near echo still
+	   there, and the call failed */
+	Pumps{ "v32bis_echoes", line(132, 40, 20, 9600, 0.5f, 0, -10, -8.5f, 1920) },
 	Pumps{ "v32bis_snr11", line(132, 11, 20) },
 	Pumps{ "v32", line(32, 30, 20) },
 	/* V.32terbo: 19200 bit/s on a clean line, 16800 on a noisier one

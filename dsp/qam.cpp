@@ -576,11 +576,12 @@ f32 EchoCanceller::run(f32 tx, f32 rx, f32 mu)
 	return err;
 }
 
-/* the training is over: the echo return loss enhancement in dB; below
-   6 dB the taps are cleared and the canceller turned off */
-f32 EchoCanceller::judge()
+/* the training is over: the echo return loss enhancement in dB, from
+   the power of the output pw_out; below 6 dB the taps are cleared and
+   the canceller turned off */
+f32 EchoCanceller::judge_out(f32 pw_out)
 {
-	f32 erle = 10 * log10f((pw_rx + 1) / (pw_err + 1));
+	f32 erle = 10 * log10f((pw_rx + 1) / (pw_out + 1));
 	training = 0;
 	if (erle < 6) {
 		off = 1;
