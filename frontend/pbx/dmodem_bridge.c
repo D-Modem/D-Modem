@@ -1348,6 +1348,10 @@ static int cbst_speed(long rate)
 	}
 }
 
+/* Adds the AT command of an ISDN data call's protocol (D-PBX's bearer:
+   "v120", "v110 <rate> async" or "v110 <rate> sync") to p->init.
+   Returns 1 when it added one, 0 for no protocol or one that it does
+   not know, -1 for a rate that +CBST does not have or no room in init. */
 int dmbridge_bearer_init(struct dmbridge_profile *p, const char *bearer)
 {
 	char at[32], mode[8];
