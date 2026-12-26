@@ -37,6 +37,7 @@ fields:
 | --- | --- | --- |
 | `Hello` | applications (string) | The applications of the worker, with a space between them. `dmodem-dpbx` sends `modem fax faxsend`. `dmodem-dpbx-diag` sends `diag fax faxsend`. |
 | `Open` | caller (string), caller name (string), dialled number (string) | The caller ID, the caller ID name and the number that the caller dialled. If the body ends before them, they are empty. |
+| `Open` | bearer (string), after the dialled number | The protocol of an ISDN data call: `v120`, `v110 <rate> async` or `v110 <rate> sync`. The worker adds `+B2=9` or `+CBST=<speed>,<0 or 1>` to the init of the profile. Empty: the protocol of the profile (usually X.75). |
 
 The core can use the applications to send a call only to a worker that
 has the application of the route. These fields are a proposal for the

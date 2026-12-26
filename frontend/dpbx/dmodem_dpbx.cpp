@@ -519,6 +519,10 @@ void run_modem_call(Call &c, enum dmodem_law law)
 #ifdef DMODEM_DIAG
 	dmbridge_diag_init(&p, extra.c_str());
 #endif
+	/* an ISDN data call's V.110 or V.120, from D-PBX's SETUP */
+	if (dmbridge_bearer_init(&p, c.open.bearer.c_str()) < 0)
+		say("%s: no AT command for the protocol \"%s\": the "
+		    "profile's protocol", who, c.open.bearer.c_str());
 	dmbridge_call_init(&bc);
 	/* CLEARMODE: an ISDN data call, the octets as they are */
 	bc.digital = c.open.codec == bus::CLEARMODE;
