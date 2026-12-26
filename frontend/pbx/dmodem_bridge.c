@@ -1328,6 +1328,54 @@ void dmbridge_stats_text(struct dmbridge_call *c, int final, char *buf,
 }
 #endif
 
+/* V.110's user rate in +CBST's speed (GSM 07.07); -1 for one it does
+   not have */
+static int cbst_speed(long rate)
+{
+	switch (rate) {
+	case 0: return 0;
+	case 300: return 65;
+	case 1200: return 66;
+	case 2400: return 68;
+	case 4800: return 70;
+	case 9600: return 71;
+	case 14400: return 75;
+	case 19200: return 79;
+	case 28800: return 80;
+	case 38400: return 81;
+	case 56000: return 83;
+	default: return -1;
+	}
+}
+
+int dmbridge_bearer_init(struct dmbridge_profile *p, const char *bearer)
+{
+	char at[32], mode[8];
+	long rate;
+	size_t n;
+
+	if (!bearer || !*bearer)
+		return 0;
+	if (!strcmp(bearer, "v120")) {
+		snprintf(at, sizeof(at), "+B2=9");
+	} else if (sscanf(bearer, "v110 %ld %7s", &rate, mode) == 2 &&
+		   (!strcmp(mode, "async") || !strcmp(mode, "sync"))) {
+		int speed = cbst_speed(rate);
+		if (speed < 0)
+			return -1;
+		/* +CBST's name: 0 asynchronous, 1 synchronous */
+		snprintf(at, sizeof(at), "+CBST=%d,%d", speed,
+			 mode[0] == 's');
+	} else {
+		return 0;
+	}
+	n = strlen(p->init);
+	if (n + strlen(at) >= sizeof(p->init))
+		return -1;
+	memcpy(p->init + n, at, strlen(at) + 1);
+	return 1;
+}
+
 #ifdef DMODEM_DIAG
 /* Adds the debug line's commands to p->init.  It keeps letters, digits
    and + = , & % * # . : only, so that a variable cannot add a command

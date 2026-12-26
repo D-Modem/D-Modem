@@ -143,6 +143,14 @@ TEST(DpbxBus, LaterFields)
 	EXPECT_EQ(got.caller, "5551000");
 	EXPECT_EQ(got.caller_name, "Sydney");
 	EXPECT_EQ(got.dialed, "9920");
+	EXPECT_EQ(got.bearer, "");
+
+	/* an ISDN data call: its protocol after the dialled number */
+	o.bearer = "v110 9600 async";
+	got = round_trip(o);
+	EXPECT_EQ(got.bearer, "v110 9600 async");
+	EXPECT_EQ(got.dialed, "9920");
+	o.bearer = "";
 
 	/* version 1: the Open of the test above with no caller */
 	o.caller = o.caller_name = o.dialed = "";

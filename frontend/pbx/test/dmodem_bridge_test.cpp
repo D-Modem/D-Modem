@@ -1580,3 +1580,34 @@ INSTANTIATE_TEST_SUITE_P(Modulation, BridgeDisc,
 	[](const testing::TestParamInfo<const char *> &i) {
 		return std::string(i.param + 4);
 	});
+
+/* The protocol of an ISDN data call from D-PBX: its AT command after the
+   profile's init; one that is not known changes nothing */
+TEST(BridgeBearer, Init)
+{
+	struct dmbridge_profile p;
+
+	dmbridge_profile_init(&p);
+	snprintf(p.init, sizeof(p.init), "+ES=3");
+	EXPECT_EQ(dmbridge_bearer_init(&p, "v120"), 1);
+	EXPECT_STREQ(p.init, "+ES=3+B2=9");
+
+	dmbridge_profile_init(&p);
+	EXPECT_EQ(dmbridge_bearer_init(&p, "v110 9600 async"), 1);
+	EXPECT_STREQ(p.init, "+CBST=71,0");
+	dmbridge_profile_init(&p);
+	EXPECT_EQ(dmbridge_bearer_init(&p, "v110 38400 sync"), 1);
+	EXPECT_STREQ(p.init, "+CBST=81,1");
+	dmbridge_profile_init(&p);
+	EXPECT_EQ(dmbridge_bearer_init(&p, "v110 0 async"), 1);
+	EXPECT_STREQ(p.init, "+CBST=0,0");
+
+	dmbridge_profile_init(&p);
+	EXPECT_EQ(dmbridge_bearer_init(&p, "v110 7200 async"), -1)
+		<< "a rate that +CBST does not have";
+	EXPECT_EQ(dmbridge_bearer_init(&p, ""), 0);
+	EXPECT_EQ(dmbridge_bearer_init(&p, nullptr), 0);
+	EXPECT_EQ(dmbridge_bearer_init(&p, "x75"), 0);
+	EXPECT_EQ(dmbridge_bearer_init(&p, "v110 9600 half"), 0);
+	EXPECT_STREQ(p.init, "");
+}

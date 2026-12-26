@@ -319,6 +319,13 @@ void dmbridge_dsvd_mic(struct dmbridge_call *c, const int16_t *pcm, int n);
 /* the extension's leg has gone: a DSVD voice channel closed (the data
    going on); an ASVD one stays, silent */
 void dmbridge_dsvd_close(struct dmbridge_call *c);
+/* The AT commands of the protocol of an ISDN data call, added to the
+   profile's init: bearer is the media bus's "v120" (+B2=9), or
+   "v110 <rate> async" or "v110 <rate> sync" (+CBST=<speed>,<0 or 1>;
+   rate 0: the speed of the rate adaption's own bits).  NULL, "", or a
+   protocol that it does not know: no change, and the result 0; else
+   1, or -1 for a V.110 rate that +CBST does not have. */
+int dmbridge_bearer_init(struct dmbridge_profile *p, const char *bearer);
 #ifdef DMODEM_DIAG
 /* The statistics of the call now, or of the call that ended, as one
    line of NAME=value items with a space between them (refer to

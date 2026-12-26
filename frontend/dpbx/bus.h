@@ -51,6 +51,10 @@ struct Message {
 	   and name and the number that the caller dialled.  Empty when the
 	   core does not send them. */
 	std::string caller, caller_name, dialed;
+	/* Open, after dialed: the protocol of an ISDN data call on its
+	   channel, "v110 <rate> async", "v110 <rate> sync" or "v120".
+	   Empty when the call does not tell (usually X.75). */
+	std::string bearer;
 	/* Audio */
 	uint16_t seq = 0;
 	uint32_t timestamp = 0;

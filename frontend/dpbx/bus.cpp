@@ -119,11 +119,13 @@ bool encode(const Message &m, std::vector<uint8_t> &out)
 		put_str(out, m.app);
 		put_str(out, m.args);
 		if (!m.caller.empty() || !m.caller_name.empty() ||
-		    !m.dialed.empty()) {
+		    !m.dialed.empty() || !m.bearer.empty()) {
 			put_str(out, m.caller);
 			put_str(out, m.caller_name);
 			put_str(out, m.dialed);
 		}
+		if (!m.bearer.empty())
+			put_str(out, m.bearer);
 		break;
 	case AUDIO:
 		put16(out, m.seq);
@@ -191,6 +193,7 @@ bool decode_body(const uint8_t *body, uint32_t len, Message *m)
 		m->caller = d.opt_str();
 		m->caller_name = d.opt_str();
 		m->dialed = d.opt_str();
+		m->bearer = d.opt_str();
 		break;
 	case AUDIO:
 		m->seq = d.u16();
