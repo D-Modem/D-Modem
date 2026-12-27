@@ -69,9 +69,9 @@ There is one label for each peer for the interop calls:
 | `ring` | netsim puts the call through as the exchange of each country does |
 | `adaptive` | fax senders and data callers into the open modem, which answers with `AT+FAA=1` |
 
-Other labels: `quick` (the offline tests), `spandsp` (the
-transmitters and T.30 of spandsp against ours), `alsa` (dmodemd on emulated
-hardware), `osmocom` (V.110 against libosmocore, when it is configured),
+Other labels: `quick` (the offline tests), `spandsp` (the transmitters
+and T.30 of spandsp against ours) and `alsa` (dmodemd on emulated
+hardware). `osmocom` (V.110 against libosmocore, when it is configured),
 `flaky` and `logs` (the tests of the log fixture itself).
 
 Some tests need data that is not in the repository:
@@ -337,9 +337,10 @@ The driver sends no more of the line before the CTS. Thus:
 - **A load on the machine changes only how long a call takes**, not
   what the call does.
 
-The seconds of the call (`STREAM`, `MIDCALL`, `WAIT`, `ANSWER_AFTER`,
-`HANGUP_WAIT`, the pauses of a fax call, and the time that the driver
-waits for the messages of the modems) are counted in steps of the line.
+The seconds of the call are counted in steps of the line. These are
+`STREAM`, `MIDCALL`, `WAIT`, `ANSWER_AFTER`, `HANGUP_WAIT` and the
+pauses of a fax call. They also include the time that the driver waits
+for the messages of the modems.
 
 The wall clock has two functions only:
 
@@ -391,7 +392,7 @@ The driver gives `AT+FRH=3` again immediately after each received frame,
 while the other modem still sends (CSI and DIS are two frames). A modem
 passes over a frame that comes while it has no `+FRH`. Before the flow
 control, the sending modem ran ahead of the receiving modem in the
-pipes, and the driver had the time to wait for the last result of the
+pipes. Thus the driver had the time to wait for the last result of the
 sender first.
 
 ### Parallel runs
@@ -421,15 +422,15 @@ of netsim and `LOG_DIR` for the logs, by default the current directory).
 A call connects two modem processes with pipes: `half_open` (this code
 on the modem core, `core/`) and the harness of a different modem, or a
 second `half_open` (the `open` label). Each goes through the full
-controller of the modem: AT commands, V.42/LAPM detection and data in the
-two directions. `half_open8` is the open modem at 8000 Hz (the original
-library does not operate at 8000 Hz). The other modems, their harnesses
-and the results of calls with them are in
+controller of the modem: AT commands, V.42/LAPM detection and data in
+the two directions. `half_open8` is the open modem at 8000 Hz (the
+original library does not operate at 8000 Hz). The other modems, their
+harnesses and the results of calls with them are in
 [interop-details.md](interop-details.md): the original library of Smart
-Link (`half_smartlink`), the Agere, SM56, PCTel, HSF, Broadcom, Intel and
-ESS soft modems, the modems of spandsp, the emulated Courier
-(`half_courier`), the emulated Courier 3453B (`half_courier3453b`) and the
-emulated 3Com TC110 (`half_3com`).
+Link (`half_smartlink`), and the Agere, SM56, PCTel, HSF, Broadcom,
+Intel and ESS soft modems. Also the modems of spandsp, the emulated
+Courier (`half_courier`), the emulated Courier 3453B
+(`half_courier3453b`) and the emulated 3Com TC110 (`half_3com`).
 
 ### dsp_loopback
 
@@ -490,13 +491,13 @@ its pumps are the pumps of the analogue modem).
 
 ### Mobile speech codecs
 
-`NET_CODEC=amr:12.2` (AMR at 4.75 to 12.2 kbit/s) or
-`NET_CODEC=amrwb:23.85` (AMR-WB at 6.6 to 23.85 kbit/s) puts the speech
-codec of a mobile network on the 8000 Hz line instead of G.711. Each
-direction is encoded and decoded frame by frame
-(`dsp/test/codec_sim.cpp`, on the OpenCORE and VisualOn libraries:
-the libopencore-amrnb-dev, libopencore-amrwb-dev and
-libvo-amrwbenc-dev of Debian; without them, netsim tells this).
+`NET_CODEC=amr:12.2` or `NET_CODEC=amrwb:23.85` puts the speech codec
+of a mobile network on the 8000 Hz line instead of G.711. AMR is 4.75 to
+12.2 kbit/s, and AMR-WB is 6.6 to 23.85 kbit/s. Each direction is
+encoded and decoded frame by frame (`dsp/test/codec_sim.cpp`, on the
+OpenCORE and VisualOn libraries: the libopencore-amrnb-dev,
+libopencore-amrwb-dev and libvo-amrwbenc-dev of Debian; without them,
+netsim tells this).
 
 - `:dtx` after the rate enables the discontinuous transmission of the
   codecs.
@@ -681,10 +682,10 @@ different line, for example
 The fax calls (`<label>_fax_*`) operate as the data calls, with
 `AT+FCLASS=1`. `interop_call --fax` does the T.30 side of the two fax
 machines: CSI/DIS, DCS, TCF, CFR, one page (for V.17, with the short
-train), EOP, MCF and DCN, at up to ten times real time (refer to
-[Fax calls](#fax-calls)). It accepts a page with a bit error rate below
-1e-3 (a fax page without ECM can accept that), because the original
-library makes some bit errors with some of its own signals.
+train), EOP, MCF and DCN, at up to ten times real time (refer to [Fax
+calls](#fax-calls)). It accepts a page with a bit error rate below
+1e-3, because the original library makes some bit errors with some of
+its own signals. A fax page without ECM can accept that rate.
 
 The `Class1/FaxModulation.*` cases of `fax_test` send random data through
 each fax modulation over a simulated line:

@@ -103,9 +103,9 @@ then phase 2 again. These items start it:
   0.85. The threshold has hysteresis (below 0.83 counts as low, 0.87 as
   increased). In the first 30 s of phase 4, the increase has no effect.
 
-**The 6 s watch.** If the data of the peer does not start to decode 6 s
-into phase 4 (or 6 s after our MP went again), the DCE renegotiates. If
-there is still no data after that, it retrains.
+**The 6 s watch.** The data of the peer can fail to start to decode 6 s
+into phase 4, or 6 s after our MP went again. Then the DCE renegotiates.
+If there is still no data after that, it retrains.
 
 **Flags until the peer decodes.** Until the data of the peer decodes,
 HDLC flags go out instead of the bits of LAPM. Without the flags, the
@@ -209,7 +209,7 @@ about three times smaller than with V.44.
   - In the block of V.cvm (country 0xB5, the placeholder provider
     00 00), o[6] and o[7] are the two octets of the field. Octet 2 always
     has 0x40 and almost always the 0x2f bits.
-  - Thus, if the field goes into V.8bis (Annex A.3), only the clear
+  - Thus, the field can go into V.8bis (Annex A.3). Then only the clear
     octet 1 bit 1 makes sure that a V.cvm DCE does not look like a
     K56flex server.
   - `VcvmCaps.NotK56flex` checks all combinations of capabilities
@@ -246,10 +246,11 @@ about three times smaller than with V.44.
   The clock gain is 0.5 over the first 12 transitions, then 0.1 for
   transitions in ±0.3 bit of the expected boundary. A message stops
   after 30 ms of quiet (10 ms windows below −40 dBFS).
-- **P20 messages.** If the FCS of a frame fails, the receiver tries again
-  with the second most probable lag on the 5 least reliable symbols, one
-  at a time and in pairs. If an INFO1 is lost, the receiver gets it from
-  the MP of the peer, which carries the same layout.
+- **P20 messages.** If the FCS of a frame fails, the receiver tries
+  again with the second most probable lag. It does this on the 5 least
+  reliable symbols, one at a time and in pairs. If an INFO1 is lost, the
+  receiver gets it from the MP of the peer, which carries the same
+  layout.
 - **L1's first symbol.** The cyclic prefix gives the symbol timing to
   one symbol. The receiver finds the first symbol from the onset of the
   signal.
@@ -268,11 +269,12 @@ about three times smaller than with V.44.
   First it decodes with errors only. Then it decodes with the 2, 4 and
   more least reliable octets erased, up to n−k−2 erasures. It stops early
   when the next octet is reliable.
-- **Phase 4.** Control sequences count only after a block of the data of
-  the peer has decoded, and only at the level of data (with c > 0.5 in
-  the parametric mode). Without this rule, the zero octets of an MP and
-  silence both look like control sequences. The signal counts as lost
-  when it is quiet, or when nothing decodes for max(2 s, 2.5 blocks).
+- **Phase 4.** Control sequences count only after a block of the data
+  of the peer has decoded. They count only at the level of data (with c
+  > 0.5 in the parametric mode). Without this rule, the zero octets of
+  an MP and silence both look like control sequences. The signal counts
+  as lost when it is quiet, or when nothing decodes for max(2 s, 2.5
+  blocks).
 - **Phase 4's start.** The data of the peer starts at the end of its one
   extra MP after our acknowledgement. Through AMR-WB, that MP is
   sometimes lost. Thus, if a transmission has no good frame while the
@@ -346,8 +348,8 @@ Small changes of timing (the octets of V.8, the load of the machine) can
 cause failures of `open_vcvm_amrwb2385`. The DCE has these protections:
 
 - The receiver corrects a first symbol of L1 that is one symbol
-  incorrect, and a start of phase 4 that is lost with the last MP of the
-  peer (refer to [Receivers](#receivers)).
+  incorrect. It also corrects a start of phase 4 that is lost with the
+  last MP of the peer (refer to [Receivers](#receivers)).
 - An MP can be lost at some positions in the frame of the codec. Repeats
   a whole number of frames apart always come to the same positions.
   Thus, each MP in phase 4 and in its renegotiations goes 6.25 ms later

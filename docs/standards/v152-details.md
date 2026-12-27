@@ -55,9 +55,9 @@ makes the tone again.
 
 ## Changes between audio and VBD – V.152/2010 § 10, 11
 
-1. A gateway in audio mode detects a VBD signal (clause 9), such as
-   2100 Hz with or without phase reversals, CNG or V.21 flags, at least
-   from the telephone network to IP.
+1. A gateway in audio mode detects a VBD signal (clause 9), at least
+   from the telephone network to IP. Examples are 2100 Hz with or
+   without phase reversals, CNG or V.21 flags.
 2. It changes to the VBD codec at once. It must not lose a part of the
    V.8 CI, the V.8 bis signals or a text telephone character.
 3. A received RTP packet of the VBD payload type also changes the

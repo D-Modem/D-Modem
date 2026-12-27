@@ -154,12 +154,12 @@ and V.34, and the block with flags `0x05` (QAM, two wires):
 The rules:
 
 - A modem puts the block in its CL and CLR if it was set to a V.ARC mode.
-- When the CL from the far modem has the block and the modem was set to a
-  V.ARC mode, the MS selects V.ARC. That MS has the data mode with only
-  the transparent bit and the non-standard bit, no modulation, ACK(1)
-  asked for, and the block of the modem that sends the MS. Its
-  identification field does not ask for the V.8 start-up. For example,
-  with flags `0x00`:
+- When the CL from the far modem has the block and the modem was set to
+  a V.ARC mode, the MS selects V.ARC. That MS has the data mode with
+  only the transparent bit and the non-standard bit, and no modulation.
+  It asks for ACK(1), and has the block of the modem that sends the MS.
+  Its identification field does not ask for the V.8 start-up. For
+  example, with flags `0x00`:
 
   ```
   21 C8 80 80 81 E1 09 FF FF 04 42 69 6E 4D 01 00
@@ -239,8 +239,8 @@ number of cycles in 0.1 s. The modem measures the power of each tone in
 each block of 0.1 s, and keeps the last three blocks.
 
 1. The mean power of the two tones in the middle must be in each of the
-   three blocks, and its highest value must be less than 2 times its
-   lowest value. If not, the probe is not complete yet.
+   three blocks. Its highest value must be less than 2 times its lowest
+   value. If not, the probe is not complete yet.
 2. The two tones in the middle must be within 8 times (9 dB) of each
    other. If not, the signal is not a probe. D-Modem also measures the
    line at 0.4 of the sample rate, where there is no tone. The tones in
@@ -251,8 +251,8 @@ each block of 0.1 s, and keeps the last three blocks.
    Else fit 3 if 0.025 and 0.45 pass. Else fit 0.
 
 A modem set to V.ARC/QAM sends its CL (caller) or its MS (answerer)
-only when it has the fit: from the probe, or fit 0 after 0.8 s of the
-far carrier with no probe, or fit 0 after 6 s.
+only when it has the fit. The fit comes from the probe. It is fit 0
+after 0.8 s of the far carrier with no probe, or fit 0 after 6 s.
 
 ### 4.3 The frames
 
@@ -293,9 +293,10 @@ length or a bad FCS.
 
 The baud (octets 9 to 11): the modem that receives the direction asks
 for it (`+VARC`, section 4.9). The sending modem uses the speed whose
-baud is nearest to it, by the ratio of the two: the speeds 0 to the
-slowest, and on a line of 16 000 Hz or less with no conversion, the
-fits of V.ARC/QAM. The direction starts at that speed and stays at it.
+baud is nearest to it, by the ratio of the two. The speeds are 0 to the
+slowest. On a line of 16 000 Hz or less with no conversion, they also
+include the fits of V.ARC/QAM. The direction starts at that speed and
+stays at it.
 
 The line:
 
@@ -335,15 +336,15 @@ modems. The rules are symmetrical.
    each direction, and thus no echo.
 5. Direct: set if the two lines are the same, not 0, and the two
    directions run at one rate with no conversion.
-6. Locked: set if the modulation is PCM, both lines are G.711 (2 or 3),
-   both directions run at 8000 Hz with no conversion, and both ends asked
-   for baud 0.
+6. Locked: set if the modulation is PCM and both lines are G.711 (2 or
+   3). Both directions must also run at 8000 Hz with no conversion, and
+   both ends must ask for baud 0.
 7. Fit of a direction: the fit that the receiving end measured, only if
    the modulation is QAM and both directions run at 16 000 Hz or less
    with no conversion. If not, 0.
 
-When the rate of a direction is lower than the rate of the line of an
-end (rules 1 and 2), that end runs the mode at the rate of the
+The rate of a direction can be lower than the rate of the line of an
+end (rules 1 and 2). Then that end runs the mode at the rate of the
 direction. Its transmitter sends each sample of the mode as `times`
 samples of the line, through a low-pass filter (as a slowed mode,
 section 11.8). Its receiver takes one sample of `times`, after the same
@@ -439,9 +440,9 @@ slowest speed). It starts on the starting table (mark 0). The frames that
 wait continue.
 
 **AGAIN.** A modem asks the far modem to train again when its user asks
-for a retrain (BinModem: also on one pair of wires when no table is
-agreed for 25 s). It sends AGAIN. When it has sent it, it starts again:
-a new transmitter and a new receiver at the speeds of the two
+for a retrain. BinModem also does this on one pair of wires when no
+table is agreed for 25 s. It sends AGAIN. When it has sent it, it starts
+again: a new transmitter and a new receiver at the speeds of the two
 directions, on the starting table. The stream, its numbers and the
 frames that are not acknowledged stay. A modem that receives AGAIN
 starts again at once. A modem ignores AGAIN for 3 s after it started
@@ -468,24 +469,24 @@ of full scale; 6 dB down on two wires). One period of the comb has 512
 samples.
 
 A modem starts its comb when the handshake ends. It looks at the line
-in windows of a sixth of a second or more (a power of 2 samples, with a
-4-term Blackman-Harris window), each window half a window after the
-last. A look is clear when the far tones in slots 31 to 122 have 100
-times (20 dB) more power than as many even slots there. The modem
-stops after 1 s if it had 6 clear looks, else after 2 s. A far modem
-that sent no comb has no clear look: the modem continues with the
+in windows of a sixth of a second or more, each window half a window
+after the last. A window is a power of 2 samples, with a 4-term
+Blackman-Harris window. A look is clear when the far tones in slots 31
+to 122 have 100 times (20 dB) more power than as many even slots there.
+The modem stops after 1 s if it had 6 clear looks, else after 2 s. A far
+modem that sent no comb has no clear look: the modem continues with the
 carrier as built.
 
 **The choice of a fit (V.ARC/QAM).** From the probe, the modem selects
 what it wants to hear: 0 for the carrier as built, or a wide fit 1 or 2
-(section 11.8). Then it sends only one eighth of its comb: of its
-tones, the tones `k` with `k mod 8` equal to the choice, each tone twice
-as high, with the phases of a comb of those tones. It finds the far
-choice as the eighth of the far tones that has more than 90% of their
-power and 20 dB more than the even slots, in 3 looks in a row. It
-continues for 0.4 s after it found the far choice, and for 1.5 s at
-most. Then it sends with the far choice. A far modem that tells
-nothing gets the carrier as built in each direction.
+(section 11.8). Then it sends only one eighth of its comb: the tones `k`
+with `k mod 8` equal to the choice. Each tone is twice as high, with the
+phases of a comb of those tones. It finds the far choice in 3 looks in
+a row. The choice is the eighth of the far tones that has more than 90%
+of their power and 20 dB more than the even slots. It continues for 0.4
+s after it found the far choice, and for 1.5 s at most. Then it sends
+with the far choice. A far modem that tells nothing gets the carrier as
+built in each direction.
 
 Each modem selects the choice that carries most by its probe. For
 each choice it finds the slots of the far comb in the band of the
@@ -694,9 +695,9 @@ Example: an ACK frame (kind 4) whose body is the number 0:
 - A codeword that does not decode makes the payload from that codeword to
   the end of the block unusable.
 - If the header is unusable, the receiver forgets the partial frame.
-- The receiver continues a partial frame only if the count of the block is
-  the count of the last block plus 1, and the last block was usable to its
-  end.
+- The receiver continues a partial frame only if the count of the block
+  is the count of the last block plus 1. Also, the last block must be
+  usable to its end.
 - A frame with a bad CRC is discarded.
 - A frame with a length of more than 8192 stops the read of the block.
 - In a block with no code (`P = 0`), a frame with a bad CRC counts as one
@@ -759,9 +760,9 @@ The receiver sends TABLE frames before the other frames of a block.
 - A receiver that loses two blocks in a row sends RESET in each block.
 - A transmitter that receives RESET goes back to mark 0, at the start of
   its next block.
-- A receiver that uses a mark other than 0 and receives no frame for 2.5 s
-  starts again: it puts its own transmitter on mark 0, sends RESET and
-  measures the line again.
+- A receiver that uses a mark other than 0 and receives no frame for
+  2.5 s starts again. It puts its own transmitter on mark 0, sends RESET
+  and measures the line again.
 - A receiver whose table is its own selection, and for which nearly every
   codeword fails for 1 s, does the same.
 - A receiver that receives a mark for which it has no table asks for
@@ -830,15 +831,15 @@ frame is. Section 12.1 gives when a modem sends it.
 
 ### 6.8 More than one channel
 
-BinModem 6.3.1 sends one signal on all the channels of a sound card,
-and hears the mean of the channels. Thus, the capabilities give one
-channel. (A signal on each channel, with the data of each, made a call
-that did not work when only one channel had a path in each direction.)
-D-Modem does the same: `dmodem_process_frames()` of libdmodem takes
-the samples of a card with more than one channel.
+BinModem 6.3.1 sends one signal on all the channels of a sound card, and
+hears the mean of the channels. Thus, the capabilities give one channel.
+(A signal on each channel, with the data of each, made a call that did
+not work. That occurred when only one channel had a path in each
+direction.) D-Modem does the same: `dmodem_process_frames()` of
+libdmodem takes the samples of a card with more than one channel.
 
-The frames have room for more than one line: each line has its tables,
-DATA frames go on the line that has room first, and TABLE_FOR carries a
+The frames have room for more than one line. Each line has its tables,
+and DATA frames go on the line that has room first. TABLE_FOR carries a
 table for a different line. A SIP call has one line.
 
 ### 6.9 Codes
@@ -1176,10 +1177,11 @@ The level control of section 6.6 applies.
 ## 10. V.ARC/PCM locked to G.711
 
 The handshake selects this mode when "locked" is set (rule 6 of section
-4.5): the two modems asked for PCM, the two lines are G.711, and the two
-directions run at 8000 Hz. In this mode each sample is one codeword of
-the law of the transmitter. The receiver learns what each codeword arrives
-as, and it selects the codewords that the far transmitter uses.
+4.5). Then the two modems asked for PCM, the two lines are G.711, and
+the two directions run at 8000 Hz. In this mode each sample is one
+codeword of the law of the transmitter. The receiver learns what each
+codeword arrives as, and it selects the codewords that the far
+transmitter uses.
 
 The laws at the two ends can be different. The network then changes each
 codeword into the nearest codeword of the other law. The receiver learns
@@ -1443,11 +1445,10 @@ The grid for `F` data bits a frame:
 6. Scale the points to a mean power of 1, with the use of each ring that
    the shell mapper gives.
 
-Each frame of 8 symbols takes `shell` bits first. They are the number
-of the frame. The shell mapper of V.34 (9.4/V.34) changes the number into
-8 rings: the frames of the lowest total of rings come first, and the
-frames of one total are counted by halves. Then each symbol takes, in
-order:
+Each frame of 8 symbols takes `shell` bits first. They are the number of
+the frame. The shell mapper of V.34 (9.4/V.34) changes the number into
+8 rings. The frames of the lowest total of rings come first. The frames
+of one total are counted by halves. Then each symbol takes, in order:
 
 1. Two bits for the encoder (`z1`, `z2`).
 2. `inner` bits: the point in its ring. The rank of the point in its
@@ -1475,12 +1476,12 @@ these tasks:
    the limit of `F / 8` bits a symbol.
 4. Follow the level of the far transmitter: it can change (section 6.6).
 
-D-Modem finds the time of the sync word between two samples: a parabola
-through the match of the sync word at the best sample and at the
-samples each side of it. It then moves its matched filter by that part
-of a sample and finds the sync word again (two times at most). Its
+D-Modem finds the time of the sync word between two samples. It uses a
+parabola through the match of the sync word at the best sample and at
+the samples each side of it. It then moves its matched filter by that
+part of a sample and finds the sync word again (two times at most). Its
 equaliser has 97 taps, at a third of a symbol each. A fit with a small
-rolloff needs these: without them, the receiver lost 6 to 20 dB at wide
+rolloff needs these. Without them, the receiver lost 6 to 20 dB at wide
 fit 1, by the part of a sample that the line delayed the signal.
 
 ### 11.8 The rate of the line
@@ -1522,8 +1523,8 @@ The low-pass filter of V.ARC/PCM has 129 taps:
 faster rate and `r = (i - 64) / 64`. The taps add up to 1.
 
 The resampler of a fit is a windowed sinc (Kaiser, `β = 7`) that
-reaches 72 input samples each side at the input rate, with 256 phases
-between two input samples and a straight line between two phases. A
+reaches 72 input samples each side at the input rate. It has 256 phases
+between two input samples, and a straight line between two phases. A
 receiver can resample as it chooses.
 
 ### 11.9 Rates on a G.711 call
@@ -1657,11 +1658,11 @@ The sequence:
    SQUEEZE frame each 0.25 s until a SQUEEZE frame arrives with Heard
    equal to its At. Then it compresses what it held, gives it to the link
    layer, and compresses all that follows.
-4. When a SQUEEZE frame first arrives with an At, a Method with one bit,
-   and a method that this modem has, the modem starts to decode at that
-   octet of the far stream. If `got` is already more than At, the far
-   stream is not readable. Then the modem sends a SQUEEZE frame with that
-   At in Heard.
+4. A SQUEEZE frame can arrive with an At, a Method with one bit, and a
+   method that this modem has. When the first such frame arrives, the
+   modem starts to decode at that octet of the far stream. If `got` is
+   already more than At, the far stream is not readable. Then the modem
+   sends a SQUEEZE frame with that At in Heard.
 5. If a SQUEEZE frame has the At that this modem knows and Heard is all
    ones, the modem sends a SQUEEZE frame again.
 
@@ -1759,10 +1760,10 @@ If the distance `d` is not `rep`:
 4. `rep` becomes `d`.
 
 The match copies `length` octets from `d` octets back, one at a time
-(thus a match can overlap itself). The state becomes 1. A distance of 0,
-a distance more than the octets of the stream, a distance of 262 144 or
-more, a match past the end of the block or a block that reads more than
-4 octets past its end is an error.
+(thus a match can overlap itself). The state becomes 1. These are
+errors: a distance of 0, a distance more than the octets of the stream,
+or a distance of 262 144 or more. A match past the end of the block, or
+a block that reads more than 4 octets past its end, is also an error.
 
 **An example.** Two writes, of the first 10 octets and of the rest of
 "the line carries what the terminal wrote, and most of that is text. the

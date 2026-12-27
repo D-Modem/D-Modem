@@ -141,7 +141,9 @@ machine disconnects (T.30/2005 § 5.4.2).
 - The receiver sends PIP or PIN when all the frames of the block are correct, else PPR.
 - A sender that receives PIP or PIN for its own request sends the PPS again as PPS-PRI-Q.
 - A receiver whose host asks for an interrupt sends PIN for an EOR at the end of a page.
-- With `hold_post`, a receiver waits for its host (T3 at most) after each post-page command of a good page, so that the host can ask for an interrupt (PIP, or PIN with `t30_interrupt(t, 1)`) for that page.
+- With `hold_post`, a receiver waits for its host (T3 at most) after
+  each post-page command of a good page. Then the host can ask for an
+  interrupt for that page: PIP, or PIN with `t30_interrupt(t, 1)`.
 
 The tests `T30*` (`dsp/test/fax_test.cpp` and
 `dsp/test/t30_v34_test.cpp`) send fax calls between two D-Modem fax

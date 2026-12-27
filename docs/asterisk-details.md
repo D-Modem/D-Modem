@@ -167,10 +167,10 @@ You can use it in four ways:
   ```
 
   It can send all TIFFs of 1-bit pels: uncompressed, G3 1D or 2D, or G4.
-  The width can be any value (the module fits it to the 1728 pels of the
-  fax), and the resolution can be any value (it sends standard and fine
-  as they are, and divides superfine by two). This command makes a TIFF
-  from a PDF:
+  The width can be any value, and the module fits it to the 1728 pels
+  of the fax. The resolution can be any value. The module sends standard
+  and fine as they are, and divides superfine by two. This command makes
+  a TIFF from a PDF:
 
   ```
   gs -sDEVICE=tiffg4 -r204x196 -o doc.tif doc.pdf
@@ -278,9 +278,9 @@ legs.
 The audio goes through until one leg is on T.38. Then the gateway is
 between the two legs (T.38 clause 6):
 
-- It demodulates the fax of the audio leg (CNG, CED, the V.21 frames,
-  the TCF, the pages on V.27ter, V.29 and V.17, with or without ECM) and
-  sends it as T.38 packets on the T.38 leg.
+- It demodulates the fax of the audio leg and sends it as T.38 packets
+  on the T.38 leg. The fax is CNG, CED, the V.21 frames, the TCF, and
+  the pages on V.27ter, V.29 and V.17, with or without ECM.
 - It modulates the T.38 packets of the T.38 leg and sends them on the
   audio leg.
 
@@ -564,8 +564,8 @@ The modem must get the audio of the line exactly as it is:
   channel (alaw if the channel has alaw and not ulaw, if not ulaw).
 - **No processing in the path.** No echo cancellation, jitter buffer,
   silence suppression or comfort noise between the modem and the
-  network, and no DSP functions (fax or DTMF detection) on the channel.
-  For a SIP trunk, use a `pjsip.conf` endpoint similar to this:
+  network. No DSP functions (fax or DTMF detection) on the channel. For
+  a SIP trunk, use a `pjsip.conf` endpoint similar to this:
 
   ```
   [modem-trunk]
@@ -683,8 +683,8 @@ module does not limit this data.
 
 How the call ends:
 
-- When the server or program ends its side (it closes the socket, or the
-  program stops), the module hangs up when all the data that it sent
+- The server or program can end its side: it closes the socket, or the
+  program stops. Then the module hangs up when all the data that it sent
   last is on the line. This occurs when no data remains to send and a
   minimum of 1 s has passed, or after 30 s maximum. Then the modem sends
   its disconnect on the line: the LAPM DISC and, at V.34 and higher, the
@@ -762,15 +762,16 @@ many connections, each with its own header.
 With `handoff = yes` also (`unix` and `header` only), the module puts
 the modem on a pty and gives the terminal of the pty to the server. It
 does not copy bytes to the server. The header goes on the connection
-with the descriptor attached (`SCM_RIGHTS`). From then on, the server,
-and all that it runs on that terminal (a login session, a shell, pppd),
-is directly on the line of the modem, as on a serial port. The connection
-carries no more data. It stays open while the session continues. When the server closes it, the module
-waits until the last data from the server goes out, then hangs up
-(`LOCAL`). When the remote modem goes, the server sees that its end of
-the line closes. The server must expect the descriptor
-(`dmodem-login -serve` and the `handoff` listeners of the BBS do). A
-server that does not expect it gets the header and nothing after it.
+with the descriptor attached (`SCM_RIGHTS`). From then on, the server
+is directly on the line of the modem, as on a serial port. So is all
+that it runs on that terminal, such as a login session, a shell or pppd.
+The connection carries no more data. It stays open while the session
+continues. When the server closes it, the module waits until the last
+data from the server goes out, then hangs up (`LOCAL`). When the remote
+modem goes, the server sees that its end of the line closes. The server
+must expect the descriptor (`dmodem-login -serve` and the `handoff`
+listeners of the BBS do). A server that does not expect it gets the
+header and nothing after it.
 
 When it returns, `DModem()` sets:
 
@@ -833,13 +834,13 @@ program from `dsp/test/fax_doc.cpp` into `build/dsp/test/fax_doc`. The fax goes:
 1. to `DModem()`, which must identify the fax machine automatically;
 2. to `DModemReceiveFax`.
 
-It compares the received data with the sent data. Then it tests the
-fax settings and options (`DMODEMFAXOPT()`, the header line, the lowest
-rate, option `T`), `DModemFaxDetect` (it must hear the CNG of a sender
-that uses V.27ter only, and go to the `fax` extension; with no fax, it
-must set `NONE`; with the option `b`, it must hear the CNG while the
-call waits in another context, and send the call to the `fax` extension
-of that context), and the CLI commands and AMI.
+It compares the received data with the sent data. Then it tests the fax
+settings and options: `DMODEMFAXOPT()`, the header line, the lowest rate
+and option `T`. It tests `DModemFaxDetect`. It must hear the CNG of a
+sender that uses V.27ter only, and go to the `fax` extension. With no
+fax, it must set `NONE`. With the option `b`, it must hear the CNG while
+the call waits in another context, and send the call to the `fax`
+extension of that context. Last, it tests the CLI commands and AMI.
 
 `test/fax_spandsp.sh` does the same with the fax of Asterisk
 (`res_fax_spandsp`):

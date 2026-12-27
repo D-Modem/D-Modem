@@ -176,8 +176,8 @@ I-modem show 45 of its 62 levels.
 
 Repeated and crossed I-modem calls show that the settings of the two
 sides do not cause it. With all defaults, the first renegotiation of the
-Courier accepted 12. Its next renegotiation, about 20 s later, accepted
-14. The I-modem changed rate at each renegotiation (the second marker at
+Courier accepted 12. Its next renegotiation, about 20 s later,
+accepted 14. The I-modem changed rate at each renegotiation (the second marker at
 the largest level of 52000, `9e`/`9f`). The client expects the levels of
 the rate that it accepted and no other levels. A Courier that accepted 14
 and got the levels of 52000 renegotiated in 3 s (and accepted 9). Then it
@@ -199,10 +199,10 @@ until E.
 The MP frames of the Courier come two zeros apart. Each MP frame is a
 sync of 17 ones and a zero, then the frame. E is 20 ones in place of the
 next sync. Thus, D-Modem accepts 20 ones after a frame as E. The error
-bursts of the upstream can occur on E. On lines 8.5 to 10 dB down, with
-the frame interrupt of courier-emu that follows the timer of the DSP, a
-burst hit the frame before E and E itself in all three calls that we
-tried. Without the rule that follows, D-Modem did not find E. It waited
+bursts of the upstream can occur on E. We tried three calls on lines
+8.5 to 10 dB down, with the frame interrupt of courier-emu that follows
+the timer of the DSP. In all three, a burst hit the frame before E and E
+itself. Without the rule that follows, D-Modem did not find E. It waited
 for the end of the renegotiation, and dropped the call 5 s later.
 
 After an MP', D-Modem accepts the 20 bits after a frame as E if 17 or
@@ -222,10 +222,10 @@ then. In one call behind a 6 dB pad, the S of the Courier came 3 s after
 the time of the I-modem. A marker at 3 s, 0.1 s before the S, caused the
 loss of the call.
 
-Upstream is V.34 data at the symbol rate of the client with GPA,
-expanded shaping, the 64 state trellis code and non-linear encoding
-(9.7/V.34, theta 0.3125). The rate is the highest rate of the mask of the
-client up to 12 (28800). The Courier sent at 24000.
+Upstream is V.34 data at the symbol rate of the client with GPA and
+expanded shaping. It uses the 64 state trellis code and non-linear
+encoding (9.7/V.34, theta 0.3125). The rate is the highest rate of the
+mask of the client up to 12 (28800). The Courier sent at 24000.
 
 The upstream of the emulated Courier has bursts of errors, about 22 each
 second at 24000 and also at 28800. Each burst is 20 to 40 symbols of
@@ -267,16 +267,17 @@ bit/s. Behind a 3 dB pad, the octets of the I-modem (rates 1 and 14) are the
 octets of the Quad, entry for entry. D-Modem takes the pad from each MP and sends
 the octets of the Quad for it. D-Modem refuses a different value, as the Quad does.
 
-Behind a 6 dB pad, the call continued through 52000, 53333 and 54666 bit/s.
-In one of these calls, the first renegotiation of the Courier came 3 s after the
-marker time of the I-modem, not 50 ms before it (refer to
-[The rate change](#the-rate-change)). A marker at 3 s caused the loss of the call.
-Behind a 3 dB pad, the call went to 50666 and then 52000 bit/s with the
-default timing of courier-emu. With the frame interrupt that follows the
-timer of the DSP (`COURIER_INT0_TOUT`), the result was different. The
-Courier did not start LAPM, renegotiated 5 s into the data with a request
-for rate 0, and hung up. This occurred for all the data that D-Modem
-sent. We tried the I-modem only with the default timing.
+Behind a 6 dB pad, the call continued through 52000, 53333 and 54666
+bit/s. In one of these calls, the first renegotiation of the Courier
+came 3 s after the marker time of the I-modem, not 50 ms before it.
+Refer to [The rate change](#the-rate-change). A marker at 3 s caused the
+loss of the call. Behind a 3 dB pad, the call went to 50666 and then
+52000 bit/s with the default timing of courier-emu. With the frame
+interrupt that follows the timer of the DSP (`COURIER_INT0_TOUT`), the
+result was different. The Courier did not start LAPM, renegotiated 5 s
+into the data with a request for rate 0, and hung up. This occurred for
+all the data that D-Modem sent. We tried the I-modem only with the
+default timing.
 
 ### A-law
 
@@ -441,12 +442,12 @@ For each n from 15 down, the receiver finds the smallest distance
 between two of its values. (It uses the values as received, after the
 gain of the equaliser, and also the distance of a value from its
 negative.) We select the highest n where half that distance is a
-minimum of 5.5 standard deviations of the noise (an error rate of less
-than 1e-7 for each decision).
+minimum of 5.5 standard deviations of the noise. That gives an error
+rate of less than 1e-7 for each decision.
 
 Behind a pad, the sync frames alone are not sufficient, because the
-equaliser is not yet stable on the levels of the pad (the error is
-22 rms at first, and 2 rms 10 s later).
+equaliser is not yet stable on the levels of the pad. The error is 22
+rms at first, and 2 rms 10 s later.
 
 This rule is our own. The rule of the Courier (its E2DD metric against
 a table of 15 thresholds) is in its firmware. The server accepts any n.
@@ -475,9 +476,9 @@ search at `f632`). We do not know which four.
 ### Tests
 
 - `x2_rx_test`: `X2Rx` on the codes of `X2Train` through a simulated
-  line (a short channel, a gain and noise, at 8000 Hz, and at 9600 Hz
-  through a resampler a fraction of a sample late). It checks these
-  items:
+  line: a short channel, a gain and noise. The line runs at 8000 Hz, and
+  at 9600 Hz through a resampler a fraction of a sample late. It checks
+  these items:
   - the preamble, the J words, the ones of the sync frames, the record
     of the server and the start;
   - 3000 frames of data, which come back bit for bit;

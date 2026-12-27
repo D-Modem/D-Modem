@@ -130,8 +130,9 @@ two modems agree.
   length, a P1 less than 512, or a P2 less than 6 or more than 250. It
   uses the lower P1 and P2 of the two modems, and the directions that
   the two modems have.
-- The SM56 refuses (with an LD) a response with a P1 or a P2 that is
-  more than its own, and an LR from an initiator with a P2 more than 32.
+- The SM56 refuses a response with a P1 or a P2 that is more than its
+  own, with an LD. It also refuses an LR from an initiator with a P2
+  more than 32.
 - The SM56 sends P0 = 3, P1 = 2048 and P2 = 32, with parameter 9 =
   0x01 (MNP 5).
 

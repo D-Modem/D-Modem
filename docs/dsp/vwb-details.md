@@ -86,11 +86,10 @@ before the end of the prefix. This leaves 20 samples for the dispersion
 of the pair and 20 for the offset of the echo.
 
 Thus, the hybrid leak of the signal of each side into its own receiver
-(10 to 20 dB down on the stick, -15 dB in the tests) has no measurable
-effect. The receiver
-tracks the clock offset, whatever its value. The tests use ±100 ppm (the
-crystals of the stick are in the range ±50 ppm). The receivers give the
-offset that they track.
+has no measurable effect. The leak is 10 to 20 dB down on the stick, and
+-15 dB in the tests. The receiver tracks the clock offset, whatever its
+value. The tests use ±100 ppm (the crystals of the stick are in the
+range ±50 ppm). The receivers give the offset that they track.
 
 ## The start-up
 
@@ -126,10 +125,10 @@ Thus, each side looks for the next sync of the far end only 32 symbols
   for the caller to find and train on.
 
 **The message channel** is QPSK on the lowest 30% of the tones (for the
-caller) and the highest 30% (for the answerer), with a minimum of 16
-tones each, and 4 pilots each. The split of the plan is always between
-these two bands. Thus, while one side uses the plan and the other side
-does not, the echo of neither side falls on tones that it receives.
+caller) and the highest 30% (for the answerer). Each has a minimum of 16
+tones, and 4 pilots. The split of the plan is always between these two
+bands. Thus, while one side uses the plan and the other side does not,
+the echo of neither side falls on tones that it receives.
 
 - Each bit goes on 2 tones (for the caller) or 4 (for the answerer). The
   receiver adds the copies. It weighs each copy by the measured SNR of
@@ -216,9 +215,9 @@ line. Thus, you can type a command between the attempts.
 The two ends operate on the simulated pair of `dsp/test/vwb_line.cpp` at
 96 kHz:
 
-- The cable is 24 AWG with a loss of k·sqrt(f)·length (k = 0.025
-  dB/km/sqrt(Hz), about 8 dB/km at 100 kHz), its skin-effect phase, and
-  5 µs/km of delay.
+- The cable is 24 AWG with a loss of k·sqrt(f)·length, its skin-effect
+  phase, and 5 µs/km of delay. k = 0.025 dB/km/sqrt(Hz), about 8 dB/km
+  at 100 kHz.
 - The transformer of each end is a high pass at 2.7 kHz.
 - White noise at the receivers.
 - The signal of each side at its own receiver, at -15 dB (the hybrid).
@@ -249,9 +248,9 @@ for the two directions together, as SPEC-WB expected.
 
 Other results:
 
-- **Through V.42.** Under libdmodem (`vwb_call_test`), 400 kB in each
-  direction at the same time, byte for byte, went at 138558 bit/s in each
-  direction through V.42 on the 148656 bit/s pump.
+- **Through V.42.** Under libdmodem (`vwb_call_test`), 400 kB went in
+  each direction at the same time, byte for byte. It went at 138558
+  bit/s in each direction through V.42 on the 148656 bit/s pump.
 - **Through the buffers of a host.** The samples of each end were 4672
   ahead and in 20 ms frames, as on the USB line of dmodemd (the
   HostLatency test of `vwb_call_test`). The call connects as before. V.42

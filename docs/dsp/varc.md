@@ -14,14 +14,16 @@ D-Modem has five V.ARC modes:
   The receiver learns what each codeword of the far modem arrives as, and
   selects the codewords that it can tell apart: up to 53312 bit/s in each
   direction.
-- V.ARC/QAM, one carrier, at a third of the sample rate in baud: at
-  8000 Hz 2667 baud (or 3700 baud with a fit), at about 27000 to 37000
-  bit/s in each direction with the trellis code; at 48000 Hz 16000 baud, at about 283 000
-  bit/s with the low-density code, or 19 200 baud with the wide fit that
-  the probe of the band selects, at about 318 000 to 344 000 bit/s.
-- V.ARC/PCM as a waveform, levels on one axis at two thirds of the sample
-  rate in baud: at 8000 Hz 5333 baud, at about 20000 to 22500 bit/s in
-  each direction; at 48000 Hz 32000 baud, at about 242 000 bit/s.
+- V.ARC/QAM, one carrier, at a third of the sample rate in baud. At
+  8000 Hz it is 2667 baud (or 3700 baud with a fit), at about 27000 to
+  37000 bit/s in each direction with the trellis code. At 48000 Hz it is
+  16000 baud, at about 283 000 bit/s with the low-density code. With the
+  wide fit that the probe of the band selects, it is 19 200 baud, at
+  about 318 000 to 344 000 bit/s.
+- V.ARC/PCM as a waveform, levels on one axis at two thirds of the
+  sample rate in baud. At 8000 Hz it is 5333 baud, at about 20000 to
+  22500 bit/s in each direction. At 48000 Hz it is 32000 baud, at about
+  242 000 bit/s.
 
 [V.ARC](../varc-spec.md) gives the protocol, and
 [its technical details](../varc-spec-details.md) give the wire format.
@@ -38,12 +40,12 @@ usual modulations:
   connect with V.ARC/G.711. The `CONNECT` shows 48640. After 5 s with no
   lost packets, the rate goes to 56832 bit/s (mu-law) or 60928 bit/s
   (A-law).
-- If the path changes the codewords (for example, a digital pad or a
-  transcoder), V.ARC/G.711 finds no sync word in 4 s, or does not load the
-  channel in 10 s. Then the call continues as V.ARC/DMT. The `CONNECT`
-  comes when each modem sends with a table that the other modem measured:
-  usually 15 to 25 s after the handshake. If the channel is not loaded in
-  40 s, the call stops with `NO CARRIER`.
+- The path can change the codewords, for example with a digital pad or
+  a transcoder. Then V.ARC/G.711 finds no sync word in 4 s, or does not
+  load the channel in 10 s. Then the call continues as V.ARC/DMT. The
+  `CONNECT` comes when each modem sends with a table that the other
+  modem measured: usually 15 to 25 s after the handshake. If the channel
+  is not loaded in 40 s, the call stops with `NO CARRIER`.
 - If the handshake selects V.ARC/DMT (for example, the far modem is not on
   a G.711 call), the call starts as V.ARC/DMT.
 - If the far modem does not have V.ARC, V.8 continues as usual, for
@@ -60,28 +62,27 @@ loaded in 10 s), the call continues as V.ARC/PCM, the waveform.
 
 Send `AT+MS=VARCQ` to ask for V.ARC/QAM. On a line of 16 000 Hz or
 less, each modem measures the probe tones of the far modem in the
-handshake, and asks for the widest fit that the line passes. A G.711
-call with no filter gives fit 1: 3700 baud at 8000 Hz, about 35 600
-bit/s each way between two D-Modems (with the carrier as built, 2667
-baud).
+handshake. It asks for the widest fit that the line passes. A G.711 call
+with no filter gives fit 1: 3700 baud at 8000 Hz, about 35 600 bit/s
+each way between two D-Modems (with the carrier as built, 2667 baud).
 
-Send `AT+VARC=<baud>,<code>,<bits>` to set what the far modem sends with
-in V.ARC/QAM or V.ARC/PCM: the baud (the nearest speed that the mode
-has), the percentage of each codeword that is data, and the bits of
-each symbol. 0 lets the modem select the value. For example,
-`AT+VARC=8000,50,4` at 48000 Hz gives 8000 baud, 16 points and a code
-of one half: about 15 500 bit/s.
-If the two modems ask for different modulations, the handshake selects
-the multicarrier modulation.
+Send `AT+VARC=<baud>,<code>,<bits>` to set what the far modem sends
+with in V.ARC/QAM or V.ARC/PCM. The values are the baud (the nearest
+speed that the mode has), the percentage of each codeword that is data,
+and the bits of each symbol. 0 lets the modem select the value. For
+example, `AT+VARC=8000,50,4` at 48000 Hz gives 8000 baud, 16 points and
+a code of one half: about 15 500 bit/s. If the two modems ask for
+different modulations, the handshake selects the multicarrier
+modulation.
 
 On a SIP call in L16 (16-bit linear samples, RFC 3551), the two modems
-say so in the handshake, and the call is V.ARC/L16: the samples are the
-data, about 100 000 bit/s each way, and about 124 000 bit/s with the
-light code after 5 s with no lost packets. To make dmodemd offer L16
-first, set `SIP_L16=yes` (refer to [Using dmodemd](../usage.md)). If the
-far modem is not on an L16 line, the handshake selects V.ARC/DMT. If the
-path changes the samples, V.ARC/L16 finds no sync word in 4 s, and the
-call continues as V.ARC/DMT.
+say so in the handshake, and the call is V.ARC/L16. The samples are the
+data, at about 100 000 bit/s each way. With the light code after 5 s
+with no lost packets, it is about 124 000 bit/s. To make dmodemd offer
+L16 first, set `SIP_L16=yes` (refer to [Using dmodemd](../usage.md)). If
+the far modem is not on an L16 line, the handshake selects V.ARC/DMT. If
+the path changes the samples, V.ARC/L16 finds no sync word in 4 s, and
+the call continues as V.ARC/DMT.
 
 With V.8 bis (`AT+A8E=1,1,,1`), the CL of D-Modem has the V.ARC block
 (section 3.4 of the technical details). If the CL of the far modem has
@@ -98,48 +99,47 @@ On a wideband line (a sound card or the WB stick at 48000, 96000 or
 192000 Hz), set the line to a leased line and send `AT&L1+MS=VARC` (or
 `VARCQ`, `VARCP`). Then dial with `ATD`, and answer with `ATA` or
 `S0=1`. As BinModem does on a sound card, the modem first does call
-progress and V.8 at 8000 Hz: it uses the mean of each group of
-samples (6 at 48000 Hz) and sends each of its samples that number of
-times. After V.8, the V.ARC handshake tells the line's rate to the far
-modem, and the call is V.ARC/DMT, V.ARC/QAM or V.ARC/PCM as a waveform
-at the line's rate. The line's rate must be a whole number of times
-8000 Hz. If the two ends have different rates, each direction runs at
-the lower rate, and the faster end converts (16 times at most): for
-example, a card at 96000 Hz and a card at 48000 Hz. On a card with two
-channels, the program gives the samples to `dmodem_process_frames()`:
-the modem hears the mean of the channels and sends its signal on each,
-as BinModem does.
+progress and V.8 at 8000 Hz. It uses the mean of each group of samples
+(6 at 48000 Hz), and sends each of its samples that number of times.
+After V.8, the V.ARC handshake tells the line's rate to the far modem.
+The call is V.ARC/DMT, V.ARC/QAM or V.ARC/PCM as a waveform at the
+line's rate. The line's rate must be a whole number of times 8000 Hz.
+If the two ends have different rates, each direction runs at the lower
+rate, and the faster end converts (16 times at most). An example is a
+card at 96000 Hz and a card at 48000 Hz. On a card with two channels,
+the program gives the samples to `dmodem_process_frames()`: the modem
+hears the mean of the channels and sends its signal on each, as BinModem
+does.
 
 The clocks of two sound cards are different by some 50 parts in a
 million. D-Modem's receiver reads the line at the rate of the far clock
-(`varc::Clocked`): a loop on the timing of each sync finds it in a few
-seconds, and the receiver measures the line for its first table after
-that. After that, QAM and PCM give the loop the delay of the equaliser,
-and the loop moves the time slowly, so that the equaliser can follow
-it.
+(`varc::Clocked`). A loop on the timing of each sync finds it in a few
+seconds. The receiver measures the line for its first table after that.
+After that, QAM and PCM give the loop the delay of the equaliser, and
+the loop moves the time slowly, so that the equaliser can follow it.
 
 After the handshake, two sound cards probe the whole band of the line
 (section 4.8 of the technical details, `varc::Survey` in
 `dsp/varc_survey.cpp`). Each modem sends a comb of tones, and listens
 for the comb of the far modem: 1 s when it hears it, 2 s when it does
-not. For V.ARC/QAM, each modem then tells the fit that it wants to
-hear: the one that carries most by the probe. On a good line this is
-wide fit 1 (19 200 baud at 48000 Hz) in each direction. V.ARC/QAM at
-48000 Hz then carries about 340 000 bit/s from D-Modem to BinModem and
-318 000 bit/s back (with the carrier as built: about 285 000 bit/s
-each way), and about 344 000 bit/s each way between two D-Modems.
+not. For V.ARC/QAM, each modem then tells the fit that it wants to hear:
+the one that carries most by the probe. On a good line this is wide fit
+1 (19 200 baud at 48000 Hz) in each direction. V.ARC/QAM at 48000 Hz
+then carries about 340 000 bit/s from D-Modem to BinModem and 318 000
+bit/s back. With the carrier as built, it carries about 285 000 bit/s
+each way. Between two D-Modems, it carries about 344 000 bit/s each way.
 
 When the agreement sets the two-wires bit, the two modems then take
 turns on the line before the mode starts (`varc::Turns` in
-`dsp/varc_hello.cpp`). Each modem sends 6 dB down. Each modem learns its
-echo in its own turn (`varc::Echo` in `dsp/varc_echo.cpp`) and cancels
-it from then on: on a test line with an echo as loud as the far end,
-the echo is 45 dB down, and V.ARC/DMT carries about 185 000 bit/s each
-way at 48000 Hz. A modem that hears no echo goes back to its full level.
-If no table is loaded in either direction for 25 s after the turns,
-the modem sends AGAIN. The probe and the turns take about
-6 s between two D-Modems. Against BinModem, the call is loaded about 7
-to 11 s after the handshake (before: about 10 to 17 s).
+`dsp/varc_hello.cpp`). Each modem sends 6 dB down. Each modem learns
+its echo in its own turn (`varc::Echo` in `dsp/varc_echo.cpp`) and
+cancels it from then on. On a test line with an echo as loud as the far
+end, the echo is 45 dB down. V.ARC/DMT then carries about 185 000 bit/s
+each way at 48000 Hz. A modem that hears no echo goes back to its full
+level. If no table is loaded in either direction for 25 s after the
+turns, the modem sends AGAIN. The probe and the turns take about 6 s
+between two D-Modems. Against BinModem, the call is loaded about 7 to 11
+s after the handshake (before: about 10 to 17 s).
 
 The link layer of V.ARC corrects the errors. Thus, the modem does not
 use LAPM or MNP on a V.ARC call. A block of a fast mode can hold many
@@ -180,13 +180,13 @@ symbols with the most noise, because the far modem can start again during
 the measurement. It asks for a higher table when the line stays better
 for four superframes.
 
-The V.ARC/QAM and V.ARC/PCM receiver is also D-Modem's own. It finds
-the sync word by correlation, and starts its equaliser (8 symbols each
-side, three taps a symbol) from the gain of the word. It sets the gain
-and the phase of the equaliser again from each sync word, because the far
-modem can change its level. It measures the noise over 4000 symbols, and
-asks for the table that carries the most: a plain grid with the `P` of
-a code of section 6.9, the trellis code (64 states, decoded with
+The V.ARC/QAM and V.ARC/PCM receiver is also D-Modem's own. It finds the
+sync word by correlation, and starts its equaliser (8 symbols each side,
+three taps a symbol) from the gain of the word. It sets the gain and the
+phase of the equaliser again from each sync word, because the far modem
+can change its level. It measures the noise over 4000 symbols, and asks
+for the table that carries the most. A table uses a plain grid with the
+`P` of a code of section 6.9, the trellis code (64 states, decoded with
 Viterbi), or the low-density code.
 
 The handshake receiver does not recover the symbol clock. It reads the
@@ -245,9 +245,9 @@ add two sums at once. Thus, V.ARC/QAM costs less than before the loop
 (180 ms).
 
 V.ARC/QAM with a wide fit costs about three times the carrier as built
-(63 ms at 310 000 bit/s): its pulse is 137 symbols each side, its
-matched filter is moved by a part of a sample and thus uses each tap
-one time, and two resamplers run. The longer equaliser (97 taps) gives
+(63 ms at 310 000 bit/s). Its pulse is 137 symbols each side. Its
+matched filter is moved by a part of a sample, and thus uses each tap
+one time. Also, two resamplers run. The longer equaliser (97 taps) gives
 V.ARC/PCM about 25% more rate for about 15% more CPU time.
 
 The receiver of the handshake carrier (`HelloEar`) listens during each
@@ -287,20 +287,24 @@ character at a time.
 
 ## Tests
 
-- `dsp/test/varc_test.cpp` checks the examples of the technical details,
-  the framing layer, the link layer, the points, two V.ARC/G.711 ends back
-  to back with lost packets, two V.ARC/DMT ends back to back through
-  mu-law with a delay, two V.ARC/PCM locked ends back to back (one law,
-  two laws, and a robbed bit with lost packets), two V.ARC/QAM ends (as
-  built, and with fit 1) and two V.ARC/PCM waveform ends back to back
-  through mu-law, and two handshakes back to back. It also checks LZ
-  against the example of the technical details and on a long stream,
-  and the agreement of the compression (with lost SQUEEZE frames, with
-  the one lost frame that tells a modem that the far modem knows its
-  method, with no common method, and with a far modem that has none).
-  `Varc.SurveyBackToBack` checks the probe of the whole band: two ends
-  on one line hear the far comb and the far choice, and an end with no
-  far comb stops after 2 s.
+- `dsp/test/varc_test.cpp` checks these items:
+  - the examples of the technical details, the framing layer, the link
+    layer and the points
+  - two V.ARC/G.711 ends back to back with lost packets
+  - two V.ARC/DMT ends back to back through mu-law with a delay
+  - two V.ARC/PCM locked ends back to back (one law, two laws, and a
+    robbed bit with lost packets)
+  - two V.ARC/QAM ends (as built, and with fit 1), and two V.ARC/PCM
+    waveform ends back to back through mu-law
+  - two handshakes back to back.
+
+  It also checks LZ against the example of the technical details and on
+  a long stream. It checks the agreement of the compression with lost
+  SQUEEZE frames, and with no common method. It also checks it with the
+  one lost frame that tells a modem that the far modem knows its method,
+  and with a far modem that has none. `Varc.SurveyBackToBack` checks
+  the probe of the whole band. Two ends on one line hear the far comb
+  and the far choice. An end with no far comb stops after 2 s.
   `Varc.TurnsOnePair` and `Varc.TurnsNoCaller` check the turns on one
   pair of wires: two ends on one line, and an answerer that hears no
   turn of the caller. `Varc.ProbeFit` checks the fit that the probe
@@ -309,13 +313,13 @@ character at a time.
   D-Modem calls through netsim. `open_varc_dmt` puts a 6 dB pad on the
   path, so the call continues as V.ARC/DMT. `open_varcp`,
   `open_varcp_alaw` and `open_varcp_pad` make V.ARC/PCM locked calls.
-  `open_varcq` makes a V.ARC/QAM call (fit 1 from the probe tones),
-  `open_varcq_asked` one with `+VARC=1333,50,4`, `open_varcq_2w` one with
-  `+MS=VARCQ2W`, and `open_varcp_wave` a V.ARC/PCM
-  waveform call (`DSP_VARC_LINE=wave` tells the far end that the line
-  carries a waveform). `open_varc` checks that the two ends use LZ.
-  `open_varc_v44`, `open_varc_v42bis` and `open_varc_plain` check V.44,
-  V.42bis and no compression.
+  `open_varcq` makes a V.ARC/QAM call (fit 1 from the probe tones).
+  `open_varcq_asked` makes one with `+VARC=1333,50,4`, and
+  `open_varcq_2w` one with `+MS=VARCQ2W`. `open_varcp_wave` makes a
+  V.ARC/PCM waveform call. `DSP_VARC_LINE=wave` tells the far end that
+  the line carries a waveform. `open_varc` checks that the two ends use
+  LZ. `open_varc_v44`, `open_varc_v42bis` and `open_varc_plain` check
+  V.44, V.42bis and no compression.
 - The interop tests `open_varc_bis` and `open_varcq_v8bis` start the
   call with V.8 bis: the MS selects V.ARC, and V.8 agrees on it.
   `open_varc_bis_one` has `+VARCBIS` at one end only, so the call is
@@ -335,18 +339,20 @@ character at a time.
   `open_varc_l16` makes an L16 call through netsim (`NET=...:l16`), and
   `open_varc_l16_one` has L16 at one end only (V.ARC/DMT). The dmodemd
   test `dmodemd_l16` checks the SDP and the RTP of L16.
-- `dsp/test/varc_wide_test.cpp` makes calls between two D-Modems at
-  48000 Hz (V.ARC/DMT, V.ARC/QAM and V.ARC/PCM as a waveform) and at
-  96000 Hz (V.ARC/DMT) on a leased line with a delay and noise, with
-  300 kB or 600 kB each way. The `Clock` tests put the two clocks 50
-  parts in a million apart, the `Echo` tests give each end an echo as
-  loud as the far end, `Dmt48000Stereo` puts the caller on a card with
-  two channels, the `96000To48000` tests have a card at each rate,
-  `UnloadedAgain` cuts one direction (AGAIN after 25 s), and
-  `AskedByHand` sets `+VARC=8000,50,4`. Built with `VARC_WIDE_BINMODEM`, it is
-  `varc_wide_binmodem_test`: calls between D-Modem and BinModem on a
-  sound card at 48000 Hz (V.ARC/DMT, V.ARC/QAM with the low-density
-  code, and V.ARC/PCM as a waveform, each modem calling). It needs `binmodem-pipe` with `--rate 48000`.
+- `dsp/test/varc_wide_test.cpp` makes calls between two D-Modems on a
+  leased line with a delay and noise, with 300 kB or 600 kB each way. At
+  48000 Hz the calls are V.ARC/DMT, V.ARC/QAM and V.ARC/PCM as a
+  waveform. At 96000 Hz the call is V.ARC/DMT. The `Clock` tests put the
+  two clocks 50 parts in a million apart. The `Echo` tests give each end
+  an echo as loud as the far end. `Dmt48000Stereo` puts the caller on a
+  card with two channels. The `96000To48000` tests have a card at each
+  rate. `UnloadedAgain` cuts one direction (AGAIN after 25 s), and
+  `AskedByHand` sets `+VARC=8000,50,4`. Built with
+  `VARC_WIDE_BINMODEM`, it is `varc_wide_binmodem_test`: calls between
+  D-Modem and BinModem on a sound card at 48000 Hz. The calls are
+  V.ARC/DMT, V.ARC/QAM with the low-density code, and V.ARC/PCM as a
+  waveform, with each modem as the caller. It needs `binmodem-pipe` with
+  `--rate 48000`.
 - `dsp/test/varc_binmodem.py` makes a call between D-Modem (`half_open8`)
   and BinModem. The `varc_binmodem_*` tests run it in each law and in each
   direction. They need `binmodem-pipe`, a small program that runs

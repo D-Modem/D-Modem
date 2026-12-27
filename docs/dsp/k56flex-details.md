@@ -123,10 +123,11 @@ We copied our NS block from the CL template of the client (`... 83 21`)
 and added 0x40 to the last octet. Possibly, the 0x40 identifies the
 digital modem [inferred]. We also set bit 8 of that octet (`... 83 e1`).
 The CL parser of the Conexant HCF controller (hcfpcimodem 1.21) reads 2
-more octets when bit 8 of the 7th octet is 0, and refuses a 7-octet
-block without it [seen in emulation]. The client accepts both [seen].
-Refer to [v8bis-details.md](v8bis-details.md#against-other-modems). When the client also has V.90 enabled, its MS
-sets bits 0 and 1 of `o[6]` [seen in code].
+more octets when bit 8 of the 7th octet is 0. It refuses a 7-octet block
+without them [seen in emulation]. The client accepts both [seen]. Refer
+to [v8bis-details.md](v8bis-details.md#against-other-modems). When the
+client also has V.90 enabled, its MS sets bits 0 and 1 of `o[6]` [seen
+in code].
 
 **V.8.** The CM has no K56flex bit [seen]:
 
@@ -152,11 +153,11 @@ Notes on the client [seen]:
 
 ## 2. Phase 2: V.34, with K56flex in INFO1
 
-Phase 2 is that of V.34. The server is the V.34 **answer** modem (INFO0a,
-tone A, INFO1a on the 2400 Hz carrier) and the client is the call modem
-(INFO0c, tone B, INFO1c on 1200 Hz) [seen]. INFO0a, INFO0c and the line
-probing are standard V.34 [seen]. K56flex uses the 10-bit **frequency
-offset** field of the INFO1 frames:
+Phase 2 is that of V.34. The server is the V.34 **answer** modem
+(INFO0a, tone A, INFO1a on the 2400 Hz carrier). The client is the call
+modem (INFO0c, tone B, INFO1c on 1200 Hz) [seen]. INFO0a, INFO0c and the
+line probing are standard V.34 [seen]. K56flex uses the 10-bit
+**frequency offset** field of the INFO1 frames:
 
 - **INFO1c** bits 79:88 [seen]:
   - `0x001` when the client accepts K56flex, its law is µ-law, and its
@@ -164,12 +165,12 @@ offset** field of the INFO1 frames:
   - `0x200` (the usual V.34 value) in all other conditions.
   - Bit 3 has the law of the client (1 = A-law), and bit 4 has the x of an
     earlier INFO1a [inferred].
-- **INFO1a** bits 40:49: the server answers with `1 | law << 2 | x << 3`.
-  That is 1 or 9 for µ-law, and 5 or 13 for A-law. If the value is
+- **INFO1a** bits 40:49: the server answers with `1 | law << 2 | x <<
+  3`. That is 1 or 9 for µ-law, and 5 or 13 for A-law. If the value is
   different, or the law is not the law of the client, the client
-  continues with V.34 [seen: for µ-law, 1 and 9 left V.34; 0, 2, 3, 5, 13,
-  0x11 and 0x200 connected V.34]. We do not know the meaning of x. 1 is
-  the value to send to a µ-law client.
+  continues with V.34. [seen: for µ-law, 1 and 9 left V.34; 0, 2, 3, 5,
+  13, 0x11 and 0x200 connected V.34]. We do not know the meaning of x. 1
+  is the value to send to a µ-law client.
 
 The law of the client and the law of the line of the server must be the
 same (issue #343). A client sets its law from its country setting. For
@@ -349,16 +350,16 @@ with `SM56_TRACE=1`].
 With the codes of `isdn_tx`, our TRN2A starts with `- + + -`. In our
 runs, sm56 trained for only 9 of 26 delays of our CL (steps of 4
 samples), and the result changed with the start of its DMA. Our server
-selects the data bits of the first two scrambled symbols of TRN2A
-so that TRN2A always starts with `+ - - +` (`K56Train::next()`). With
-this start, sm56 trained for each delay from -10 to 40 samples (steps
-of 1 sample) and with each delay of its DMA that we tried (0 to 180
-codec samples), with and without robbed bits [seen]. The cost is a
-few incorrect descrambled bits at the start of TRN2A, and sm56 trains with
-them [seen]. Other starts gave these results for the 26 delays:
-`+ - + -` 17 or 21 (this depends on the symbols after it), `- + + -`
-and `- + - +` 9 [seen]. `k56flex_sm56` compares our codes with those of
-`isdn_tx` with the start of `isdn_tx` (`K56Train::as_isdn`).
+selects the data bits of the first two scrambled symbols of TRN2A so
+that TRN2A always starts with `+ - - +` (`K56Train::next()`). With this
+start, sm56 trained for each delay from -10 to 40 samples, in steps of 1
+sample. It trained with each delay of its DMA that we tried (0 to 180
+codec samples), with and without robbed bits [seen]. The cost is a few
+incorrect descrambled bits at the start of TRN2A, and sm56 trains with
+them [seen]. Other starts gave these results for the 26 delays: `+ - +
+-` 17 or 21 (this depends on the symbols after it), `- + + -` and `- + -
++` 9 [seen]. `k56flex_sm56` compares our codes with those of `isdn_tx`
+with the start of `isdn_tx` (`K56Train::as_isdn`).
 
 The `+ - - +` start has a second cost. The changed data bits change the
 state of the scrambler. Thus, after the start, about half of the signs
@@ -402,9 +403,9 @@ The client [seen]:
 2. Waits for 16 descrambled ones followed by 16 zeros: the end of TRN2A
    and MARK.
 3. Accepts the **MP** of the server: the type 0 MP of V.34 (88 bits),
-   sent as 2 bits for each symbol with LSB first, descrambled, and checked
-   by the MP detector of V.34. `rate_ca`, `rate_ac` and the rate mask must
-   all be non-zero. If not, it clears down.
+   sent as 2 bits for each symbol with LSB first. It is descrambled, and
+   checked by the MP detector of V.34. `rate_ca`, `rate_ac` and the rate
+   mask must all be non-zero. If not, it clears down.
 4. Sets the upstream rate to min(the `rate_ca` of MP, 12 or 13), and the
    downstream code r to min(`rate_ac`, its own). The downstream rate is
    30000 + 2000·r bit/s. Thus, r = 1 is 32000 and r = 13 is 56000
@@ -440,18 +441,18 @@ renegotiation (section 5).
 
 ## 5. Data mode
 
-The data mode encoder is `K56Enc` in `dsp/k56flex.cpp`, and its decoder is
-`K56Dec`. The constants are in `dsp/k56flex_tables.cpp`. We read them from
-the client decoder of sm56 (`pstn_init_rx`, `putBIOS`, `shelldemapper`,
-`putinfo`) and its unused digital-side encoder (`isdn_init_tx`, `getBIOS`,
-`getinfo`, `shellmapper`, `datamerge`), which share the tables [seen].
-The test `k56flex_sm56` (label `sm56`) sends the output of our encoder
-into the own decoder of sm56 at all rates, pads and a set of robbed-bit
-patterns, and the data comes out [seen]. Two patents of Rockwell give a
-description of the same two techniques: shell mapping for PCM modems
-(US 6,081,555 and US 6,259,742), and a sign selected against the running
-digital sum, which does not change the rings of the shell mapper
-(US 6,278,744).
+The data mode encoder is `K56Enc` in `dsp/k56flex.cpp`, and its decoder
+is `K56Dec`. The constants are in `dsp/k56flex_tables.cpp`. We read them
+from the client decoder of sm56 (`pstn_init_rx`, `putBIOS`,
+`shelldemapper`, `putinfo`) and its unused digital-side encoder
+(`isdn_init_tx`, `getBIOS`, `getinfo`, `shellmapper`, `datamerge`),
+which share the tables [seen]. The test `k56flex_sm56` (label `sm56`)
+sends the output of our encoder into the own decoder of sm56. It uses
+all rates, pads and a set of robbed-bit patterns, and the data comes out
+[seen]. Two patents of Rockwell give a description of the same two
+techniques. One is shell mapping for PCM modems (US 6,081,555 and US
+6,259,742). The other is a sign selected against the running digital
+sum, which does not change the rings of the shell mapper (US 6,278,744).
 
 ### Frames and rates
 
@@ -474,17 +475,18 @@ Each rate has these parameters (index i = (R − 32000) / 2000):
 | M, 6 dB pad | 13 | 15 | 9 | 11 | 11 | 13 | 15 | 9 | 10 | 11 | 13 | 16 | 10 |
 
 K bits in each frame go through the shell mapper, which selects 8 rings
-out of M. Then each symbol uses q = u − 1 bits to select one of 2^q points
-in its ring, and a sign. The sign of each r-th symbol is not data (refer to
-"Shaping"). Thus, a frame sends K + 8q + 8 − 8/r bits: 28 + 0 + 8 − 4 = 32
-at 32000 bit/s, and 25 + 24 + 8 − 1 = 56 at 56000 bit/s. sm56 also has
-tables for 58000 and 60000 bit/s (r = 16; with r = 16, the K of each second
-frame is one less), which its client never selects.
+out of M. Then each symbol uses q = u − 1 bits to select one of 2^q
+points in its ring, and a sign. The sign of each r-th symbol is not data
+(refer to "Shaping"). Thus, a frame sends K + 8q + 8 − 8/r bits: 28 + 0
++ 8 − 4 = 32 at 32000 bit/s, and 25 + 24 + 8 − 1 = 56 at 56000 bit/s.
+sm56 also has tables for 58000 and 60000 bit/s, which its client never
+selects. These have r = 16, and with r = 16, the K of each second frame
+is one less.
 
 ### Scrambler and bit order
 
-The data bits are scrambled with the GPA scrambler of V.34
-(1 + x^-5 + x^-23), one bit at a time, least significant bit of each octet
+The data bits are scrambled with the GPA scrambler of V.34 (1 + x^-5 +
+x^-23), one bit at a time. The least significant bit of each octet is
 first [seen: the `descramble` of the client]. Then the bits of the frame
 are numbered in that order from 0. Bits 0 to K' − 1 are the index of the
 shell mapper. The other bits go to the symbols. (The unused encoder of
@@ -542,18 +544,18 @@ The pattern comes from the J of the client [seen in `SC_A56_Gen_JA_RBS`]. The
 | 6 and 7 | the pad: 0 none, 1 3 dB, 2 6 dB |
 
 Symbol k is counted from the first symbol of TRN1B. The robbed symbols
-are on the grid of the network, so k changes with the timing of the call.
-For example, with `NET_RBS=0x08` sm56 sent each of the 6 octets
-`0x01` to `0x20` for different delays of our CL, and each time it was the
-position of the robbed symbol from the TRN1B that netsim passed [seen]. The symbol counter
-of the client (MOD + 0x340c) is set to 0 in
+are on the grid of the network, so k changes with the timing of the
+call. For example, with `NET_RBS=0x08` sm56 sent each of the 6 octets
+`0x01` to `0x20` for different delays of our CL. Each time it was the
+position of the robbed symbol from the TRN1B that netsim passed [seen].
+The symbol counter of the client (MOD + 0x340c) is set to 0 in
 `State_TRN1B_RefDirInit`. Then it counts modulo 24 into data mode
-[seen]. The decoder of the client takes the robbed pattern from the first
-data symbol. Thus, the server must start the data on that grid: the
-number of symbols from the start of TRN1B to the first data symbol must
-be a multiple of 24. Our server makes TRN2B longer until this is true
-(`dsp/v34_k56.h`, `K3_TRN2`) [seen: with NET_RBS on the line to sm56,
-its data arrives correctly only with this alignment].
+[seen]. The decoder of the client takes the robbed pattern from the
+first data symbol. Thus, the server must start the data on that grid:
+the number of symbols from the start of TRN1B to the first data symbol
+must be a multiple of 24. Our server makes TRN2B longer until this is
+true (`dsp/v34_k56.h`, `K3_TRN2`) [seen: with NET_RBS on the line to
+sm56, its data arrives correctly only with this alignment].
 
 With a pad, the server sends TRN2B, MP, MP' and E at the levels of the pad
 (section 4) [seen in `K56_TRN2B_8LVL_CONSTL` and `K56_TRN2B_4LVL_CONSTL`].
@@ -658,8 +660,8 @@ Our modems (`dsp/v34_k56.h`, `V34Retrain::retrain()`):
 - In data mode, the server finds the tone B of the client in its
   upstream receiver. The client finds the tone A of the server on the PCM line.
 - The client retrains in these conditions, as sm56 does (causes `0x10`
-  and `0x23`): its data error is more than 4 times the down limit for 3
-  checks in sequence, or the 6th renegotiation down occurs.
+  and `0x23`). Its data error is more than 4 times the down limit for 3
+  checks in sequence. Or the 6th renegotiation down occurs.
 - If a phase of a retrain fails (for example, no MP), the modem
   retrains again. After 4 retrains, it stops the call.
 - The time limit of a retrain is 30 s, because phase 3 is long.
@@ -680,15 +682,14 @@ Against sm56 [seen with `SM56_TRACE=1`]:
   Its front end stays in TRN2A (state 19) for more than 840 calls of
   `SC_A56Phase4_Handler`, and it retrains with cause `0x21`. Then our
   modem retrains again. This is the fault of the second sync (refer to
-  "The second sync of the client"), and the start of TRN2A that our
-  server sends possibly removes it [inferred: we did not test the
-  retrain again]. `State_TRN2A_DecDir` takes its
-  references from the table at MOD + 0x3840. sm56 copies this table from
-  the table that it adapted in data mode (+ 0x4040). The first
-  training uses the table from power-up [seen]. Thus, the adapted table
-  is a possible cause of the bad data after a renegotiation [inferred].
-  We did not add the sm56 retrain tests to the test suite, because they
-  did not pass each time.
+  "The second sync of the client"). The start of TRN2A that our server
+  sends possibly removes it [inferred: we did not test the retrain
+  again]. `State_TRN2A_DecDir` takes its references from the table at
+  MOD + 0x3840. sm56 copies this table from the table that it adapted in
+  data mode (+ 0x4040). The first training uses the table from power-up
+  [seen]. Thus, the adapted table is a possible cause of the bad data
+  after a renegotiation [inferred]. We did not add the sm56 retrain
+  tests to the test suite, because they did not pass each time.
 
 ## 6. The client: D-Modem as the analogue modem
 
@@ -761,10 +762,10 @@ This is a copy of the method of sm56 (`MOD_Det_DL_RBS`, `mask_RBS`) [seen]:
    24 symbol cycle and each of the 6 TRN1B magnitudes
    (`40 41 4b 4c 50 51`). It ignores the first 240 symbols.
 2. A model (`k56_rbs_value()`) gives the value of each magnitude for
-   these conditions: a pad (0, 3 or 6 dB), a robbed bit before the pad
-   (a), and a robbed bit after the pad (b). The pad is a new G.711
-   encoding of the value that is 3 or 6 dB lower. The model gives the
-   same values as all 30 rows of the tables `expectTRN1B_Mlaw` and
+   three conditions. These are a pad (0, 3 or 6 dB), a robbed bit before
+   the pad (a), and a robbed bit after the pad (b). The pad is a new
+   G.711 encoding of the value that is 3 or 6 dB lower. The model gives
+   the same values as all 30 rows of the tables `expectTRN1B_Mlaw` and
    `expectTRN1B_Alaw` of sm56 (test `K56flex.RbsTemplates`).
 3. For each position, the receiver finds the model and the gain that
    agree best with the 6 means. The pad that most positions find is the
@@ -796,9 +797,9 @@ data.
 
 - The codes of R are known. TRN2A and MARK continue on decisions of one
   magnitude (`0x4f`), with the signs of their even symbols descrambled.
-  32 ones in a row is TRN2A. Then the client sends our J' after the whole
-  J, then TRN (16 points when Js asked for it) for 2048 T, and our MP
-  (rates 14 up, 13 down, mask `0x3fff`, asymmetric).
+  32 ones in a row is TRN2A. Then the client sends our J' after the
+  whole J, then TRN for 2048 T (16 points when Js asked for it). Then it
+  sends our MP (rates 14 up, 13 down, mask `0x3fff`, asymmetric).
 - From TRN2B, each symbol is one of 4 magnitudes, 2 scrambled bits (d0
   first). The descrambled bits go through an 88-bit window. A frame with
   the sync and CRC of V.34 is an MP. The first MP sets the rates (its
@@ -876,12 +877,13 @@ in the two directions [seen]:
 
 ## 7. The firmwares
 
-We read the firmware of two K56flex modems: a Rockwell VDI56SP (its
-controller is a C39, a 65C02 CPU) and a Zoom modem with a Lucent chip
-set (a Z180 CPU) [seen]. The firmware contains only the code of the
-controller. The code of the signal processor is in a mask ROM that we do
-not have. Thus, the firmware does not show how the protocol operates.
-The octets of the NS block are not in the two firmwares as a literal.
+We read the firmware of two K56flex modems [seen]. One is a Rockwell
+VDI56SP, whose controller is a C39, a 65C02 CPU. The other is a Zoom
+modem with a Lucent chip set (a Z180 CPU). The firmware contains only
+the code of the controller. The code of the signal processor is in a
+mask ROM that we do not have. Thus, the firmware does not show how the
+protocol operates. The octets of the NS block are not in the two
+firmwares as a literal.
 
 The firmware shows the data that the modems report about a call:
 

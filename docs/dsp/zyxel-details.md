@@ -253,8 +253,8 @@ program part that the 68000 loads in the start-up states `0x70` to
   2400 Hz.
 - Bit 4 is the ZyXEL peer. It is set when one band of the 1800 Hz
   channel has more than 2 times the energy of another band for 11
-  frames, and the 2400 Hz line is stronger than the 1200 Hz line. The
-  68000 needs the bit for 3 reads. Then it sets the ZyX flag and the
+  frames. The 2400 Hz line must also be stronger than the 1200 Hz line.
+  The 68000 needs the bit for 3 reads. Then it sets the ZyX flag and the
   8/7 change.
 - Bit 3 is probably V.32terbo.
 

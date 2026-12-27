@@ -98,12 +98,12 @@ itu.int has no PDF of that edition, `fetch.sh` shows an error and
 continues with the next Recommendation.
 
 The Unimodem Diagnostics Command Reference Specification of Microsoft,
-version 1.0 (2 July 1998), is in this folder as [umud10.rtf](umud10.rtf) and as
-[umud10.pdf](umud10.pdf) (the same text, in PDF format). `AT#UD`
-(`core/modem.cpp`, `unimodem_diag()`) obeys it. [UMUD 1.0](../proprietary/umud.md) describes it in
-Simplified Technical English. Microsoft grants the
-right to reproduce and distribute it to make hardware that complies
-with it.
+version 1.0 (2 July 1998), is in this folder as
+[umud10.rtf](umud10.rtf). The same text is also here in PDF format, as
+[umud10.pdf](umud10.pdf). `AT#UD` (`core/modem.cpp`, `unimodem_diag()`)
+obeys it. [UMUD 1.0](../proprietary/umud.md) describes it in Simplified
+Technical English. Microsoft grants the right to reproduce and
+distribute it to make hardware that complies with it.
 
 The proposal of D-Modem for a new Recommendation, "Draft new
 Recommendation ITU-T V.cvm" (data over the speech paths of mobile

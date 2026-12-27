@@ -33,7 +33,9 @@ The two modules share `frontend/pbx/dmodem_bridge.c`, which uses the C API of li
 
 - The options of the profile.
 - The modem with its DTE on a socketpair.
-- The data between the modem and the server of the profile (TCP or a unix socket, with the details of the call first as an option), or the program on a pty.
+- The data between the modem and the server of the profile, or the
+  program on a pty. The server uses TCP or a unix socket, with the
+  details of the call first as an option.
 
 Each module keeps the side of its PBX: the frames of the channel, its variables and log, and the fax applications.
 

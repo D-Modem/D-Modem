@@ -51,12 +51,12 @@ can then refine it.
   pels. Adaptive (AT) pels can move. Typical prediction (TPGD) codes a
   row that is the same as the row above it with one decision.
 - **Extended template (Amendment 2, 2003; 2018 edition):** with
-  EXTTEMPLATE 1 (bit 4 of the generic region flags) and template 0, the
-  template has 4 fixed pels and 12 AT pels (A1 to A12). The AT flags
-  field then has 24 octets. (The text of the Recommendation says "a
-  32-byte field", but it gives only bytes 0 to 23. The conformance data
-  of Annex K has 24 octets.) Only generic region segments use it.
-  Profile 0x00000008 requires it.
+  EXTTEMPLATE 1 and template 0, the template has 4 fixed pels and 12 AT
+  pels (A1 to A12). EXTTEMPLATE is bit 4 of the generic region flags.
+  The AT flags field then has 24 octets. (The text of the Recommendation
+  says "a 32-byte field", but it gives only bytes 0 to 23. The
+  conformance data of Annex K has 24 octets.) Only generic region
+  segments use it. Profile 0x00000008 requires it.
 - **Colour extension (Amendment 3, 2011; 2018 edition):** refer to
   "The colour extension" below.
 - **Refinement templates (T.88/2000 § 6.3):** pels of the reference bitmap and of
@@ -135,7 +135,11 @@ after each stripe.
 **Decoder (`dsp/jbig2.cpp`):**
 
 - All the segment types of the table above.
-- All the region coders (generic, refinement, text, symbol dictionary with refinement and aggregation, pattern dictionary, halftone), the standard and custom Huffman tables, the export flags of dictionaries, the combination operators, and pages of unknown height in stripes.
+- All the region coders: generic, refinement, text, symbol dictionary
+  with refinement and aggregation, pattern dictionary and halftone. The
+  standard and custom Huffman tables, and the export flags of
+  dictionaries. The combination operators, and pages of unknown height
+  in stripes.
 - The three organisations.
 - The extended generic template (Amendment 2) and the colour extension (Amendment 3).
 - Each call to `Jbig2Decoder::decode()` can give more segments, so a shared dictionary can come first.
@@ -325,9 +329,10 @@ extension.
 The corpus of D-Modem shows these other faults of jbig2dec 0.20 (from
 its source code):
 
-- A generic refinement region that refers to no region refines the
-  page from its top left corner, and not from the position of the
-  region (T.88/2000 § 7.4.7.5). The page of T04 is then not correct below row 48.
+- A generic refinement region that refers to no region refines the page
+  from its top left corner (T.88/2000 § 7.4.7.5). It does not refine it
+  from the position of the region. The page of T04 is then not correct
+  below row 48.
 - An aggregation in a symbol dictionary (SDREFAGG 1) does not get the
   RAT pels of the dictionary (Table 17). jbig2dec stops at T03, because
   the RAT pels that it uses are not in the field.
@@ -384,12 +389,12 @@ The tests `Jbig2.*` (`dsp/test/jbig2_test.cpp`) check these items:
   is the directory of the streams. Each stream must decode and recode
   to the same octets.
 - Coloured pages: the round trip of the encoder with Huffman and
-  arithmetic coding, text and generic regions, and refinement. Each
-  pel of value 1 has its colour, and each symbol instance has the
-  colour of its part (`Jbig2.ColourRoundTrip`). Colour palette
-  segments with 1 and 3 components of 1 and 2 octets, the palette IDs
-  of the default colours and of the palettes, and an ID that is not in
-  GBCOLS (`Jbig2.ColourPalette`).
+  arithmetic coding, text and generic regions, and refinement. Each pel
+  of value 1 has its colour, and each symbol instance has the colour of
+  its part (`Jbig2.ColourRoundTrip`). Colour palette segments with 1
+  and 3 components of 1 and 2 octets (`Jbig2.ColourPalette`). The
+  palette IDs of the default colours and of the palettes, and an ID that
+  is not in GBCOLS.
 
 - The corpus of D-Modem (the ctest `jbig2_corpus`, refer to "The
   corpus of D-Modem").
@@ -438,12 +443,12 @@ does not follow the Recommendation in these items:
   data (with an EOFB, to an octet boundary). 6.5.9 requires one
   collective bitmap for each height class.
 - The symbol ID codes of a Huffman text region are not the codes of
-  7.4.3.1.7. The run codes go up by one in each length, and double one
-  time only from one length to the next length that is used (B.3
-  doubles them one time for each length). The run code of each symbol
-  is its code length, with no repeat codes. The code of a symbol is
-  the run code of its length, then a count of the earlier symbols of
-  that length, in that number of bits.
+  7.4.3.1.7. The run codes go up by one in each length. They double one
+  time only from one length to the next length that is used. B.3 doubles
+  them one time for each length. The run code of each symbol is its code
+  length, with no repeat codes. The code of a symbol is the run code of
+  its length, then a count of the earlier symbols of that length, in
+  that number of bits.
 - A text region with refinement does not code CURT (IAIT) when
   SBSTRIPS is more than 1. 6.4.5 requires it.
 - The T value of a symbol instance is CURT + SBSTRIPS (Huffman
@@ -477,22 +482,21 @@ it must have:
 1. If the export runs of a dictionary are not valid, the dictionary
    exports all its symbols.
 2. If a text region refers to no segments and does not decode, the
-   decoder decodes it again with the symbol dictionaries that came
-   before it (of its page or of no page).
-3. If a symbol dictionary does not decode, or its Huffman data does
-   not end at the end of the segment data, or a collective MMR bitmap
-   is not BMSIZE octets long, the decoder decodes it again as the
-   sample decoder does. If it refers to no dictionary, its input
+   decoder decodes it again. It uses the symbol dictionaries that came
+   before it, of its page or of no page.
+3. A symbol dictionary can fail to decode, or its Huffman data can end
+   before the end of the segment data. Or a collective MMR bitmap can be
+   a length other than BMSIZE octets. Then the decoder decodes it again
+   as the sample decoder does. If it refers to no dictionary, its input
    symbols are the list of the sample decoder.
-4. If a text region still does not decode, or its Huffman data does
-   not end at the end of the segment data, the decoder decodes it
-   again as the sample decoder does, with the list of the sample
-   decoder.
+4. A text region can still fail to decode, or its Huffman data can end
+   before the end of the segment data. Then the decoder decodes it again
+   as the sample decoder does, with the list of the sample decoder.
 5. If the decode of step 3 or 4 is not possible, the decoder keeps
    the result of the Recommendation (if there is one).
-6. After a segment that decoded only as the sample decoder does, a
-   text region with no referred-to segments goes directly to step 4,
-   and the generic regions that are not coloured on a coloured page
+6. Some segments decode only as the sample decoder does. After such a
+   segment, a text region with no referred-to segments goes directly to
+   step 4. The generic regions that are not coloured on a coloured page
    are not drawn.
 7. A colour section with 3 components or more gives the RGB colours
    of the instances. The external operator of a coloured region has
@@ -517,8 +521,8 @@ for each segment:
 
 1. It decodes the segment, and keeps each coding decision that the
    decoder reads: the integer values, the symbol IDs, the Huffman
-   values, the bits that are not in Huffman codes, the generic and
-   refinement bitmaps (with their parameters and contexts), and the
+   values, and the bits that are not in Huffman codes. Also the generic
+   and refinement bitmaps (with their parameters and contexts), and the
    MMR bitmaps.
 2. It codes these decisions again with the coders of the encoder: the
    MQ coder, the integer and symbol ID coders, the generic and
@@ -593,8 +597,8 @@ coding decisions that the decoder decoded, and the number of the
 segment. To write the files again after a change, run
 `build/dsp/test/jbig2_corpus dsp/test/jbig2_corpus`.
 
-jbig2dec 0.20 decodes G01, G02, G03, T01, T02, E01 to E04 and E06 to
-the expected pages (a check outside the tests, 2026-11). It does not
-decode the other streams correctly, for the causes that "Decoders
-outside D-Modem" gives, and because it does not have the faults of the
-sample software (S01 to S03).
+jbig2dec 0.20 decodes G01, G02, G03, T01, T02, E01 to E04 and E06 to the
+expected pages (a check outside the tests, 2026-11). It does not decode
+the other streams correctly, for the causes that "Decoders outside
+D-Modem" gives. Also, it does not have the faults of the sample software
+(S01 to S03).

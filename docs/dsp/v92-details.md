@@ -99,14 +99,24 @@ We stop data mode as for a retrain, send tone B for 600 ms, then send MHreq agai
 
 - **MHack:** we stay silent (the remote is on hold) for those seconds, or until 2 s before its T1. Then we take it back. The remote sends ANSam through its T1 (9.10.2.1/V.92). When its ANSam has been present for 200 ms (`MOH_BACK`), we run V.8 as the call modem (CM), phases 2 to 4, and the data continues. If no ANSam comes in 5 s, the remote is gone and we disconnect.
 - **MHnack:** we send MHfrr (for 300 ms), then ANSam and phase 1. With `=0` seconds in `DSP_V92_MOH_REQ`, we send MHcda and disconnect instead.
-- **The tone A of the remote reversed (or its INFO0a):** the remote identified our tone as the tone of a retrain, which it can do (9.10.1.1/V.92). We follow it into phase 2 immediately. Tone B is long (600 ms, where 50 ms would be sufficient). Thus, this occurs before MHreq, because the remote would identify the phase steps of MHreq as our reversal.
+- **The tone A of the remote reversed (or its INFO0a):** the remote
+  identified our tone as the tone of a retrain. It can do this
+  (9.10.1.1/V.92). We follow it into phase 2 immediately. Tone B is long
+  (600 ms, where 50 ms would be sufficient). Thus, this occurs before
+  MHreq, because the remote would identify the phase steps of MHreq as
+  our reversal.
 - **Nothing in 2 s plus the round-trip delay** after the start of MHreq: a retrain.
 
 Neither the original library nor the Agere modem answers MHreq. The two modems retrain. The library frames our MH sequences, but as INFO0 in its retrain, with a bad CRC. It looks for MH only in its own requests. `smartlink_v92_moh_request` (with PCM upstream) and `agere_v92_moh_request` (V.90) ask for it during the data (`MIDCALL_B`), and make sure that the call continues.
 
 ### Tests of MHack and MHnack with netsim
 
-For the MHack and MHnack branches, netsim replaces an analogue modem that answers: `NET_MOH=ack[:<T1 code>]@<s>` or `NET_MOH=nack@<s>`. From s seconds into the line, when our tone B has been present for 50 ms, netsim disconnects the modem in the two directions and sends tone A, then MHack or MHnack, until we go silent (on hold) or send ANSam. Then it gives the line back.
+For the MHack and MHnack branches, netsim replaces an analogue modem
+that answers: `NET_MOH=ack[:<T1 code>]@<s>` or `NET_MOH=nack@<s>`. From
+s seconds into the line, when our tone B has been present for 50 ms,
+netsim disconnects the modem in the two directions. It sends tone A,
+then MHack or MHnack, until we go silent (on hold) or send ANSam. Then
+it gives the line back.
 
 These tests check the sequence in our log, and expect the call to stop (`EXPECT_DROP` of `interop_call`):
 
@@ -159,8 +169,13 @@ Our CPd makes the precoder of the analogue modem do what the decision feedback o
 
 - **A modulo precoder.** Of the points of a class, the precoder of the analogue modem selects the point that keeps its output smallest. Thus, its output stays in the spacing of the classes also where 1 / C(z) is not stable. Here it is not stable: the edge of the channel at 4000 Hz puts a root of C on the unit circle.
 - **The receiver.** It keeps the feed forward taps (fitted again by least squares to the TRN2u decisions, with the feedback that the precoder takes) and the points themselves. There is no decision feedback, and thus no error propagation, and the points are in sequence for the trellis code. A Viterbi decoder (the 64 state code of V.34 on pairs of symbols, 6.4.4/V.92) decides them before their classes.
-- **The remaining parts of CPd.** The same modulus M on all 12 data frame intervals; one constellation of points (2j + 1) × 16, as many as the precoder must have (M (1 + sum |b|) positive points); the prefilter z2(0) = 1; and G for an output of unit power.
-- **The rate.** The fastest rate in the DIL descriptor of the analogue modem whose half distance between points is a minimum of sqrt(8) times the rms error of the fit.
+- **The remaining parts of CPd.** The same modulus M on all 12 data
+  frame intervals. One constellation of points (2j + 1) × 16, as many as
+  the precoder must have: M (1 + sum |b|) positive points. The prefilter
+  z2(0) = 1, and G for an output of unit power.
+- **The rate.** The fastest rate in the DIL descriptor of the analogue
+  modem with a large enough distance between points. Half that distance
+  must be a minimum of sqrt(8) times the rms error of the fit.
 - **Smaller feedback.** The feedback taps can be made smaller (b_j g^j) when this lets a faster rate fit in 128 points.
 
 | At 36000 / 38667 bit/s (µ-law) | B1u | Data |
@@ -184,7 +199,11 @@ The library of Smart Link is a "V.92 Lite" build. Its runtime clears the bit tha
 `SMARTLINK_V92FULL=1` sets the bit in `half_smartlink` ([test/smartlink_glue.cpp](../../dsp/test/smartlink_glue.cpp)). Then the library does PCM upstream. It must have two things in our CPd:
 
 - Filter sections of a multiple of 4 taps. Its FIR rounds the length down, and it crashes on 0.
-- An even number of positive points, a minimum of 2M. On the fourth symbol of the trellis frame, it looks for the point of a class up to 2 (K + z M) + parity, with z up to (LC - 1 - 2K) / 2M rounded toward zero. That takes one point after the end of its table (it sends 0) when LC is odd, and more when LC is less than 2M.
+- An even number of positive points, a minimum of 2M. On the fourth
+  symbol of the trellis frame, it looks for the point of a class up to 2
+  (K + z M) + parity. z goes up to (LC - 1 - 2K) / 2M, rounded toward
+  zero. That takes one point after the end of its table (it sends 0)
+  when LC is odd, and more when LC is less than 2M.
 
 | Test (`smartlink_v92_pcmup_*`) | Result |
 |---|---|
@@ -218,7 +237,11 @@ The design uses the last 3584 symbols of TRN2u (`V92_PF_FIT`):
 2. **The prefilter** w (64 taps; z2 in Q0.15 with 4G in Q0.16) makes ch * w monic at a delay d, searched up to 40. It is fitted by least squares over the taps before d. The **precoder** (32 taps, p1 in Q1.14) takes the taps after d.
 3. **For each rate**, the design selects the most widely spaced G.711 levels that keep the output power of the prefilter in 1: M (1 + sum |b|) + 2 of them, an even number. Then it simulates 4000 symbols of random data through ch, the noise and the codec. The fastest rate with 2 errors or fewer is the result.
 
-The receiver takes the sample at the delay through 9 taps (LMS, to follow the timing of the analogue modem as it changes), minus the part of the symbols before B1u that the channel still has. It decides on a grid on which point j is at 2j + 1 (linear between the levels), for the same Viterbi decoder.
+The receiver takes the sample at the delay through 9 taps, minus the
+part of the symbols before B1u that the channel still has. The taps use
+LMS to follow the timing of the analogue modem as it changes. It decides
+on a grid on which point j is at 2j + 1 (linear between the levels), for
+the same Viterbi decoder.
 
 Through netsim, that gives 38666 bit/s with µ-law, and 40000 to 41333 with A-law.
 
@@ -227,15 +250,28 @@ Through netsim, that gives 38666 bit/s with µ-law, and 40000 to 41333 with A-la
 The design is correct only while the transmitter of the analogue modem keeps its timing against the codec of the network. The timing of the original library slips:
 
 - It locks its transmitter to its estimate of our clock, which has an error of some hundredths of a ppm. The "Timing Offset" in its log is +0.02 to -0.05 ppm, but netsim has no offset. Thus, its signal moves by about 0.005 samples in 40 s.
-- When the channel is fitted to the data symbols, it changes by that shift (about 1 % by 40 s), and the samples of the network codec move away from the levels. At levels 300 to 1000, 9 % of them come out on a neighbouring level at the start, and 44 % after 40 s.
+- When the channel is fitted to the data symbols, it changes by that
+  shift (about 1 % by 40 s). The samples of the network codec then move
+  away from the levels. At levels 300 to 1000, 9 % of them come out on a
+  neighbouring level at the start, and 44 % after 40 s.
 - That occurs before the quantizer of the network. Thus, nothing in our receiver can correct it. More taps, faster LMS and taps on the output of the precoder did not correct it.
 - The grid mse increases from about 0.012 to 0.09 in about 40 s, without errors.
 
 Thus, the receiver follows the slip, and the design is done again for it, at the same rate, in a fast parameter exchange. `DSP_V92_SLIP=0` disables that.
 
-**Measurement of the slip.** In data mode, the receiver makes the line signal again from its decisions (the output of the precoder through the prefilter). It fits the residual of the received samples against the output of the channel to two things: a gain, and the derivative of the channel (band limited, from its taps), which is the slip. The fit forgets over one second.
+**Measurement of the slip.** In data mode, the receiver makes the line
+signal again from its decisions (the output of the precoder through the
+prefilter). It fits the residual of the received samples against the
+output of the channel to two things. One is a gain. The other is the
+derivative of the channel (band limited, from its taps), which is the
+slip. The fit forgets over one second.
 
-The codec of the network passes a small change of its input only when the noise moves it across a threshold between two levels. Thus, the terms of each sample are weighed by the mean slope of the codec at that point (the steps of the levels below a Gaussian of the rms of the noise). Without the weights, the fit reads the slip at about 0.6 of its true value, and the design is not sufficient.
+The codec of the network passes a small change of its input only when
+the noise moves it across a threshold between two levels. Thus, the
+terms of each sample are weighed by the mean slope of the codec at that
+point. The slope is the steps of the levels below a Gaussian of the rms
+of the noise. Without the weights, the fit reads the slip at about 0.6
+of its true value, and the design is not sufficient.
 
 **Start of the exchange.** We start a fast parameter exchange when all of these conditions are true:
 
@@ -260,7 +296,13 @@ The original library uses the new coefficients when it gets our CPd (its log sho
 
 The slip comes from the original library itself, and it is steady: -0.00015 samples/s (about five times that after a retrain of the library). A renegotiation down is still necessary for a line that changes, for example by noise, which the fit does not see.
 
-**RM with a slip.** With the slip, the line signal of RM (a large signal of period 4) comes in one full point off, in the same direction in each frame (A-law at a slip of 0.003: `0 34 1 35` for `35 35 0 0`). Random data only gets a larger mse. Thus, after our Rf, the receiver accepts RM with each class in one point of it, and at all times with 9 of the 11 exact. If not, the receiver does not see the exchange of the original library, and the library retrains.
+**RM with a slip.** With the slip, the line signal of RM comes in one
+full point off, in the same direction in each frame. RM is a large
+signal of period 4 (A-law at a slip of 0.003: `0 34 1 35` for `35 35 0
+0`). Random data only gets a larger mse. Thus, after our Rf, the
+receiver accepts RM with each class in one point of it, and at all times
+with 9 of the 11 exact. If not, the receiver does not see the exchange
+of the original library, and the library retrains.
 
 | Test (`smartlink_v92_slip_*`, 30 s of data) | Result |
 |---|---|
@@ -275,7 +317,13 @@ The echo canceller is the echo canceller of the V.34 pump, at 8000 Hz. It trains
 
 That echo comes in before the network codec, and PCM upstream must have the points of the analogue modem on the levels of the codec. With echo, the codec quantizes the sum. After the canceller removes the echo, the codec error on it stays: about one level step divided by the square root of 12, independently of the level of the echo. That is about 26 rms at 33333 bit/s with the echo already 30 dB down, compared with 5 without echo.
 
-The channel fit on TRN2u (not on the levels) does not see that. Thus, the simulation of the network codec in the design adds the echo (Gaussian, of the power that the canceller removes) before the codec, removes it after the codec, and adds the part of it that the canceller leaves. Then its grid mse is the same as in data mode (0.042 simulated against 0.043, and 0.039 against 0.038, with the echo 30 and 20 dB down), and the rate is also the same.
+The channel fit on TRN2u (not on the levels) does not see that. Thus,
+the simulation of the network codec in the design adds the echo before
+the codec, and removes it after the codec. The echo is Gaussian, of the
+power that the canceller removes. Then the simulation adds the part of
+it that the canceller leaves. Then its grid mse is the same as in data
+mode, and the rate is also the same. With the echo 30 and 20 dB down,
+the values are 0.042 simulated against 0.043, and 0.039 against 0.038.
 
 The receiver accepts Su only after the end of our Sd to TRN1d. The analogue modem sends Su after it has heard Jd. Before that, a tone is the echo of our own Sd. A long echo delay brings it back after the canceller has started, but before the canceller has found the far echo.
 
@@ -297,10 +345,15 @@ Rate renegotiation operates with PCM upstream.
 **When we start one:**
 
 - down, when the margin of the data mode mse, compared with the mse at which we selected our rate, decreases below half for 0.5 s. From that time, the call stays below the rate that it had;
-- up, when the margin stays above 2.5 times for 10 s, a minute or more after the last renegotiation (this uses a fast parameter exchange, refer to the subsequent section);
+- up, when the margin stays above 2.5 times for 10 s, a minute or more
+  after the last renegotiation. This uses a fast parameter exchange
+  (refer to the subsequent section);
 - `DSP_V92_RENEG=<ms>[:<drn>]` starts one at that time into data mode (to that rate).
 
-**A silent period.** When SUVu asks for one (bit 32, Figure 18/V.92), we send Ed and then Ucode 0, and keep the data frames, until SUVu comes with bit 32 clear. Then we send Rt (of the constellations of CPt), Rt-bar and SUVd.
+**A silent period.** When SUVu asks for one (bit 32, Figure 18/V.92),
+we send Ed and then Ucode 0, and keep the data frames. This continues
+until SUVu comes with bit 32 clear. Then we send Rt (of the
+constellations of CPt), Rt-bar and SUVd.
 
 If a renegotiation does not end in data in 25 s, or if its B1u does not come through, the call retrains.
 
@@ -318,7 +371,16 @@ A fast parameter exchange sets new rates without training, all in the modulation
 1. Rf (R of + + - - in 12 symbols, the largest codes of the data constellation, 384 symbols) and Rf-bar (24 symbols), on a data frame boundary.
 2. Then, from a cleared scrambler, signs and shaping filter: SUVd, CPd, SUVd', Ed, and B1d at the CPu that we get.
 
-**Its CPd** keeps the precoder. Without the prefilter, it takes the rate from the data mode mse (with the margin of the training), up one step at most. It does this only with 2.5 times that margin at its current rate, as a renegotiation up must have. The mse at this rate makes the next rates look better than they are: without the prefilter, the B1u of the original library at 38666 and 40000 bit/s, up from 36000, came through or not because of the data before it. If not, the CPd stays without changes. With the prefilter, it takes the next rate up if its design has it. If not, the CPd stays without changes (the points stay at the current rate).
+**Its CPd** keeps the precoder. Without the prefilter, it takes the rate
+from the data mode mse (with the margin of the training), up one step at
+most. It does this only with 2.5 times that margin at its current rate,
+as a renegotiation up must have. The mse at this rate makes the next
+rates look better than they are. Without the prefilter, the B1u of the
+original library at 38666 and 40000 bit/s, up from 36000, was not
+reliable. It came through or not because of the data before it. If not,
+the CPd stays without changes. With the prefilter, it takes the next
+rate up if its design has it. If not, the CPd stays without changes (the
+points stay at the current rate).
 
 `DSP_V92_FPE=<ms>[:<drn>]` starts one at that time into data mode (to that rate), one time, when no exchange is in progress.
 
@@ -332,7 +394,13 @@ At B1u, the analogue modem starts its scrambler, modulus encoder, convolutional 
 
 - The paths of the Viterbi decoder are taken to their end on the best path (`Viterbi4d::flush()`, on the last symbols of FB1u). Then the decoder starts again from state 0. The descrambler and the sign start from zero at the first decision of B1u.
 - With the precoder (no prefilter), the line still carries the earlier outputs of the precoder, which it does not cancel now. The receiver makes them again from the decoded points (`pq_xr`: the point plus the feedback of the outputs before it), and puts the last 16 into the feedback at B1u. The points of the slicer are not sufficient. The line passes almost nothing above 4 kHz. Thus, the few points that the slicer gets incorrect leave an alternating part in the outputs that it makes again, which the line never shows, until the restart.
-- Where the recursion of the precoder increases, a rounding that is not exactly the same as the rounding of the analogue modem increases without limit (with the original library, in some thousand symbols). The analogue modem keeps its own output small by the points that it selects. When the value is more than twice the outermost point, the receiver stops the rebuild, and the first frames of B1u have errors as before.
+- Where the recursion of the precoder increases, a rounding that is not
+  exactly the same as the rounding of the analogue modem increases
+  without limit. With the original library, this occurs in some thousand
+  symbols. The analogue modem keeps its own output small by the points
+  that it selects. When the value is more than twice the outermost
+  point, the receiver stops the rebuild, and the first frames of B1u
+  have errors as before.
 
 **Results.**
 
@@ -344,8 +412,18 @@ At B1u, the analogue modem starts its scrambler, modulus encoder, convolutional 
 
 With the prefilter, the original library does three things differently:
 
-- **It starts its precoder and prefilter again at SUVu** (and at B1u). Its long precoder makes RM' unreadable. Thus, the receiver finds SUVu by the time: 384T of RM and 24T of RM' after the start of RM (9.9.2.2.2/V.92). The receiver makes the line signal before it again from its decisions (the output of the precoder, through the prefilter) and removes it, as it does with the line signal of TRN2u before B1u.
-- **It changes points early.** After it has our CPd, it sends SUVu', E2u and FB1u on the new points with the old moduli, and the remaining part of the CPd from B1u. We see this in the grid mse on the new points against the old points, and we slice on the new points from there.
+- **It starts its precoder and prefilter again at SUVu** (and at B1u).
+  Its long precoder makes RM' unreadable. Thus, the receiver finds SUVu
+  by the time: 384T of RM and 24T of RM' after the start of RM
+  (9.9.2.2.2/V.92). The receiver makes the line signal before it again
+  from its decisions (the output of the precoder, through the
+  prefilter), and removes it. It does the same with the line signal of
+  TRN2u before B1u.
+- **It changes points early.** After it has our CPd, it sends SUVu',
+  E2u and FB1u on the new points with the old moduli. It uses the
+  remaining part of the CPd from B1u. We see this in the grid mse on the
+  new points against the old points, and we slice on the new points from
+  there.
 - **Thus, the new points must suit the old moduli:** the same number of points, and not further apart. If not, its signal goes above its power, and some classes of the fourth symbol of the trellis frame have no point. Thus, with the prefilter, a fast parameter exchange never goes down (a renegotiation does). It goes up when the margin permits the next rate, or it stays at the current rate.
 
 `smartlink_v92_fpe_prefilter` asks for 30666 and gets the exchange at 38666, through to B1u, and then the data continues.
@@ -387,7 +465,10 @@ Its log and code show the cause:
 
 - It builds the parameters of the CPu (`setV92CPpckFromParamsInfo`) when its TRN2u stops, from the design that it has at that time (56000).
 - After the silence, it designs again, "one rate down on silence rrn" (54666), only for its receiver.
-- The CPu that it then sends, made again when it gets our SUVd after the silence (`recivedPartTwoSilenceRrnSUV`: we send it, and it accepts it), still has the parameters of the first design.
+- The CPu that it then sends still has the parameters of the first
+  design. It makes this CPu again when it gets our SUVd after the
+  silence (`recivedPartTwoSilenceRrnSUV`: we send it, and it accepts
+  it).
 
 That is the behaviour of the library itself, independently of the digital modem, and its new constellation is not in any item that it sends. The call continues after its retrain.
 
@@ -399,6 +480,18 @@ If the analogue modem starts a renegotiation during our fast parameter exchange,
 
 ## The Agere modem and the analogue loop
 
-The V.90 training of the Agere modem failed at some line delays, in a pattern that repeats each 48 samples (the blocks of its codec), when the line gave it our PCM values without changes, sample for sample. Through an analogue loop (`NET_LOOP` of netsim: a fraction of a sample of delay and a high pass), it trains at all delays. The Agere tests use that, with 0.45 of a sample.
+The V.90 training of the Agere modem failed at some line delays, when
+the line gave it our PCM values without changes, sample for sample. The
+pattern repeats each 48 samples, the blocks of its codec. Through an
+analogue loop (`NET_LOOP` of netsim: a fraction of a sample of delay and
+a high pass), it trains at all delays. The Agere tests use that, with
+0.45 of a sample.
 
-The value is not 0.5, because with no clock offset and no noise, our sample instants then fall exactly between the samples of the Agere. At some alignments of the call to the blocks of its codec (`AGERE_SYNC_PHASE` 96 and 288 of 4800), it makes a bad measurement of TRN2d and selects 33333 bit/s downstream instead of 53333. At 0.45 and 0.55, all alignments get 53333 or 54666, and at 0.3 they get 52000. The signal is the same. Thus, this is a tie in the receiver of the Agere, not in our receiver. `agere_v90_phase96` keeps that alignment.
+The value is not 0.5, because with no clock offset and no noise, our
+sample instants then fall exactly between the samples of the Agere. At
+some alignments of the call to the blocks of its codec
+(`AGERE_SYNC_PHASE` 96 and 288 of 4800), it makes a bad measurement of
+TRN2d. It then selects 33333 bit/s downstream instead of 53333. At 0.45
+and 0.55, all alignments get 53333 or 54666, and at 0.3 they get 52000.
+The signal is the same. Thus, this is a tie in the receiver of the
+Agere, not in our receiver. `agere_v90_phase96` keeps that alignment.

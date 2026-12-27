@@ -13,10 +13,10 @@ compliance of D-Modem. For a summary, refer to [RFC 3550](rfc3550.md).
 | BYE (203) | The SSRC of D-Modem | At the end of the call, after an empty RR and SDES |
 
 The report block has the SSRC of the far end, the fraction lost in the
-interval, the number lost (24 bits, held at its limits), the highest
-sequence number with its cycles, the jitter, LSR (the middle 32 bits of
-the NTP time of the last SR of the far end) and DLSR (the time after
-that SR, in units of 1/65536 s).
+interval, and the number lost (24 bits, held at its limits). It has the
+highest sequence number with its cycles, and the jitter. It has LSR, the
+middle 32 bits of the NTP time of the last SR of the far end. Last, it
+has DLSR, the time after that SR, in units of 1/65536 s.
 
 The interval between reports is 5 s, multiplied by a random number from
 0.5 to 1.5, and divided by 1.21828 (RFC 3550 § 6.3.1). Thus the interval is from

@@ -21,8 +21,8 @@ some are different intentionally. These are the published sources:
   - "a short answer tone of at least 300 ms" (2100 Hz, 2225 Hz or the
     unscrambled ones of V.22).
   - The 980 Hz calling tone of FastPOS and its 2225 (or 2100) Hz answer
-    tone, half duplex with RTS as push-to-talk, a long train and a short
-    one, and its SDLC trace (SNRM, UA, RR through V.80).
+    tone, and half duplex with RTS as push-to-talk. A long train and a
+    short one, and its SDLC trace (SNRM, UA, RR through V.80).
 - 3am Systems, "Modem quirks found on POS networks" (2014, 2018). It
   gives these data: the answer tone can decrease to 400 ms. FastConnect
   "compresses the synchronization phases of the handshake". Terminals
@@ -75,9 +75,10 @@ back to back with S49 set (and S49=3, S50=70). They use these conditions:
 - The echo of each modem 6 dB down.
 
 Each modem must connect with a bit error rate of 1e-3 or less, in 1 s
-after the start of the answerer (V.22bis 1.8 s, S50=70 1.3 s). They connect at 0.8 to
-0.95 s (V.22bis 1.36 to 1.5 s). In these tests, the normal handshakes
-take 5.3 s (V.22) and 5.1 s (V.22bis).
+after the start of the answerer. For V.22bis the time is 1.8 s, and for
+S50=70 it is 1.3 s. They connect at 0.8 to 0.95 s (V.22bis 1.36 to 1.5
+s). In these tests, the normal handshakes take 5.3 s (V.22) and 5.1 s
+(V.22bis).
 
 The `FastConnect` cases of `dmodem_test` run the full modem (`\N0`,
 `S92=0`) with lines of text in each direction. The modem is online

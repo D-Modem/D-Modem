@@ -1,12 +1,13 @@
 # D-Modem on macOS
 
-The daemon of D-Modem, `dmodemd`, builds for macOS 11 (Big Sur) and later, on
-Apple silicon Macs and on Intel Macs. It is the same modem as on Linux. It
-makes calls over SIP (internet telephony) and it sends and receives data and fax.
-It gives you a serial device, so that you can control it with AT commands. The USB modems
-that D-Modem supports (the SmartUSB56 of Smart Link, the pico-serial sticks, the
-USB modem of Agere, the Apple USB Modem and the Conexant USB HSF modems) also
-operate on macOS.
+The daemon of D-Modem, `dmodemd`, builds for macOS 11 (Big Sur) and
+later, on Apple silicon Macs and on Intel Macs. It is the same modem as
+on Linux. It makes calls over SIP (internet telephony) and it sends and
+receives data and fax. It gives you a serial device, so that you can
+control it with AT commands. The USB modems that D-Modem supports also
+operate on macOS. These are the SmartUSB56 of Smart Link, the
+pico-serial sticks, the USB modem of Agere, the Apple USB Modem and the
+Conexant USB HSF modems.
 
 For the full technical description, refer to
 [the technical details](macos-details.md).

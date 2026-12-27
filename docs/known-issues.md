@@ -5,7 +5,10 @@
   - The Asterisk module in `frontend/asterisk/`, built for your own Asterisk.
   - The FreeSWITCH module in `frontend/freeswitch/`.
 
-  These items answer with the open modem at V.91 (when another digital modem calls, up to 62667 bps in the two directions), V.90 (as the digital modem, up to 56000 bps downstream), V.34, V.32bis, V.22bis, V.22 or V.21.
+  These items answer with the open modem at V.91, V.90, V.34, V.32bis,
+  V.22bis, V.22 or V.21. V.91 is for when another digital modem calls,
+  up to 62667 bps in the two directions. With V.90 the modem is the
+  digital modem, up to 56000 bps downstream.
 - We tested the modem over SIP only with a local Asterisk and a local FreeSWITCH. We did not test it through real PSTN gateways.
 - Of V.92, the digital modem has these features:
   - Quick connect (short phase 1) and short phase 2, for V.92 analogue modems that call.

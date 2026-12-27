@@ -59,9 +59,9 @@ It is C++, in `namespace dlink`.
     destructive break (D = 1) discards the data not yet delivered and
     not yet sent, sets the sequence variables to 0, and starts the
     compression again (`Lapm::rx_break()`). We never send a BRK.
-  - When LAPM is up again in the data phase (an SABME), V.42bis or V.44
-    starts again from its initial state, as at the other end (C-INIT,
-    5.2/V.42bis, 7.5/V.44: `Link::comp_restart()`).
+  - LAPM can come up again in the data phase (an SABME). Then V.42bis
+    or V.44 starts again from its initial state, as at the other end
+    (C-INIT, 5.2/V.42bis, 7.5/V.44: `Link::comp_restart()`).
   - An FRMR in the data phase ends the connection (8.5.6/V.42): LAPM
     logs its information field, is released without a DISC (8.4.9.2),
     and the call ends with a protocol failure (`Lapm::rx_frmr()`). At
@@ -74,9 +74,9 @@ It is C++, in `namespace dlink`.
     parameter that is not in the XID keeps its value (Note 3 of Table
     11b/V.42).
   - If no XID is agreed before the link is first up, the two ends use
-    the defaults of V.42: no compression, no Hayes sets, no MNP 10,
-    FCS-16, k = 15 and N401 = 128 (`Lapm::xid_defaults()`). This
-    occurs when:
+    the defaults of V.42 (`Lapm::xid_defaults()`). The defaults are no
+    compression, no Hayes sets, no MNP 10, FCS-16, k = 15 and
+    N401 = 128. This occurs when:
     - the answerer gets an SABME and no XID before it;
     - the answerer gets an XID command that it cannot read (no general
       format). Its XID response then names no compression;
@@ -115,10 +115,10 @@ It is C++, in `namespace dlink`.
        trip for each XID with zstd (approximately 0.25 s at 9600
        bit/s) to a call that got no answer to zstd.
   - USRobotics HST in the user data subfield of XID, as a Courier sends
-    it (`Config::hst`, for `AT+MS=HST`): the set `HST` (PI 0xFF), the
-    capability (PI 0xC0: options, then the forward rates as bits 2 to
-    7 for 4800 to 16800 bit/s) and a PI 0xF1 of 6. When the two modems
-    offer it, this occurs:
+    it (`Config::hst`, for `AT+MS=HST`). It has the set `HST` (PI 0xFF),
+    the capability (PI 0xC0) and a PI 0xF1 of 6. The capability has the
+    options, then the forward rates as bits 2 to 7 for 4800 to 16800
+    bit/s. When the two modems offer it, this occurs:
     1. The originator answers the XID response with a DM (F = 0, with an
        FCS-16), not with an SABME.
     2. The answerer accepts that DM as the turn.
@@ -198,9 +198,9 @@ It is C++, in `namespace dlink`.
 ### Instead of all the above
 
 - **V.80 Synchronous Access Mode** (`SyncAccess`, `v80.cpp`), when the
-  DTE asks for it (`AT+ES=6`, or `AT+ES=,,8` to answer): the octets of
-  the DTE go as a synchronous bit stream, transparent or as HDLC frames,
-  with in-band commands after an EM character. Refer to [V.80](#v80)
+  DTE asks for it (`AT+ES=6`, or `AT+ES=,,8` to answer). The octets of
+  the DTE go as a synchronous bit stream, transparent or as HDLC frames.
+  In-band commands come after an EM character. Refer to [V.80](#v80)
   below.
 - **The multiplexer of V.76** (`Mux`, `v76.cpp`), when V.8 bis selected
   the DSVD of V.70 (`Link::start_v76()`):
@@ -225,9 +225,9 @@ It is C++, in `namespace dlink`.
 
   Refer to [isdn.md](isdn.md).
 - **V.120** (`Lapb` again) over HDLC, with `AT+B2=9`. It uses the same
-  procedures in extended mode (modulo 128, SABME), the two-octet address
-  of Q.921 for logical link 256, and the terminal adaption header of
-  V.120 (`0x83`) before the information of each I frame.
+  procedures in extended mode (modulo 128, SABME), and the two-octet
+  address of Q.921 for logical link 256. The terminal adaption header of
+  V.120 (`0x83`) comes before the information of each I frame.
 - **Sync PPP** (`PppSync`, `ppp_sync.cpp`) over HDLC, with `AT+B2=5`:
   1. The PPP frames of the DTE come in asynchronous framing (RFC 1662).
   2. The link removes the escapes, checks the FCS and removes it.
@@ -250,12 +250,13 @@ It is C++, in `namespace dlink`.
 
 - The characters of the DTE in each direction.
 - The frames that LAPM or MNP sent (by `Hdlc` and `MnpAsync`), and the
-  information frames in them that the link sent again (after the REJ or
-  poll of LAPM, or the retransmissions of MNP).
+  information frames in them that the link sent again. The link sends
+  frames again after the REJ or poll of LAPM, or for the retransmissions
+  of MNP.
 - The frames received intact, and the frames with a bad FCS.
 - In the data phase, the number of times T401 expired, and the requests
-  of the remote to send frames again (the REJ or SREJ of LAPM, the
-  repeated LA of MNP).
+  of the remote to send frames again. These requests are the REJ or SREJ
+  of LAPM, and the repeated LA of MNP.
 - The characters received without error correction that the DTE did not
   accept (lost).
 
@@ -307,14 +308,18 @@ are in [x2-upgrade-details.md](proprietary/x2-upgrade-details.md).
 - V.42bis when either side has no V.44.
 - `+DS`/`+DS44` directions.
 - The zstd compression when both offer it.
-- The 32-bit FCS (the caller's XID with and without it, the answerer's response, a SABME with each FCS, FCS-16 when either side has it off, and the data with bit errors).
+- The 32-bit FCS: the caller's XID with and without it, and the
+  answerer's response. Also a SABME with each FCS, FCS-16 when either
+  side has it off, and the data with bit errors.
 - No compression.
 - One direction only.
 - Each V.42bis parameter the smaller of the two.
 - V.44's parameters for each direction, its defaults, and a parameter less than its minimum (the connection stops).
 - BRK and BRKACK, a destructive break.
 - V.44 new again after a second SABME.
-- An XID command in the data phase (with no compression, and with V.44 again): the response names V.44, and the V.44 data of the remote continues with the same dictionary.
+- An XID command in the data phase, with no compression, and with V.44
+  again. The response names V.44, and the V.44 data of the remote
+  continues with the same dictionary.
 
 **MNP:**
 
@@ -472,8 +477,8 @@ compression and for decompression.
 | each on its own | 958 | 485 | 1121 | 474 |
 | in a row | 826 | 449 | 829 | 414 |
 
-On 50 kB of text without flushes, zstd gives 1325 octets and V.44 gives
-4881. A block costs a minimum of 3 octets of header. Thus, characters
+On 50 kB of text without flushes, zstd gives 1325 octets and V.44
+gives 4881. A block costs a minimum of 3 octets of header. Thus, characters
 flushed one at a time cost more than with V.44. That occurs with typed
 text, where it is not important at those rates.
 
@@ -539,9 +544,9 @@ Xeon, with a flush at the end only):
   15 MB/s. MNP 5 encodes and decodes at 15 to 35 MB/s. A line at 33600
   bit/s needs 4 kB/s.
 
-**V.cvm calls over G.711 alone** (CONNECT 3500, 32 kB in the two
-directions, with the two directions checked): the data rate on the clock
-of the call, in kbit/s.
+**V.cvm calls over G.711 alone:** the data rate on the clock of the
+call, in kbit/s. The calls are CONNECT 3500, with 32 kB in the two
+directions, and the two directions checked.
 
 | | none | V.44 | V.44 + preset | zstd | zstd + dict |
 |---|---|---|---|---|---|
@@ -882,11 +887,11 @@ from there.
 - `-SEC` and `-C`. D-Modem accepts them, but they have no effect.
 
 **Tests:** `Link.Mnp10Lr` (the bytes of our LR), `Link.Mnp10` (the
-probes, data in the two directions), `Link.Mnp10Fallback`,
+probes, data in the two directions) and `Link.Mnp10Fallback`.
 `Link.Mnp10ClimbAcross` (V.22 up to V.34 between two D-Modems),
-`Link.Mnp10NoExtension`, `Link.Mnp10Cellular`, `Link.Mnp10Upgrade`
-(`-K1`) and, with the real pumps, `Core.Mnp10Climbs` (V.22 up to V.34 at
-33600 bit/s, through V.22bis, V.32bis and V.32terbo).
+`Link.Mnp10NoExtension`, `Link.Mnp10Cellular` and `Link.Mnp10Upgrade`
+(`-K1`). With the real pumps, `Core.Mnp10Climbs`: V.22 up to V.34 at
+33600 bit/s, through V.22bis, V.32bis and V.32terbo.
 
 ### ETC (Enhanced Throughput Cellular)
 
@@ -933,7 +938,7 @@ commands do nothing, as before.
 - When bit 1 of S116 is set, the caller sends the 1500 Hz calling tone
   (`dsp/dp_callprog.cpp`).
 - When bit 4 of S116 is set and bits 0 to 2 are not set, the answerer
-  listens for the 1500 Hz tone in the first 10 s of the call
+  listens for the 1500 Hz tone. It listens in the first 10 s of the call
   (`EtcToneDetector` in `core/etc.h`). It measures blocks of 50 ms. Two
   blocks in sequence with more than half of the energy at 1500 Hz, above
   -43 dBm0, enable ETC for the call. S116 does not change. The answerer
@@ -952,8 +957,8 @@ commands do nothing, as before.
   carrier of V.32bis). Set 5 then gives +3.5 dB at 300 Hz and -7.6 dB at
   3600 Hz at 8000 Hz.
 - When one of bits 0 to 2 is set, CONNECT shows `/ETC` after the error
-  correction (`\V1`), and `#UD` gives `40=82` (ETC, Table 7 of the
-  Unimodem diagnostics) when V.42 or MNP is active.
+  correction (`\V1`). When V.42 or MNP is active, `#UD` gives `40=82`
+  (ETC, Table 7 of the Unimodem diagnostics).
 
 **Limits.**
 
@@ -967,19 +972,24 @@ commands do nothing, as before.
   at 14400 bit/s. On a cellular voice channel, the filter compensates for
   the pre-emphasis of the channel.
 
-**Tests:** `Core.EtcFilter` (the response of the coefficients, the levels
-through the filter), `Core.EtcToneDetector` (1500 Hz found at -10 and -40
-dBm0 and in noise; not 1300 Hz, 1800 Hz, noise or a short tone),
-`Core.EtcSettings` (`&F5`, `&F6`, S116, `+EF`), `Core.EtcCall` (a call
-from `&F5` to `&F6`: the calling tone found, V.32bis with V.42, `/ETC` on
-the two sides, `40=82` and `41=40` in `#UD`, data in the two directions)
-and `Core.EtcLandPlainCaller` (no calling tone, no `/ETC`). With the
-emulated 3Com TC110 and its firmware: `3com.3com_etc_cell_3com_calls`
-(the TC110 with a cellular cable calls D-Modem in `&F6`) and
-`3com.3com_etc_cell_open_calls` (D-Modem in `&F5` calls the TC110 on a
-landline, and the TC110 finds the calling tone). The two calls connect
-in V.32bis at 14400 bit/s with V.42 (N401 64), and the TC110 shows
-`/ETC`.
+**Tests:**
+
+- `Core.EtcFilter`: the response of the coefficients, and the levels
+  through the filter.
+- `Core.EtcToneDetector`: 1500 Hz found at -10 and -40 dBm0 and in
+  noise. Not 1300 Hz, 1800 Hz, noise or a short tone.
+- `Core.EtcSettings`: `&F5`, `&F6`, S116 and `+EF`.
+- `Core.EtcCall`: a call from `&F5` to `&F6`. The calling tone is found,
+  with V.32bis with V.42, and `/ETC` on the two sides. `#UD` has `40=82`
+  and `41=40`, and data goes in the two directions.
+- `Core.EtcLandPlainCaller`: no calling tone, and no `/ETC`.
+
+With the emulated 3Com TC110 and its firmware:
+`3com.3com_etc_cell_3com_calls` (the TC110 with a cellular cable calls
+D-Modem in `&F6`) and `3com.3com_etc_cell_open_calls` (D-Modem in `&F5`
+calls the TC110 on a landline, and the TC110 finds the calling tone).
+The two calls connect in V.32bis at 14400 bit/s with V.42 (N401 64), and
+the TC110 shows `/ETC`.
 
 ## V.80
 
@@ -1007,10 +1017,10 @@ correction. Then the mode starts in its transparent sub-mode.
   the last 8 are `<syn1>` (or the last 16 are `<syn1>` then `<syn2>`).
   From there, it gives the DTE octets aligned on them, with the SYN
   first.
-- It hunts at the start of the mode, each time it goes back to
-  transparent, and on the `<EM><hunt>` of the DTE (which also flushes
-  the data that waits for the DTE). With `<trans_idle>` 0, `<EM><hunt>`
-  does nothing.
+- It hunts at the start of the mode, and each time it goes back to
+  transparent. It also hunts on the `<EM><hunt>` of the DTE, which also
+  flushes the data that waits for the DTE. With `<trans_idle>` 0,
+  `<EM><hunt>` does nothing.
 
 ### Framed sub-mode
 

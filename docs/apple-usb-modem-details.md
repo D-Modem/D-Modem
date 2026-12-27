@@ -121,9 +121,9 @@ does:
    FDT does not come, dmodemd tells this and continues.
 4. On hook, and the on-hook line monitor enabled (the ONHM of register 5, 0x08).
    Thus, caller ID comes in the samples. Off hook, the monitor is disabled.
-5. dmodemd reads the registers of the country (16, 26, 30 on a Si3019, 31, 59), then
-   writes them with the values of the country (`si3056.cpp`, Table 15 of the
-   datasheet), at the start and on `AT+GCI`.
+5. At the start and on `AT+GCI`, dmodemd reads the registers of the
+   country (16, 26, 30 on a Si3019, 31, 59). Then it writes them with
+   the values of the country (`si3056.cpp`, Table 15 of the datasheet).
 
 On close: on hook, the monitor disabled, alternate settings 0, the
 interfaces released.
@@ -162,13 +162,14 @@ operates.
 
 ## Testing without hardware
 
-`frontend/dmodemd/test/apple_test.py` (the `dmodemd_apple` test of ctest, label
-`alsa`) runs two dmodemd on fake Apple USB Modems on the simulated
-exchange. `frontend/dmodemd/test/fake_apple.cpp` is one fake device (05ac:1401). It has
-these items: its six interfaces and their descriptors, the commands of the DAA on registers (ONHM
-is the monitor switch of the exchange), `SET_HOOK_STATE` as the hook of the exchange,
-`SET_CUR` as the rate, and the notifications of the ring, the ring detector and the phone
-cord. The test checks these items:
+`frontend/dmodemd/test/apple_test.py` (the `dmodemd_apple` test of
+ctest, label `alsa`) runs two dmodemd on fake Apple USB Modems on the
+simulated exchange. `frontend/dmodemd/test/fake_apple.cpp` is one fake
+device (05ac:1401). It has these items: its six interfaces and their
+descriptors, and the commands of the DAA on registers (ONHM is the
+monitor switch of the exchange). `SET_HOOK_STATE` as the hook of the
+exchange, and `SET_CUR` as the rate. The notifications of the ring, the
+ring detector and the phone cord. The test checks these items:
 
 - a line side that does not answer (dmodemd tells this, and continues), the
   interfaces found, the phone cord connected;
@@ -176,7 +177,7 @@ cord. The test checks these items:
 - the registers of the country written: `-c UK` and `AT+GCI=09`;
 - no ring while nobody calls (the steady reports of the ring detector, the
   single ring notification at the start);
-- a data call (rings, caller ID, the answer at the second ring, CONNECT
-  at the two ends, text in each direction), a busy line, a call dialled in pulses
-  and a voice call;
+- a data call: rings, caller ID, the answer at the second ring, CONNECT
+  at the two ends, and text in each direction. A busy line, a call
+  dialled in pulses and a voice call;
 - that the two dmodemd stop after the exchange has stopped.

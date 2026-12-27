@@ -65,8 +65,8 @@ unless `+MS` disabled it, as Telebit's S50=0 does.
     it, sends the call to V.32bis and its automode (V.32, V.22bis and
     older modulations).
   - The 2225 Hz tone of Bell sends the call to Bell 212A.
-  - If no PEP tones come in 1.5 s after the end of the answer tone (or in
-    3 s without an answer tone), the call also goes to V.32bis.
+  - The call also goes to V.32bis if no PEP tones come in 1.5 s after
+    the end of the answer tone. Without an answer tone, the time is 3 s.
 - When it answers, it sends the tones and comb of PEP. If no PEP caller
   comes in 2 s after them, the call goes to the answerer of V.34 (ANSam,
   then V.8 or the older modulations).

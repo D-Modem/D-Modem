@@ -90,9 +90,9 @@ After INFO0, each I-modem does these tests in this order (`95ae` to
 2. If bit 23 of the remote INFO0 and bit 23 of the local INFO0 are both
    1, the call is symmetric x2 (`958f`, then `ead6`).
 3. If bit 24 of the remote INFO0 and bit 24 of the local INFO0 are
-   different, the call is asymmetric x2 (the 7-bit marker of the client,
-   refer to [x2-details.md](x2-details.md)). If they are the same, the call
-   is V.34.
+   different, the call is asymmetric x2. It uses the 7-bit marker of the
+   client (refer to [x2-details.md](x2-details.md)). If they are the
+   same, the call is V.34.
 
 The two ends apply the same rule to the same two INFO0s. Thus, they get
 the same result.
@@ -476,10 +476,10 @@ second (a SIP call, ISDN, or a PBX module). `DSP_X2S=0` disables it.
 | answering | The x2 server. Its INFO0 has bits 23 and 24, as the I-modem's. If the INFO0 of the caller has bits 18 and 23, the call is symmetric x2. Else the server continues as before |
 | originating | The x2 client, on a digital line. Its INFO0 has bit 23 (a difference of 6) and power reduction, and not bit 24. It continues as a V.34 caller. If the answering end sends the source in place of the phase reversal of tone A, the call is symmetric x2 |
 
-The originating end does not decide at INFO0, because the INFO0 of an x2
-server that has no symmetric role (an older D-Modem, or the server of
-libv90modem) also has bit 23. It waits to see what the answering end
-sends.
+The originating end does not decide at INFO0. The INFO0 of an x2 server
+that has no symmetric role also has bit 23. Examples are an older
+D-Modem, or the server of libv90modem. It waits to see what the
+answering end sends.
 
 Because D-Modem does not send bit 24 as the originating end, an I-modem
 with the symmetric role disabled sees different bits 24 at the gate.

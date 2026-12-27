@@ -56,8 +56,8 @@ at a time. It reads nothing after `<DLE><ETX>`:
   with `OK` (8.3.5/T.31). A frame of one octet goes out with no change.
 - `+FTM` sends ones after the training until the first data of the
   DTE, and zeros when its buffer is empty after the data (8.3.3/T.31).
-- When the DTE sends no data for 5 s (`+FTH` after its `CONNECT`, or
-  `+FTM` with its buffer empty), the carrier stops and the result is
+- The DTE can send no data for 5 s: `+FTH` after its `CONNECT`, or
+  `+FTM` with its buffer empty. Then the carrier stops and the result is
   `ERROR` (8.3.3 and 8.3.5/T.31).
 
 `+FRM` and `+FRH` give `+FCERROR` (`+F4` with `ATV0`) when a different
@@ -117,10 +117,11 @@ offset of about 3 Hz. This caused errors in the first seconds of data.
 
 ### A known quirk of the original receiver at 12000 bit/s
 
-At 12000 bit/s after a short train, the receiver of the original library
-sometimes decides an outer corner of the constellation as the point 8
-away in its subset (a coordinate of 7 comes out as -1). That is one
-incorrect bit on the line, and three after the descrambler.
+At 12000 bit/s after a short train, the receiver of the original
+library sometimes decides an outer corner of the constellation
+incorrectly. It decides it as the point 8 away in its subset: a
+coordinate of 7 comes out as -1. That is one incorrect bit on the line,
+and three after the descrambler.
 
 Our signal is always the same. The position of the 20 ms frames of the
 receiver on the long training and on the short training sets if and
@@ -213,13 +214,13 @@ operates as a gateway for the TCF of its DTE:
 Tests:
 
 - In `class1_t38_test` (label `quick`), its own DTE goes through T.30
-  with these commands against our T.30 machine over T.38, with the timing
-  of the packets. It includes send and receive, with and without ECM, the
-  two packet versions, and a change to T.38 after some time on the audio.
-  The `_local_tcf` cases send and receive with local TCF: the DTE gets
-  the TCF that the modem makes, and the TCF of the DTE does not go over
-  T.38 (no V.17 long training). The `Class1T38Packets` cases do a check
-  of the fields and times of the packets.
+  with these commands against our T.30 machine over T.38, with the
+  timing of the packets. It includes send and receive, with and without
+  ECM, the two packet versions, and a change to T.38 after some time on
+  the audio. The `_local_tcf` cases send and receive with local TCF.
+  The DTE gets the TCF that the modem makes. The TCF of the DTE does not
+  go over T.38 (no V.17 long training). The `Class1T38Packets` cases do
+  a check of the fields and times of the packets.
 - `frontend/asterisk/test/efax.sh` runs efax on dmodemd against the fax of
   Asterisk over T.38 (the `SIP_T38` of dmodemd; refer to
   [Using dmodemd](../usage.md)).
@@ -230,11 +231,11 @@ With `+FCLASS=1.0` and `+F34=` (maxp not 0), the core calls `FAX_v34()`
 (dsplibs.h) immediately after `FAX_create()`. (It does not do this on
 T.38, or after the own answer tone of adaptive answer.) The line of the
 engine is then a V.34 half-duplex modem (`v34_hdx_create()`,
-[V.34](v34-details.md)) with the primary channel between minp and maxp
-(`v34_hdx_rates()`), and V.8 first (CM when it calls, ANSam when it
-answers, no CNG). When its control channel is up, the engine writes
-`+F34:<p>,1` to the tty and gives `CONNECT`. From then on, the data of the
-DTE is the V.34 data mode of T.31 (Annex B), as HylaFAX uses it:
+[V.34](v34-details.md)). The primary channel is between minp and maxp
+(`v34_hdx_rates()`). V.8 comes first: CM when it calls, ANSam when it
+answers, and no CNG. When its control channel is up, the engine writes
+`+F34:<p>,1` to the tty and gives `CONNECT`. From then on, the data of
+the DTE is the V.34 data mode of T.31 (Annex B), as HylaFAX uses it:
 
 - Frames each to `<DLE><ETX>` in the two directions (the frames of the
   DTE without an FCS, the frames of the engine with their FCS). `<DLE>` is
@@ -305,8 +306,8 @@ directions. Thus, the DTE never has to frame ECM.
 
 **Poll:**
 
-- An answerer with `+FLP=1` (the `polled` of `t30_config`) sets DIS bit
-  9. A DTC (with the CIG before it) then makes it the sender, as a caller
+- An answerer with `+FLP=1` (the `polled` of `t30_config`) sets DIS
+  bit 9. A DTC (with the CIG before it) then makes it the sender, as a caller
   is after the DIS.
 - A caller whose remote offers a document polls with `+FDR`
   (`t30_poll()`). It sends CIG and DTC in place of the DCS, and then it is
@@ -325,10 +326,11 @@ and `+FCS:` give the V.34 rate as br 6 to 13.
 
 **Tests** (in `core_test`):
 
-- `Classes/CoreFax2.TwoPages/*` sends two pages between two modems in
-  class 2.0, class 2, class 2.0 with ECM and the other bit order, on T.38
-  from the start and from the DIS, and on V.34, and compares the bitmaps.
-  The `_local_tcf` cases use local TCF on T.38: no TCF goes over T.38.
+- `Classes/CoreFax2.TwoPages/*` sends two pages between two modems and
+  compares the bitmaps. It uses class 2.0, class 2, and class 2.0 with
+  ECM and the other bit order. It uses T.38 from the start and from the
+  DIS, and V.34. The `_local_tcf` cases use local TCF on T.38: no TCF
+  goes over T.38.
 - `Core.Fax2Poll` polls a page, and `Fax2PollV34` does the same on V.34.
 - `Core.Fax2Abort` ends a call with `+FKS`.
 
@@ -344,7 +346,7 @@ By default, the two machines offer ECM (DIS and DCS bit 27), with frames
 of 256 octets:
 
 1. The page goes as its MH coding (or T.85, below), in blocks of up to
-   256 HDLC frames (FCD) on the fast modulation, with three RCP frames
+   256 HDLC frames (FCD) on the fast modulation. Three RCP frames come
    after each block.
 2. A PPS follows on V.21, with the page and block counters.
 3. The receiver answers MCF, or PPR with a map of the frames to send
@@ -369,20 +371,20 @@ V.21 PPS after it would damage that state.
 
 With ECM, the DIS also offers T.85 (bits 78 and 79: all stripe heights
 L0). Its octets go to the tenth octet, with the extension bits. If the
-remote of a sender offers bit 78, the sender sets it in its DCS and sends
-each page as a T.85 bi-level image entity (BIE) in place of MH. The
-`no_t85` of `t30_config` keeps a machine to MH and MR. The `t85` of
+remote of a sender offers bit 78, the sender sets it in its DCS. It then
+sends each page as a T.85 bi-level image entity (BIE) in place of MH.
+The `no_t85` of `t30_config` keeps a machine to MH and MR. The `t85` of
 `t30_status` tells which coding the call has.
 
 `jbig.cpp` is the coder (T.82 as T.85 profiles it: one layer, one
 bit-plane, sequential stripes):
 
 - **To send:** stripes of 128 lines (the basic L0 of T.85, thus DCS bit
-  79 is 0), the three-line template with the AT pixel in its default
-  position (MX 0), typical prediction (TPBON), and the height of the page
-  in the header (no NEWLEN). The octets of the BIE go into the ECM frames
-  with no change. T.85 sends it least significant bit first, as ECM sends
-  octets.
+  79 is 0). The three-line template with the AT pixel in its default
+  position (MX 0), and typical prediction (TPBON). The height of the
+  page in the header (no NEWLEN). The octets of the BIE go into the ECM
+  frames with no change. T.85 sends it least significant bit first, as
+  ECM sends octets.
 - **To receive:** a DCS with bit 78, or with only bit 79 (as spandsp sends
   T.85 with a different L0), tells T.85. The receiver keeps the octets of
   the frames until the page ends. (They came with good FCSs. Thus, there
@@ -411,10 +413,11 @@ decoder reads past the end in all cases.
 - The 256-pixel arithmetic coder sequence of 7.1 (its 25 coded octets,
   and decoded back).
 - The 1960 by 1951 artificial image of 7.2.1 in its three sequential
-  codings: no TP with 1951-line stripes, the same with the two-line
-  template, and TP with 128-line stripes and an AT move to lag 8 at
-  stripe 9. Its stripe coded data, stripe data entities and BIE agree
-  exactly with the byte counts of Table 29.
+  codings. The first has no TP with 1951-line stripes, and the second is
+  the same with the two-line template. The third has TP with 128-line
+  stripes and an AT move to lag 8 at stripe 9. Its stripe coded data,
+  stripe data entities and BIE agree exactly with the byte counts of
+  Table 29.
 
 It also does round trips of pages of the fax type. It decodes a BIE with
 YD of all ones, a comment and NEWLEN, a BIE that is cut short, a BIE with
@@ -429,11 +432,12 @@ grey, 2 colour).
 
 - **Pages:** a `T4Page` can contain colour: `comps` 3 (sRGB) or 1 (grey)
   and its 8-bit samples in `pix`. `bits` is a dithered copy (an 8x8
-  ordered dither of the lightness) for items that accept only black and
-  white: the line without JPEG, the DTE of class 2, MH TIFF readers.
-  `TiffIn` reads uncompressed 8-bit grey or RGB pages in that way, scaled
-  to 1728 pels at 200 pels an inch. `TiffOut` writes such a page
-  uncompressed (RGB, or grey with black zero) at 200 pels an inch.
+  ordered dither of the lightness). It is for items that accept only
+  black and white: the line without JPEG, the DTE of class 2, and MH
+  TIFF readers. `TiffIn` reads uncompressed 8-bit grey or RGB pages in
+  that way, scaled to 1728 pels at 200 pels an inch. `TiffOut` writes
+  such a page uncompressed (RGB, or grey with black zero) at 200 pels an
+  inch.
 - **To send:** a page with colour goes in JPEG when the remote offers bit
   68 (and 15, 200 by 200). It goes in colour if the remote offers 69. If
   not, only its lightness goes. The DCS sets 68, 69 for colour, 70 (the
@@ -450,10 +454,10 @@ grey, 2 colour).
 
 - **Encoder:** the items in the list of T.4 E.6.2: SOI, the G3FAX APP1
   (version 1994, 200 pels an inch), DQT (K.1 and K.2 at quality 75), DHT
-  (K.3 to K.6), SOF0, one interleaved scan (four L* blocks, then a* and
-  b*, for 4:1:1 with a* and b* averaged over 2x2, T.4 E.6.3), EOI. As an
-  option, DRI with RSTn, and DNL for an image whose length is not known
-  at the start.
+  (K.3 to K.6) and SOF0. Then one interleaved scan, and EOI. The scan
+  has four L* blocks, then a* and b*, for 4:1:1 with a* and b* averaged
+  over 2x2 (T.4 E.6.3). As an option, DRI with RSTn, and DNL for an
+  image whose length is not known at the start.
 - **Decoder:** all baseline or extended (SOF1) 8-bit Huffman sequential
   frames of 1 or 3 components. It accepts sampling factors up to 4, one
   scan or more, 8 or 16-bit quantisation tables, restarts, and DNL (Y 0
@@ -499,9 +503,9 @@ what a call sends (1 grey, 2 colour).
 - **To send:** a page with colour goes in T.43 when the remote offers
   bits 68, 36 and 15 and the page has few colours:
   - In colour (the remote offers 69, and the page is RGB) when it has a
-    maximum of 4096 colours. It goes as a palette (image type 16: the
-    colours in the 8-bit CIELAB of T.42, the most frequent first, indices
-    of the smallest number of bits that hold them).
+    maximum of 4096 colours. It goes as a palette (image type 16): the
+    colours in the 8-bit CIELAB of T.42, the most frequent first. The
+    indices have the smallest number of bits that hold them.
   - If not, in grey when its grey levels (or the luma of its colours) are
     a maximum of 16, as 8-bit L* (type 32).
 
@@ -513,28 +517,32 @@ what a call sends (1 grey, 2 colour).
 - **To receive:** a DCS with 36 (and not 68) tells T.43. The receiver
   keeps the frames to the end of the page, decodes them (a maximum of
   4800 lines), changes them to sRGB and sends them on as a JPEG page. It
-  accepts all image types: one bit for each colour (RGB, CMY, CMYK: the
-  primaries, black over all other colours), palettes of 8 or 12-bit
-  tables, grey and colour of 1 to 12 bits for each component (12 bits
-  rounded to 8, fewer bits stretched), and the two interleaves. It skips
-  the gamut and illuminant entries (G3FAX1, G3FAX2) and uses the defaults,
-  as for JPEG.
+  accepts all image types:
+  - one bit for each colour (RGB, CMY, CMYK: the primaries, black over
+    all other colours)
+  - palettes of 8 or 12-bit tables
+  - grey and colour of 1 to 12 bits for each component (12 bits rounded
+    to 8, fewer bits stretched)
+  - the two interleaves.
 
-`t43.cpp` is the format (T.43 clause 7): the magic number ff a8, the
-G3FAX0 entry (version 1997, resolution, JBIG, image type, bits for each
-component), G3FAX3 for a palette (ff e3, a 4-octet length), the ECIH,
-one BIE of all the bit-planes, then ff a9. Grey and colour samples are
-Gray coded (T.43/1997 § 7.3.1). Thus, a small change of a sample changes one plane.
-The planes of L* go first (from its most significant bit), then those of
-a* and b*. A palette index goes from its most significant bit. For one
-bit for each colour, the order is red, green, blue (or cyan, magenta,
-yellow, black).
+  It skips the gamut and illuminant entries (G3FAX1, G3FAX2) and uses
+  the defaults, as for JPEG.
 
-`jbig.cpp` codes the planes: one BIE of P planes (a maximum of 36), each
-with its own probabilities, typical prediction and AT pixel, in the order
-that T.82 Table 11 gives for one layer. T.43 sends ILEAVE and SMID
-(stripe interleave, the basic one: a stripe of each plane in turn, L0
-128). It accepts only ILEAVE (plane interleave: each plane whole). An
+`t43.cpp` is the format (T.43 clause 7). It has the magic number ff a8,
+and the G3FAX0 entry (version 1997, resolution, JBIG, image type, bits
+for each component). It has G3FAX3 for a palette (ff e3, a 4-octet
+length), and the ECIH. Then one BIE of all the bit-planes, then ff a9.
+Grey and colour samples are Gray coded (T.43/1997 § 7.3.1). Thus, a
+small change of a sample changes one plane. The planes of L* go first
+(from its most significant bit), then those of a* and b*. A palette
+index goes from its most significant bit. For one bit for each colour,
+the order is red, green, blue (or cyan, magenta, yellow, black).
+
+`jbig.cpp` codes the planes: one BIE of P planes (a maximum of 36), in
+the order that T.82 Table 11 gives for one layer. Each plane has its own
+probabilities, typical prediction and AT pixel. T.43 sends ILEAVE and
+SMID (stripe interleave, the basic one: a stripe of each plane in turn,
+L0 128). It accepts only ILEAVE (plane interleave: each plane whole). An
 ATMOVE moves the AT pixel of the plane of the next stripe. The single
 plane of T.85 is the same code with P 1.
 
@@ -561,15 +569,15 @@ outside these tests.
 
 ### T.44 (mixed raster content) pages
 
-With colour enabled, the DIS also offers the mode 1 of T.44 (bits 92 to 94
-as 1, 0, 0, which T.30 allows only with 68) and stripes as long as the
-page (95). `no_mrc` removes it. The `mrc` of `t30_status` tells what a
-call sends (1 grey, 2 colour). An MRC page is a mask (bi-level, at the 200
-pels an inch of the page) that selects, pel by pel, between a background
-and a foreground. Each of these is a JPEG or a T.43 image at its own
-resolution and position, or one colour. Text over a picture keeps its
-edges sharp in the mask, while the picture goes in JPEG at half the
-resolution.
+With colour enabled, the DIS also offers the mode 1 of T.44, and
+stripes as long as the page (95). Mode 1 is bits 92 to 94 as 1, 0, 0,
+which T.30 permits only with 68. `no_mrc` removes it. The `mrc` of
+`t30_status` tells what a call sends (1 grey, 2 colour). An MRC page is
+a mask (bi-level, at the 200 pels an inch of the page) that selects, pel
+by pel, between a background and a foreground. Each of these is a JPEG
+or a T.43 image at its own resolution and position, or one colour. Text
+over a picture keeps its edges sharp in the mask, while the picture goes
+in JPEG at half the resolution.
 
 - **To send:** a colour or grey page goes in T.44 when the remote offers
   mode 1 (and 68 and 15) and the page has text or lines on it. Dark pels
@@ -608,22 +616,22 @@ resolution.
   shared data and T.45 colour tags), although the DIS offers only
   mode 1.
 - **Black and white pages (MRCbw, T.4 H.5.5):** the DIS also offers bit
-  115, also without colour (T.30 Note 50: the mode bits are valid with 68
-  or 115). With `mrcbw`, a sender sends black and white pages in T.44
-  when the DIS has bit 115: each stripe is only the mask, in T.85 or MH
-  (mode 4: JBIG2). The DCS has the mode bits without 68, and bit 115 is
-  0. A standard page goes at 200 by 200 pels an inch (each row two
-  times). For such a DCS, the receiver does not use the image layers,
-  and makes a black and white page from the masks.
+  115, also without colour. T.30 Note 50 says that the mode bits are
+  valid with 68 or 115. With `mrcbw`, a sender sends black and white
+  pages in T.44 when the DIS has bit 115: each stripe is only the mask,
+  in T.85 or MH (mode 4: JBIG2). The DCS has the mode bits without 68,
+  and bit 115 is 0. A standard page goes at 200 by 200 pels an inch
+  (each row two times). For such a DCS, the receiver does not use the
+  image layers, and makes a black and white page from the masks.
 
 `t44.cpp` is the format (T.44 clause 9):
 
 1. ff d8 and the start of page (ff ed, "MRC" 0, version 2, mode 1, the
    coders, the resolution of the mask, the width), ff d9.
-2. Then for each stripe, its start (ff ed, "MRC" 1, the layers in it, the
-   two colours in the CIELAB octets of T.42, the offsets, the height, the
-   length of the mask) and its layers in the order mask, background,
-   foreground.
+2. Then for each stripe, its start and its layers in the order mask,
+   background, foreground. The start has ff ed, "MRC" 1 and the layers
+   in it. It also has the two colours in the CIELAB octets of T.42, the
+   offsets, the height and the length of the mask.
 3. ff d9 ff d9 ends the page.
 
 The background and foreground end themselves (a JPEG at its EOI, a T.43
@@ -633,13 +641,13 @@ octets they used.
 `t44_test` does a check of these items:
 
 - The octets of the start of page.
-- Round trips of text over a picture in colour and grey with the two mask
-  types (the colour page 63 KB, and in JPEG 302 KB; the grey page 16 KB,
-  and in JPEG 281 KB).
+- Round trips of text over a picture in colour and grey with the two
+  mask types. The colour page is 63 KB, and 302 KB in JPEG. The grey
+  page is 16 KB, and 281 KB in JPEG.
 - Each type of stripe (black text on white comes back exactly).
-- A page written manually: an optional segment, a background JPEG at 100
-  pels an inch at an offset over its colour, an MMR mask over a T.43
-  foreground, and a stripe of only a foreground.
+- A page written manually: an optional segment, and a background JPEG
+  at 100 pels an inch at an offset over its colour. Also an MMR mask
+  over a T.43 foreground, and a stripe of only a foreground.
 - Pages that are cut short and damaged pages.
 
 The `T30Colour.SendsMrcPages` of `fax_test` sends a colour page and a grey
@@ -678,15 +686,16 @@ data-file-content [30] as an OCTET STRING. We accept those in all orders,
 with definite or indefinite lengths, strings in pieces, and content as
 EXTERNAL. We skip all other attributes.
 
-`t434_test` does a check of the octets of a small file, a round trip with
-all attributes (lengths of three octets), a message as other coders write
-it, the length as the octets come, and messages that are cut short or
-damaged. The `T30Bft.SendsFiles` of `fax_test` sends a page, a file of 37
-octets, a file of 100000 (two blocks) and a page. It sends them to a
-receiver that accepts files and to a receiver that does not (the two pages
-still go). `T30Bft.NeedsEcm` sends a file without ECM. The
-`T38Pair.SendsFiles` of `t38_test` sends files over T.38 with bursts of
-lost packets (the receiver asks for the frames again).
+`t434_test` does a check of the octets of a small file, and a round
+trip with all attributes (lengths of three octets). It also checks a
+message as other coders write it, the length as the octets come, and
+messages that are cut short or damaged. The `T30Bft.SendsFiles` of
+`fax_test` sends a page, a file of 37 octets, a file of 100000 (two
+blocks) and a page. It sends them to a receiver that accepts files and
+to a receiver that does not (the two pages still go). `T30Bft.NeedsEcm`
+sends a file without ECM. The `T38Pair.SendsFiles` of `t38_test` sends
+files over T.38 with bursts of lost packets (the receiver asks for the
+frames again).
 
 ### Without ECM
 
@@ -694,10 +703,10 @@ The receiver answers each post-page command (MPS, EOM, EOP) with MCF or
 RTN.
 
 If the sender does not receive the MCF, it sends the command again after
-T4 (3 s). If no page training has arrived since then (the fast receiver
-never found one), the receiver identifies the command as a repeat and
-answers MCF again, as the receiver of spandsp does. An RTN there would make
-the sender send again a page that the receiver already has.
+T4 (3 s). If no page training has arrived since then, the fast receiver
+never found one. Then the receiver identifies the command as a repeat
+and answers MCF again, as the receiver of spandsp does. An RTN there
+would make the sender send again a page that the receiver already has.
 
 ### V.34 half-duplex (T.30 Annex F)
 
@@ -798,12 +807,11 @@ after the DCS and waits for the CFR. It waits T4 after the time that the
 TCF would take (the gap, the long training and 1.5 s), because the far
 gateway sends its own TCF first. The receiver answers the DCS with CFR,
 or with FTT if the DCS selects a modem that the configuration does not
-permit. T.38 over TCP uses method 1. Class 1 has local TCF too (refer
-to [Class 1 over T.38](#class-1-over-t38)). libdmodem's fax has it with
-`t38_local_tcf` of `dmodem_fax_config`, which the Asterisk, FreeSWITCH
-and ARI modules set from the `T38FaxRateManagement` of the far end. The
-fax gateway (`dmodem_faxgw`) passes the TCF through and has method 2
-only.
+permit. T.38 over TCP uses method 1. Class 1 has local TCF too (refer to
+[Class 1 over T.38](#class-1-over-t38)). libdmodem's fax has it with
+`t38_local_tcf` of `dmodem_fax_config`. The Asterisk, FreeSWITCH and ARI
+modules set it from the `T38FaxRateManagement` of the far end. The fax
+gateway (`dmodem_faxgw`) passes the TCF through and has method 2 only.
 
 ### Packet encodings and UDPTL
 
@@ -893,11 +901,12 @@ after the preamble.
 - `t38_test` includes these items:
   - The encodings (`T38Ifp.*`, with the DIS of Appendix V).
   - UDPTL with packets that are lost, late and repeated (`T38Udptl.*`).
-  - Two machines over T.38 (`Nets/T38Pair.*`): versions 0 to 3, 14400 to
-    4800 bit/s, with and without ECM, each fifth packet lost, bursts that
-    are longer than the redundancy can cover, and a relay that gives new
-    numbers to the packets. With ECM, the bursts can cause four PPRs for
-    a block. Then the rate after the CTC is lower.
+  - Two machines over T.38 (`Nets/T38Pair.*`): versions 0 to 3, 14400
+    to 4800 bit/s, with and without ECM, and each fifth packet lost.
+    Also bursts that are longer than the redundancy can cover, and a
+    relay that gives new numbers to the packets. With ECM, the bursts
+    can cause four PPRs for a block. Then the rate after the CTC is
+    lower.
   - `T38Pair.RateManagement`: with `transferredTCF` the TCF goes over
     T.38, and with `localTCF` (on UDPTL and TPKT) no TCF goes and the
     receiver sends CFR. `T38Sdp.RateManagement` reads the

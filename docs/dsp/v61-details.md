@@ -60,9 +60,9 @@ Data alone is uncoded QAM, with the 4, 8, 16, 32 and 64 points of Figures
 not change them. The differential quadrant code of Table 1 is on the
 first two bits of each symbol.
 
-With speech (QADM, 5.5), a frame has the 4 points of Figure 6, at 2.5 dB
-below the level of the 4 points of data alone, with 2 bits each symbol
-(4800 bit/s). The speech is added around these points:
+With speech (QADM, 5.5), a frame has the 4 points of Figure 6, with 2
+bits each symbol (4800 bit/s). These points are 2.5 dB below the level
+of the 4 points of data alone. The speech is added around these points:
 
 1. The modem moves the speech down by the audio carrier, filters it with
    a low pass filter and samples it at each symbol (`V61AudioTx`: a Kaiser windowed sinc, 88 taps

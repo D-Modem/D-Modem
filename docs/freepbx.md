@@ -62,13 +62,13 @@ For the generated files, the code and the tests, refer to
   mail system of the machine must send mail.
 - **Send fax.** The **Send fax** tab sends PDF, TIFF and Office files
   with an optional cover page. A fax that fails is tried again, and the
-  result can go by email. Ghostscript must be installed, and
-  LibreOffice for Office files (off by default: set it in the
-  settings). The settings give the numbers that a fax can go to (by
-  default, no feature codes and no international or premium-rate
-  prefixes) and the most faxes of one sender in one hour. Scripts can
-  use `fwconsole dmodem sendfax`, and programs can use the send API
-  with a token.
+  result can go by email. Ghostscript must be installed, and LibreOffice
+  for Office files (off by default: set it in the settings). The
+  settings give the numbers that a fax can go to, and the most faxes of
+  one sender in one hour. By default, a fax cannot go to feature codes
+  or to international or premium-rate prefixes. Scripts can use
+  `fwconsole dmodem sendfax`, and programs can use the send API with a
+  token.
 - **Email to fax.** A message to `<number>@<your fax domain>` from a
   sender on a list becomes a fax. It must also have a PIN in its
   subject, or pass the check of your mail server (DMARC, DKIM or SPF),

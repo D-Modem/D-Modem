@@ -233,11 +233,11 @@ start-up:
 - The answerer accepts two identical words. It uses the lower of the
   requested rate and its own limit, and sends the rate training (step 3
   above) at that rate.
-- The caller finds the rate and the start of the data. It compares what it
-  receives with the rate training that each rate would send. Each of
+- The caller finds the rate and the start of the data. It compares what
+  it receives with the rate training that each rate would send. Each of
   these sequences is known. A symbol is "off" the 4800 bit/s training
-  when its decision is not the expected point, or when its distance from
-  the expected point is more than 10 times the measured noise power
+  in two cases. Its decision is not the expected point. Or its distance
+  from the expected point is more than 10 times the measured noise power
   (minimum 1.0). Some points of the higher rates are near the 4800 bit/s
   points. Without the distance test, the caller can find the change
   about 13 symbols late, and then it selects 4800 bit/s.
@@ -261,10 +261,10 @@ over the two channels as synchronous bits.
 The author ran the DSP firmware of the Courier (the resident bank of
 IDSDL302 and the mask ROM of the C5x) in an emulator. A script sent the
 DSP commands of the supervisor in the same sequence as the HST code at
-0x4037 and 0x10e70 (tags 0x1e, 0x39, then 0x32 on the caller and 0x33 on
-the answerer). Two emulated Couriers connect to each other. Then we
-replaced each side with the pump of D-Modem at 7200 Hz, the sample rate
-of the firmware:
+0x4037 and 0x10e70. The tags are 0x1e, 0x39, then 0x32 on the caller and
+0x33 on the answerer. Two emulated Couriers connect to each other. Then
+we replaced each side with the pump of D-Modem at 7200 Hz, the sample
+rate of the firmware:
 
 | D-Modem | Rate | D-Modem receives | the Courier receives |
 |---|---|---|---|

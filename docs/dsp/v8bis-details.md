@@ -216,8 +216,8 @@ block of the HCF controller), it accepts the CL. Thus, our CL ends with
 important only after the HCF modem answers with CRd.
 
 **The log and the recording of issue #119.** The user sent a log of
-dmodemd and a recording of the RTP streams (G.711 mu-law) of a call from
-the HCF modem to D-Modem (`+MS=K56`). These are the results:
+dmodemd and a recording of the RTP streams (G.711 mu-law). The call was
+from the HCF modem to D-Modem (`+MS=K56`). These are the results:
 
 - Our MRe is correct. Segment 1 is 1375.0 Hz and 2002.0 Hz for 400 ms,
   with the two tones at the same level, -20.6 dBm0 together. Segment 2
@@ -228,12 +228,12 @@ the HCF modem to D-Modem (`+MS=K56`). These are the results:
 - After our ANSam, the HCF modem sends CM, and the call continues with
   V.90.
 
-Thus, the HCF modem does not detect our MRe, or its Windows 98 driver
-(V.8 bis/2000 § 9.5.2.165.100) does not enable V.8 bis on the call. A possible cause is
-the level at the modem. The CM of the modem arrives at -21.8 dBm0. If the
-modem transmits at about -11 dBm, the loss in each direction is
-about 10 dB. Then each tone of MRe arrives at about
--34 dBm. This is an estimate.
+Thus, the HCF modem does not detect our MRe. Or its Windows 98 driver
+does not enable V.8 bis on the call (V.8 bis/2000 § 9.5.2.165.100). A
+possible cause is the level at the modem. The CM of the modem arrives at
+-21.8 dBm0. If the modem transmits at about -11 dBm, the loss in each
+direction is about 10 dB. Then each tone of MRe arrives at about -34
+dBm. This is an estimate.
 
 **The next test.** `DSP_K56_MRE_DB=<dB>` (-12 to +12) makes the MRe of
 the K56flex server louder or quieter. Make a call from the HCF modem with
@@ -329,6 +329,7 @@ makes a caller without V.8 bis wait about 3.5 s more. These values give `ERROR`:
 - Message segmentation (9.10: "additional information available",
   ACK(2)), and the network type in the I field (D-Modem always gives the
   analogue PSTN).
-- V.8 bis during a telephone call (MRd, CRd, ESi from the two ends), the
-  outgoing message after MRe, and MRe again on a calling tone (V.8 bis/2000 § 10.2.2).
+- V.8 bis during a telephone call (MRd, CRd, ESi from the two ends),
+  and the outgoing message after MRe. MRe again on a calling tone (V.8
+  bis/2000 § 10.2.2).
 - The DTE control of V.251 (`<v8b>` 2, `+A8M`, `+A8x`).

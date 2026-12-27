@@ -48,8 +48,8 @@ part 1.
 ## DTMF caller ID (Annex A)
 
 Annex A gives the DTMF information transfer (DIT) state: the terminal
-enters it at the alerting signal, receives the DTMF digits with the
-loads and the detection of ES 201 235, and leaves it at the `C` code or
+enters it at the alerting signal, and receives the DTMF digits with the
+loads and the detection of ES 201 235. It leaves it at the `C` code or
 after a timeout.
 
 ## ES 200 778 in D-Modem

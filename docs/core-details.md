@@ -62,10 +62,11 @@ Rockwell and Conexant, and USRobotics):
   parameter.
 - How to read it from the modem (`get`).
 
-The model includes the settings of the basic commands, the S-registers
-with no command of their own (timers, characters), `+GCI`, `+MS` (its
-four values as four settings, `ms` 0 to 3), `+FCLASS`, `#CID`, `+PMH`,
-`+PMHT` and all kept parameters (`kept_params`).
+The model includes the settings of the basic commands, and the
+S-registers with no command of their own (timers, characters). It
+includes `+GCI`, and `+MS` with its four values as four settings (`ms` 0
+to 3). It also includes `+FCLASS`, `#CID`, `+PMH`, `+PMHT` and all kept
+parameters (`kept_params`).
 
 - **A change of a setting** runs its AT command (`Config::apply()`,
   through `at_command()`). Thus, the configurators accept exactly what
@@ -118,11 +119,11 @@ S0 answer of a leased line waits until it stops.
 
 **`AT!C`** (and `AT!CF`) send `ESC [6n`. If no answer comes in 1.5 s,
 `AT!C` starts the command line, and `AT!CF` starts the full screen at 80
-by 24 in UTF-8. If an answer comes, the cursor goes to row and column 999
-and the configurator asks again (this gives the size of the terminal, 80
-by 24 to 160 by 66). Then it sends a CR and an é in UTF-8 and asks again.
-If the result is column 2, the terminal accepts UTF-8. If not, the screen
-is drawn in CP437.
+by 24 in UTF-8. If an answer comes, the cursor goes to row and column
+999 and the configurator asks again. This gives the size of the
+terminal, 80 by 24 to 160 by 66. Then it sends a CR and an é in UTF-8
+and asks again. If the result is column 2, the terminal accepts UTF-8.
+If not, the screen is drawn in CP437.
 
 **`AT!CF`** draws each frame into cells (a code point and a CGA colour).
 It sends the cells that changed after the last frame, with the cursor
@@ -158,10 +159,10 @@ start of one call to the start of the next call:
 - The modulation and the rates at CONNECT and at the end of the call.
 - The power of the line in each direction while the call was up
   (measured on the samples in `process()`).
-- Why the call ended (`Cause`). The first event that tells this is
-  used: the hangup of the DTE, the release or error of the link, the
-  failure of the pump before or after CONNECT, or `line_dropped()` (the
-  call of dmodemd when the SIP call ends).
+- Why the call ended (`Cause`). The first event that tells this is used:
+  the hangup of the DTE, the release or error of the link, or the
+  failure of the pump before or after CONNECT. Also `line_dropped()`,
+  the call of dmodemd when the SIP call ends.
 - The items that the pumps fill in (`dp_stats_`, `MDMPRM_STATS`):
   retrains, renegotiations, SNR, round trip delay, echoes. The symbol
   rate and carrier of each direction. The coding of V.34 in each
@@ -201,18 +202,19 @@ the "common" objects that all modulations can have (`txDataHistory` 4C:
   `TRUE` and `FALSE`, octets in hexadecimal separated by `;`).
 - The modem keeps the rates in each direction from CONNECT when they
   change (the last 16), for `txDataHistory` and `rxDataHistory`.
-- The objects that are made of exchanged sequences that the core does not
-  record (the CI of V.8, the INFO and MP of V.34, the CP of V.90, the QC
-  of V.92, the sequences of V.8 bis) are not available.
+- Some objects are made of exchanged sequences that the core does not
+  record. These objects are not available. They are the CI of V.8, the
+  INFO and MP of V.34, the CP of V.90, the QC of V.92, and the sequences
+  of V.8 bis.
 
 ### The call's state machine
 
 The state machine is in `modem.cpp`. A call goes through these states:
 idle, connecting, the data link starts, online, online command mode
 (after `+++`), and disconnecting. The state machine also controls
-dialling and answering, rings (of a SIP call, or ring signals on a line,
-with their cadence) and auto answer, caller ID, and the fax and voice
-modes.
+dialling and answering, rings and auto answer, caller ID, and the fax
+and voice modes. Rings are those of a SIP call, or ring signals on a
+line, with their cadence.
 
 **Adaptive answer** (`+FAA=1`). The data answer operates, in data mode or
 in fax mode, until the call is identified as one of these:
@@ -337,8 +339,8 @@ sufficient:
   out. The old core kept it, and its AT interpreter later accepted it as
   commands: a line of the data that started with AT ran.
 - **The DISC at a local hang-up.** With error correction (LAPM, MNP,
-  X.75 or V.120), `ATH` or a drop of DTR sends the DISC of the link, and
-  the modem stays on the line until the DISC is out: 128 bits at the
+  X.75 or V.120), `ATH` or a drop of DTR sends the DISC of the link. The
+  modem stays on the line until the DISC is out: 128 bits at the
   transmit rate, plus 50 ms (`disc_samples()`). The remote modem then
   ends the call on the DISC, not on the loss of carrier. The old core
   stopped 6 ms after the hang-up, before the DISC was on the line. Thus,
@@ -393,10 +395,10 @@ sufficient:
 - **The detection phase of V.42.** When the core calls, it sends its
   ODPs and waits for the ADP of the answerer before LAPM, also after
   V.8. Thus, a Courier that answers on V.32bis and a 3Com TC110 that
-  answers on V.34 use V.42 (the TC110 sends marks and disconnects when
-  it gets no ODPs). The old core went to LAPM immediately. Those calls
-  connect about 120 ms later. On a leased line, on a clear channel and on
-  PEP, the core goes immediately to LAPM.
+  answers on V.34 use V.42. The TC110 sends marks and disconnects when
+  it gets no ODPs. The old core went to LAPM immediately. Those calls
+  connect about 120 ms later. On a leased line, on a clear channel and
+  on PEP, the core goes immediately to LAPM.
 
 ## Tests
 

@@ -35,7 +35,12 @@ The build has run on the macOS runners of GitHub. The `macos` job of the CI (`.g
 4. It runs the calls of four USB modems against the fake modems (`dmodemd_usb`, `dmodemd_pico_line`, `dmodemd_pico_wb`, `dmodemd_agere`). If a call fails, the job tries it one more time. The job does not run `dmodemd_apple` and `dmodemd_cadmus2`.
 5. It keeps `dmodemd` as an artifact (`dmodemd-macos-universal`).
 
-The commit history shows that this job ran, and that we repaired its failures. Examples are the link of libre with libresolv, the configuration of the pty through its slave, real-time scheduling for the USB tests, and the 8 KiB socket buffer of the voice test. The repository does not record the result of its latest run. Refer to the page of the job on GitHub.
+The commit history shows that this job ran, and that we repaired its
+failures. Examples are the link of libre with libresolv, and the
+configuration of the pty through its slave. Other examples are real-time
+scheduling for the USB tests, and the 8 KiB socket buffer of the voice
+test. The repository does not record the result of its latest run. Refer
+to the page of the job on GitHub.
 
 Before the CI job ran, we did these checks on Linux:
 - The code paths that macOS uses where it does not have the system calls of Linux. A Linux build with `-DDMODEM_PORTABLE_FALLBACKS` passes the offline tests and the USB calls.
