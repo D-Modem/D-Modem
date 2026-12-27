@@ -28,9 +28,9 @@ equipment of an internet provider was.
        +-----------> ATA (SIP to FXS port) <---+
 ```
 
-For each modulation (V.92, V.90, K56flex, V.34, V.32bis, V.22bis and
-V.21), `mtr run` makes a call in the two directions, sends test data,
-reads the call statistics and writes a report.
+For each modulation, `mtr run` makes a call in the two directions,
+sends test data, reads the call statistics and writes a report. The
+modulations are V.92, V.90, K56flex, V.34, V.32bis, V.22bis and V.21.
 
 dmodemd needs no special settings for this test. Start it with `-L`, so
 that it takes the calls of the ATA:

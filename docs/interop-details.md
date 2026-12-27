@@ -137,11 +137,11 @@ The SHA-256 hashes of the files, and what we compared each one with:
     (from linmodems.technion.ac.il, which is now gone). It contains the
     2.1.40 of Agere. Its successor, agrsm-20080203, answers `ATI` with
     the same version.
-  - The builds of 2.1.40 that Agere made for Mandrake, Red Hat and SuSE
-    (December 2005, `agrmodemlib.o` on the Kaiomy Pinball-C driver CD at
-    archive.org) have the same 3132 global symbols. But other compilers
-    built them, and their `LXHardwareInfoCreate` and
-    `LXHardwareInfoDestroy` are global.
+  - Agere also made builds of 2.1.40 for Mandrake, Red Hat and SuSE
+    (December 2005). These builds have the same 3132 global symbols.
+    They are `agrmodemlib.o` on the Kaiomy Pinball-C driver CD at
+    archive.org. But other compilers built them, and their
+    `LXHardwareInfoCreate` and `LXHardwareInfoDestroy` are global.
   - In our file, those two symbols are weak, because the harness
     supplies its own (the Makefile of the package makes them weak).
     Thus, the object was changed after Agere linked it, and no file from
@@ -201,8 +201,9 @@ The SHA-256 hashes of the files, and what we compared each one with:
   `BCMSMwxp.inf`:
   `34f4059d27803bb1b4947ff6dc1f4b872230eaf738551f8c267ba6f50e363ca8`.
   - They come from the Dell package "Communications:V.92 Soft Modem
-    (Data Fax) Driver", version A05 (OEM version 3.4.19.1.1, for the
-    Dimension 2200 to 8300, created 27 Aug 2002; Windows 2000 and XP).
+    (Data Fax) Driver", version A05, created 27 Aug 2002. Its OEM
+    version is 3.4.19.1.1. It is for the Dimension 2200 to 8300, on
+    Windows 2000 and XP.
   - The driver answers `ATI3` with "BCM V.92 56K Modem Version 3.4.19".
     Its debug path is
     `C:\releases\3_4_19_1_1\softmodem\build\Win32\opt-dell-wdm-pentium-mmx\bin\BCMSM.pdb`,
@@ -389,12 +390,13 @@ Notes on its fax:
 
 ## Against the Agere soft modem
 
-`half_agere` runs the soft modem library of Agere Systems
-(`dsp/test/agere/agrsm_core.o`, Agere SoftModem 2.1.40 from agrsm-20070804;
-refer to above) in user space, on an emulated Intel ICH modem controller
-and a Silicon Labs Si3038 codec. Its serial side is a virtual 16550 UART
-between the library and the pty. `AGERE_DEBUG=1` prints its log and the
-port accesses that the harness does not know.
+`half_agere` runs the soft modem library of Agere Systems in user
+space. The library is `dsp/test/agere/agrsm_core.o`, Agere SoftModem
+2.1.40 from agrsm-20070804 (refer to above). It runs on an emulated
+Intel ICH modem controller and a Silicon Labs Si3038 codec. Its serial
+side is a virtual 16550 UART between the library and the pty.
+`AGERE_DEBUG=1` prints its log and the port accesses that the harness
+does not know.
 
 `ctest -L agere -j8` calls it from and to the open modem. Results at the
 time of writing:
@@ -444,9 +446,10 @@ has:
 - some AT commands;
 - V.8 by default, or the modulation forced with `AT+MS=`.
 
-spandsp has no modem of its own. The `data_modems` of its later versions
-is not complete: its V.32bis (the pumps of V.17 with the scramblers of
-V.32, no handshake) and its V.34 (no data receiver yet) cannot connect.
+spandsp has no modem of its own. The `data_modems` of its later
+versions is not complete, and its V.32bis and V.34 cannot connect. Its
+V.32bis is the pumps of V.17 with the scramblers of V.32, with no
+handshake. Its V.34 has no data receiver yet.
 
 `ctest -L spanpeer -j8` calls it from and to the open modem at each
 modulation that it has, with `AT+MS=` forced on the two sides. (This
@@ -490,9 +493,9 @@ adaptive answer tests use it ([below](#adaptive-answer)).
 
 ## Against the Motorola SM56 soft modem
 
-`half_sm56` runs the SM56 soft modem of Motorola: the `sm56.ko` of
-sm56-06.09.05, built for the kernel 2.6.9 of Fedora Core 3, with its
-controller, data pumps and V.92. It runs in user space:
+`half_sm56` runs the SM56 soft modem of Motorola, with its controller,
+data pumps and V.92. The module is the `sm56.ko` of sm56-06.09.05, built
+for the kernel 2.6.9 of Fedora Core 3. It runs in user space:
 
 - The module is linked in without changes. At build time,
   `sm56_obj.cmake` gives its kernel imports the names `k_<name>` (into
@@ -504,11 +507,11 @@ controller, data pumps and V.92. It runs in user space:
   codec. The module sets this rate for each modulation, from 7200 to
   12000 Hz (7200 Hz idle, 9600 Hz for V.90).
 
-The module must be `dsp/test/sm56/sm56.ko` exactly as Motorola supplied it
-(SHA-256 `a757fd85...`): the harness checks the places that it patches.
-`ctest -L sm56 -j8` runs the tests. `SM56_DEBUG=1` prints its `printk`s
-and the port accesses that the harness does not know. `SM56_DEBUG=2`
-prints all port accesses.
+The module must be `dsp/test/sm56/sm56.ko` exactly as Motorola supplied
+it (SHA-256 `a757fd85...`). The harness checks the places that it
+patches. `ctest -L sm56 -j8` runs the tests. `SM56_DEBUG=1` prints its
+`printk`s and the port accesses that the harness does not know.
+`SM56_DEBUG=2` prints all port accesses.
 
 **The FPU save.** The interrupt and deferred routines of the module save
 the FPU (`fnsave`) to `.rodata.cst4` + 0x640 and + 0x644. This goes
@@ -526,10 +529,10 @@ buffers.
 | V22,0 / 22, V21,0 / 21 | CONNECT 1200, 300 | the same |
 | V90 / 90 (ours as the digital modem), µ-law and A-law | CONNECT 45333/31200 to 50666/31200 (refer to [the rate of V.90 and the alignment](#the-rate-of-v90-and-the-alignment)) | - |
 
-**V.22bis.** Below V.34, its `+MS` needs automode off: `AT+MS=V22`
-alone is an error. When it is forced to V.22bis in that way
-(`AT+MS=V22B,0`), it does not connect as the caller to a V.22bis
-answerer that sends the answer tone (our modem, or the Agere modem):
+**V.22bis.** Below V.34, its `+MS` needs automode off: `AT+MS=V22` alone
+is an error. It can be forced to V.22bis in that way (`AT+MS=V22B,0`).
+Then, as the caller, it does not connect to a V.22bis answerer that
+sends the answer tone, such as our modem or the Agere modem:
 
 - Its unscrambled ones detector starts during the 2100 Hz tone and
   thinks that the tone is unscrambled ones.
@@ -563,10 +566,10 @@ Its upstream stays V.34:
 - When we force that path on, the module crashes (in `SC_Modulate`).
 
 The INFO1a of its short phase 2 (3200 baud) tells high carrier (bit 33,
-Table 19/V.92), but it transmits on the low carrier. The spectrum of its
-upstream has its centre at the same 1850 Hz as after a full phase 2,
-where our INFO1d asked for the low carrier (1829 Hz; the high carrier is
-1920 Hz). A receiver on the high carrier never finds its S, and it
+Table 19/V.92), but it transmits on the low carrier. The spectrum of
+its upstream has its centre at the same 1850 Hz as after a full phase 2.
+There, our INFO1d asked for the low carrier (1829 Hz). The high carrier
+is 1920 Hz. A receiver on the high carrier never finds its S, and it
 retrains. `sm56_v92_qc` fails if there is a retrain after short phase 2.
 
 **Modem-on-hold.**
@@ -646,8 +649,8 @@ command (`ext_ms` + 0x86):
 
 - Without a top rate (0, which is less than 28000), they set S37 to 0
   (automode) and keep the downstream at drn 14, 45333.
-- `+MS=V90,1,300,56000` sets S37 to 14 (V.90), and the call trains at
-  50666. The tests give the top rate.
+- `+MS=V90,1,300,56000` sets S37 to 14 (V.90), and the call trains
+  at 50666. The tests give the top rate.
 
 **A missed INFO0d.** At some call starts, it does not hear our INFO0d,
 and it sends its INFO0a again, unacknowledged, each 82 ms. In a sweep of
@@ -686,8 +689,8 @@ whatever the `+MS` value is.
 needs a phase reference before the frame. If INFO1c follows L2
 directly, the first bit of the frame is a phase change from our last
 control channel symbol before L1. Then it does not find the start of
-the frame, it does not answer INFO1c with INFO1a, and it retrains phase
-2. Thus, we send two symbols of B before INFO1c. (The Agere and SM56
+the frame, it does not answer INFO1c with INFO1a, and it retrains
+phase 2. Thus, we send two symbols of B before INFO1c. (The Agere and SM56
 modems and the original library do not need this.)
 
 **V.90** with it as the analogue modem connects at 50666/33600, µ-law
@@ -706,8 +709,8 @@ and A-law. The codec rate of the harness is important:
   72000 / 7 Hz, its CPt asks for drn 14 and the call trains.
 
 **No V.92 to test.** When we ask for V.92 (`AT+MS=V92`), it connects
-with V.90, with no quick connect or PCM upstream offer, on the first
-call and also on a second call. This build has V.92 only in its
+with V.90 on the first call and also on a second call. It offers no
+quick connect and no PCM upstream. This build has V.92 only in its
 controller:
 
 - It accepts `+MS=V92`, but it keeps S37 (the modulation, `act[0x25]`)
@@ -719,9 +722,10 @@ controller:
   (`dsp.o`, "LCE-336V 2.15.4") knows only modems 2 to 14 (the switch of
   `initSys`; 14 is V.90). It sends a CM (with V.23 duplex added) and no
   INFO0a after it, and the call ends in phase 2.
-- Also, the DSP has none of the signals of V.92 (QC1a, QTS, ANSpcm, the
-  V.92 bits of INFO0a) and no PCM upstream transmitter (Ru, TRN1u, the
-  precoder and prefilter). It has only the signals of V.90.
+- Also, the DSP has none of the signals of V.92: QC1a, QTS, ANSpcm and
+  the V.92 bits of INFO0a. It has no PCM upstream transmitter: Ru,
+  TRN1u, the precoder and the prefilter. It has only the signals of
+  V.90.
 
 **Hanging up and calling again.** It answers ATH after +++ with NO
 CARRIER. `interop_call` accepts this as the hang-up, as it accepts OK.
@@ -811,9 +815,9 @@ of the time.
 end (`hsfusbcd2`, for the "Cadmus 2" USB bridge of Conexant: 0572:1300
 and the others), in place of the ICH back end. The harness supplies the
 `OsUsb*` layer of Linuxant and a model of the bridge (`hw/cadmus2.hpp`):
-- It runs the scripts of the module (byte code that the module sends
-  with vendor request 2: the registers of the bridge, the words of the
-  codec, the registers of the line side).
+- It runs the scripts of the module. A script is byte code that the
+  module sends with vendor request 2. It sets the registers of the
+  bridge, the words of the codec and the registers of the line side.
 - It sends their replies on the interrupt pipe.
 - The samples of the line go in frames of 128 bytes (64 samples, 16 bit,
   16000 Hz) in each direction. A transmitted frame is complete when the
@@ -843,15 +847,15 @@ Other HSF tests:
 stops its carrier immediately after the last data bit of the third zero
 octet of CJ. Thus, that octet has no stop bit. For this reason, our V.8
 receiver accepts two zero octets, plus the start bit and eight zero bits
-of a third, as CJ (CM and JM never have two zero octets in sequence). If
+of a third, as CJ. CM and JM never have two zero octets in sequence. If
 not, we wait for its CJ while it continues with INFO0a.
 
-**The ring buffer.** A word of the device of the ICH module (offset
-0x280, set to 2 when the engine runs) makes it add 8 samples to each
-position that it reads after sample 700, as for a codec that runs fast.
-With this word, the module goes past the end of its ring buffer each
-3.27 s. Thus, the harness clears that word before each interrupt
-(`HSF_KEEP8=1` keeps it).
+**The ring buffer.** A word of the device of the ICH module is at
+offset 0x280, and is 2 when the engine runs. It makes the module add 8
+samples to each position that it reads after sample 700, as for a codec
+that runs fast. With this word, the module goes past the end of its ring
+buffer each 3.27 s. Thus, the harness clears that word before each
+interrupt (`HSF_KEEP8=1` keeps it).
 
 **Its V.21 and V.23 answerers operate only after V.8.** When forced
 (`+MS=V21,0`, `V23C,0`), it stays silent after ATA: no answer tone and
@@ -879,11 +883,11 @@ to it without V.8.
 
 **Our V.8 for these modulations.**
 
-- The CM of our V.8 caller offers V.22bis, V.23 and V.21, in addition
-  to V.34 and V.32bis. A JM with one of these (the JM of the
-  HSF modem, when it answers with `+MS=V21` and so on) gets CJ and that
-  modulation, with the carrier of the FSK caller first (as the caller of
-  the HSF modem does).
+- The CM of our V.8 caller offers V.22bis, V.23 and V.21, in addition to
+  V.34 and V.32bis. The HSF modem sends a JM with one of these when it
+  answers with `+MS=V21` and so on. Such a JM gets CJ and that
+  modulation. The carrier of the FSK caller comes first, as the caller
+  of the HSF modem does it.
 - When we answer, a CM with no modulation higher than one of these gets
   our JM of that modulation and, after CJ, that modulation.
 - The PCTel modem accepts our CJ only when the 75 ms without signal of
@@ -907,8 +911,8 @@ sine:
 - Its Su, Su-bar and Su come as one short burst: Su for 144 symbols,
   Su-bar for only 24, then Su again until Jp.
 - Its Su has the shape of Sd, period 6, but its energy is almost all at
-  4000 Hz (with quick connect, all of it; without quick connect, the Su
-  that it holds is a sine).
+  4000 Hz. With quick connect, all of it is at 4000 Hz. Without quick
+  connect, the Su that it holds is a sine.
 - A receiver that accepts only a sine of period 6 as Su, and looks for
   reversals between two 12-symbol windows 6 apart, does not find this
   Su-bar of 24 symbols. Then, in phase 3, we wait for the reversal of
@@ -1055,9 +1059,9 @@ Thus, each access causes a fault. Then the kernel does these steps:
 
 The DMA engine is the engine of Broadcom, from the BCM4401 Ethernet (the
 `b44` driver of Linux knows it). Its rings contain 8-octet descriptors:
-a control word (the length in bits 0 to 12, 0x10000000 for the end of
-the ring, 0x20000000 for an interrupt when done) and an address. The
-samples are 16 bit.
+a control word and an address. The control word has the length in bits 0
+to 12, 0x10000000 for the end of the ring, and 0x20000000 for an
+interrupt when done. The samples are 16 bit.
 
 - TX: 64 descriptors of 96 octets (6 ms), with an interrupt on the last
   descriptor. The engine stops at the descriptor that the driver posted
@@ -1086,33 +1090,34 @@ prints each access with the address of the instruction.
    (20 bytes of DAA setup; without it, it calculates the PLL itself for
    a 4 MHz clock), `UseGPIOHook`, `DaisyChainMode` and
    `OffHookWatchdogTimeout`.
-2. Reset (CodecType 0x15): control (0x00) = 0x1001, a short wait, then
-   0x2000; 0xb0 and 0xb4 = 0x80; 0xc8 and 0xca = 0x3f; the two DMA
-   channels (0x200, 0x210) and the interrupt mask (0x24) to 0. Then the
-   driver clears bit 2 of 0xb0, sets control = 0x1000 for ten reads of
-   it, and sets control = 0x2000. The driver tries this for up to 100 ms
-   until the DAA answers.
+2. Reset (CodecType 0x15). First the driver sets control (0x00) =
+   0x1001, waits a short time, and sets 0x2000. It sets 0xb0 and 0xb4 =
+   0x80, and 0xc8 and 0xca = 0x3f. It sets the two DMA channels (0x200,
+   0x210) and the interrupt mask (0x24) to 0. Then the driver clears bit
+   2 of 0xb0, sets control = 0x1000 for ten reads of it, and sets
+   control = 0x2000. The driver tries this for up to 100 ms until the
+   DAA answers.
 3. The setup of the DAA. The driver reads back each write and tries it
    again up to 25 times:
    - register 1 = 0x80 (soft reset);
    - the PLL (7 = 0x18, 8 = 0xff, 10 = 0, 9 = 0: 8000 Hz);
    - 6 = 0xe0; 5 = 0;
-   - it waits for frame detect (register 12, bit 6), then reads register
-     13. If bit 6 is set, the DAA is an Si3034 ("International"): the
-     driver sets bit 1 of register 18 and writes the registers 16, 17
-     and 18 of the country (for the US: 0x08, 0x00, 0x02). If bit 6 is
-     clear, the DAA is an Si3035 ("USA Only"), which uses only the US
-     (`AT+GCI=?` lists only B5).
+   - it waits for frame detect (register 12, bit 6), then reads
+     register 13. If bit 6 is set, the DAA is an Si3034
+     ("International"). The driver sets bit 1 of register 18 and writes
+     the registers 16, 17 and 18 of the country (for the US: 0x08, 0x00,
+     0x02). If bit 6 is clear, the DAA is an Si3035 ("USA Only"), which
+     uses only the US (`AT+GCI=?` lists only B5).
 
    The model is an Si3035 by default. `BROADCOM_DAA=3034` makes it an
    Si3034. `broadcom_si3034_broadcom_calls` tests that: off hook,
    register 18 is then 0x03, not 0x01. But `AT+GCI=?` still lists only
    B5. The values of the other countries come from the registry
    (`SOFTWARE\BCMSM\Modem\Country\`), and this INF does not fill it.
-4. DMA: the two channels off, then on (0x200, 0x210 = 1), the addresses
-   of the rings (0x204, 0x214), the interrupt mask (0x24 = 0x101c000),
-   the last descriptors posted (0x208, 0x218 = 0xff8), and
-   control |= 0x60.
+4. DMA. The driver turns the two channels off, then on (0x200, 0x210 =
+   1). It sets the addresses of the rings (0x204, 0x214) and the
+   interrupt mask (0x24 = 0x101c000). It sets the last descriptors
+   posted (0x208, 0x218 = 0xff8), and control |= 0x60.
 
 A DAA write waits until bit 15 of 0x3c is clear, then writes `reg << 8 |
 value` to 0x38. A read writes `0x2000 | reg << 8`, waits again and gets
@@ -1206,11 +1211,11 @@ some parts of the kernel that the Broadcom driver did not need:
   (`win_dev::io_size`), and its port accesses go to the harness. They are
   16 bit: the port is the port in dx, whatever the driver gives above it.
 - 20 more imports: C library functions (`strstr`, `strncmp`,
-  `_strnicmp`, `atoi`, `wcsstr`, ...), the 64-bit helpers of the
-  compiler (`_allmul`, `_alldiv`, and `_allshl` and `_allshr`, which take
-  edx:eax and cl), `DbgPrint`, `RtlInitString`, the fast mutexes, and
-  `KeTickCount`, a data import (a KSYSTEM_TIME that the kernel moves
-  forward each 10 ms of the line).
+  `_strnicmp`, `atoi`, `wcsstr`, ...) and the 64-bit helpers of the
+  compiler (`_allmul`, `_alldiv`, `_allshl` and `_allshr`). `_allshl`
+  and `_allshr` take edx:eax and cl. Also `DbgPrint`, `RtlInitString`,
+  the fast mutexes, and `KeTickCount`. `KeTickCount` is a data import: a
+  KSYSTEM_TIME that the kernel moves forward each 10 ms of the line.
 - AddReg lines of the harness after the lines of the INF
   (`win_dev::addreg`). With `ESS_DEBUG=2`, they set the `DebugLevel` of
   the driver, and its `DbgPrint`s print.
@@ -1271,23 +1276,22 @@ line (`ESS_RATE`, 8000 Hz), and adds the noise of the codec
 | V92 / 92, as it comes | CONNECT 49333 (V.90) | - |
 | V92 with `+PIG=0` (PCM upstream) / 92, µ-law and A-law | CONNECT 49333/41333 (our prefilter) | - |
 
-These also pass: V.8 in its automode (V.34, with it as the caller), V.44
-in the two directions (60000 octets), MNP 5 in the two directions, and,
-as with the other peers:
+These also pass: V.8 in its automode (V.34, with it as the caller),
+V.44 in the two directions (60000 octets) and MNP 5 in the two
+directions. Also, as with the other peers:
 
 - V.8 agreement on V.21, V.23, V.22bis and V.32bis in the two
-  directions (`ess_v8_*`), and our forced V.21, V.23, V.22 and V.22bis
+  directions (`ess_v8_*`). Our forced V.21, V.23, V.22 and V.22bis
   callers against its automode (`ess_low_*`);
 - our V.34 rate renegotiations in the two directions, the line 10 dB
   noisier after 10 s (a retrain), and the recovery of phase 2 from our
   lost INFO0a;
-- V.90 with our INFO0d lost; our renegotiation (after its own to 26400
-  upstream, which it starts at each V.90 connect); and the echo of our
-  PCM signal 20 dB down (our echo canceller removes about
-  31 dB);
-- V.92 with the echo 10 dB down, PCM upstream on A-law lines, and our
-  modem-on-hold request (it thinks that our tone B is the tone B of a
-  retrain and retrains, as the Agere modem does);
+- V.90 with our INFO0d lost. Our renegotiation, after its own to 26400
+  upstream, which it starts at each V.90 connect. The echo of our PCM
+  signal 20 dB down (our echo canceller removes about 31 dB);
+- V.92 with the echo 10 dB down, and PCM upstream on A-law lines. Our
+  modem-on-hold request: it thinks that our tone B is the tone B of a
+  retrain and retrains, as the Agere modem does;
 - MNP 4 alone, with it as the caller.
 
 **Class 1 fax** at 8000 Hz with it as the receiver
@@ -1325,7 +1329,7 @@ as after rings. Then it calls at 300 bit/s.
   `%C2`), it gives its DTE no CONNECT after the retrain. Thus, that test
   runs only with it as the caller.
 - Plain V.34 answers get 33600 at most timings, but 14400 or 7200 at
-  some: about one call in ten with `ESS_SYNC=0`, where the ATA
+  some. That is about one call in ten with `ESS_SYNC=0`, where the ATA
   comes at the time that the scheduler gives it. The `ESS_SYNC` of the
   tests (the default, the 4800 samples of `PIPE_SYNC`) keeps them at a
   timing that gets 33600.
@@ -1336,11 +1340,11 @@ With `+PIG=0`, its INFO1a asks for PCM upstream. Phases 3 and 4 are
 successful: Ru, TRN1u, Ja, TRN2u, SUVu, its CPu (6 constellations),
 SUVu' and E2u. Three items of our modem are necessary for it.
 
-**The filter sections of the CPd.** Its INFO1a has filter sections 0
-(p1 and z2 alone, Table 18/V.92). Our CPd has z1 and p2 only where the
-INFO1a has them. It does not accept a CPd with 4 taps of z1 and p2 (as
-for the Smart Link library, which has filters with all four), and it
-retrains after half a second.
+**The filter sections of the CPd.** Its INFO1a has filter sections 0 (p1
+and z2 alone, Table 18/V.92). Our CPd has z1 and p2 only where the
+INFO1a has them. It does not accept a CPd with 4 taps of z1 and p2, and
+it retrains after half a second. The Smart Link library is the same, and
+it has filters with all four.
 
 **Its points.** Its points are different from the points of V.92 in
 two ways. Our receiver corrects the two (`v92.cpp`,
@@ -1353,11 +1357,11 @@ two ways. Our receiver corrects the two (`v92.cpp`,
 - Its precoder rounds its feedback down to the grid unit below: it sends
   x = w - ceil(fb), where fb is the sum of p1 over its previous x. Thus,
   we receive the point minus a fraction of a unit. The decisions are at
-  the edge of their regions. Without the correction, about 5 %
-  of the bits of B1u are wrong. We make its x again from our decisions, and thus fb (near a
-  unit, on one of the two sides, the side nearer a point: its sum is not
-  exactly our sum). The grid mse of the first 48 symbols with this
-  correction and without it tells which applies.
+  the edge of their regions. Without the correction, about 5 % of the
+  bits of B1u are wrong. We make its x again from our decisions, and
+  thus fb. fb is near a unit, on the side of the two that is nearer a
+  point. Its sum is not exactly our sum. The grid mse of the first 48
+  symbols with this correction and without it tells which applies.
 
 **The 4th symbol of the trellis frame.** With our prefilter (in z2, the
 precoder in p1), its points are on our levels. On the 4th symbol of the
@@ -1371,32 +1375,32 @@ has. The HSF and Smart Link rates are the same with them.
 The PCM upstream of ESS connects at 41333 (µ-law and A-law), with
 modem-on-hold, and also with the echo 10 dB down (33333).
 
-**The fallback.** If a PCM upstream with the prefilter fails on a modem
-with p1 and z2 alone, we retrain and try one more time without the
-prefilter or trellis decoding: precoding alone, with the corrections
-above. ESS gets 32000 or 33333 in that way. Its points, which are not on
-the levels of G.711, carry its quantization noise (which the mse of
-TRN2u does not measure). Thus, the margin renegotiates down, each time
-below the last rate (`drn_cap`), to about 30666.
+**The fallback.** A PCM upstream with the prefilter can fail on a modem
+with p1 and z2 alone. Then we retrain and try one more time without the
+prefilter or trellis decoding. This is precoding alone, with the
+corrections above. ESS gets 32000 or 33333 in that way. Its points,
+which are not on the levels of G.711, carry its quantization noise
+(which the mse of TRN2u does not measure). Thus, the margin renegotiates
+down, each time below the last rate (`drn_cap`), to about 30666.
 
 ### What it showed in ours
 
-V.32/1993 § 5.4.1 has S first for NT, the round trip delay that the caller
-measured from its CC, and then the 256 symbols of the conditioning
-signal. Our V.32 and V.32bis caller measures NT (from its CC reversal to
-the reversal of the answerer, minus the 64 symbols of the answerer) and
-sends S for NT + 256 symbols, then S-bar. If the caller sends S for only
-256 symbols, the ESS answerer stops R1 at our S and never sends its S,
-TRN and R3.
+V.32/1993 § 5.4.1 has S first for NT, and then the 256 symbols of the
+conditioning signal. NT is the round trip delay that the caller measured
+from its CC. Our V.32 and V.32bis caller measures NT from its CC
+reversal to the reversal of the answerer, minus the 64 symbols of the
+answerer. It sends S for NT + 256 symbols, then S-bar. If the caller
+sends S for only 256 symbols, the ESS answerer stops R1 at our S and
+never sends its S, TRN and R3.
 
 ## Against the Intel 537EP soft modem
 
 `half_intel` runs the core of the Intel 537EP driver for Linux
 (`537core.lib`, "Release 4.65", of the Intel537EP 2.37.50.1 driver for
-Fedora Core 1). The core has its controller (AT commands, V.42, V.42bis,
-V.44, MNP, fax) and its data pumps up to V.92 (the pumps of Intel, on
-IPP, the Integrated Performance Primitives of Intel). The core runs on
-the host. Its "DSP" is a software comm RAM.
+Fedora Core 1). The core has its controller (AT commands, V.42,
+V.42bis, V.44, MNP, fax) and its data pumps up to V.92. The pumps are
+the pumps of Intel, on IPP, the Integrated Performance Primitives of
+Intel. The core runs on the host. Its "DSP" is a software comm RAM.
 
 It needs no kernel. It needs only what the open glue of the driver (BSD
 licensed) gave it, and the harness supplies this again in C++ (89
@@ -1414,14 +1418,15 @@ symbols):
   `AT+FTS`);
 - the precise dialer (pulse dialling, hook flash), a task on its own
   stack that waits with `linux_schedule()`, resumed each ms;
-- the locks (none: there is one thread), but the resources of the core
-  (`linux_RSAGetExclusive`, try-locks in `locks.c`) as they were: the RTS
-  task can yield while it holds one, and `cp_dsp` gets none from a stub;
-- the memory of the DMA rings (`AllocateDmaResources`), the country
-  tables (`wwh_dflt.c`, the data of Intel without changes),
-  `gettimeofday` and `rdtsc` on the clock of the line, and none of the
-  persistent settings (the requests of the hamregistry time out
-  immediately).
+- the locks (none: there is one thread). The resources of the core
+  (`linux_RSAGetExclusive`, try-locks in `locks.c`) stay as they were.
+  The RTS task can yield while it holds one, and `cp_dsp` gets none from
+  a stub;
+- the memory of the DMA rings (`AllocateDmaResources`) and the country
+  tables (`wwh_dflt.c`, the data of Intel without changes).
+  `gettimeofday` and `rdtsc` on the clock of the line. None of the
+  persistent settings: the requests of the hamregistry time out
+  immediately.
 
 ### The chip
 
@@ -1430,9 +1435,10 @@ The core gets to its registers through four of its own accessors on a
 base pointer (the `iobase` of the driver). Thus, here they are plain
 memory, and the chip does its work between the calls of the driver:
 
-- two rings of 32-bit words (a sample in the low half of each), 32
-  periods of 96 words: the ring of the ADC at 0x08 to 0x14 and the ring
-  of the DAC at 0x18 to 0x24 (base, end, interrupt point, current word);
+- two rings of 32-bit words, with a sample in the low half of each, in
+  32 periods of 96 words. The ring of the ADC is at 0x08 to 0x14 and the
+  ring of the DAC at 0x18 to 0x24 (base, end, interrupt point, current
+  word);
 - the interrupt status at 0x04 (written back to clear: the handler
   acknowledges what it read);
 - the rate of the codec at 0x37 (7200 to 16000 Hz; 9600 by default, and
@@ -1441,8 +1447,8 @@ memory, and the chip does its work between the calls of the driver:
 - the hook at 0x35.
 
 The interrupt of each period runs the handler of the chip (`AfeIRQ`),
-the handler of the comm RAM, and then the DSP tasklet `DspTask()`, with a
-clean FPU as the kernel gave it (`fnsave`).
+the handler of the comm RAM, and then the DSP tasklet `DspTask()`. The
+tasklet has a clean FPU as the kernel gave it (`fnsave`).
 
 ### IPP's processor
 
@@ -1508,22 +1514,22 @@ USRobotics on it.
   `hw/courier.hpp` models them as the firmware uses them.
   `hw/i80186.hpp` and `hw/tms320c5x.hpp` are the two cores.
 - **Time.** The samples of the codec drive all items. For each sample,
-  the 80186 runs its part of 3.4 M instructions a second, its timers
-  their part of 5.04 MHz, and the DSP its part of up to 20.16 M
+  the 80186 runs its part of 3.4 M instructions a second, and its timers
+  their part of 5.04 MHz. The DSP runs its part of up to 20.16 M
   instructions a second, until its main loop is complete. The DSP sets
   the rate of the codec (7200 to 10266.67 Hz). `CodecLine` resamples to
   the 8000 Hz of the line (`COURIER_RATE`).
-- **Short cuts.** The harness does the downloads of the supervisor to
-  the DSP (through the loader of the C51, in its mask ROM) by a direct
-  copy of the image into the memory of the DSP.
+- **Short cuts.** The supervisor downloads code to the DSP through the
+  loader of the C51, in its mask ROM. The harness does these downloads
+  by a direct copy of the image into the memory of the DSP.
 - **The files.** `IDSDL302.ROM` is ID_SDL v3.02, a widely distributed
-  patch of the supervisor 7.3.14 and DSP 3.0.13 of USRobotics for the
-  20.16 MHz external Courier. `c51-mask.rom` is the on-chip ROM of the
-  C51, read from such a board (its first 2 K words are used). There is
-  no release to compare them with. `courier-nvram.bin` is the `AT&F`
+  patch of the USRobotics supervisor 7.3.14 and DSP 3.0.13. It is for
+  the 20.16 MHz external Courier. `c51-mask.rom` is the on-chip ROM of
+  the C51, read from such a board (its first 2 K words are used). There
+  is no release to compare them with. `courier-nvram.bin` is the `AT&F`
   and `AT&W` of the firmware (with `ATQ0 V1 X1 &H1 &R2`) on an erased
-  part, plus the six settings records (words 94 to 102) that enable
-  V.FC, V.34, x2 and V.90. `ATI7` then lists them.
+  part. It also has the six settings records (words 94 to 102) that
+  enable V.FC, V.34, x2 and V.90. `ATI7` then lists them.
   - `IDSDL302.ROM`:
     `49f4182cc961aef983ff43468b7b7e55c03205c9dba80e9689fe20aa6ff2ccc5`.
   - `c51-mask.rom`:
@@ -1533,11 +1539,11 @@ USRobotics on it.
 - **Settings.** The DIP switches are `COURIER_DIPS` (3, 5 and 8 on:
   result codes, no auto answer, AT commands). The S registers of the
   Courier select its modulation: S27=4 no V.32, S34=128 no V.32terbo,
-  S54=128 no V.8, S56=96 no V.34, 224 also no V.FC, S58=33 no x2 or
-  V.90. `&N3` fixes the link at 2400 bit/s. `COURIER_DEBUG` (1 to 3)
-  logs the traffic of the DTE, the hook, the rate of the codec and the
-  messages of the mailbox. `COURIER_DUMP` writes the samples of the
-  codec.
+  and S54=128 no V.8. S56=96 no V.34, 224 also no V.FC, and S58=33 no x2
+  or V.90. `&N3` fixes the link at 2400 bit/s. `COURIER_DEBUG` (1 to 3)
+  logs the traffic of the DTE and the hook. It also logs the rate of the
+  codec and the messages of the mailbox. `COURIER_DUMP` writes the
+  samples of the codec.
 
 The calls (label `courier`):
 
@@ -1620,10 +1626,10 @@ directly, as `half_courier` does.
   - An Si3034 DAA on the serial port of the DSP, with MCLK at 2.88 MHz.
     For call progress, 2.1.1 sets a sample rate of 7200 Hz.
 - **The files.** None of the files are in this repository. Give their
-  paths to CMake: `-DDMODEM_COURIER3453B_XMF=` (the 2.1.1 image,
-  753664 bytes), `-DDMODEM_COURIER3453B_ROM=` (the ROM of the DSP, read
-  from a board, 16384 bytes) and `-DDMODEM_COURIER3453B_PARAMS=` (a
-  parameter sector, 4 KiB or 16 KiB). CMake builds `half_courier3453b`
+  paths to CMake. `-DDMODEM_COURIER3453B_XMF=` is the 2.1.1 image
+  (753664 bytes). `-DDMODEM_COURIER3453B_ROM=` is the ROM of the DSP,
+  read from a board (16384 bytes). `-DDMODEM_COURIER3453B_PARAMS=` is a
+  parameter sector (4 KiB or 16 KiB). CMake builds `half_courier3453b`
   only if the three files are there.
 - **Settings.** `COURIER3453B_DTE_BAUD` is the rate of the DTE (115200 by
   default). `COURIER3453B_MCLK` is the master clock of the codec.
@@ -1660,20 +1666,19 @@ The status:
   from the measurement: 0xee36 finds the points of each interval, and
   0xee98 writes the table at 0xcc00 + 12 k. When the table is 0 at
   0xef2d, the DSP goes to the retrain (0x8ef6).
-- Two loops of that phase 3 end with a call: the block of 0xe48c ends
-  in the delay slot of a CALLD, and the block of 0xee56 ends with a CC.
-  The chip goes back to the start of the block after the call, while
-  BRCR counts (`hw/tms320c5x.hpp`). Before the emulation did this, it
-  kept the mean of interval 0 only and found no points, and the
-  Courier retrained 2.9 s after the start of Jd'.
+- Two loops of that phase 3 end with a call. The block of 0xe48c ends
+  in the delay slot of a CALLD. The block of 0xee56 ends with a CC. The
+  chip goes back to the start of the block after the call, while BRCR
+  counts (`hw/tms320c5x.hpp`). Before the emulation did this, it kept
+  the mean of interval 0 only and found no points, and the Courier
+  retrained 2.9 s after the start of Jd'.
 - In phase 4, 0xf0ad makes the level table of each interval for the
   points of CPt (0xf8ce + 128 k). Its block at 0xf0d0 ends in the delay
   slot of a CCD that is taken only for some points. When the CCD is not
   taken, the block also repeats. Before the emulation did this, the
-  tables stayed empty: the equaliser trained on TRN2d against a wrong
-  reference (0xe7c8), its taps fell to about 1/50, MP did not
-  decode (0xc052), and the Courier retrained about 4 s after
-  the rates.
+  tables stayed empty. The equaliser trained on TRN2d against a wrong
+  reference (0xe7c8), and its taps fell to about 1/50. MP did not decode
+  (0xc052), and the Courier retrained about 4 s after the rates.
 - A hardware Courier 3453B (2.1.1) that calls `dmodemd` through an ATA
   connects in V.90 or retrains in phase 3. The ATA decides which:
   - Through a Vonage VDV-23, the Courier retrained in most calls. In 53
@@ -1690,8 +1695,8 @@ The status:
   the retrain). When it is set, the Courier sends Su (V.92 PCM upstream)
   and waits for Jp. The two Jd words that the Courier keeps (data 0xd2a0)
   are those of the open modem's Jd: ffff 403f.
-- The clock loops of the DSP: its timer routine (0x8251) reads port 0x51
-  and compares it with the phase that its timing recovery writes to
+- The clock loops of the DSP: its timer routine (0x8251) reads port
+  0x51. It compares it with the phase that its timing recovery writes to
   data 0xfff4, and then sets PRD. The board gives port 0x51 as the DSP
   cycles from the last frame sync to the last expiry of the timer. This
   is an inference from the code (the scale of [0xfff5], 0x1f35 / 256,
@@ -1699,14 +1704,15 @@ The status:
   measurement. What the timer controls on the board is not known. The
   INT2 routine (0x8228: port 0x52, data 0xffff) runs only after tag 4e,
   which 2.1.1 does not send.
-- `COURIER3453B_CODEC_PPM` and `COURIER3453B_CODEC_PHASE` (`hw/codec_line.hpp`)
-  set the clock offset and the sample phase of the codec against the
-  line. `COURIER3453B_DWATCH=<lo>-<hi>` logs the writes of the DSP to
-  those data words (`COURIER3453B_DWATCH_FROM=<s>`: from that line time
-  on). `COURIER3453B_PCS` logs the registers at DSP addresses (with
-  `COURIER3453B_PEEK`, data words too; `COURIER3453B_PCS_FROM=<s>` and
-  `COURIER3453B_PCS_MAX=<n>`: from that time, the first n times),
-  `COURIER3453B_RING=<n>:<addr>` the last n jumps before an address, and
+- `COURIER3453B_CODEC_PPM` and `COURIER3453B_CODEC_PHASE`
+  (`hw/codec_line.hpp`) set the clock offset and the sample phase of the
+  codec against the line. `COURIER3453B_DWATCH=<lo>-<hi>` logs the
+  writes of the DSP to those data words (`COURIER3453B_DWATCH_FROM=<s>`:
+  from that line time on). `COURIER3453B_PCS` logs the registers at DSP
+  addresses. With `COURIER3453B_PEEK`, it logs data words too.
+  `COURIER3453B_PCS_FROM=<s>` and `COURIER3453B_PCS_MAX=<n>` limit it to
+  that time on, and to the first n times. `COURIER3453B_RING=<n>:<addr>`
+  logs the last n jumps before an address.
   `COURIER3453B_DUMPAT=<addr>:<lo>-<hi>:<file>` writes data words to a
   file at an address.
 
@@ -1784,25 +1790,26 @@ is our own, written to the interface that the `snd-hda-intel` and
 the codec, its registers and switches, the DMA of the streams, and the
 modem on the clock of the codec.
 
-- `hw/hda.hpp`: the reset and STATESTS of the controller, the immediate
-  command interface (ICOI, IRII, ICIS), and one input and one output
-  stream (SDnCTL, SDnSTS, LPIB, CBL, LVI, FMT, BDPL/BDPU) that move
-  through their buffer descriptor lists in the memory of the process.
-- `hw/si3054_hda.hpp`: the root node of the Si3054 (vendor ID 163c:3055;
-  `HDA_VENDOR` sets a different ID) and its modem function group, with
-  the registers as nodes 2 to 21 (verbs 0x9 and 0x1, 16-bit payloads):
-  the ready bits of EXTENDED_MID, LINE_RATE, the stream numbers of
-  LINE_LEVEL, the hook and line monitor of GPIO_CONTROL, CHIPID, and the
-  frame detect of LINE_STATUS. Off hook, its ADC hears the line and its
-  DAC drives it. On hook, the ADC hears the line only with the monitor
-  on.
+- `hw/hda.hpp`: the reset and STATESTS of the controller, and the
+  immediate command interface (ICOI, IRII, ICIS). It also has one input
+  and one output stream (SDnCTL, SDnSTS, LPIB, CBL, LVI, FMT,
+  BDPL/BDPU). The streams move through their buffer descriptor lists in
+  the memory of the process.
+- `hw/si3054_hda.hpp`: the root node of the Si3054 (vendor ID
+  163c:3055) and its modem function group. `HDA_VENDOR` sets a different
+  ID. The registers are nodes 2 to 21 (verbs 0x9 and 0x1, 16-bit
+  payloads). They have the ready bits of EXTENDED_MID, LINE_RATE, and
+  the stream numbers of LINE_LEVEL. They also have the hook and line
+  monitor of GPIO_CONTROL, CHIPID, and the frame detect of LINE_STATUS.
+  Off hook, its ADC hears the line and its DAC drives it. On hook, the
+  ADC hears the line only with the monitor on.
 - `half_hda.cpp`: the driver.
   - It probes the codec. It refuses a vendor ID that is not in the list
     of the Si3054 driver, because no driver binds it.
   - It runs the init of the Si3054 driver.
-  - It prepares the two streams: four periods of 10 ms, IOC (interrupt
-    on completion) on each, and the stream format of the rate (48 kHz
-    divided by 5 for 9600 Hz).
+  - It prepares the two streams: four periods of 10 ms, with IOC
+    (interrupt on completion) on each. The stream format is that of the
+    rate (48 kHz divided by 5 for 9600 Hz).
   - It sets the switches as the ALSA controls "Off-hook Switch" and
     "Caller ID Switch" do.
   - Each period captured is the next 10 ms of the modem. It writes the
@@ -1823,9 +1830,9 @@ The data calls have the codec at 9600 Hz on the 8000 Hz line, through
 the resampler of `CodecLine`. The PCM calls have the line at 9600 Hz
 (`HDA_RATE=9600`), as the calls of the Intel modem have. The reason: the
 gain of the resampler is a little different at each of its five phases.
-The DIL (digital impairment learning) measures this as a different level
-at each frame position, and then V.90 falls back to V.34 (no real PCM
-line has such a thing). The fax calls are at 8000 Hz, with `half_open8`,
+The DIL (digital impairment learning) measures this as a different
+level at each frame position. Then V.90 falls back to V.34. No real PCM
+line has such a thing. The fax calls are at 8000 Hz, with `half_open8`,
 because the fax relay runs at one rate. `hw_test` checks the controller
 and the codec alone.
 
@@ -1840,19 +1847,20 @@ samples.
   on hook to `MODEM_HOOK_FD`. `interop_call` makes that their fd 5, and
   the `NET_HOOK_A` and `NET_HOOK_B` of netsim.
 - **Dial tone and digits.** A, off hook, hears the dial tone of the
-  country (steady, or in its cadence: the dial tone of Italy is 0.2 s
-  on, 0.2 off, 0.6 on, 1 off) until its first digit. Netsim hears the
-  digits: DTMF on the line of A (`DtmfDetect`), or dial pulses. A pulse
-  is a break by A of less than 0.5 s. A digit is the count of pulses
-  when 0.3 s go by without a pulse. Netsim logs the number dialled.
-- **Ringing.** `NET_RING_DELAY` seconds (2) after the last digit (or
-  `NET_DIAL_TIMEOUT` seconds, 4, of dial tone if A dials no digit), the
-  line of B, on hook, gets the ring signal, in the cadence of the
-  ringing tone of the country. The ring signal is 25 Hz. It is 20 Hz
-  with the North American ringing tone (440 + 480 Hz), 16 Hz in Japan,
-  and 50 Hz in the networks of France. It is 24000 at its peak. During
-  this time, A hears the ringing tone itself (its one or two
-  frequencies, or one modulated).
+  country until its first digit. The tone is steady, or in its cadence.
+  For example, the dial tone of Italy is 0.2 s on, 0.2 off, 0.6 on, 1
+  off. Netsim hears the digits: DTMF on the line of A (`DtmfDetect`), or
+  dial pulses. A pulse is a break by A of less than 0.5 s. A digit is
+  the count of pulses when 0.3 s go by without a pulse. Netsim logs the
+  number dialled.
+- **Ringing.** The line of B, on hook, gets the ring signal
+  `NET_RING_DELAY` seconds (2) after the last digit. If A dials no
+  digit, it gets it after `NET_DIAL_TIMEOUT` seconds (4) of dial tone.
+  The ring signal is in the cadence of the ringing tone of the country.
+  The ring signal is 25 Hz. It is 20 Hz with the North American ringing
+  tone (440 + 480 Hz), 16 Hz in Japan, and 50 Hz in the networks of
+  France. It is 24000 at its peak. During this time, A hears the ringing
+  tone itself (its one or two frequencies, or one modulated).
 - **Answer.** When B goes off hook, it answers, and after that the line
   is connected. Until then, each side hears only the signals above. A
   on hook for 0.5 s (longer than a dial pulse) ends the call.
@@ -1905,19 +1913,19 @@ end with BUSY (`EXPECT_FAIL`). On a steady tone (the congestion tone of
 Ascension), it must end with NO ANSWER after S7. All 384 calls do this.
 
 The modem accepts the busy and congestion tones of the country as busy
-(`dsp/dp_callprog.cpp`, from `dsp/tones.h`): four cycles of the cadence
-of one of the two, in 15% or 80 ms on each side. It does not accept the
-ringing tone of the country as busy. Thus, the callers of the countries
-with a ringing tone of 0.4 s on and 0.2 s off without end can also dial
-with `ATX4`. `ring_tones_test` checks the same without the calls: the
-busy and congestion tones of each country are BUSY to a modem in that
-country, and its ringing tone is not.
+(`dsp/dp_callprog.cpp`, from `dsp/tones.h`). It needs four cycles of the
+cadence of one of the two, in 15% or 80 ms on each side. It does not
+accept the ringing tone of the country as busy. Thus, the callers of the
+countries with a ringing tone of 0.4 s on and 0.2 s off without end can
+also dial with `ATX4`. `ring_tones_test` checks the same without the
+calls. The busy and congestion tones of each country are BUSY to a modem
+in that country, and its ringing tone is not.
 
-The dial tone check of the modem (the 350, 425 and 440 Hz filters of the
-call progress pump, which also pass 400 and 450 Hz and the pairs) needs
-1 s of dial tone. A dial tone in a cadence also counts: the modem adds
-its tone across gaps of up to 1 s. While it hears one, the modem waits
-2 s longer than S6 for it.
+The dial tone check of the modem needs 1 s of dial tone. It uses the
+350, 425 and 440 Hz filters of the call progress pump, which also pass
+400 and 450 Hz and the pairs. A dial tone in a cadence also counts: the
+modem adds its tone across gaps of up to 1 s. While it hears one, the
+modem waits 2 s longer than S6 for it.
 
 `ring_tones_test` also checks the ring signal of each country without
 the calls. Through `RingDetect` to the core, it must give a RING for
@@ -1944,8 +1952,8 @@ checks if the call is a fax or a data call
 ([at_commands.pdf](at_commands.pdf)).
 
 - **Fax senders.** The class 1 fax sender of each modem calls it, with
-  it as the answerer in fax mode (and the sender of the open modem also
-  with it in data mode). The answerer must show FAX before its CONNECT
+  it as the answerer in fax mode. The sender of the open modem also
+  calls it in data mode. The answerer must show FAX before its CONNECT
   (`ANSWER_B`). Then the test checks the page.
   - The open modem, the library of Smart Link, and the Broadcom, Intel
     and HD-audio modems are recognised by their CNG (calling tone).
@@ -1956,19 +1964,19 @@ checks if the call is a fax or a data call
     automode chain (after the 3 s of Bell 103).
 - **A V.8 fax call.** The V.8 of spandsp with the call function of a fax
   machine (`SPANDSP_V8_CALL=4`), into data mode: FAX, and no data call.
-- **Data callers.** The Agere modem at V.34 and V.22bis, the Smart Link
-  modem at V.34, the spandsp modem at V.22bis and V.21, the SM56 and
-  Conexant modems at V.90, and the open modem at V.92, in data mode and
-  in fax mode: DATA, then the data call.
-- **Voice mode.** The open, Agere and Conexant fax senders call the open
-  modem in voice mode, on the line with `+FAA=1` (`ANSWER_VOICE`):
-  `<DLE>c`, FAX, the class 1 answer on the call, then the page. (The
-  library of Smart Link sends no CNG on a silent line. Thus, it is not
-  one of them.)
+- **Data callers.** These callers, in data mode and in fax mode: the
+  Agere modem at V.34 and V.22bis, and the Smart Link modem at V.34.
+  Also the spandsp modem at V.22bis and V.21. Also the SM56 and Conexant
+  modems at V.90, and the open modem at V.92: DATA, then the data call.
+- **Voice mode.** The open, Agere and Conexant fax senders call the
+  open modem in voice mode, on the line with `+FAA=1` (`ANSWER_VOICE`).
+  The sequence is `<DLE>c`, FAX, the class 1 answer on the call, then
+  the page. (The library of Smart Link sends no CNG on a silent line.
+  Thus, it is not one of them.)
 - **Slow legacy callers,** silent until they hear their own answer
-  signal (the Agere modem forced to Bell 103, V.21 or V.22, without
-  V.8), into fax mode with the full automode chain: each one answers its
-  stage, and the result is DATA.
+  signal, call into fax mode with the full automode chain. These are the
+  Agere modem forced to Bell 103, V.21 or V.22, without V.8. Each one
+  answers its stage, and the result is DATA.
 
 ## MNP
 
@@ -2095,9 +2103,9 @@ peer whose transmitter is not yet right. No test uses it at this time.
 `EXPECT_MIDCALL_A=<regex>` (`_B`) checks the answers of a modem to its
 `MIDCALL` commands, as `EXPECT_A` checks its log.
 
-`open_v90a_stats` escapes the two D-Modems in V.90 data, on a network
-with a 3 dB pad, a robbed bit and the codec of the analogue modem
-100 ppm fast, for `ATI11`, `AT&V1` and `AT#UD`. It checks:
+`open_v90a_stats` escapes the two D-Modems in V.90 data, for `ATI11`,
+`AT&V1` and `AT#UD`. The network has a 3 dB pad, a robbed bit and the
+codec of the analogue modem 100 ppm fast. It checks:
 
 - the symbol rate and carrier of each direction (8000 and PCM
   downstream, 3429 baud and 1959 Hz upstream);
@@ -2158,12 +2166,13 @@ their line input and output (`<prefix>.<name>.in` and
 **`DBG=<level>`** sets the debug level of the modems in the interop
 calls (3 by default).
 
-**`WAV=<file>`** makes `interop_call` save the call as audio: a stereo
-16-bit WAV at 8000 Hz of the line where it goes through the simulated
-network (after G.711; A, the caller, to B on the left, and B to A on the
-right), from the first dial to the end of the data (or of the call that
-failed). It needs `NET` (netsim writes the file, `NET_WAV`). With
-`CALLS`, the calls between them are also in it. For example:
+**`WAV=<file>`** makes `interop_call` save the call as audio, from the
+first dial to the end of the data or of the call that failed. The file
+is a stereo 16-bit WAV at 8000 Hz of the line where it goes through the
+simulated network, after G.711. The left channel is A, the caller, to B,
+and the right channel is B to A. It needs `NET` (netsim writes the file,
+`NET_WAV`). With `CALLS`, the calls between them are also in it. For
+example:
 
     NETSIM=build/dsp/test/netsim NET=9600:8000:ulaw SMARTLINK_V92FULL=1 \
       WAV=call.wav build/dsp/test/interop_call \

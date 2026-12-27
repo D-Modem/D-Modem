@@ -18,12 +18,13 @@ Book).
 | Scrambler | self-synchronizing, 1 + x^-18 + x^-23 (GPC) at the caller, 1 + x^-5 + x^-23 (GPA) at the answerer (5, 6.1.1): `scramble()` in `bits.h`, the scrambler of V.32 |
 | Points | (+-1, +-1); the phase changes are counted in quarter turns between the decided points |
 
-The synchronizing signal (V.26 ter/1988 § 2.7) is 32 symbols of phase reversals, then 64
-bits of scrambled ones at the two rates, from the register that
-Appendix I gives. Thus, its phase changes are the phase changes of
-Table 3 (0, 180, 180, 180, 180, 0 and the subsequent changes). Appendix I
-gives the register one step before the first bit of its pattern. The
-code loads it and scrambles one bit before segment 2. `0x4FFF83` (GPC) and `0x307070` (GPA) are those registers,
+The synchronizing signal (V.26 ter/1988 § 2.7) is 32 symbols of phase
+reversals, then 64 bits of scrambled ones at the two rates. The ones
+come from the register that Appendix I gives. Thus, its phase changes
+are the phase changes of Table 3 (0, 180, 180, 180, 180, 0 and the
+subsequent changes). Appendix I gives the register one step before the
+first bit of its pattern. The code loads it and scrambles one bit before
+segment 2. `0x4FFF83` (GPC) and `0x307070` (GPA) are those registers,
 with the newest bit in bit 0, as `bits.h` keeps them.
 
 ## The start-up
@@ -39,11 +40,11 @@ with the newest bit in bit 0, as `bits.h` keeps them.
 | | After 256 zeros sent and 64 more received (or the ones of the caller): ones | On 64 zeros: 109 ON, 128 ones, then data (`CONNECT`) |
 | | After the ones of the caller (64) and 64 of its own ones: 109 ON, data (`CONNECT`) | |
 
-The rate pattern (V.26 ter/1988 § 6.1.3) is an octet sent 32 times, least significant
-bit first, scrambled. The receiver accepts a pattern when the last 32
-descrambled bits repeat each 8 bits and the octet is a rotation of one of
-the octets of Table 7 (6.1.3 lets the receiver do this). The rates of
-`+MS` set our pattern:
+The rate pattern (V.26 ter/1988 § 6.1.3) is an octet sent 32 times,
+least significant bit first, scrambled. The receiver accepts a pattern
+when the last 32 descrambled bits repeat each 8 bits. The octet must be
+a rotation of one of the octets of Table 7, as 6.1.3 permits. The rates
+of `+MS` set our pattern:
 
 | Octet | Rates | Sent by D-Modem |
 |---|---|---|

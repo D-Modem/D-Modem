@@ -146,10 +146,10 @@ It then makes a fast parameter exchange, which keeps the speeds.
 
 ## Slips of the jitter buffer
 
-The jitter buffer of dmodemd restarts when its backlog is more than 2 s,
-when the source jumps in time, or when it has no samples (the clock of the
-far end is slower). Each restart moves the output of the buffer by some
-samples: a slip.
+The jitter buffer of dmodemd restarts when its backlog is more than 2
+s, or when the source jumps in time. It also restarts when it has no
+samples, because the clock of the far end is slower. Each restart moves
+the output of the buffer by some samples: a slip.
 
 A slip of one sample moves the frames of the PCM signal by one symbol. The
 receiver of the client cannot see this, because each sample is still a

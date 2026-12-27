@@ -60,10 +60,11 @@ checks it, where there is one.
   been up in the call. After a release, LAPM ignores the DM. Test:
   `LapmUnsolicitedDm`.
 - **`link/hdlc.cpp`, `link/link.cpp`**: the async and detection phase
-  transmitters, and the marks of the idle link, gave items of `nbits` bits
-  with the bits above them set (stale bits of the queue, or 0xff for
-  marks). Only the masking of the pumps kept them off the line. Now they are
-  masked, as the items of LAPM were. Test: `BitsMasked`.
+  transmitters, and the marks of the idle link, gave items of `nbits`
+  bits with the bits above them set. These were stale bits of the queue,
+  or 0xff for marks. Only the masking of the pumps kept them off the
+  line. Now they are masked, as the items of LAPM were. Test:
+  `BitsMasked`.
 - **`link/hdlc.cpp`**: the detection phase of the originator had no T400.
   Against a remote without V.42 (no ADP, no flags), it sent ODPs for ever,
   and the call never came up. By default, the core runs the phase at the caller
@@ -150,11 +151,11 @@ checks it, where there is one.
   - errors at the lowest rate cause a retrain;
   - a call that is up retrains, and does not fall back.
 - **`dsp/v90.cpp`, `dsp/v91.cpp`**: a CP whose constellations cannot
-  carry its rate (an empty mask, or a drn too large for the 48-bit
-  frames) gave a division by zero or a buffer overflow in the encoders.
-  Now, `V90Cp::usable()` checks a CP. The receivers ignore such CPs (CP/CPt in V.90, CPu/CPus
-  in V.92, CP in V.91), and when `init()` of the encoders fails,
-  it leaves a harmless encoder.
+  carry its rate gave a division by zero or a buffer overflow in the
+  encoders. Examples are an empty mask, or a drn too large for the
+  48-bit frames. Now, `V90Cp::usable()` checks a CP. The receivers
+  ignore such CPs (CP/CPt in V.90, CPu/CPus in V.92, CP in V.91), and
+  when `init()` of the encoders fails, it leaves a harmless encoder.
 - **`dsp/v92.cpp`**: the least squares scratch matrices and the
   buffers of the prefilter simulation were function `static`s, shared by
   calls in different threads (Asterisk, FreeSWITCH, libdmodem). Now, each
@@ -162,13 +163,14 @@ checks it, where there is one.
   through `pthread_once`.
 - **`dsp/v92.cpp`**: a `TMP_LC_MIN` test switch that stayed in the code changed the
   constellation.
-- **`dsp/v92.cpp`**: in a fast parameter exchange in which the prefilter
-  stayed at its rate (after the exchange of a slip had changed the precoder), the code
-  built its CPd from the gap of the first design with the number of points of the new
-  precoder. `pf_cpd()` also ignored a failure of `pf_points()` and
-  an `lc` above `V92_LC_MAX`. Now, at the current rate, the CPd stays
-  without changes, and `pf_cpd()` fails (and keeps the old CPd) when the points do not
-  fit. Test: `smartlink_v92_slip_fpe`.
+- **`dsp/v92.cpp`**: in a fast parameter exchange, the prefilter can
+  stay at its rate after the exchange of a slip changed the precoder.
+  Then the code built its CPd from the gap of the first design with the
+  number of points of the new precoder. `pf_cpd()` also ignored a
+  failure of `pf_points()` and an `lc` above `V92_LC_MAX`. Now, at the
+  current rate, the CPd stays without changes, and `pf_cpd()` fails (and
+  keeps the old CPd) when the points do not fit. Test:
+  `smartlink_v92_slip_fpe`.
 - **`dsp/v34_modem.cpp`**: the Ja debug dump read past the arrays of the DIL.
 - **`dsp/v34_modem.cpp`**: with precoding, a renegotiation on a line
   where the training kept no good equalizer (its mse never below 0.02)
@@ -204,16 +206,17 @@ checks it, where there is one.
 - **`dsp/dp_v34.cpp`**: the same problem: after an early return (V.8 complete,
   a different pump, an error), the remaining part of the output block was not
   written. After CJ, that was some ms of the old contents of an earlier block.
-- **`dsp/dp_v34.cpp`**: the caller went to the low speed modulation on which
-  V.8 had agreed immediately after CJ, without the 75 ms of silence of V.8
-  (8.1.2/V.8). The PCTel modem accepts CJ only with the gap.
-  `pctel_21_open_calls` failed about half the time unpaced (1 in 10 to
-  20 in real time). It passed only when the stale block above
+- **`dsp/dp_v34.cpp`**: the caller went to the low speed modulation on
+  which V.8 had agreed immediately after CJ. It did not wait for the 75
+  ms of silence of V.8 (8.1.2/V.8). The PCTel modem accepts CJ only with
+  the gap. `pctel_21_open_calls` failed about half the time unpaced (1
+  in 10 to 20 in real time). It passed only when the stale block above
   held a V.21 space by chance.
 - **`dsp/dp_fsk.cpp`, `dp_v22.cpp`, `dp_v32.cpp`, `dp_v34.cpp`**: the
-  answer tone came 3 s after off hook: the answer delay of the core (S92,
-  2 s, the silent interval of V.25) and then 1 s of the pump itself. Now, the pumps
-  wait the 0.2 s of V.8. Thus, the tone comes at 2.2 s (V.25: 1.8 to 2.5 s).
+  answer tone came 3 s after off hook. First came the answer delay of
+  the core (S92, 2 s, the silent interval of V.25), and then 1 s of the
+  pump itself. Now, the pumps wait the 0.2 s of V.8. Thus, the tone
+  comes at 2.2 s (V.25: 1.8 to 2.5 s).
 - **`dsp/dsp_glue.cpp`**: caller ID reported a private ('P') number or
   name as out of area ('O').
 - **`dsp/dp_dummy.cpp`**: a `malloc` was not checked.
@@ -245,17 +248,18 @@ At that time, the name of the daemon was still slmodemd.
     `ringing` check;
   - the port goes into the bridge in the service thread, which is the only thread that
     keeps `conf_id`.
-- **`frontend/dmodemd/sip.cpp`**: one port served all calls, without its own group
-  lock. From pjproject 2.15, the bridge gives such a port
-  a group lock in its port pool, and the port keeps the last reference of that lock. Thus,
-  the pool of each call was never freed. Also, `call_cleanup()` closed the
-  socket while the media clock could still use the port, and the next call could get
-  its descriptor. Now, each call has a port with its
-  own pool and group lock. At the end of the call, its socket is shut down
-  (the modem sees the end, and a read in which the media clock waits returns),
-  and the port leaves the bridge. When the bridge has no more use for it, its
-  `on_destroy` closes the socket and frees the pool. Test:
-  `CALLS=3 frontend/asterisk/test/sip.sh`.
+- **`frontend/dmodemd/sip.cpp`**: one port served all calls, without its
+  own group lock. From pjproject 2.15, the bridge gives such a port a
+  group lock in its port pool, and the port keeps the last reference of
+  that lock. Thus, the pool of each call was never freed. Also,
+  `call_cleanup()` closed the socket while the media clock could still
+  use the port, and the next call could get its descriptor. Now, each
+  call has a port with its own pool and group lock. At the end of the
+  call, its socket is shut down, and the port leaves the bridge. The
+  modem sees the end, and a read in which the media clock waits returns.
+  When the bridge has no more use for it, its `on_destroy` closes the
+  socket and frees the pool. Test: `CALLS=3
+  frontend/asterisk/test/sip.sh`.
 - *After that*, `frontend/dmodemd/sip.cpp` changed from pjproject to libre. Thus,
   the code of the last two entries (`pjsua_call_make_call()`,
   `audio_attach()`, `call_cleanup()`, `conf_id`, `on_destroy`) is removed.
@@ -307,15 +311,16 @@ At that time, the name of the daemon was still slmodemd.
   as the module of FreeSWITCH does. Test:
   `BBS_LINGER=1 frontend/asterisk/test/run.sh AT+MS=34 bbsexec` (a program that
   closes its pty and ignores SIGHUP).
-- **`frontend/asterisk/app_dmodem.c`, `frontend/freeswitch/mod_dmodem.c`**: the TCP
-  connect to the host of the profile (DNS and `connect()`) ran in the
-  thread of the channel after CONNECT. Thus, the audio of the line stopped until it
-  was complete. With a server that was slow to accept the connection (9 s), D-Modem
-  that called over SIP got NO CARRIER. Now, the connect runs in its own thread
-  and gives its socket back on a socketpair, while the line continues
-  (the data that the remote sends waits in the socketpair of the DTE). Tests:
-  `BBS_CONNECT_DELAY=15 frontend/asterisk/test/sip.sh` and
-  `frontend/freeswitch/test/sip.sh`.
+- **`frontend/asterisk/app_dmodem.c`,
+  `frontend/freeswitch/mod_dmodem.c`**: the TCP connect to the host of
+  the profile (DNS and `connect()`) ran in the thread of the channel
+  after CONNECT. Thus, the audio of the line stopped until it was
+  complete. With a server that was slow to accept the connection (9 s),
+  D-Modem that called over SIP got NO CARRIER. Now, the connect runs in
+  its own thread and gives its socket back on a socketpair, while the
+  line continues. The data that the remote sends waits in the socketpair
+  of the DTE. Tests: `BBS_CONNECT_DELAY=15
+  frontend/asterisk/test/sip.sh` and `frontend/freeswitch/test/sip.sh`.
 - **`frontend/asterisk/app_dmodem.c`**: `DMODEMSTATUS=FAX` was not documented.
 
 ### Tests
@@ -341,29 +346,31 @@ At that time, the name of the daemon was still slmodemd.
   those alignments, the incorrect point is in those bits.
   Thus, `smartlink_fax_121_open_sends` failed about half the time. Now, 8 of
   the bits can be incorrect, and the error count of the page includes them.
-- **`dsp/test/interop_call.cpp`**: MIDCALL removed the data of the remote
-  together with the answers of the commands: the data that came before the OK of the escape,
-  and the data that followed the CONNECT of `ATO` in the same read. Thus,
-  `agere_v92_moh_grant` failed one time in a full run (data immediately after the
-  CONNECT).
+- **`dsp/test/interop_call.cpp`**: MIDCALL removed the data of the
+  remote together with the answers of the commands. It removed the data
+  that came before the OK of the escape, and the data that followed the
+  CONNECT of `ATO` in the same read. Thus, `agere_v92_moh_grant` failed
+  one time in a full run (data immediately after the CONNECT).
 - **`dsp/test/half_agere.cpp`, `half_sm56.cpp`, `half_pctel.cpp`,
-  `half_hsf.cpp`, `half_spandsp.cpp`**: the output of the modem went to the
-  non-blocking pty with a single `write()`, and the data that the pty refused (it
-  accepts about 20 KB before the driver reads) was lost.
+  `half_hsf.cpp`, `half_spandsp.cpp`**: the output of the modem went to
+  the non-blocking pty with a single `write()`. The data that the pty
+  refused was lost. The pty accepts about 20 KB before the driver reads.
   `agere_v44_agere_calls` lost a block of 4646 octets in the middle of
-  the 60000 of Agere one time in some full runs, when the driver was late to
-  read on a loaded machine. In the other direction, the SM56 and HSF harnesses
-  removed the data that they had read from the pty and that the modem did not accept,
-  and the spandsp harness removed the data that did not fit the queue of its line.
-  `half_dte.h` (now the `Pty` buffering in `modem_half.hpp`) keeps the two
-  until they are accepted.
-- **`frontend/dmodemd/pipe_modem.cpp`**, and the `modem_half.cpp` of the
-  old core (no longer in the tree): with `PIPE_SYNC`, the line
-  of `half_open` and `half_smartlink` did not move until the first ATD or
-  ATA, when its lead silence was written. While it did not move, the commands
-  were accepted as they came, and the call started at the positions where the scheduler
-  had the two modems at that time. Now, the lead silence is written
-  when they start, as the other harnesses do.
+  the 60000 of Agere one time in some full runs. This occurred when the
+  driver was late to read on a loaded machine. In the other direction,
+  the SM56 and HSF harnesses removed the data that they had read from
+  the pty and that the modem did not accept. The spandsp harness removed
+  the data that did not fit the queue of its line. `half_dte.h` (now the
+  `Pty` buffering in `modem_half.hpp`) keeps the two until they are
+  accepted.
+- **`frontend/dmodemd/pipe_modem.cpp`**, and the `modem_half.cpp` of
+  the old core (no longer in the tree): with `PIPE_SYNC`, the line of
+  `half_open` and `half_smartlink` did not move until the first ATD or
+  ATA. At that time its lead silence was written. While it did not move,
+  the commands were accepted as they came, and the call started at the
+  positions where the scheduler had the two modems at that time. Now,
+  the lead silence is written when they start, as the other harnesses
+  do.
 - **`dsp/test/interop_call.cpp`**: the fax relays continued to run the line while
   the driver had not yet answered a message of a modem. On a loaded machine,
   the `+FTH` of the Agere modem sometimes stopped with ERROR, with its frame
@@ -379,18 +386,19 @@ At that time, the name of the daemon was still slmodemd.
   agrees, `+MS=V90` without a top rate keeps the downstream to 45333.
   Thus, the V.90 tests give one (`+MS=V90,1,300,56000`).
 - **`dsp/test/half_agere.cpp`, `half_sm56.cpp`, `half_hsf.cpp`,
-  `half_stack.h`** (now `stack_clear()` in `modem_half.hpp`): the modules of Agere,
-  SM56 and HSF also read some of their stack before they wrote
-  it (valgrind: the status that the V.32 and V.22 pumps of Agere report, the dial response of SM56,
-  two of the engine routines of HSF). They found there the data that
-  the earlier calls of the harness had left, which included its reads and writes
-  of the pty. Now, the stack clear of the PCTel harness is shared, and the
-  other three harnesses also clear the stack before each call into their
-  modules. `HALF_STACK_FILL` fills it with a different byte. Their
-  tests connect at the same rates with 0, 0xa5 and 0xff. `half_hsf.cpp`
-  also gave `prctl(PR_SET_TSC)` only its two arguments, and valgrind
-  reported the three after them as unset (the kernel does not read them).
-  Now, they are 0.
+  `half_stack.h`** (now `stack_clear()` in `modem_half.hpp`): the
+  modules of Agere, SM56 and HSF also read some of their stack before
+  they wrote it. Valgrind found it in the status that the V.32 and V.22
+  pumps of Agere report, and in the dial response of SM56. It also found
+  it in two of the engine routines of HSF. They found there the data
+  that the earlier calls of the harness had left, which included its
+  reads and writes of the pty. Now, the stack clear of the PCTel harness
+  is shared, and the other three harnesses also clear the stack before
+  each call into their modules. `HALF_STACK_FILL` fills it with a
+  different byte. Their tests connect at the same rates with 0, 0xa5 and
+  0xff. `half_hsf.cpp` also gave `prctl(PR_SET_TSC)` only its two
+  arguments, and valgrind reported the three after them as unset (the
+  kernel does not read them). Now, they are 0.
 - **`frontend/asterisk/test/sip_call.py`**: it showed a traceback instead of
   FAIL when the daemon gave no pty or stopped.
 - **`dsp/test/half_hsf.cpp`**: the values of the INF were built in fixed
@@ -399,9 +407,10 @@ At that time, the name of the daemon was still slmodemd.
   128-byte buffers. Thus, a longer one was cut. Now, they are read completely
   (the supplied files give the same result).
 - **`dsp/test/spandsp_test.cpp`, `spandsp_tx.cpp`, `t30_spandsp.cpp`**:
-  - the T.4 encoders of spandsp were never freed (one for each run of the
-    V.17 page cases, two of them for each test, and one for each T.4 case). Also,
-    an encoder whose first page failed was not freed;
+  - the T.4 encoders of spandsp were never freed. There was one for
+    each run of the V.17 page cases (two of them for each test), and one
+    for each T.4 case. Also, an encoder whose first page failed was not
+    freed;
   - a V.17 transmitter stayed when a receiver did not
     initialise, and the test did not check for a missing spandsp receiver;
   - the T.4 cases did not free their pages and receiver;
@@ -414,19 +423,19 @@ At that time, the name of the daemon was still slmodemd.
     correct bits and then stalled. Now, it also must have 90% of the data that the
     rate of the call carries from its CONNECT to the end (the pump tests
     carry a minimum of 97%). Test: `Loopback.StalledCallFails`.
-  - The resampler of the clock offset started 256 samples behind its input
-    and kept 1024. Over a long run at a large offset, the reading
-    overtook the input and read the stale samples of the ring, or fell behind
-    it and read nothing (V.21 at 3000 ppm lost its carrier at 27 s, and
-    had passed the bits before). Now, the lag and the ring have a size
-    for the drift of the run. The size does not change where the old size was sufficient.
-    Test: `v21_3000ppm_long`.
+  - The resampler of the clock offset started 256 samples behind its
+    input and kept 1024. Over a long run at a large offset, the reading
+    overtook the input and read the stale samples of the ring, or fell
+    behind it and read nothing. V.21 at 3000 ppm lost its carrier at 27
+    s, and had passed the bits before. Now, the lag and the ring have a
+    size for the drift of the run. The size does not change where the
+    old size was sufficient. Test: `v21_3000ppm_long`.
 - **`dsp/test/netsim.cpp`**: with `NET_PLAIN`, the path down to a 9600
-  Hz modem applied the law to the 9600 Hz output of the resampler (thus, each
-  sample that the modem got was a G.711 level), used `NET_GAIN_UP` for
-  `NET_GAIN`, and added the noise of the line to the codes. Now, the law is
-  applied to the 8000 Hz samples, as on the raised cosine path, then
-  `NET_GAIN`, the resampler and the noise.
+  Hz modem applied the law to the 9600 Hz output of the resampler. Thus,
+  each sample that the modem got was a G.711 level. The path also used
+  `NET_GAIN_UP` for `NET_GAIN`, and added the noise of the line to the
+  codes. Now, the law is applied to the 8000 Hz samples, as on the
+  raised cosine path, then `NET_GAIN`, the resampler and the noise.
 - **`dsp/test/half_agere.cpp`, `half_sm56.cpp`, `dsp/test/hw/ich.hpp`**:
   the interrupt of the ICH was accepted only on its rising edge. Some
   interrupts were never accepted:
@@ -435,25 +444,26 @@ At that time, the name of the daemon was still slmodemd.
   - An interrupt that came before the SM56 module had its ISR.
   - An interrupt that the ISR left up after four rounds.
 
-  Then the bus masters halted at LVI permanently.
-  Now, it is level-triggered, as on the PCI bus: accepted at each sample
-  while it is up, but not from inside the ISR or its bottom halves.
-  Also, only the bus masters of the HSF harness continued after LVI moved past
-  the LVI at which they had halted, or kept their position when paused and run
-  again (RPBM). These are behaviours of the ICH. Thus, all harnesses have
-  them now (`hw_test`). None of the calls met the edge case (a count
-  over the Agere label found none): the bug was latent.
+  Then the bus masters halted at LVI permanently. Now, it is
+  level-triggered, as on the PCI bus: accepted at each sample while it
+  is up, but not from inside the ISR or its bottom halves. Also, only
+  the bus masters of the HSF harness continued after LVI moved past the
+  LVI at which they had halted. Only they kept their position when
+  paused and run again (RPBM). These are behaviours of the ICH. Thus,
+  all harnesses have them now (`hw_test`). None of the calls met the
+  edge case (a count over the Agere label found none): the bug was
+  latent.
 
 ## Checked and left as they are
 
-- **`dp_v34.cpp` `v90_start()`**: in the short phase 2 of V.92, bit 33 of INFO1a
-  gives the carrier of the analogue modem (Table 19/V.92), and we always
-  receive on the low carrier. The modems that set the bit send on the low
-  carrier: the SM56 modem at 3200 baud (measured from the
-  line), and the Agere modem at 3429 (which has only one carrier).
-  When the modem obeys the bit, the SM56 modem retrains. The bit is logged
-  ("says: high carrier"), and `sm56_v92_qc` now fails on a retrain after
-  short phase 2.
+- **`dp_v34.cpp` `v90_start()`**: in the short phase 2 of V.92, bit 33
+  of INFO1a gives the carrier of the analogue modem (Table 19/V.92). We
+  always receive on the low carrier. The modems that set the bit send
+  on the low carrier. These are the SM56 modem at 3200 baud (measured
+  from the line), and the Agere modem at 3429, which has only one
+  carrier. When the modem obeys the bit, the SM56 modem retrains. The
+  bit is logged ("says: high carrier"), and `sm56_v92_qc` now fails on a
+  retrain after short phase 2.
 
 ## Open
 

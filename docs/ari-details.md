@@ -436,13 +436,14 @@ The faxes use T.38 in the same way as the faxes of the module
 ([asterisk-details.md](asterisk-details.md#t38)). `fax_t38 = no` keeps them on
 the audio.
 
-- **`receivefax`, and a modem profile that hears a fax machine,** ask for
-  T.38 with their own re-INVITE (as the `ReceiveFAX` of Asterisk does).
-  They wait for the answer for a maximum of 6 seconds, measured by the
-  clock or by the audio of the line (the first of the two), with silence
-  on the line. They do not send the silence faster than the clock. If
-  T.38 is refused before the first page, they ask one more time. If T.38
-  is refused again or nothing answers, the fax continues on the audio.
+- **`receivefax`, and a modem profile that hears a fax machine,** ask
+  for T.38 with their own re-INVITE (as the `ReceiveFAX` of Asterisk
+  does). They wait for the answer for a maximum of 6 seconds, with
+  silence on the line. The time is measured by the clock or by the audio
+  of the line, whichever comes first. They do not send the silence
+  faster than the clock. If T.38 is refused before the first page, they
+  ask one more time. If T.38 is refused again or nothing answers, the
+  fax continues on the audio.
 - **The second request** is necessary when the other leg is not in its
   bridge yet. Then Asterisk keeps the request for the channel of that
   leg, and refuses it after 5 seconds. Between two calls of dmodem-ari
@@ -512,7 +513,8 @@ V.91 come through it with no changes, as through external media.
 
 - **Variables after a hangup:** if the other side hangs up a call, the
   variables of the call are only as complete as they were before the
-  hangup (refer to [One difference from the module](#one-difference-from-the-module)).
+  hangup. Refer to [One difference from the
+  module](#one-difference-from-the-module).
 - **Plain HTTP:** `dmodem-ari` connects to ARI through plain HTTP. Thus,
   Asterisk must be on the same host or on a trusted network. The program
   does not do a check of the `Sec-WebSocket-Accept` header of the

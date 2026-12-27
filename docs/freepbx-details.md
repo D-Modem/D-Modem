@@ -218,13 +218,14 @@ and `setModuleSettingByGID()`, module `dmodem`). It reads them with
 `getCombinedModuleSettingByID()`, which merges the user and its groups.
 
 When the settings of a user make it a recipient, the module makes the
-recipient `u_<username>` (the username in lower case; each character
-that is not a letter, a digit or `_` becomes `_`; 32 characters at
-most). Its destination is `app-dmodem,fax-u_<username>,1`. Its name is
-the display name of the user, and its address is the address of the
-user. The Fax recipients tab shows it with the label **User Manager**.
-When the settings change to no, the module deletes the recipient. A
-change of a group changes the recipients of all its users.
+recipient `u_<username>`. The username is in lower case, and each
+character that is not a letter, a digit or `_` becomes `_`. The name has
+32 characters at most. Its destination is
+`app-dmodem,fax-u_<username>,1`. Its name is the display name of the
+user, and its address is the address of the user. The Fax recipients tab
+shows it with the label **User Manager**. When the settings change to
+no, the module deletes the recipient. A change of a group changes the
+recipients of all its users.
 
 If a recipient of the Fax recipients tab already has the id
 `u_<username>`, the module does not change it.
@@ -358,10 +359,10 @@ shell:
 - Each LibreOffice run has a new private folder (mode 0700). The folder
   has the user profile, the home folder and the temporary files of that
   run. The module deletes the folder after the run. The profile turns
-  off macros, active content (OLE objects and DDE) and the update of
-  linked content (sections, images, fields, charts and links of
-  spreadsheets), and blocks links from documents that are not trusted.
-  A run can take 2 minutes at most.
+  off macros and active content (OLE objects and DDE). It turns off the
+  update of linked content: sections, images, fields, charts and links
+  of spreadsheets. It also blocks links from documents that are not
+  trusted. A run can take 2 minutes at most.
 - Ghostscript runs with `-dSAFER -dNOPAUSE -dBATCH -dNOPROMPT`, in the
   private temporary folder of the job, for 5 minutes at most.
 - With `/usr/bin/timeout`, the module stops the program and its child
@@ -384,9 +385,9 @@ minute (a FreePBX job, `fwconsole job`, that the module adds when it is
 installed), which starts each try at its time. A try without a result
 after the ring time and one hour is a failure.
 
-When the fax is sent, or the last try fails, the fax goes into the
-[fax log](#faxes) (**Sent**), the job leaves the queue, and the result
-goes by email if the job says so.
+When the fax is sent, or the last try fails, the fax goes into the [fax
+log](#faxes) (**Sent**). The job leaves the queue, and the result goes
+by email if the job says so.
 
 Below the form, the page shows the faxes that wait, with their state,
 tries and last result. **Cancel** removes a fax that is not on a call.
@@ -455,12 +456,13 @@ tries. The queue reads only a regular file with one link. It does not
 read a symbolic link or a hard link, and it does not delete them. For
 each message:
 
-1. A message without a sender on **Senders**, without the PIN, without
-   the pass of the mail server check (when it is set), or from an
-   automatic sender (`Auto-Submitted`, `Precedence: bulk`, `junk` or
-   `list`, `List-Id`) is dropped without an answer. If there is no PIN,
-   no mail server check and **Trust the sender address alone** is off,
-   each message is dropped.
+1. Some messages are dropped without an answer. These are messages
+   without a sender on **Senders**, without the PIN, or without the pass
+   of the mail server check (when it is set). Messages from an automatic
+   sender (`Auto-Submitted`, `Precedence: bulk`, `junk` or `list`,
+   `List-Id`) are also dropped. If there is no PIN, no mail server check
+   and **Trust the sender address alone** is off, each message is
+   dropped.
 2. The fax numbers come from `X-Original-To` and `Delivered-To`, or, if
    these have no number, from `To` and `Cc`: 10 numbers at most. The
    number is the part before `@` (or after its last `+`, as in
@@ -866,17 +868,17 @@ recipient push the hangup handler. Each fax recipient has an extension
 as `receivefax` does. The other extensions give no id.
 
 When the call ends, the hangup handler does nothing if the call did not
-receive a fax (`DMODEMFAXSTATUS` is empty). Else it runs
-`fwconsole dmodem fax2mail` with the id of the recipient (empty for no
-recipient) and the results of the call: the unique ID,
-`DMODEMFAXSTATUS`, `DMODEMFAXPAGES`, the caller ID number,
-`DMODEMFAXREMOTE`, the caller ID name and `DMODEMFAXRATE`. The command
-puts the fax into the [fax log](#faxes). For a recipient, it then sends
-the fax by email. `FILTER()` keeps only the characters that each value can have,
-and each value is in `'...'`. Thus, no data of the call gets to the shell
-as a command. The path of `fwconsole` is from the `AMPSBIN` setting of
-FreePBX (`/usr/sbin` if that setting is not a plain path). The module
-always writes the `app-dmodem-fax2mail` context.
+receive a fax (`DMODEMFAXSTATUS` is empty). Else it runs `fwconsole
+dmodem fax2mail` with the id of the recipient (empty for no recipient)
+and the results of the call. The results are the unique ID,
+`DMODEMFAXSTATUS`, `DMODEMFAXPAGES` and the caller ID number. They are
+also `DMODEMFAXREMOTE`, the caller ID name and `DMODEMFAXRATE`. The
+command puts the fax into the [fax log](#faxes). For a recipient, it
+then sends the fax by email. `FILTER()` keeps only the characters that
+each value can have, and each value is in `'...'`. Thus, no data of the
+call gets to the shell as a command. The path of `fwconsole` is from the
+`AMPSBIN` setting of FreePBX (`/usr/sbin` if that setting is not a plain
+path). The module always writes the `app-dmodem-fax2mail` context.
 
 `fwconsole dmodem fax2mail` finds the fax file of the call by its unique
 ID (`*-<uniqueid>.tif` in the fax directory). If the call has the status
@@ -1011,9 +1013,9 @@ V.90 must have the G.711 of the call without changes from the network to the mod
 ([asterisk-details.md](asterisk-details.md#the-channel)). In FreePBX:
 
 - In Settings > Asterisk SIP Settings, and on the trunk and the modem
-  extension, permit only one law: the law that your provider uses (ulaw in
-  North America and Japan, alaw in other countries). Also, your provider must not
-  transcode.
+  extension, permit only one law. Use the law that your provider uses:
+  ulaw in North America and Japan, alaw in other countries. Also, your
+  provider must not transcode.
 - On those endpoints: DTMF RFC 4733, Fax Detect disabled, and T.38 disabled where
   no fax must use it.
 - On the inbound route of the modem: Detect Faxes no, no call recording, and
@@ -1025,19 +1027,19 @@ The line check shows the items that are still incorrect.
 
 - `module.xml`: the name, version (16.0.9), menu item, console
   command and FreePBX versions of the module.
-- `Dmodem.class.php`: the BMO (the module object of FreePBX) class. It has the
-  forms (`doConfigPageInit()`), the pages, `genConfig()` and
-  `writeConfig()` for `dmodem.conf`, the dialplan hook
-  (`doDialplanHook()`), the destinations, the dial-out (`dialOut()`), the
-  export and import (`exportData()`, `importData()`) and the line check
-  (`check()`), the fax recipients and `faxToMail()`, and the fax
-  detection of the inbound routes (`myConfigPageInits()`,
-  `didFaxTab()`), and the fax log (`faxReceived()`, `getFaxes()`,
-  `deleteFax()`, `purgeFaxes()`, and `ajaxRequest()` and
-  `ajaxCustomHandler()` for the files), and the send API
+- `Dmodem.class.php`: the BMO (the module object of FreePBX) class. It
+  has the forms (`doConfigPageInit()`), the pages, and `genConfig()` and
+  `writeConfig()` for `dmodem.conf`. It has the dialplan hook
+  (`doDialplanHook()`), the destinations and the dial-out (`dialOut()`).
+  It has the export and import (`exportData()`, `importData()`) and the
+  line check (`check()`). It has the fax recipients and `faxToMail()`,
+  and the fax detection of the inbound routes (`myConfigPageInits()`,
+  `didFaxTab()`). It has the fax log: `faxReceived()`, `getFaxes()`,
+  `deleteFax()` and `purgeFaxes()`, with `ajaxRequest()` and
+  `ajaxCustomHandler()` for the files. Last, it has the send API
   (`ajaxHandler()`, `faxStatus()`). The settings, profiles, fax
-  recipients, the fax detection of the routes and the fax log are in
-  the kvstore of the module.
+  recipients, the fax detection of the routes and the fax log are in the
+  kvstore of the module.
 - `lib/Config.php`: the defaults and checks of the settings and profiles, and
   `dmodem.conf` made from them. A `;` in a value is written `\;`, as
   Asterisk and dmodem-ari read it. No line breaks go through.
@@ -1112,7 +1114,7 @@ It checks:
 - the dialplan for both engines;
 - the destinations;
 - the PDF of TIFF files that the test makes (MH, MR, MMR, uncompressed,
-  colour, fill order 2), the TIFF files that it refuses, and, if Poppler
+  colour, fill order 2), and the TIFF files that it refuses. If Poppler
   is installed, the PDF as `pdftoppm` shows it;
 - the message (its headers, its text and its attachments) to a stand-in
   mail system, and the fax recipients (forms, User Manager, the
@@ -1122,42 +1124,43 @@ It checks:
   Ajax handler, the Faxes page, the delete action, **Keep faxes** and
   the limit of 5000 faxes;
 - the junk fax control: the lists and their checks, numbers, prefixes
-  and `anonymous`, the allow list first, **Only the allow list**, a
-  blocked fax (logged as `BLOCKED`, not mailed, not in UCP) and the
-  **Block** button;
-- the faxes to send: the cover page (and, if Poppler is installed, the
-  page as `pdftoppm` shows it), the checks of a job, the Ghostscript
-  and LibreOffice commands (with stand-ins, and with the real programs
-  if they are installed), the send API (the token, `sendfax`,
-  `faxstatus`), email to fax (the message reader, the numbers, the
-  senders, the PIN, automatic messages, the refusal, the spool and
-  `bin/mail2fax-spool.php`, `fwconsole dmodem mail2fax`), the Ghostscript
-  command (with a stand-in, and with the real `gs` if it is installed),
-  the queue (the `Originate`, a failed try and the next try, the result
-  in the log and by email, no answer, a refused call, a try without a
-  result, cancel), `fwconsole dmodem sendfax`, the page, the contexts
-  for the two engines and the FreePBX job;
+  and `anonymous`, and the allow list first. Also **Only the allow
+  list**, a blocked fax (logged as `BLOCKED`, not mailed, not in UCP)
+  and the **Block** button;
+- the faxes to send. The cover page, and, if Poppler is installed, the
+  page as `pdftoppm` shows it. The checks of a job. The Ghostscript and
+  LibreOffice commands, with stand-ins, and with the real programs if
+  they are installed. The send API: the token, `sendfax` and
+  `faxstatus`. Email to fax: the message reader, the numbers, the
+  senders, the PIN, automatic messages and the refusal. Also the spool,
+  `bin/mail2fax-spool.php` and `fwconsole dmodem mail2fax`. The
+  Ghostscript command, with a stand-in, and with the real `gs` if it is
+  installed. The queue: the `Originate`, a failed try and the next try,
+  and the result in the log and by email. Also no answer, a refused
+  call, a try without a result, and cancel. Last, `fwconsole dmodem
+  sendfax`, the page, the contexts for the two engines and the FreePBX
+  job;
 - the UCP Fax widget, on stand-ins of UCP and User Manager
-  (`ucp_env.php`): the rights of users and groups (and inherit), the
-  User Manager page and its save, the widget list, the folders, the
-  poll, the files, delete, send, forward and cancel, and the faxes of
-  a different user;
+  (`ucp_env.php`). The rights of users and groups (and inherit), the
+  User Manager page and its save, and the widget list. The folders, the
+  poll, the files, delete, send, forward and cancel, and the faxes of a
+  different user;
 - the fax recipients from User Manager (`FakeUserman`): the tab of
   users and groups, inherit, a recipient made by hand left alone, a
   deleted user and a deleted group;
 - the Bulk Handler columns: export and import of inbound routes,
   users and groups, the defaults and the bad rows;
 - the REST API, on stand-ins of the base class of the API module and of
-  Slim (`api_env.php`): the scopes, each route, the secrets not shown
-  and kept, a partial change, bad values, a new recipient, the User
+  Slim (`api_env.php`). The scopes, each route, the secrets not shown
+  and kept, a partial change and bad values. A new recipient, the User
   Manager flag, and a delete that is refused;
 - the feature code: install, the code that the admin sets, no code
   without the fax destination, uninstall;
-- the fax detection of the inbound routes: the form of the route
-  (added, changed, renamed, deleted, bad values), the steps in a route
-  as Core writes it for the two engines, listening during the call (the
+- the fax detection of the inbound routes. The form of the route:
+  added, changed, renamed, deleted and bad values. The steps in a route
+  as Core writes it for the two engines. Listening during the call: the
   background step and the `fax` extensions of the IVRs and the
-  announcements, none with dmodem-ari), the tab and the destination
+  announcements, none with dmodem-ari. The tab and the destination
   usage;
 - the line check, on the CLI output of Asterisk 20 (`test/fixtures/`);
 - the dial-out (its Originate, and refused numbers and caller IDs);
@@ -1219,6 +1222,6 @@ through the `extensions.class.php` of FreePBX instead of the stand-in.
 10. Listen during the call (app_dmodem only): `gen.php` adds a route
     5551003 that listens for 1 second with **Listen during the call**,
     and then goes to IVR 3 (a stand-in that waits for a digit). A fax
-    machine that starts after 4 seconds calls the route. app_dmodem must
-    hear it in `ivr-3`, and the fax must go through the `fax` extension
+    machine that starts after 4 seconds calls the route. app_dmodem
+    must hear it in `ivr-3`. The fax must go through the `fax` extension
     of the IVR to `fax-sales`, and come as a third message.

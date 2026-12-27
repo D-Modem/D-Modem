@@ -476,8 +476,9 @@ This appendix is informative.
 - Key 0 is always 10.
 - With no call in the log, the modem gives key 1 = 0 and key 60 = 1. If
   `ATZ` stopped the last call, key 60 is 52.
-- Key 1 is 7 or 8 for a data call (caller or answerer), 9 or A for a fax
-  call, 1 for no dial tone, 3 for busy, and 4 for other failures.
+- Key 1 is 7 or 8 for a data call (caller or answerer), and 9 or A for
+  a fax call. It is 1 for no dial tone, 3 for busy, and 4 for other
+  failures.
 - Keys 4 and 5 give the V.8 CM and JM, if the call used V.8.
 - Keys 13 to 18 and 22 to 25 are given only for modulations that
   measure them.

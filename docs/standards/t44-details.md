@@ -67,9 +67,9 @@ different illuminant:
 
 - A JPEG image layer gives its gamut in G3FAX1 and its illuminant in
   G3FAX2 (T.4 E.6.6 and E.6.7). These APP1 segments are in the JPEG data.
-- The base colours (the SOSt colours of mode 1 and the SLC base colours
-  of the image layers) use the gamut and the illuminant of the optional
-  segments after the TN:
+- The base colours use the gamut and the illuminant of the optional
+  segments after the TN. The base colours are the SOSt colours of mode 1
+  and the SLC base colours of the image layers:
 
 | Segment | Octets |
 |---|---|
@@ -113,10 +113,10 @@ Then each layer has these marker segments, and its coded data:
 | EOH | APP13, the length (10), "MRC" 255, the length of the coded data (4) |
 | The coded data | That many octets |
 
-The first octet of the coder tells if the layer has coded data (bit 0)
-and if the coder is from Table 2 (bit 1, an image layer) or Table 1
-(a mask layer). The second octet is the bit number of the coder in
-that table. A layer with no coded data has an EOH with a length of 0.
+The first octet of the coder tells if the layer has coded data (bit 0).
+It also tells if the coder is from Table 2 (bit 1, an image layer) or
+Table 1 (a mask layer). The second octet is the bit number of the coder
+in that table. A layer with no coded data has an EOH with a length of 0.
 
 The layers come in this sequence: the main mask (layer 2), the
 background (1), the foreground (3), then layers 4, 5, 6 and more. The
@@ -183,10 +183,10 @@ The IDs are unique in the document.
 
 ### Colour tags – T.44/2005 § B.5.2
 
-When the mask below a T.45 layer is JBIG2 with only text regions, and
-the T.45 layer has one value for each symbol instance, the values are
-colour tags. The decoder draws each symbol of the mask in its colour,
-in the sequence that the JBIG2 decoder finds the symbols. The
+The mask below a T.45 layer can be JBIG2 with only text regions, with
+one value in the T.45 layer for each symbol instance. Then the values
+are colour tags. The decoder draws each symbol of the mask in its
+colour, in the sequence that the JBIG2 decoder finds the symbols. The
 resolution, size and offset of the foreground are then those of the
 mask. In other cases, the values are a raster of the layer, a row after
 a different row.
@@ -214,9 +214,9 @@ The encoder is `dsp/t44.cpp`.
 - **Stripes:** 256 lines. A stripe with no text has only the
   background, at full resolution. A layer of one colour is not coded.
 - **Mode 3:** text of 2 to 6 flat colours in a stripe has a mask and a
-  base colour for each colour (layers 2 and 3, 4 and 5, and more), and
-  no foreground JPEG. Each mask after the main mask has the size of its
-  text, at an offset.
+  base colour for each colour, and no foreground JPEG. These are layers
+  2 and 3, 4 and 5, and more. Each mask after the main mask has the size
+  of its text, at an offset.
 - **Mode 4:** the masks are JBIG2 (T.89 profiles 1 and 2).
   - The symbols that are in two or more stripes go in one SDMc (scope
     page, ID `T44Options::shared_id`). Each mask uses it with an SDMd,
@@ -243,8 +243,8 @@ The encoder is `dsp/t44.cpp`.
   Offsets, lower layer resolutions and the 4-octet length. Up to 28
   layers in a stripe.
 - **Mode 4:** shared data (a maximum of 16 Mbyte), use and forget, the
-  scope of the SDMc, the JB2e, colour tags, all the colour interpreters
-  of the CLIe and the G3FAX6 palette.
+  scope of the SDMc and the JB2e. Also colour tags, all the colour
+  interpreters of the CLIe, and the G3FAX6 palette.
 - **Colour:** image layers in CIELAB or YCC (Table 2 bits 0 to 5), with
   the conversions of `dsp/jpeg.cpp`. The decoder uses the gamut and the
   illuminant of each JPEG layer (G3FAX1, G3FAX2) and of the base colours
@@ -340,20 +340,21 @@ The tests `T44.*` (`dsp/test/t44_test.cpp`) check these items:
   (`T44.YccHandWritten`).
 - A 12-bit JPEG image layer (`T44.Jpeg12Layer`).
 - Other gamuts and illuminants from the encoder in each mode, in colour
-  and in grey: the OMSgl and the OMSi, G3FAX1 and G3FAX2 in the JPEG
-  layers, the same quality as the default CIELAB (less than 2.5 dB
+  and in grey: the OMSgl and the OMSi, and G3FAX1 and G3FAX2 in the
+  JPEG layers. The same quality as the default CIELAB (less than 2.5 dB
   lower), and text of flat colours that comes back exact. Without the
   OMS segments, the base colours are incorrect (`T44.OtherGamuts`).
 - Other gamuts as another coder can write them: a JPEG layer with a
-  gamut and the illuminant F11, a base colour in the gamut of the OMSgl
-  with the illuminant D75, mode 1 SOSt colours, an OMSgy for YCC, and
-  OMS segments that have values that are not valid
+  gamut and the illuminant F11, and a base colour in the gamut of the
+  OMSgl with the illuminant D75. Mode 1 SOSt colours, an OMSgy for YCC,
+  and OMS segments that have values that are not valid
   (`T44.OtherGamutsHandWritten`).
 - The scope of shared data: global, page, stripe, layer and a scope
   that is not in Table B.2. Global data stays for the next page with a
   `T44Shared`, and page data does not (`T44.SharedDataScope`).
-- Lossy JBIG2 masks: symbol matching on glyphs with noise (a smaller
-  page, less than 2 % of the text pels changed, with colour tags),
-  refinement (an exact page, with colour tags, profile 2), and halftone
-  regions on an MRCbw page of a dithered picture (a smaller page, the
-  black pels of each cell kept) (`T44.Mode4LossyJbig2`).
+- Lossy JBIG2 masks: three codings (`T44.Mode4LossyJbig2`). Symbol
+  matching on glyphs with noise gives a smaller page, with less than 2 %
+  of the text pels changed, and colour tags. Refinement gives an exact
+  page, with colour tags (profile 2). Halftone regions on an MRCbw page
+  of a dithered picture give a smaller page, and keep the black pels of
+  each cell.

@@ -28,9 +28,9 @@ data call operated, and why it stopped.
 - The keys and the values are hexadecimal numbers, unless the
   specification gives a different format.
 - The keys give the call set-up, the modes, the line levels, the
-  modulation and the rates, the retrains, the error control, the data
-  compression, the flow control, the character counts and the cause of
-  the end of the call.
+  modulation and the rates, and the retrains. They also give the error
+  control, the data compression, the flow control, the character counts
+  and the cause of the end of the call.
 - The codes of the modulation, the error control, the data compression
   and the end of the call come from V.58.
 

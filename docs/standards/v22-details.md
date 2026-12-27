@@ -143,5 +143,7 @@ remote loop 2:
 - Modem A identifies 270 ms of reversals, then 270 ms of its scrambled ONE bits.
 - It stops after 3 s with no answer.
 - To end the loop, modem A sends no signal for 77 ms.
-- Modem B finds the gap after 17 ms at the output of the matched filter (20 dB below the line signal), and opens the loop 110 ms after the signal comes back.
+- Modem B finds the gap after 17 ms at the output of the matched filter
+  (20 dB below the line signal). It opens the loop 110 ms after the
+  signal comes back.
 - Bell 212A does not have this loop.

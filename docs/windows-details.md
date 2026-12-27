@@ -426,7 +426,10 @@ The DTE is a TCP connection by default. The variables change it (`frontend/aster
 - `WIN_PIPE`: a named pipe, which `pipe_test.exe bridge` (next to dmodemd.exe) sends to the test through TCP.
 - `WIN_DRIVER=1`: the port of the virtual modem driver (`--driver SIPTEST`). `vmodem_test.exe bridge` runs the end of the pipe of the driver (the port and the pipe: all parts except the WDF part). It gives the test the app side of the port through TCP. The test also does a check that the DCD of the port came on for the call and went off after it.
 
-Asterisk and app_dmodem come from the Linux build (`build/`), as for the Linux test. The variants pass as on Linux: outgoing V.91 at 62666 bit/s, incoming, A-law, voice in and voice dial, and through the COM port, a pipe in the two modes, or the port of the driver.
+Asterisk and app_dmodem come from the Linux build (`build/`), as for the
+Linux test. The variants pass as on Linux: outgoing V.91 at 62666
+bit/s, incoming, A-law, and voice in and voice dial. Also through the
+COM port, a pipe in the two modes, or the port of the driver.
 
 ### The quick tests of the driver
 

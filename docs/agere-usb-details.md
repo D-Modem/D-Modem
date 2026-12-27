@@ -123,10 +123,10 @@ The rings of the ROM do no checks. Their indices wrap. The ROM writes
 over a full transmit ring, and plays an empty one again. An IN packet
 can hold up to 10 samples (ROM at 0x940), which is 24 octets. This is
 more than the 16 octets of a high speed packet. Thus a backlog of 7 or
-more samples in the receive ring (some slots with no OUT packet, about
-0.75 ms) makes a packet that the host sees as babble, and the stream
-stops. This occurred in the stream of the first device after 38 s, with
-3 transfers in flight.
+more samples in the receive ring makes a packet that the host sees as
+babble, and the stream stops. Such a backlog comes from some slots with
+no OUT packet, about 0.75 ms. This occurred in the stream of the first
+device after 38 s, with 3 transfers in flight.
 
 Thus dmodemd fills each slot, as the Windows driver does (AGRSM.sys
 0x1ded8, 0x1ba37):
@@ -140,21 +140,21 @@ Thus dmodemd fills each slot, as the Windows driver does (AGRSM.sys
   (on a busy machine), all the packets of the device from that time
   complete at the same time. The OUT transfers then complete before the
   modem has made their samples from the related IN transfers. dmodemd
-  holds a transfer until the playback has the samples for it (until the
-  end of that round of libusb events). It does not send it with
-  silence. It holds all transfers but 4 at most, so that the device
-  always has OUT packets in its queue. (If a burst is longer than the
-  spare samples and the held transfers can cover, dmodemd sends the
-  transfers as they are.) Together, these steps make sure that a stall
-  of about 100 ms causes no gap.
+  holds a transfer until the playback has the samples for it, at the end
+  of that round of libusb events. It does not send it with silence. It
+  holds all transfers but 4 at most, so that the device always has OUT
+  packets in its queue. (A burst can be longer than the spare samples
+  and the held transfers can cover. Then dmodemd sends the transfers as
+  they are.) Together, these steps make sure that a stall of about 100
+  ms causes no gap.
 - **The drift correction.** The USB clock and the codec clock are not
   exactly the same. dmodemd monitors the error in the lead of the ring:
   the OUT samples minus the IN samples of the transfers, paired in
-  sequence (the k-th OUT transfer with the k-th IN transfer, which cover
-  the times of the same packets). While this error, plus the
-  corrections that are in flight, is more than 3 samples, each new OUT
-  transfer has 47 or 49 samples (its last packet has 1 or 3) instead of
-  48.
+  sequence. The k-th OUT transfer pairs with the k-th IN transfer,
+  because they cover the times of the same packets. This error, plus
+  the corrections that are in flight, can be more than 3 samples. While
+  it is, each new OUT transfer has 47 or 49 samples instead of 48 (its
+  last packet has 1 or 3).
 
 The Windows driver uses a different method. At each transfer, it makes
 the transfer 46 or 50 samples, by the sign of the samples sent minus the
@@ -270,12 +270,12 @@ This procedure follows the drivers of Agere (`uss_probe`,
    (48000) from power-on, and Windows writes that value back at the
    stop. It reads back as written, but the write did not change the
    rate of the first device.
-6. **The GPIOs and the clock.** `0xcd000030` bit 3 cleared,
-   `0xcd000034` = 2, `0x30000000` = 0xffff. The LED bits (`0x30000008`
-   bits 2 and 3) set, and the OH LED of the Hiro (bit 4) cleared. The
-   clock decreased (command 0x12 with 0xf). dmodemd does not do this
-   step on a ROM 1.0.6, whose clock change is patch code from Agere,
-   and on a ROM of unknown version. On these, the clock stays as it is.
+6. **The GPIOs and the clock.** `0xcd000030` bit 3 cleared, `0xcd000034`
+   = 2, `0x30000000` = 0xffff. The LED bits (`0x30000008` bits 2 and 3)
+   set, and the OH LED of the Hiro (bit 4) cleared. The clock decreased
+   (command 0x12 with 0xf). dmodemd does not do this step on a ROM of
+   unknown version. It also does not do it on a ROM 1.0.6, whose clock
+   change is patch code from Agere. On these, the clock stays as it is.
 7. **Which codec** (`CUsbInit`): `0xcd000030` bits 2 and 3 cleared,
    `0xcd000034` = 2, then a read of codec register 0xc0. If its bit 15
    is set, the codec is a "Polaris" DAA (`U2Pol*`; the `CUsbInit` of
@@ -289,13 +289,13 @@ This procedure follows the drivers of Agere (`uss_probe`,
 9. **The LED probe**, if you set it (`DMODEM_AGERE_LED_PROBE`,
    [below](#the-line)).
 10. **The stream.** The function table restored to the values of the
-    ROM ([above](#the-function-table)), the clock increased (divider 3;
-    if the PLL is not locked, ARMCDR = 2 and bit 1 of the PLL set
-    manually), command 0x0d, then 0x0c, then the transfers.
+    ROM ([above](#the-function-table)), and the clock increased (divider
+    3). If the PLL is not locked, ARMCDR = 2 and bit 1 of the PLL set
+    manually. Then command 0x0d, then 0x0c, then the transfers.
 
 During the run, dmodemd controls the LEDs ([below](#the-line)). At
-close, it sends command 0x0d, puts the line on hook, sets GPIOs 2 and 3
-again as the `CUsbStop` of Agere does, sets the OH LED off, and
+close, it sends command 0x0d and puts the line on hook. It sets GPIOs 2
+and 3 again as the `CUsbStop` of Agere does. It sets the OH LED off, and
 selects alternate setting 0.
 
 ### A Polaris's start-up
@@ -357,11 +357,11 @@ dialled pulse to an exchange.
   The caller ID path of a Polaris is DAA register 2: 8 on hook, 4 off
   hook.
 
-  Off hook, the drivers of Agere also write the ring indices of the
-  ROM, `0x70001020` = {24, 0} (two words, command 3 with 8 octets).
-  dmodemd does not do this: on the first device, it stopped the samples
-  of the stream, and then its commands. (The indices are four words
-  from `0x7000101c`.)
+  Off hook, the drivers of Agere also write the ring indices of the ROM,
+  `0x70001020` = {24, 0} (two words, command 3 with 8 octets). dmodemd
+  does not do this. On the first device, it stopped the samples of the
+  stream, and then its commands. (The indices are four words from
+  `0x7000101c`.)
 - **Ring.** On a Mercury, the ring is bit 0 of the IN status word. This
   bit is the copy in the ROM of bit 2 of codec register 0x0a8 (ROM at
   0x948). The two drivers use only that bit for the ring.
@@ -376,10 +376,10 @@ dialled pulse to an exchange.
   of the codec is set (bit 1 on a Polaris, bit 2 on a Mercury). It also
   gives one for each IN packet whose status has bit 0 set. Three guards
   prevent false rings:
-  - after a call, 0x0a8 on the first device kept bit 1 set with no
-    ring. Thus a ring on a Polaris counts only while dmodemd has seen
-    the two bits 6 and 7 of 0x0c4 (the halves of the ring) set in the
-    last 500 ms;
+  - after a call, 0x0a8 on the first device kept bit 1 set with no ring.
+    Thus a ring on a Polaris counts only while dmodemd has seen bits 6
+    and 7 of 0x0c4 set in the last 500 ms. These two bits are the halves
+    of the ring;
   - no value of 0x0a8 counts as a ring in the first 2 s after a call
     goes back on hook;
   - if a ring bit stays set for more than 6 s (no cadence has rings that
@@ -404,8 +404,8 @@ dialled pulse to an exchange.
     of Windows flashes those two. They are the LEDs of the reference
     design, but not of this board.
   - The LED probe (below) on the first device lit OH on GPIO 4, while
-    the GPIO is set. dmodemd turns it on off hook, flashes it quickly
-    (125 ms on, 125 ms off) during a ring, and turns it off at close.
+    the GPIO is set. dmodemd turns it on off hook, and turns it off at
+    close. It flashes it quickly during a ring: 125 ms on, 125 ms off.
   - READY/DATA did not come on with any of the GPIOs in the probe. (The
     directions read 0x00ffffff as a word, thus there are 24.) Nothing in
     the two drivers or in the ROM controls another LED:
@@ -424,14 +424,14 @@ dialled pulse to an exchange.
 
 The samples are S16 little-endian, mono, at 8000 Hz. (The sample rate
 converter of the host driver accepts only 8000 Hz:
-`ConverterSetSampleRate`.) dmodemd runs the line at 8000 Hz, and
-ignores the value of `-r`. After 10 s of samples it records their rate
-in the log (`Agere: N samples a second, from X to Y`, with their range).
-It records an error if the rate is more than 5% away from 8000. With
-`-d1` or more, it records the clock registers and GPIOs of the
-controller, codec registers 0x080, 0x0a4, 0x0a8, 0x0ac, 0x0b0, 0x0b8,
-0x0c0, 0x2d4 and 0x2dc, and the ring indices of the ROM. It records them
-when the stream starts and 10 s later (`Agere: streaming: ...`,
+`ConverterSetSampleRate`.) dmodemd runs the line at 8000 Hz, and ignores
+the value of `-r`. After 10 s of samples it records their rate in the
+log (`Agere: N samples a second, from X to Y`, with their range). It
+records an error if the rate is more than 5% away from 8000. With `-d1`
+or more, it records the clock registers and GPIOs of the controller, and
+the ring indices of the ROM. It also records codec registers 0x080,
+0x0a4, 0x0a8, 0x0ac, 0x0b0, 0x0b8, 0x0c0, 0x2d4 and 0x2dc. It records
+them when the stream starts and 10 s later (`Agere: streaming: ...`,
 `Agere: after 10 s: ...`).
 
 The stream of the first device came at 2457 samples each second, all
@@ -458,17 +458,17 @@ Zadig) instead of the driver of Agere
 
 ### What the log shows
 
-With `-d2`, dmodemd records each step in the log: the endpoints, the
-version of the ROM, the codec, each vendor command and its result, the
-ARM clock, each entry of the function table that it restores, and each
-change of the status word.
+With `-d2`, dmodemd records each step in the log. These are the
+endpoints, the version of the ROM, the codec, each vendor command and
+its result, and the ARM clock. They are also each entry of the function
+table that it restores, and each change of the status word.
 
-Each 10 s it records the counts of the stream (`Agere: N samples in, N out,
-lead ...`): the samples in each direction, the lead of the ring, the
-OUT transfers made longer or shorter, the packets of silence, and the
-IN packets that failed, were short, or had an unusual count. If no
-samples come for 500 ms, it records `Agere: its samples stopped ...`
-one time.
+Each 10 s it records the counts of the stream (`Agere: N samples in, N
+out, lead ...`). These are the samples in each direction, the lead of
+the ring, the OUT transfers made longer or shorter, and the packets of
+silence. They also include the IN packets that failed, were short, or
+had an unusual count. If no samples come for 500 ms, it records `Agere:
+its samples stopped ...` one time.
 
 ### Settings for debugging
 
@@ -483,18 +483,18 @@ one time.
 | `DMODEM_USB_REC=<path>` | All USB modems: records each call (below). |
 
 **A fixed transmit gain.** The remote of the first device received it
-badly (the V.34 MP sequence from the remote asked for 7200 bit/s
-maximum, and V.22bis lost the carrier). The received samples of the
-first device were clean. It sent at about -21 dBFS.
+badly. The V.34 MP sequence from the remote asked for 7200 bit/s
+maximum, and V.22bis lost the carrier. The received samples of the first
+device were clean. It sent at about -21 dBFS.
 
 **The automatic transmit gain** (`DMODEM_USB_TX_GAIN=auto`) comes from
 the answer tone of the remote: 2100 Hz, received while the modem is
 quiet (that is, on the calling side), the median of 10 frames.
 
-- On an Agere modem: a tone at -14.8 dBFS, as from the remote of the
-  first device (where +6 and +10 dB connected at 19200 bit/s), gives
-  +8 dB. Each dB less (a longer line) adds half a dB, in the range 0 to
-  +12 dB.
+- On an Agere modem, a tone at -14.8 dBFS gives +8 dB. That is the
+  level from the remote of the first device, where +6 and +10 dB
+  connected at 19200 bit/s. Each dB less (a longer line) adds half a dB,
+  in the range 0 to +12 dB.
 - On all other USB modems, the values of the SmartUSB56 apply. Its
   STLC7550 is much louder (+12 dB reached a USR Courier at -6 dBm, with
   clipping). Thus a tone at -14.8 dBFS gives
@@ -502,19 +502,18 @@ quiet (that is, on the calling side), the median of 10 frames.
 - Until dmodemd receives a tone (on the answering side), the gain is
   the gain from the tone of the last call. If there was no tone yet, it
   is +6 dB (-2 dB on the other USB modems).
-- For each second with more than 8 clipped samples, the gain decreases:
-  the loudest sample of that second goes to 1 dB below full scale, and
-  the decrease is a minimum of one dB. This does not occur when the call
-  is online. The receiver of the remote, trained on the old level, would
+- For each second with more than 8 clipped samples, the gain decreases.
+  The loudest sample of that second goes to 1 dB below full scale. The
+  decrease is a minimum of one dB. This does not occur when the call is
+  online. The receiver of the remote, trained on the old level, would
   lose the data until a retrain (the log records the clipping instead).
 
 The log shows the gain and the level of the tone.
 
-**Call recordings.** `DMODEM_USB_REC=<path>` records each call, from
-off hook to on hook, to `<path>-<date>-<time>.wav`. It is stereo at the
-rate of the line: the left channel is the samples from the line as they
-came, and the right channel is the samples from the modem as it sent
-them.
+**Call recordings.** `DMODEM_USB_REC=<path>` records each call, from off
+hook to on hook, to `<path>-<date>-<time>.wav`. It is stereo at the
+rate of the line. The left channel is the samples from the line as they
+came. The right channel is the samples from the modem as it sent them.
 
 If it does not operate correctly, send us that log, with the dump (and a
 recording of a call).
@@ -527,12 +526,11 @@ At first, dmodemd operated it as a Mercury, because its test of bit 15
 of register 0xc0 was inverted.
 
 Then dmodemd used alternate setting 2 for the stream, with the Linux
-bulk patch of Agere, as `agrmodemlib.o` does. Its command 0x10 takes
-its mode in `wIndex` (`Usb_StartIsoDma` sends it that way). Samples
-came, but at 2459 each second with each ARM clock, and all -32768. The
-patch polls the FIFOs of the codec from the main loop of the ROM with
-the codec interrupt off, and the samples of the codec did not come
-through it.
+bulk patch of Agere, as `agrmodemlib.o` does. Its command 0x10 takes its
+mode in `wIndex` (`Usb_StartIsoDma` sends it that way). Samples came,
+but at 2459 each second with each ARM clock, and all -32768. The patch
+polls the FIFOs of the codec from the main loop of the ROM with the
+codec interrupt off. The samples of the codec did not come through it.
 
 The ROM and the Windows driver showed the stream described above, which
 needs no patch. On it, the samples were the same, 2457 each second of

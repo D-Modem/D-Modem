@@ -9,22 +9,23 @@ telephone line instead:
   ALSA (the Advanced Linux Sound Architecture, the sound drivers of
   Linux).
 - With `--usb`, the line is a USB modem, controlled through libusb.
-  dmodemd knows six types: a Smart Link SmartUSB56
-  ([below](#smart-link-smartusb56)), a pico-serial Line stick
-  ([below](#pico-serial-line)), a pico-serial WB stick, an Agere USB
-  2.0 soft modem ([below](#agere-usb-20-soft-modem)), an Apple USB
-  Modem ([below](#apple-usb-modem)) and a Conexant USB HSF modem
-  ([below](#conexant-usb-hsf-modems)).
+  dmodemd knows six types:
+  - a Smart Link SmartUSB56 ([below](#smart-link-smartusb56))
+  - a pico-serial Line stick ([below](#pico-serial-line))
+  - a pico-serial WB stick
+  - an Agere USB 2.0 soft modem ([below](#agere-usb-20-soft-modem))
+  - an Apple USB Modem ([below](#apple-usb-modem))
+  - a Conexant USB HSF modem ([below](#conexant-usb-hsf-modems)).
 
 The WB stick is not for a telephone line. It connects to a bare copper
 pair and runs the wideband mode of D-Modem. All ALSA codecs that run at
 96 kHz can do the same ([pico-serial WB](#pico-serial-wb-wideband-bare-pair)).
 
-In all cases, the modem is the open DSP (digital signal processing)
-code of D-Modem, which runs on all processor architectures. The
-programs of the vendors for this hardware (the slmodemd of Smart Link,
-the agrsm of Agere and other similar programs) were closed, and mostly
-ran only on 32-bit x86 (i386). dmodemd can replace them.
+In all cases, the modem is the open DSP (digital signal processing) code
+of D-Modem, which runs on all processor architectures. The programs of
+the vendors for this hardware were closed, and mostly ran only on 32-bit
+x86 (i386). Examples are the slmodemd of Smart Link and the agrsm of
+Agere. dmodemd can replace them.
 
     dmodemd -a hw:1 -r 9600
     dmodemd --usb=auto
@@ -57,11 +58,11 @@ cannot receive rings and caller ID on hook.
 ### Si3054 line settings
 
 On an HD-audio Si3054 with a Si3018 line side, dmodemd also writes the
-line settings of the country (from `-c` or `AT+GCI`) into the DAA (data
-access arrangement, the line interface) registers of the codec. It gets
-access to them through the HD-audio hwdep device of the kernel
-(`/dev/snd/hwC<card>D<codec>`), which needs a kernel built with
-`CONFIG_SND_HDA_HWDEP`. The code is in
+line settings of the country (from `-c` or `AT+GCI`). It writes them
+into the DAA registers of the codec. The DAA (data access arrangement)
+is the line interface. It gets access to them through the HD-audio hwdep
+device of the kernel (`/dev/snd/hwC<card>D<codec>`), which needs a
+kernel built with `CONFIG_SND_HDA_HWDEP`. The code is in
 `frontend/dmodemd/si3054.cpp`, `frontend/dmodemd/hda_codec.cpp` and
 `frontend/dmodemd/alsa_line.cpp`.
 
@@ -192,8 +193,8 @@ Before the LSD start, it writes SSD registers directly: 0x1c = 40, 0x17 =
 0x1d = 00; 0x25 = 5a, 0x23 = 43, 0x24 = 80, 0x22 = 5a, 0x20 = 63, 0x21 =
 a8.
 
-The status registers of the simulated LSD (0x16, 0x1a, 0x1e, 0x1f) read
-0. On a real line, the library can write other values where it adjusts
+The status registers of the simulated LSD (0x16, 0x1a, 0x1e, 0x1f)
+read 0. On a real line, the library can write other values where it adjusts
 to the values that it measures (the loop voltage, the drive).
 
 Two runs show which bits each write of the library keeps. In the first
@@ -253,11 +254,11 @@ driver.
   row, as for the Si3054. On hook, a new setting goes to the line side
   immediately.
 - **The board.** dmodemd uses the `SmartDAAParamsK3` block of the
-  `.inf` for DAA types 0x22 to 0x24, 0x29, 0x30 and 0x31, and its
-  `SmartDAAParams` block for the other types, as the ICH driver selects
-  (95 bytes each). A change of each byte of the block, one at a time
-  (`HSF_NVM` with an edited `.inf`), showed that three bytes change the
-  writes of the library:
+  `.inf` for DAA types 0x22 to 0x24, 0x29, 0x30 and 0x31. It uses the
+  `SmartDAAParams` block for the other types, as the ICH driver selects.
+  Each block is 95 bytes. A change of each byte of the block, one at a
+  time (`HSF_NVM` with an edited `.inf`), showed that three bytes change
+  the writes of the library:
 
   | Byte | Goes to |
   |---|---|
@@ -417,15 +418,16 @@ a BSD licence). The code is in `frontend/dmodemd/usb_line.cpp`:
   clears GPIO 3 for the length of the flash.
 - **Rings.** The ring detector (GPIO 0) changes with the ring signal.
   Each change comes on the interrupt endpoint and is a pulse to the
-  `ring()` of the core, which checks the cadence. dmodemd does not count
-  a change that comes with a FIFO underrun or overrun, because the ring
-  bit can come set with those when the line rings and when it does not.
+  `ring()` of the core, which checks the cadence. dmodemd does not
+  count a change that comes with a FIFO underrun or overrun. The ring
+  bit can come set with those when the line rings and also when it does
+  not.
 - **Caller ID.** On hook, the codec receives nothing unless GPIO 5
   (CID1) connects it to the line. With `AT#CID=1`, dmodemd sets CID1
-  from the first ring while the caller ID receiver of the core listens,
-  and clears it before the hook changes, as the Windows driver of Smart
-  Link does (its Linux driver never did). Thus caller ID is received
-  between the first two rings.
+  from the first ring while the caller ID receiver of the core listens.
+  It clears CID1 before the hook changes. The Windows driver of Smart
+  Link does the same, but its Linux driver never did. Thus caller ID is
+  received between the first two rings.
 - **The codec.** An STLC7550, or an ST75951/2 "silicon DAA"
   (`MONOLITHIC`, bit 14 of the GPIO status). The control words of the
   ST75951 name one of its four registers. dmodemd starts it up as the
@@ -442,8 +444,8 @@ a BSD licence). The code is in `frontend/dmodemd/usb_line.cpp`:
   function.
 - **Wake on ring.** With `--usb-wake`, dmodemd arms the USB remote
   wakeup of the device (SET_FEATURE) if its configuration specifies that
-  it can wake, as the Windows driver of Smart Link does when the PC
-  sleeps. The interrupt of the ring detector stays on while on hook,
+  it can wake. The Windows driver of Smart Link does the same when the
+  PC sleeps. The interrupt of the ring detector stays on while on hook,
   thus a ring wakes the computer. The kernel must also permit it:
   - On Linux, dmodemd writes `enabled` to the
     `/sys/bus/usb/devices/<bus>-<ports>/power/wakeup` of the device
@@ -453,11 +455,11 @@ a BSD licence). The code is in `frontend/dmodemd/usb_line.cpp`:
     Device Manager.
 
   dmodemd clears the remote wakeup when it exits.
-- **Suspend and resume.** While the computer sleeps, the transfers
-  fail. dmodemd keeps them and, each second, sets up the device again
-  (its registers, the remote wakeup and the FIFO, because a resume can
-  reset it) and submits them again. It stops after 30 s, as for a
-  device that is not there. A call is lost across a sleep. dmodemd
+- **Suspend and resume.** While the computer sleeps, the transfers fail.
+  dmodemd keeps them. Each second, it sets up the device again and
+  submits them again. It sets the registers, the remote wakeup and the
+  FIFO, because a resume can reset the device. It stops after 30 s, as
+  for a device that is not there. A call is lost across a sleep. dmodemd
   receives the rings after the ring that woke the computer as usual,
   thus the modem can still answer.
 - **The handset detector.** With `--usb-handset`, dmodemd enables the
@@ -496,8 +498,8 @@ a BSD licence). The code is in `frontend/dmodemd/usb_line.cpp`:
     to `+VRX`, and `+VTX` goes to its earpiece.
   - **15** (`"HT"`): the handset on the call, off hook. The samples of
     the voice engine are the samples of the line, and dmodemd mixes the
-    handset in the two directions: the samples of the line and of the
-    modem go to the earpiece, and the microphone goes to the line and to
+    handset in the two directions. The samples of the line and of the
+    modem go to the earpiece. The microphone goes to the line and to
     `+VRX`.
 
   Linear interpolation connects the rates of the two codecs. The format
@@ -508,9 +510,9 @@ a BSD licence). The code is in `frontend/dmodemd/usb_line.cpp`:
   has no codec there. dmodemd refuses a board whose alternate setting 3
   does not have these endpoints.
 - **RHOM.** With `--usb-rhom`, dmodemd sets bit 15 of FIFO_CONTROL2
-  (and bit 7, the bit of the voice codec, with `--usb-voice-codec`)
-  while the modem runs (from the start of the line to its stop). The
-  Windows driver of Smart Link does this with `Options.RHOM`
+  while the modem runs, from the start of the line to its stop. With
+  `--usb-voice-codec`, it also sets bit 7, the bit of the voice codec.
+  The Windows driver of Smart Link does this with `Options.RHOM`
   (`ConfigureRHOM`, `EnableRHOM`), which the INF of Creative leaves off.
   A chip whose revision (register 0) is less than 0x200 never gets it,
   as on Windows. The function of RHOM is not known.
@@ -538,13 +540,14 @@ and have had a test only on the fake device.
 
 ### pico-serial Line
 
-The phone-line stick of the [pico-serial](https://github.com/D-Modem/hardware)
-project ([SPEC-L.md](https://github.com/D-Modem/hardware/blob/HEAD/SPEC-L.md))
+The phone-line stick of the
+[pico-serial](https://github.com/D-Modem/hardware) project
+([SPEC-L.md](https://github.com/D-Modem/hardware/blob/HEAD/SPEC-L.md))
 is a USB-C stick with an RJ11 socket, made for D-Modem. It is only the
 line of a softmodem: a Skyworks Si3056 DAA and its Si3018 line side
-behind an RP2040 microcontroller, at 9600 Hz so that the V.90 of the
-open DSP operates. dmodemd controls it through libusb, as it does the
-SmartUSB56, and it does not need a kernel driver.
+behind an RP2040 microcontroller. It runs at 9600 Hz so that the V.90 of
+the open DSP operates. dmodemd controls it through libusb, as it does
+the SmartUSB56, and it does not need a kernel driver.
 
     lsusb -d 1209:0002            # Bus 001 Device 008: ID 1209:0002 ...
     dmodemd --usb=auto            # the first SmartUSB56 or stick; --usb=1:8 that one
@@ -572,7 +575,7 @@ ST7554. The code is in `frontend/dmodemd/usb_line.cpp`:
   (`SET_MONITOR`), thus it receives the line: **caller ID** comes in its
   samples, as on an ALSA codec. Rings come from its ring detector. Each
   change that it counts arrives in an 8-octet event on the interrupt
-  endpoint and is a pulse to the `ring()` of the core, as each change of
+  endpoint. It is a pulse to the `ring()` of the core, as each change of
   the ring GPIO of the ST7554 is.
 - **At start-up**, dmodemd reads the protocol version, firmware version
   and line side of the stick (`GET_INFO`). It refuses a protocol version
@@ -591,16 +594,16 @@ ST7554. The code is in `frontend/dmodemd/usb_line.cpp`:
 
   The values are from the Si3056 datasheet (Rev. 1.03, Table 15,
   "Country Specific Register Settings"), in
-  `frontend/dmodemd/si3056.cpp`. dmodemd first reads each register (16,
-  26, 31 and 59, and 30 on a Si3019) (`DAA_READ`), and changes only the
-  bits of the country (`DAA_WRITE`). If you make a change while off
+  `frontend/dmodemd/si3056.cpp`. dmodemd first reads each register
+  (`DAA_READ`): 16, 26, 31 and 59, and 30 on a Si3019. It changes only
+  the bits of the country (`DAA_WRITE`). If you make a change while off
   hook, it waits until the line is on hook again.
 
-  Countries that have no row in the table (Algeria, Brunei, Estonia,
-  Lithuania, Sri Lanka, Tunisia, Turkey, Uruguay, Vietnam and most of
-  the ITU list) keep the settings of the USA, which are the reset values
-  of the Si3056. The log of dmodemd tells you this (`-d1`). The TBR21
-  row of the datasheet is `-c CTR21EUROPE`.
+  Countries that have no row in the table keep the settings of the USA,
+  which are the reset values of the Si3056. These countries are Algeria,
+  Brunei, Estonia, Lithuania, Sri Lanka, Tunisia, Turkey, Uruguay,
+  Vietnam and most of the ITU list. The log of dmodemd tells you this
+  (`-d1`). The TBR21 row of the datasheet is `-c CTR21EUROPE`.
 - **Unplugged.** dmodemd tells you and exits.
 
 Limits:
@@ -616,12 +619,14 @@ Limits:
 
 ### pico-serial WB (wideband, bare pair)
 
-The wideband stick of pico-serial ([SPEC-WB.md](https://github.com/D-Modem/hardware/blob/HEAD/SPEC-WB.md))
-is the sibling of the Line stick for a **bare copper pair**: a dry
-pair, an alarm or leased circuit, or a pair of your own between
-buildings. It is not for a telephone line. Two WB sticks communicate
-point to point through a wideband transformer, and sample the pair at
-96 kHz instead of 9.6 kHz. They use a band of about 4 to 36 kHz.
+The wideband stick of pico-serial
+([SPEC-WB.md](https://github.com/D-Modem/hardware/blob/HEAD/SPEC-WB.md))
+is the sibling of the Line stick for a **bare copper pair**. Examples
+are a dry pair, an alarm or leased circuit, or a pair of your own
+between buildings. It is not for a telephone line. Two WB sticks
+communicate point to point through a wideband transformer, and sample
+the pair at 96 kHz instead of 9.6 kHz. They use a band of about 4 to 36
+kHz.
 
 This is the line for the wideband mode of D-Modem: V.wb, `AT+MS=VWB`
 ([dsp/vwb.md](dsp/vwb.md)), at 48000 Hz and higher (`-r 96000`). It
@@ -674,10 +679,11 @@ stick, with the own requests of the WB stick. The code is in
 - **At start-up**, dmodemd reads the protocol version and board of the
   stick (`GET_INFO`). It refuses a protocol version other than 1 or a
   board that is not the WB stick. Then it disables all loopback
-  (`SET_LOOPBACK`), streams the input of the hybrid (`SET_INPUT`: the
-  line minus our own signal, not the line itself), sets the rate and the
-  gains, sets the LINK LED off, and tells you if the codec does not run
-  (`GET_STATUS`). ATI3 shows `pico-serial WB (TLV320AIC3204)`.
+  (`SET_LOOPBACK`). It streams the input of the hybrid (`SET_INPUT`):
+  the line minus our own signal, not the line itself. It sets the rate
+  and the gains, and sets the LINK LED off. It tells you if the codec
+  does not run (`GET_STATUS`). ATI3 shows `pico-serial WB
+  (TLV320AIC3204)`.
 - **Gains.**
   - `--usb-wb-tx-gain=<dB>` sets the transmit level: the DAC volume of
     the codec (`SET_TX_GAIN`), -63.5 to +24 dB in 0.5 dB steps.
@@ -712,12 +718,12 @@ it. These items must still have a check on hardware:
   residue of a real hybrid and the loss of a real pair. On a long pair,
   it is possibly necessary to increase the receive gain.
 - **V.42 through the buffers of the host.** dmodemd sends its samples
-  4672 samples in front at 96 kHz, about 50 ms: a frame and a
-  half of 20 ms, 15 ms of transfers, and the buffers of the stick. The
-  window of LAPM of 15 frames of 128 octets waits a round trip. In
-  simulation, with that lead at the two ends, the 148656 bit/s of V.wb
-  carried 83 kbit/s in each direction through V.42, against 137 kbit/s
-  with no buffers.
+  4672 samples in front at 96 kHz, about 50 ms: a frame and a half of 20
+  ms, 15 ms of transfers, and the buffers of the stick. The window of
+  LAPM of 15 frames of 128 octets waits a round trip. In simulation,
+  with that lead at the two ends, the 148656 bit/s of V.wb carried 83
+  kbit/s in each direction through V.42. With no buffers, it carried 137
+  kbit/s.
 - **The USB ID.** The USB ID of the stick is a pid.codes test PID until
   it has its own.
 
@@ -750,13 +756,14 @@ of the device and the drivers of Agere. In summary,
 `frontend/dmodemd/usb_agere.cpp` does these steps:
 
 - **Start-up.** Alternate setting 1 of interface 0 (isochronous IN and
-  OUT), the version of the ROM, its GPIOs and clock, and the registers
-  of its codec as the drivers of Agere write them. Bit 15 of codec
-  register 0xc0 shows if it is a Polaris or a Mercury. A Polaris gets a
-  pulse to bring its link up, its calibration and the DAA registers for
-  its country. Then on hook. Then dmodemd restores the function table of
-  the ROM (it removes all patches from a previous driver), increases the
-  clock, and starts the stream of the ROM (command 0x0c).
+  OUT), the version of the ROM, and its GPIOs and clock. Then the
+  registers of its codec as the drivers of Agere write them. Bit 15 of
+  codec register 0xc0 shows if it is a Polaris or a Mercury. A Polaris
+  gets a pulse to bring its link up, its calibration and the DAA
+  registers for its country. Then on hook. Then dmodemd restores the
+  function table of the ROM (it removes all patches from a previous
+  driver), increases the clock, and starts the stream of the ROM
+  (command 0x0c).
 - **Samples.** A packet in each direction each 2 microframes (4000 each
   second): a header (the count of the samples and a status word), then
   the samples. Sixteen transfers of 24 packets are in flight in each
@@ -784,10 +791,10 @@ tells what to look for, and what to send, after a run.
 
 ### Apple USB Modem
 
-The USB modem of Apple for Macs (A1101, MA034Z/A), USB `05ac:1401` (and
-`05ac:8220`, which the driver of Apple also accepts), is the SM56 USB
-soft modem of Motorola with a Silicon Labs Si3056 DAA. dmodemd controls
-it through libusb (`frontend/dmodemd/usb_apple.cpp`).
+The USB modem of Apple for Macs (A1101, MA034Z/A) is the SM56 USB soft
+modem of Motorola with a Silicon Labs Si3056 DAA. Its USB ID is
+`05ac:1401`. The driver of Apple also accepts `05ac:8220`. dmodemd
+controls it through libusb (`frontend/dmodemd/usb_apple.cpp`).
 
     lsusb -d 05ac:1401            # Bus 001 Device 007: ID 05ac:1401 Apple, Inc. Modem
     dmodemd --usb=auto
@@ -795,18 +802,19 @@ it through libusb (`frontend/dmodemd/usb_apple.cpp`).
 It operates as the Mac OS X drivers of Apple do:
 
 - **Samples:** USB audio class 1, an isochronous stream in each
-  direction (interfaces 3 and 4, alternate setting 1), 16-bit mono at
-  the `-r` rate, set with `SET_CUR` on each endpoint. dmodemd refuses a
-  rate that the device does not list, and gives the rates that it has.
+  direction (interfaces 3 and 4, alternate setting 1). The samples are
+  16-bit mono at the `-r` rate, set with `SET_CUR` on each endpoint.
+  dmodemd refuses a rate that the device does not list, and gives the
+  rates that it has.
 - **Hook:** the `SET_HOOK_STATE` of CDC to interface 0 (Direct Line
   Control).
 - **Rings and the phone cord:** the interrupt notifications of interface
   0 (`RING_DETECT`, and 0x29 for the cord).
 - **DAA:** the registers of the Si3056 through 3-octet commands to
-  interface 1 (`SEND_ENCAPSULATED_COMMAND`, the value of a read with
-  `GET_ENCAPSULATED_RESPONSE`): the line side powered up, its link
-  checked, the on-hook line monitor for caller ID, the registers of the
-  country (`-c`, `AT+GCI`).
+  interface 1 (`SEND_ENCAPSULATED_COMMAND`). A read gives its value with
+  `GET_ENCAPSULATED_RESPONSE`. dmodemd powers up the line side and
+  checks its link. It sets the on-hook line monitor for caller ID, and
+  the registers of the country (`-c`, `AT+GCI`).
 
 A udev rule (`/etc/udev/rules.d/60-apple-usb-modem.rules`) lets dmodemd
 open it without root:
@@ -824,10 +832,11 @@ protocol and the source of each part.
 
 The USB soft modems of Conexant use its "Cadmus 2" USB bridge: USB
 `0572:1300` to `0572:1303`, `08e3:0111`, `0803:1300`, `0803:1301`,
-`145f:0106`, `148d:1671` and `148d:1672` (the IDs that the Linux driver
-of Conexant, the `hsfusbcd2` module of hsfmodem, accepts). dmodemd
-controls the bridge through libusb (`frontend/dmodemd/usb_cadmus2.cpp`),
-with its own modem instead of the modem of Conexant.
+`145f:0106`, `148d:1671` and `148d:1672`. These are the IDs that the
+Linux driver of Conexant accepts (the `hsfusbcd2` module of hsfmodem).
+dmodemd controls the bridge through libusb
+(`frontend/dmodemd/usb_cadmus2.cpp`), with its own modem instead of the
+modem of Conexant.
 
     lsusb -d 0572:                # Bus 001 Device 009: ID 0572:1300 Conexant Systems ...
     DMODEM_CD2_FIRMWARE=/path/to/c2firmware.h dmodemd --usb=auto
@@ -849,9 +858,9 @@ harness showed this when it ran the module against a simulated bridge
   (vendor request 2, `wValue` `0xff01`, or `0xff02` for the one that
   stays; `wIndex` the slot). Their reports come on its interrupt
   endpoint (`0x82`). dmodemd sends the scripts that the module sends to
-  a plain board, byte for byte: the start, the set-up words of the codec
-  (`2004`, `a208`, `f200`, `aae8`, `6040`, `35b4`), the monitor (slot 3),
-  and the start of the streams.
+  a plain board, byte for byte. They are the start, the set-up words of
+  the codec (`2004`, `a208`, `f200`, `aae8`, `6040`, `35b4`), the
+  monitor (slot 3), and the start of the streams.
 - **Hook:** the codec word `aac8` off hook, `aae8` on hook, as the
   module writes them; pulse dialling the same.
 - **Samples:** bulk transfers, `0x81` in and `0x01` out, 64 samples
@@ -893,9 +902,9 @@ The procedure is what `WINACUSB.sys` does. We read it from the driver,
 but the code is ours:
 
 - Interface 0 of the modem has eight endpoints. The driver uses them in
-  the order that the descriptor gives: register writes, the line side,
-  the code of the DSP, the T-buffer, the data to send, the status, the
-  GPIO and the LEDs.
+  the order that the descriptor gives. The order is register writes, the
+  line side, the code of the DSP, and the T-buffer. Then the data to
+  send, the status, the GPIO and the LEDs.
 - The DSP is the register interface of the RC-series data pump. Register
   writes go as `[tag, register, value]` triples. The status comes as
   records of the registers, then pairs of the status register and a
@@ -997,9 +1006,9 @@ The ALSA line is `frontend/dmodemd/alsa_line.cpp`:
 
   All countries of the list of the ITU ring in this way
   (`ring_tones_test`, [interop-details.md](interop-details.md#the-line-rung)).
-- **Caller ID.** At the first ring, the core runs its caller ID receiver
-  (`AT#CID`) on the samples of the monitor until 5 s after the end of
-  that ring, or until the second ring.
+- **Caller ID.** At the first ring, the core runs its caller ID
+  receiver (`AT#CID`) on the samples of the monitor. It runs until 5 s
+  after the end of that ring, or until the second ring.
 - **Dialling.** The modem itself dials the number, in DTMF, or in
   pulses with `ATP` or `ATDP`. A `P` or `T` in the dial string changes
   the method for the remainder of the string. With `ATX4` (the default),
@@ -1032,10 +1041,10 @@ The ALSA line is `frontend/dmodemd/alsa_line.cpp`:
 - **Modulations.** The core treats the line as an analogue line
   (`Host::analog_line()`): the modem is the analogue end of the call.
   - V.90 and V.92 (the default) of `+MS` run PCM as the analogue modem
-    at 9600 Hz (`-r 9600`, the default): up to 56000 bit/s down and
-    33600 up from a V.90 server. With V.92 (and a V.92 server), it adds
-    PCM upstream up to 48000 bit/s, quick connect and modem-on-hold
-    (refer to [V.90 analogue modem](dsp/v90a.md)).
+    at 9600 Hz (`-r 9600`, the default). From a V.90 server, the speed
+    is up to 56000 bit/s down and 33600 up. With V.92 (and a V.92
+    server), it adds PCM upstream up to 48000 bit/s, quick connect and
+    modem-on-hold (refer to [V.90 analogue modem](dsp/v90a.md)).
   - With all other modems, it runs V.34 (up to 33600 bit/s) and lower
     modulations.
   - V.91, which is between two digital modems, becomes V.34.
@@ -1048,12 +1057,12 @@ The ALSA line is `frontend/dmodemd/alsa_line.cpp`:
 ## Limits
 
 - **Speed.** As the analogue modem, the open DSP has V.90 with its
-  retrains and rate renegotiations: a line that changes during the call
-  renegotiates, and a line that PCM cannot use falls back to V.34. It
-  also has the PCM upstream of V.92 (with its renegotiations), quick
-  connect and modem-on-hold. The analogue modem has had a test only
-  with our own digital modem on the simulated network, not yet with the
-  server of an ISP.
+  retrains and rate renegotiations. A line that changes during the call
+  renegotiates. A line that PCM cannot use falls back to V.34. It also
+  has the PCM upstream of V.92 (with its renegotiations), quick connect
+  and modem-on-hold. The analogue modem has had a test only with our own
+  digital modem on the simulated network, not yet with the server of an
+  ISP.
 - **Pulse timing.** Pulses keep the timing of the frames of the modem
   (20 ms on ALSA). They have not had a test on a real exchange yet.
   `AT&P` (the pulse ratio of S28) is kept, but the table of the country
@@ -1062,13 +1071,14 @@ The ALSA line is `frontend/dmodemd/alsa_line.cpp`:
   dialling, the busy cadence, and the dial pause and hook flash times
   (S8, S24). `-c` also accepts all countries of the list of the ITU. A
   country that is not in the table dials with the settings of the USA
-  and its own busy tones. The line settings of the codec (impedance,
-  ring thresholds, current limit) are the settings of the country on an
-  HD-audio Si3054 with a Si3018 ([above](#si3054-line-settings)), and
-  partly on a Conexant SmartDAA ([above](#the-country-and-the-board)).
-  All other ALSA codecs keep the settings of their kernel driver, the
-  settings of the USA, because ALSA gives no control of them. The DTMF
-  levels stay the levels of the pump.
+  and its own busy tones. The line settings of the codec are the
+  impedance, the ring thresholds and the current limit. They are the
+  settings of the country on an HD-audio Si3054 with a Si3018
+  ([above](#si3054-line-settings)). On a Conexant SmartDAA, they are
+  partly the settings of the country
+  ([above](#the-country-and-the-board)). All other ALSA codecs keep the
+  settings of their kernel driver, the settings of the USA, because ALSA
+  gives no control of them. The DTMF levels stay the levels of the pump.
 - **Real hardware.** The code has had a test with the fake card below,
   but not yet on a real modem codec.
 
@@ -1090,9 +1100,10 @@ simulated telephone exchange. It needs libasound2-dev.
   each number gets:
   - a dial tone, then the exchange collects its DTMF or pulse digits and
     routes the number;
-  - for the called number, the ring signal (2 s of 20 Hz, 4 s off,
-    received through the line monitor) and caller ID between the first
-    two rings (Bell 202, MDMF); for the caller, the ringing tone;
+  - for the called number, the ring signal and caller ID between the
+    first two rings (Bell 202, MDMF). The ring signal is 2 s of 20 Hz
+    and 4 s off, received through the line monitor. For the caller, the
+    ringing tone;
   - a busy tone if the called line is off hook or unknown;
   - when answered, the call, with a loss of 3 dB, noise, and an echo at
     -24 dB (`LINE_LOSS=<dB>`, `LINE_ECHO=<dB>|off`);
@@ -1102,8 +1113,8 @@ simulated telephone exchange. It needs libasound2-dev.
 
 In real time, the test checks:
 
-- a data call: the dial tone, DTMF, rings, caller ID, the answer at the
-  second ring, CONNECT at the two ends, a line of text in each
+- a data call: the dial tone, DTMF, rings, caller ID and the answer at
+  the second ring. Then CONNECT at the two ends, a line of text in each
   direction, and the hang-up;
 - a stall of 0.6 s (SIGSTOP), after which the log records the restart
   of the codec;
@@ -1113,20 +1124,21 @@ In real time, the test checks:
 - a voice call: the ringing tone, caller ID in the packet of voice mode
   (`<DLE>X` ... `<DLE>.`), OK at `+VRA`, `+VTS` DTMF across, and the
   busy tone after the other end hangs up;
-- with the fake hwdep device, the Si3054 line settings: the settings of
-  `-c UK` at start-up, the settings of South Africa after `AT+GCI=9F`
-  (with RZ cleared off hook and set again on hook), and the settings of
-  Australia; nothing written to a codec with a different chip ID; and
-  the settings of the kernel driver kept on a card with no hwdep device.
+- with the fake hwdep device, the Si3054 line settings. These are the
+  settings of `-c UK` at start-up, and the settings of Australia. They
+  are also the settings of South Africa after `AT+GCI=9F`, with RZ
+  cleared off hook and set again on hook. Nothing is written to a codec
+  with a different chip ID. The settings of the kernel driver stay on a
+  card with no hwdep device.
 
 `RATE=8000` runs it at 8000 Hz.
 
-The line settings and the SmartDAA also have unit tests (label
-`quick`): `si3054_test` (the rows and bits of the Si3054),
-`si3056_test` (the rows and bits of the pico-serial Line, on a Si3018
-and a Si3019) and `cx_daa_test` (the register access, types and hook of
-the Conexant SmartDAA, and the type 0x12 setup against the writes of the
-library, [above](#conexant-ac97-codecs)).
+The line settings and the SmartDAA also have unit tests (label `quick`):
+`si3054_test` checks the rows and bits of the Si3054. `si3056_test`
+checks the rows and bits of the pico-serial Line, on a Si3018 and a
+Si3019. `cx_daa_test` checks the register access, types and hook of the
+Conexant SmartDAA. It also checks the type 0x12 setup against the writes
+of the library ([above](#conexant-ac97-codecs)).
 
 ### The SmartUSB56
 
@@ -1147,11 +1159,11 @@ One of the two fakes reports that it is an ST75951/2 (`FAKE_ST7554_DAA`)
 and checks its start-up. The test checks:
 
 - that dmodemd refuses an incorrect `<bus>:<address>`;
-- a data call: rings, caller ID between the first two rings, the answer
-  at the second ring, CONNECT at the two ends, text in each direction;
-  the LEDs of the modem with `--usb-leds`, and none on the other; the
-  buzzer of the modem with `--usb-buzzer`, on when it dials and off at
-  the CONNECT; and no RING from FIFO underruns;
+- a data call: rings, caller ID between the first two rings, and the
+  answer at the second ring. Then CONNECT at the two ends and text in
+  each direction. The LEDs of the modem with `--usb-leds`, and none on
+  the other. The buzzer of the modem with `--usb-buzzer`, on when it
+  dials and off at the CONNECT. No RING from FIFO underruns;
 - a busy line, a call dialled in pulses, and a voice call;
 - the handset detector in voice mode;
 - the international line controls: the timer and pulse dialling of
@@ -1207,13 +1219,13 @@ It checks:
 - that dmodemd refuses an incorrect `<bus>:<address>`, and that
   `--usb list` shows the stick;
 - that dmodemd refuses a rate that the stick does not have, and sets
-  the other rates (`SET_RATE`); the 96000 Hz default; the options of the
-  gains (and the refusal of a value out of range); V.wb as the default
-  modulation; a codec that does not come up (dmodemd tells you);
+  the other rates (`SET_RATE`). The 96000 Hz default. The options of the
+  gains, and the refusal of a value out of range. V.wb as the default
+  modulation. A codec that does not come up (dmodemd tells you);
 - a call: `AT&L1` at the two ends, the answerer automatically (`S0=1`),
-  CONNECT at the rates of V.wb at the two ends, the LINK LEDs on, 32 kB
-  in each direction at the same time byte for byte through V.42, and the
-  hang-up (NO CARRIER at the other end, the LEDs off);
+  and CONNECT at the rates of V.wb at the two ends. The LINK LEDs on,
+  and 32 kB in each direction at the same time byte for byte through
+  V.42. The hang-up: NO CARRIER at the other end, and the LEDs off;
 - that the two exit when the pair (the devices) is not there.
 
 ### The Agere USB modem
@@ -1226,10 +1238,10 @@ a line of the exchange. It has:
 - its vendor commands, the memory and function table of its ARM, and its
   codec registers (the hook register 0xc0 is the switch of the
   exchange);
-- the isochronous stream of its ROM: each 2 samples of the line are the
-  time of a packet, in which it takes an OUT packet and answers it with
-  an IN packet of the samples that have come. Bit 0 of the status word
-  is set while the ring signal is there;
+- the isochronous stream of its ROM. Each 2 samples of the line are the
+  time of a packet. In that time, it takes an OUT packet and answers it
+  with an IN packet of the samples that have come. Bit 0 of the status
+  word is set while the ring signal is there;
 - a transmit ring of 48 samples, which reports its overruns and
   underruns, and a codec clock that can be different from the USB clock
   (`FAKE_AGERE_DRIFT`, ppm);
@@ -1242,36 +1254,37 @@ entry of a patch is in its function table. It reports its OH LED when
 it changes. The test checks:
 
 - that dmodemd tells you the problem with a full speed device;
-- that the samples come at 8000 each second: with the entries of a bulk
-  patch left in the table (restored), with a ROM 1.0.6 (its clock not
-  changed), with no active configuration reported, with
-  `DMODEM_AGERE_TRANSFERS` and `DMODEM_AGERE_DUMP`, and after the LED
-  probe (`DMODEM_AGERE_LED_PROBE`);
+- that the samples come at 8000 each second, in these conditions. With
+  the entries of a bulk patch left in the table (restored), and with a
+  ROM 1.0.6 (its clock not changed). With no active configuration
+  reported, and with `DMODEM_AGERE_TRANSFERS` and `DMODEM_AGERE_DUMP`.
+  After the LED probe (`DMODEM_AGERE_LED_PROBE`);
 - 8000 Hz with `-r 9600`;
 - that the link of a Polaris DAA comes up and is calibrated (1002 has
   one);
 - a data call: rings (the rings of a Polaris from codec register
-  0x0a8), caller ID, the answer at the second ring, CONNECT at the two
-  ends, text in each direction; the OH LED during the call;
-  `DMODEM_USB_TX_GAIN` (`auto` and a fixed gain); the transmit ring
-  kept with the clock of the codec 300 ppm off (no overrun or underrun);
-  and the call recorded (`DMODEM_USB_REC`);
+  0x0a8), caller ID and the answer at the second ring. Then CONNECT at
+  the two ends and text in each direction. The OH LED during the call.
+  `DMODEM_USB_TX_GAIN` (`auto` and a fixed gain). The transmit ring kept
+  with the clock of the codec 300 ppm off (no overrun or underrun). The
+  call recorded (`DMODEM_USB_REC`);
 - no ring from a ring bit stuck after the call;
 - a call dialled in pulses;
 - that the two exit when the exchange is not there.
 
 ### The Apple USB Modem
 
-`frontend/dmodemd/test/apple_test.py` (`dmodemd_apple` of ctest, label `alsa`)
-runs two Apple USB Modems. `frontend/dmodemd/test/fake_apple.cpp` is one
-(05ac:1401) whose line is a line of the exchange: its six interfaces
-and their descriptors (the format type I rates of the streams), the
-commands of the DAA on its registers (ONHM of register 5 is the monitor
-switch of the exchange), `SET_HOOK_STATE` is the hook of the exchange,
-and the notifications of its ring detector and phone cord. It checks
-the interfaces found, a line side that does not answer, a rate that it
-does not have, the registers of the country, and the same calls as the
-test of the pico-serial Line
+`frontend/dmodemd/test/apple_test.py` (`dmodemd_apple` of ctest, label
+`alsa`) runs two Apple USB Modems.
+`frontend/dmodemd/test/fake_apple.cpp` is one (05ac:1401) whose line is
+a line of the exchange. It has the six interfaces and their descriptors,
+with the format type I rates of the streams. It runs the commands of the
+DAA on its registers. ONHM of register 5 is the monitor switch of the
+exchange, and `SET_HOOK_STATE` is the hook of the exchange. It sends the
+notifications of its ring detector and phone cord. It checks the
+interfaces found, a line side that does not answer, a rate that it does
+not have, and the registers of the country. It also does the same calls
+as the test of the pico-serial Line
 ([apple-usb-modem-details.md](apple-usb-modem-details.md#testing-without-hardware)).
 
 ### The Conexant USB HSF modems
@@ -1279,15 +1292,15 @@ test of the pico-serial Line
 `frontend/dmodemd/test/cadmus2_test.py` (`dmodemd_cadmus2` of ctest,
 label `alsa`) runs two Conexant USB HSF modems at 16000 Hz.
 `frontend/dmodemd/test/fake_cadmus2.cpp` is one (0572:1300) whose line
-is a line of the exchange: its bridge runs the scripts in the
-interpreter of the interop harness (`dsp/test/hw/cadmus2.hpp`), the
-codec word `aaXX` is the hook of the exchange, and its channel 4 comes
-each 40 ms while the line rings. It checks the upload of the firmware (a
-stand-in of the same size, in the form of `c2firmware.h`), a missing
-firmware and a SmartDAA board (dmodemd tells you), the rate, no ring at
-the start, and a call: rings, an answer at the second ring, V.34 in the
-two directions and a line of text in each direction, the hang-up and
-the unplugged device.
+is a line of the exchange. Its bridge runs the scripts in the
+interpreter of the interop harness (`dsp/test/hw/cadmus2.hpp`). The
+codec word `aaXX` is the hook of the exchange. Its channel 4 comes each
+40 ms while the line rings. It checks the upload of the firmware: a
+stand-in of the same size, in the form of `c2firmware.h`. It checks a
+missing firmware and a SmartDAA board (dmodemd tells you), the rate, and
+no ring at the start. It also checks a call: rings, an answer at the
+second ring, V.34 in the two directions and a line of text in each
+direction. Last, it checks the hang-up and the unplugged device.
 
 ### The Conexant USB HCF modem probe
 
@@ -1295,8 +1308,9 @@ the unplugged device.
 label `quick`) runs `dmodem-hcf-probe` on
 `frontend/dmodemd/test/fake_hcf.cpp`, a fake `1690:0103` whose DSP is
 the register interface alone. It checks the pipes, the reset and the ID
-block, a DSP that gives no signature, and the download of the code from
-stand-in images and from a stand-in driver with symbols: each module at
-its address in the order of the driver, a wrong checksum and a missing
-module (the probe tells you). The checksum of the fake is the sum of the
-octets; the checksum of the real DSP is not known.
+block, and a DSP that gives no signature. It checks the download of the
+code from stand-in images and from a stand-in driver with symbols. Each
+module goes at its address in the order of the driver. It also checks a
+wrong checksum and a missing module (the probe tells you). The checksum
+of the fake is the sum of the octets; the checksum of the real DSP is
+not known.

@@ -48,10 +48,10 @@ These features are optional:
 4. **Opening a DLC – V.70/1996 § 6.2.2.** The SCF sends CE-ESTABLISH with the
    parameters. If there was no capability exchange, it can try
    non-default values first, then the default values.
-5. **Opens that cross – V.70/1996 § 6.2.2.** If the SCF receives an open of the same
-   H.245 data type before its own open is confirmed, the opens crossed.
-   The initiator refuses the open of the responder. Thus the open of the
-   initiator is the one that stays.
+5. **Opens that cross – V.70/1996 § 6.2.2.** The SCF can receive an
+   open of the same H.245 data type before its own open is confirmed.
+   Then the opens crossed. The initiator refuses the open of the
+   responder. Thus the open of the initiator is the one that stays.
 6. **Closing a DLC – V.70/1996 § 6.2.2.** The SCF sends CE-RELEASE.
 
 ## V.70 in D-Modem

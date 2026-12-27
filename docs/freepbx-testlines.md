@@ -75,9 +75,9 @@ names in `dmodem-testlines.conf`. Then run `fwconsole reload`. Keep 9905
 and 9906 together, because the high side looks for a call on the low
 side.
 
-To give a test line a second number, in **Applications > Misc
-Applications** set the feature code to the new number and the destination
-to the custom destination of the test line.
+To give a test line a second number, go to **Applications > Misc
+Applications**. Set the feature code to the new number, and the
+destination to the custom destination of the test line.
 
 ## The loop-around
 

@@ -122,22 +122,22 @@ of the packets. The micro turn of D-Modem has these parts:
 3. Four of those short epochs: one short comb, then three data
    epochs of one packet.
 
-A short epoch uses each 16th carrier (125 Hz apart, at odd multiples of
-62.5 Hz from 312.5 to 3312.5 Hz, as the micro epochs of the T3000 do).
-Its amplitude is 4 times the amplitude of the long epoch. This is 16
-times the power, because the long epoch has the same power on 16 times
-more carriers. Thus, each carrier carries 2 bits more than the final
-loading gives that carrier, 6 at most.
+A short epoch uses each 16th carrier, as the micro epochs of the T3000
+do. The carriers are 125 Hz apart, at odd multiples of 62.5 Hz from
+312.5 to 3312.5 Hz. Its amplitude is 4 times the amplitude of the long
+epoch. This is 16 times the power, because the long epoch has the same
+power on 16 times more carriers. Thus, each carrier carries 2 bits more
+than the final loading gives that carrier, 6 at most.
 
 The short symbol is the first 120 samples of the 1024 point IFFT with
 only those bins. (Their period is 128. Thus, each 64 of them is a
 window.) Thus, the channel of the long comb applies to it without
 changes.
 
-A side sends a micro turn when it has no packet to send again, no
-control data, and less data than one micro packet holds (about 50
-octets at 30 dB). On the final loading, a receiver first tries each turn
-as a micro turn:
+A side sends a micro turn when it has no packet to send again and no
+control data. It must also have less data than one micro packet holds
+(about 50 octets at 30 dB). On the final loading, a receiver first tries
+each turn as a micro turn:
 
 1. It examines 160 samples from the end of the tones for the short comb
    (the phase steps of the adjacent carriers, compared with the channel,
@@ -218,8 +218,8 @@ its program memory.
 
 **Confirmed.** The FFT has 1024 points (a 512 point complex radix-4 FFT
 and a split stage, with its twiddles at 0x96EB). Thus, there are 511
-carriers, 7.8125 Hz apart at 8000 Hz. The timing tones are bins 184 and
-216. The loading is a table of 512 carriers, as S71 and S73 show it.
+carriers, 7.8125 Hz apart at 8000 Hz. The timing tones are bins 184
+and 216. The loading is a table of 512 carriers, as S71 and S73 show it.
 
 **The constellations** (the mapper at 0x8B26, the points at 0x8C0C). The
 bits go out least significant first, carrier by carrier, from the lowest
@@ -280,11 +280,11 @@ ends the turn of the far side. The tag goes on the carriers of the timing
 tones.
 
 **The carriers of the timing tones** never carry the bits of the packet.
-Each one carries 2 bits of the 4-bit field of the epoch (bin 184 its bits
-0 and 1, bin 216 bits 2 and 3), the same in each epoch type. The 68000
-gives the field with each block of octets. The value 3 marks the last
-epoch of a turn. We do not know the other values. D-Modem still sends
-these carriers as pilots.
+Each one carries 2 bits of the 4-bit field of the epoch, the same in
+each epoch type. Bin 184 carries bits 0 and 1, and bin 216 bits 2 and 3.
+The 68000 gives the field with each block of octets. The value 3 marks
+the last epoch of a turn. We do not know the other values. D-Modem still
+sends these carriers as pilots.
 
 **The comb.** The training comb has all carriers at one amplitude. The
 T3000 sends it in two forms:
@@ -351,8 +351,8 @@ set-up, duplex and simplex data, XMODEM with and without spoofing):
 - The carriers of the T2000 stop at bin 434 (3390.6 Hz).
 - A turn starts with one E0 epoch and no tones. On the 2-bit link, the
   data is QPSK multiplied by the phases of E0.
-- Long turns are about 1.8 s: about 390 samples, then 13 epochs of
-  1080. An idle line is a burst of 360 samples in each direction each 960
+- Long turns are about 1.8 s: about 390 samples, then 13 epochs
+  of 1080. An idle line is a burst of 360 samples in each direction each 960
   samples (120 ms). A burst is three micro epochs of 120 (64 and a guard
   of 56). Their carriers are at odd multiples of 62.5 Hz, so the guard is
   the start of the symbol, negated. The first epoch is a flat comb. The

@@ -21,9 +21,10 @@ circuit). S47 keeps the setting (`AT&L0` is a dialled line).
   starts the call again automatically 2 s later. It dials or answers as
   before. `ATH`, DTR, `ATZ` or `AT&L0` stop this until the next command
   line.
-- **Wideband.** At 48000 Hz and higher (a bare pair with the WB stick of
-  pico-serial), the modem is always a leased-line modem, in its wideband
-  mode V.wb ([dsp/vwb.md](dsp/vwb.md)).
+- **Wideband.** At 48000 Hz and higher, the modem is always a
+  leased-line modem, in its wideband mode V.wb
+  ([dsp/vwb.md](dsp/vwb.md)). This is a bare pair with the WB stick of
+  pico-serial.
 
 ## 2-wire: AT&L1
 
@@ -39,7 +40,7 @@ network of a carrier gives a new echo path or delay.
 - **V.34** retrains when the error of its receiver increases (11.5/V.34).
 - **V.32 and V.32bis** also retrain (5.5/V.32). The receiver asks for a
   retrain when its mean square error stays above the limit of its rate
-  for 2 s while the signal of the far end is still there. The limit is
+  for 2 s. The signal of the far end must still be there. The limit is
   the lowest SNR of the rate minus 4 dB (7 dB at 4800 bit/s).
   `DSP_V32_LOST=0` disables this.
 
@@ -70,9 +71,9 @@ are names of D-Modem. The other modulations operate on `AT&L2` as on
   marks are phase reversals and their zeros are an unmodulated carrier.
   Thus, in the data, neither tells that the far end synchronizes. Only
   the loss of the carrier or of the equalization tells this.
-- **Bell 208** is the 4800 bit/s signal of V.27ter (8-phase at 1600
-  baud, scrambled with 1 + x^-6 + x^-7), which V.27 took from it, only at
-  that rate.
+- **Bell 208** is the 4800 bit/s signal of V.27ter, only at that rate.
+  V.27 took this signal from it. It is 8-phase at 1600 baud, scrambled
+  with 1 + x^-6 + x^-7.
 - **Bell 202** operates on the FSK pump (`dsp/dp_fsk.cpp`): 1200 Hz mark,
   2200 Hz space, 1200 bit/s from each end on its own pair. Each end sends
   its mark immediately. The data starts when the mark of the far end is

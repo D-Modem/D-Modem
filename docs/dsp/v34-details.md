@@ -21,16 +21,24 @@ V.8 is the exchange at the start of the call. In V.8, the modems agree on a modu
 
 ### When V.34 is not chosen
 
-- **Calls.** The modem answers a JM without V.34 with CJ. After 75 ms without signal (8.1.2/V.8), the call continues in the best modulation that the JM has, in the order V.32bis, V.22bis, V.23, V.21. An FSK caller starts its carrier at that point, and the answerer waits for it. The PCTel modem accepts CJ only with the gap after it.
+- **Calls.** The modem answers a JM without V.34 with CJ. After 75 ms
+  without signal (8.1.2/V.8), the call continues in the best modulation
+  that the JM has. The order is V.32bis, V.22bis, V.23, V.21. An FSK
+  caller starts its carrier at that point, and the answerer waits for
+  it. The PCTel modem accepts CJ only with the gap after it.
 - **Answers.** A CM without V.34 gets its JM. After CJ and 75 ms, the call continues in the best modulation of that CM, on its pump, without the answer tone and without automode.
-- If a CM has none of our modulations, or if a V.32 calling modem sends its 1800 Hz AA tone, the modem gives the call to the V.32bis pump.
+- A CM can have none of our modulations, or a V.32 calling modem can
+  send its 1800 Hz AA tone. Then the modem gives the call to the V.32bis
+  pump.
 
 ### A forced V.21 caller
 
 With `AT+MS=21`, a calling modem gives a 2100 Hz answer tone to the V.8 pump (`dp_v8_first()` in `dsp/dsp_glue.cpp`):
 
 - If the tone is ANSam, the pump sends a CM with only V.21. A JM that has V.21 gets CJ, and the call continues in V.21. Our carrier starts after the 75 ms gap. We connect on 400 ms of the mark of the answerer (its JM came on the same channel).
-- In these conditions, the call goes back to the V.21 caller, as before the modem tried V.8: plain ANS (a tone that ends early, or a tone without the AM), no JM, or a JM without V.21.
+- In these conditions, the call goes back to the V.21 caller, as before
+  the modem tried V.8. The conditions are plain ANS (a tone that ends
+  early, or a tone without the AM), no JM, or a JM without V.21.
 - `DSP_V8_LOWSPEED=0` always gives the call back.
 
 Only V.21 does this. The other low speed modulations connect without V.8. After V.8, the PCTel and HSF modems, as the answerer, use opposite sides of the two rates of V.23.
@@ -77,7 +85,9 @@ A Bell 103 caller usually identifies the unscrambled ones of V.22 (2250 Hz) as t
 ## Automode of the caller
 
 - A 2225 Hz answer tone tells that the answerer is a Bell answerer. The modem distinguishes it from the 2250 Hz unscrambled ones of V.22 over 200 ms. The caller operates Bell 212A. If no scrambled ones come back in 1.5 s, it operates Bell 103.
-- After a 2100 Hz tone without ANSam, the V.32bis caller goes to V.22bis on unscrambled ones, to V.21 on a 1650 Hz mark, or to V.23 on a 1300 Hz mark.
+- After a 2100 Hz tone without ANSam, the V.32bis caller goes to
+  V.22bis on unscrambled ones. It goes to V.21 on a 1650 Hz mark, or to
+  V.23 on a 1300 Hz mark.
 - FSK callers do a check that the mark is at their own frequency, because the mark of V.21 demodulates as a V.23 mark.
 
 ## Phase 2
@@ -86,7 +96,38 @@ Phase 2 exchanges the INFO0 and INFO1 frames, measures the round trip delay and 
 
 - **Control channel.** INFO0 and INFO1 go on the 600 baud DPSK control channel. The receiver looks for the frames, by their sync and CRC, at all sampling phases, not only at the timing that it follows. This is important because the INFO1 of the remote modem comes at a new phase after its probing signals, and the timing can slip at its start.
 - **Round trip delay.** Tones A and B and their phase reversals measure it.
-- **Line probing.** L1 and L2 are 21 tones at multiples of 150 Hz (Table 17/V.34: 150 to 3750 Hz, without 900, 1200, 1800 and 2400 Hz). The probe gives the SNR (signal-to-noise ratio) after equalization for each symbol rate. It uses the received level of each tone and the noise between successive periods. Thus, clock offsets have no effect on it. A frequency offset of the line (an analogue carrier system) turns all the tones by the same angle from one period to the next. The probe measures this angle from the spectra of successive periods, and it tells the offset (`probe frequency offset` in the log). If the offset is 0.05 Hz or more, the probe turns each period back by the offset before it compares the periods and before it adds the tones. Thus, the offset is not noise for the probe: with 7 Hz of offset, the probe gives the same rates as without (before, 3 Hz of offset gave 2400 bit/s on a line good for 33600 bit/s). The probe also removes a phase jitter of the line before it counts the noise. A slow phase change moves each tone of a period in proportion to the quadrature of that tone in the period before. The probe fits this movement by least squares (a constant, and a sine and a cosine of a half cycle and of one cycle in the period) and subtracts it. The receiver has a predictor that follows such a jitter (see "Phase jitter"), thus the jitter is not noise for the probe. The probe counts the noise in the band of each symbol rate only, when that noise is much less than the noise of all the line (`PROBE_BAND_NOISE`). Thus, the hum of the power supply (50 Hz or 60 Hz with harmonics, below the band) does not decrease the rate. The samples of phase 2 (the tone detectors, the control channel and the probe) go through a high pass filter at 200 Hz (`PROBE_HP_HZ`, Butterworth, 8th order), because no signal of phase 2 and no band of a symbol rate is below 240 Hz. A strong tone below the band that is not a multiple of 150 Hz (for example 100 Hz, or the 16 2/3 Hz of a railway supply) is different in each probe period. Without the filter, the probe counted it as noise in all the band.
+- **Line probing.** L1 and L2 are 21 tones at multiples of 150 Hz (Table
+  17/V.34: 150 to 3750 Hz, without 900, 1200, 1800 and 2400 Hz). The
+  probe gives the SNR (signal-to-noise ratio) after equalization for
+  each symbol rate. It uses the received level of each tone and the
+  noise between successive periods. Thus, clock offsets have no effect
+  on it. A frequency offset of the line (an analogue carrier system)
+  turns all the tones by the same angle from one period to the next. The
+  probe measures this angle from the spectra of successive periods, and
+  it tells the offset (`probe frequency offset` in the log). If the
+  offset is 0.05 Hz or more, the probe turns each period back by the
+  offset before it compares the periods and before it adds the tones.
+  Thus, the offset is not noise for the probe. With 7 Hz of offset, the
+  probe gives the same rates as without. Before, 3 Hz of offset gave
+  2400 bit/s on a line good for 33600 bit/s. The probe also removes a
+  phase jitter of the line before it counts the noise. A slow phase
+  change moves each tone of a period in proportion to the quadrature of
+  that tone in the period before. The probe fits this movement by least
+  squares (a constant, and a sine and a cosine of a half cycle and of
+  one cycle in the period) and subtracts it. The receiver has a
+  predictor that follows such a jitter (see "Phase jitter"), thus the
+  jitter is not noise for the probe. The probe counts the noise in the
+  band of each symbol rate only, when that noise is much less than the
+  noise of all the line (`PROBE_BAND_NOISE`). Thus, the hum of the power
+  supply (50 Hz or 60 Hz with harmonics, below the band) does not
+  decrease the rate. The samples of phase 2 go through a high pass
+  filter at 200 Hz (`PROBE_HP_HZ`, Butterworth, 8th order). These are
+  the samples of the tone detectors, the control channel and the probe.
+  No signal of phase 2 and no band of a symbol rate is below 240 Hz. A
+  strong tone below the band that is not a multiple of 150 Hz is
+  different in each probe period. Examples are 100 Hz, or the 16 2/3 Hz
+  of a railway supply. Without the filter, the probe counted it as noise
+  in all the band.
 
 ### The selection of the symbol rate
 
@@ -103,18 +144,40 @@ A caller retrains on an INFO1a that asks for an item that its INFO0c did not all
 
 ### Probe tones above 3300 Hz
 
-Some analogue modems use the level of the high L1/L2 tones to check if the line is digital. When the tones near 3750 Hz are too low, these modems request V.34 (INFO1a) or decline K56flex (INFO1c). Through a PAP2T, the L1 of the iMac G3's Conexant modem was 18 dB lower at 3750 Hz than at 3300 Hz. For an XP laptop's modem on the same PAP2T, the difference was 14 dB. The G3's modem always chose V.34. `DSP_V34_PROBE_HF_DB=<dB>` increases the tones above 3300 Hz, linearly in dB, to the given value at 3750 Hz. The total level does not change. With 6 dB, the G3's modem chooses V.90 (38666 bit/s on the same line where V.34 gave 33600 bit/s). This is not in the recommendations. The tones of L1 and L2 have the same amplitude (10.1.2.4 and Table 17/V.34), and V.90 uses them without change (8.2.4/V.90). The default is 0. `V34ProbeHf` of pump_test measures our L1 and L2 at the answerer with 12 dB. The 3750 Hz tone is 12 dB higher than the 3300 Hz tone, and the total level is the same as with 0 dB.
+Some analogue modems use the level of the high L1/L2 tones to check if
+the line is digital. When the tones near 3750 Hz are too low, these
+modems request V.34 (INFO1a) or decline K56flex (INFO1c). Through a
+PAP2T, the L1 of the iMac G3's Conexant modem was 18 dB lower at 3750 Hz
+than at 3300 Hz. For an XP laptop's modem on the same PAP2T, the
+difference was 14 dB. The G3's modem always chose V.34.
+`DSP_V34_PROBE_HF_DB=<dB>` increases the tones above 3300 Hz, linearly
+in dB, to the given value at 3750 Hz. The total level does not change.
+With 6 dB, the G3's modem chooses V.90 (38666 bit/s on the same line
+where V.34 gave 33600 bit/s). This is not in the recommendations. The
+tones of L1 and L2 have the same amplitude (10.1.2.4 and Table 17/V.34).
+V.90 uses them without change (8.2.4/V.90). The default is 0.
+`V34ProbeHf` of pump_test measures our L1 and L2 at the answerer with 12
+dB. The 3750 Hz tone is 12 dB higher than the 3300 Hz tone, and the
+total level is the same as with 0 dB.
 
 ### Recovery of a lost INFO0
 
-When an INFO0 does not get through, the modem that did not receive it hears the tone of the other modem and repeats its own INFO0 (11.2.2/V.34, 9.2.1.2/V.90). In our code (`info0_resend()` and `info0_more()` in `dsp/dp_v34.cpp`):
+An INFO0 can fail to get through. Then the modem that did not receive
+it hears the tone of the other modem. It repeats its own INFO0
+(11.2.2/V.34, 9.2.1.2/V.90). In our code (`info0_resend()` and
+`info0_more()` in `dsp/dp_v34.cpp`):
 
-- While we send our tone (B, or A when we answer), our INFO0 goes out again, with no gap between the frames, in these conditions: the INFO0 of the remote modem comes again, or the tone of the remote modem comes for 500 ms without its INFO0.
+- While we send our tone (B, or A when we answer), our INFO0 goes out
+  again, with no gap between the frames. This occurs when the INFO0 of
+  the remote modem comes again. It also occurs when the tone of the
+  remote modem comes for 500 ms without its INFO0.
 - When we have the INFO0 of the remote modem, ours acknowledges it (bit 28).
 - We continue to repeat until an INFO0 of the remote modem acknowledges ours, or until 250 ms go by without one. We send a maximum of 16 INFO0s.
 - If an INFO0 acknowledges ours, we send ours one more time, because the HSF modem repeats its INFO0a until ours acknowledges it.
 - Only the INFO0s of the remote modem that arrive 400 ms or more after our last one count. The INFO0s that it sent before ours got to it tell us nothing.
-- After the quick connect of V.92, the first INFO0a of the analogue modem after the end of our INFO0d gets INFO0d one more time (refer to [V.92 quick connect](v92-details.md#v92-quick-connect)).
+- After the quick connect of V.92, we send INFO0d one more time to the
+  first INFO0a of the analogue modem after the end of our INFO0d. Refer
+  to [V.92 quick connect](v92-details.md#v92-quick-connect).
 - After such a recovery, the answerer reverses tone A only when the INFO0s of the caller have stopped for 100 ms (tone B, 11.2.1.2.3/V.34).
 
 Repeated INFO0s, and the signal that follows one, can look like an INFO1 frame (with a correct sync and CRC). Thus, the modem does not accept a candidate whose first 45 bits are an INFO0 frame as INFO1.
@@ -129,7 +192,17 @@ The analogue modem of a V.90 call (the V.34 answerer in phase 2) can lose our IN
 
 - Our caller waits for INFO1a for 700 ms and one round trip after the end of our INFO1c. If INFO1a does not come and the remote sends INFOMARKSa (24 ones in a row), the caller sends tone B and INFO1c again (11.2.2.1.6/V.34). The log shows `INFOMARKSa, INFO1c again (n)`. The 2 symbols of tone B before INFO1c are its phase reference, as for the first INFO1c. After 3 tries, the caller retrains (11.5.1.1/V.34). The clause also permits this response.
 - The remote can use our second INFO1c as tone B and retrain (11.2.2.2.4 and 11.5.2.2/V.34). Thus, when tone A comes after the remote is silent, our caller retrains (11.5.1.2/V.34). The log shows `tone A after INFO1c again`. Without this gap, tone A is not a retrain, because the answerer sends tone A while it waits for INFO1c (11.2.1.2.8/V.34).
-- Our answerer waits for INFO1c for 2000 ms and two round trips after tone B (11.2.1.2.6/V.34). If INFO1c does not come, the answerer sends INFOMARKSa until INFO1c comes (11.2.2.2.4/V.34). The log shows `no INFO1c, INFOMARKSa`. Tone B for 267 ms during INFOMARKSa is a retrain from the caller. The V.34 answerer responds to the retrain (11.5.2.2/V.34). V.90's analogue modem does not retrain: it stops INFOMARKSa, sends tone A, and does phase 2 again from its tone A phase reversal (9.2.2.2.4, then 9.2.2.1.3/V.90). The log shows `tone B for INFOMARKSa, phase 2 from tone A (n)`. The clauses specify more than 50 ms of tone B. We wait longer, because the bits of an INFO1c can look like tone B to our detector.
+- Our answerer waits for INFO1c for 2000 ms and two round trips after
+  tone B (11.2.1.2.6/V.34). If INFO1c does not come, the answerer sends
+  INFOMARKSa until INFO1c comes (11.2.2.2.4/V.34). The log shows `no
+  INFO1c, INFOMARKSa`. Tone B for 267 ms during INFOMARKSa is a retrain
+  from the caller. The V.34 answerer responds to the retrain
+  (11.5.2.2/V.34). V.90's analogue modem does not retrain. It stops
+  INFOMARKSa and sends tone A. It does phase 2 again from its tone A
+  phase reversal (9.2.2.2.4, then 9.2.2.1.3/V.90). The log shows `tone B
+  for INFOMARKSa, phase 2 from tone A (n)`. The clauses specify more
+  than 50 ms of tone B. We wait longer, because the bits of an INFO1c
+  can look like tone B to our detector.
 - A remote that loses each INFO1c retrains until the profile timeout stops the call. Thus, after 4 retrains (or, for V.90's analogue modem, 4 new phase 2s) in a row for a lost INFO1c, our modem stops the call, as for V.90 (`v90a_fail()`). The log shows `4 retrains for INFO1c, giving up`. An INFO1 from the remote sets the count to 0.
 
 `DSP_V34_INFO1_RESEND=0` disables the recovery on the two sides. Then the caller waits for INFO1a, and the answerer waits for INFO1c, until the call stops.
@@ -173,11 +246,19 @@ Now the caller also takes L1 in `P2C_B`, `P2C_B_40` and `P2C_BBAR_10`, after the
 
 ## Data mode
 
-- **What is implemented.** Shell mapping, the superconstellation with expanded shaping, differential encoding, the 16, 32 and 64 state 4D trellis codes, high and low mapping frames, and the superframe sync inversions. This includes all rates and symbol rates of Table 10/V.34, with and without the auxiliary channel.
+- **What is implemented.** Shell mapping, the superconstellation with
+  expanded shaping, and differential encoding. The 16, 32 and 64 state
+  4D trellis codes. High and low mapping frames, and the superframe sync
+  inversions. This includes all rates and symbol rates of Table 10/V.34,
+  with and without the auxiliary channel.
 - **Trellis code selection.** We ask for the 64 state code (`V34_TRELLIS`). The original library sends the code that we ask for. It asks for the 16 state code itself.
 - **Compatibility with the original library.** The trellis output of a 4D symbol is the low bit of the encoder state before that symbol. The inversion pattern starts at its bit 2J - 2. The 32 and 64 state encoders use the same inputs as the `Convolve32` and `Convolve64` tables of the original library.
 - **Viterbi decoder.** The receiver uses a Viterbi decoder over the states of the code, with a decision delay of 32 4D symbols (`V34_TB`). For the equalizer and the timing, it still uses the nearest point.
-- **Coding gain.** The decoder gains 3 to 4 dB over decisions on the nearest points. With the 16 state code, the bit error rate stays below 1e-5 from an SNR of 3 dB for each bit for each symbol plus 4 dB, at all symbol rates. The 32 and 64 state codes need 0.5 to 1 dB less. The rate selection asks for 2 dB more than that.
+- **Coding gain.** The decoder gains 3 to 4 dB over decisions on the
+  nearest points. With the 16 state code, the bit error rate stays
+  below 1e-5 at all symbol rates. The SNR for this is 3 dB for each bit
+  for each symbol, plus 4 dB. The 32 and 64 state codes need 0.5 to 1 dB
+  less. The rate selection asks for 2 dB more than that.
 
 ### Precoding (9.6.2/V.34)
 
@@ -204,7 +285,11 @@ Now the caller also takes L1 in `P2C_B`, `P2C_B_40` and `P2C_BBAR_10`, after the
 
 ### Auxiliary channel (8.3/V.34)
 
-- When the two MPs set bit 28, each direction sends 200 bit/s more: the rates of Table 10/V.34 for N × 2400 + 200 bit/s (`v34_aux_rates`). W bits in each data frame (8, or 7 at 2743 and 3429 baud) go in I1 of the first 4D symbol of the mapping frames that the pattern of Table 9/V.34 selects, unscrambled.
+- When the two MPs set bit 28, each direction sends 200 bit/s more: the
+  rates of Table 10/V.34 for N × 2400 + 200 bit/s (`v34_aux_rates`). W
+  bits in each data frame (8, or 7 at 2743 and 3429 baud) go unscrambled
+  in I1 of the first 4D symbol of some mapping frames. The pattern of
+  Table 9/V.34 selects these frames.
 - No user of it is available now. When it is enabled, we send ones, as an idle clear secondary channel does (Annex A).
 - `DSP_V34_AUX=1` sets bit 28. `2` also sends a PRBS (x^15 + x^14 + 1) in it, and logs the bits received and their errors at the end of the call (tests: `V34Aux` of pump_test). Without these settings, it stays disabled.
 
@@ -223,15 +308,31 @@ The echo canceller (`V34Echo` in `dsp/dp_v34.cpp`) is a real pass band NLMS filt
 
 **Training.** The two parts train while our own phase 3 sequences go out and the remote modem is silent. The caller waits until the J of the answerer stops. The step size starts large and decreases: 0.5 for the first 300 ms, 0.2 up to 600 ms, then 0.05.
 
-**Adaptation stops.** When the error is much more than the error that the training left (the first signal of the remote modem, before we have seen it), the parts stop adapting. They also do not adapt in data mode. The canceller does not count those samples in the echo that it removed. When it counted them, the Su of the remote modem made a canceller that had removed 35 dB look like a canceller of 3 dB, and the canceller disabled itself.
+**Adaptation stops.** The error can be much more than the error that
+the training left. This is the first signal of the remote modem, before
+we have seen it. Then the parts stop adapting. They also do not adapt in
+data mode. The canceller does not count those samples in the echo that
+it removed. When it counted them, the Su of the remote modem made a
+canceller that had removed 35 dB look like a canceller of 3 dB, and the
+canceller disabled itself.
 
 **Measurement of the result.** At the end of the training, the canceller measures how much echo it removed. If this is less than 6 dB, the canceller is bypassed, because it can only add noise. (This occurs if there is no echo to cancel, as on a 4-wire network, or if the remote modem did not stay silent.) `DSP_EC=0` always bypasses it (for tests). As the analogue modem of V.90, it also solves the near part by least squares on the stored training (`ls_solve()`). It keeps that solution when it removes more echo than NLMS did.
 
 **Retrains.** After a retrain, it trains again from the start.
 
-**Phase roll of the far echo.** The far echo goes through the network two times. If the network has analogue carrier systems, the frequency offsets of the two directions add, and the phase of the far echo turns slowly (ETS 300 114 tests a roll of 0.2 Hz). A filter with fixed taps cannot cancel such an echo. Thus, the far part uses our signal and its quadrature (a Hilbert transformer of 63 taps, `EC_HILB`), turned by an angle. A second order loop moves the angle so that the error decreases. The loop operates only during the training:
+**Phase roll of the far echo.** The far echo goes through the network
+two times. If the network has analogue carrier systems, the frequency
+offsets of the two directions add. Then the phase of the far echo turns
+slowly. ETS 300 114 tests a roll of 0.2 Hz. A filter with fixed taps
+cannot cancel such an echo. Thus, the far part uses our signal and its
+quadrature (a Hilbert transformer of 63 taps, `EC_HILB`), turned by an
+angle. A second order loop moves the angle so that the error decreases.
+The loop operates only during the training:
 
-- For the first 250 ms of the far part's training (`EC_ROLL_WAIT`), only the taps train. If the loop starts at the same time as the taps, the two work against each other, and a short training gives a worse result than a canceller without the loop.
+- For the first 250 ms of the far part's training (`EC_ROLL_WAIT`), only
+  the taps train. If the loop starts at the same time as the taps, the
+  two work against each other. Then a short training gives a worse
+  result than a canceller without the loop.
 - If the loop finds a roll below 0.03 Hz (`EC_ROLL_MIN`) after 600 ms, the angle stops, and the taps alone hold the echo.
 - At the end of the training, a roll counts only if it is larger than a limit. The limit is 1.5 Hz for a training of 4800 samples and decreases for a longer training. A short training leaves a false roll in the loop.
 - In data mode, the angle continues at the frequency that the training found. The largest roll is 2 Hz.
@@ -262,7 +363,13 @@ The caller of the retrain sends tone B and waits for tone A (2400 Hz) or INFO0a.
 
 ### Early reversals
 
-The caller does not accept a reversal that it sees before tone A, or in 20 ms after its start, as the reversal of the answerer (`rt_since`). The change of the data of the remote modem to tone A can look like a reversal. When the caller accepted it as the reversal of the answerer, it stopped tone B while the answerer still waited for it (our V.90 analogue modem waits 200 ms for it), until the two timed out. This occurred in about one call in five of `open_v90a_retrain`.
+The caller does not accept a reversal that it sees before tone A, or in
+20 ms after its start, as the reversal of the answerer (`rt_since`). The
+change of the data of the remote modem to tone A can look like a
+reversal. When the caller accepted it as the reversal of the answerer,
+it stopped tone B while the answerer still waited for it. Then the two
+timed out. Our V.90 analogue modem waits 200 ms for it. This occurred in
+about one call in five of `open_v90a_retrain`.
 
 If a retrain does not complete before its timeout (15 s), the modem starts a retrain again, a maximum of two times (`RT_TIMEOUTS`), before it ends the call. This is for interference that stays for some seconds, such as the tone of ETS 300 114 that goes through the band. The count starts again when the modem is in data mode. V.90, V.92 and K56flex do not use this.
 
@@ -306,7 +413,10 @@ The codec of a SmartUSB56 operates about 140 ppm off. Without loop timing, a USR
 3. MP with the new rate that it can receive, then MP'.
 4. E, and data at the new rates.
 
-The equalizers do not change. The equalizer from before the 1 + H(z) of the precoder goes back in: the best equalizer of the training, or, if its mse never became that good, the equalizer into which 1 + H(z) went. It never puts 1 + H(z) on the last equalizer.
+The equalizers do not change. The equalizer from before the 1 + H(z) of
+the precoder goes back in. It is the best equalizer of the training. If
+its mse never became that good, it is the equalizer into which 1 + H(z)
+went. It never puts 1 + H(z) on the last equalizer.
 
 The rate decreases by the number of steps that the mse asks for (about 3 dB for each bit for each symbol for each step).
 
@@ -359,10 +469,10 @@ The call has these steps:
    channel (12.6/V.34).
 5. **The primary channel.** `v34_hdx_primary()` disables the control
    channel (4 symbols of ones). After 70 ms, the source sends S, S-bar,
-   PP, two frames of ones (B1), then the bits of the host until the host
-   returns -1, then 35 ms of ones (12.5/V.34). The recipient finds S with
-   the receiver that it trained in phase 3. It accepts 20 ms without the
-   signal as the end.
+   PP and two frames of ones (B1). Then it sends the bits of the host
+   until the host returns -1, then 35 ms of ones (12.5/V.34). The
+   recipient finds S with the receiver that it trained in phase 3. It
+   accepts 20 ms without the signal as the end.
 
 The receiver of the control channel keeps its gain, timing and equaliser
 while the primary channel has the line. It adapts only on decisions that

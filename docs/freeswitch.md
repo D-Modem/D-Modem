@@ -77,10 +77,10 @@ and the data continues.
 
 ## What the modem can do
 
-It answers all common standards from 300 bit/s up to V.34 (33600
-bit/s), with error correction and compression. With a fully digital
-call path (G.711 from end to end), it can also be the server end of a V.90
-call, up to 56000 bit/s to the caller.
+It answers all common standards from 300 bit/s up to V.34 (33600 bit/s),
+with error correction and compression. With a fully digital call path
+(G.711 from end to end), it can also be the server end of a V.90 call.
+It then sends up to 56000 bit/s to the caller.
 
 ## Fax
 

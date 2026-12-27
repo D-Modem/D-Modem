@@ -1,9 +1,9 @@
 # V.70 (DSVD): technical details
 
-The overview in plain English is [v70.md](v70.md). The references are to
-ITU-T V.70 (08/96), V.75 (08/96), V.76 (08/96), V.8 bis (11/2000),
-G.729 (06/2012, Annex A) and H.245 (its ASN.1 module, which later
-editions extend compatibly).
+The overview in plain English is [v70.md](v70.md). The references are
+to ITU-T V.70 (08/96), V.75 (08/96), V.76 (08/96), V.8 bis (11/2000),
+G.729 (06/2012, Annex A) and H.245. For H.245, the reference is its
+ASN.1 module, which later editions extend compatibly.
 
 ## The parts
 
@@ -21,7 +21,8 @@ editions extend compatibly).
 
 **V.8 bis's SVD mode:**
 
-- When the modem offers DSVD, our CL has the SVD mode together with data, with V.70, V.34, V.32 bis, V.14 and V.76 (8.3.2/V.8 bis).
+- When the modem offers DSVD, our CL has the SVD mode together with
+  data (8.3.2/V.8 bis). It also has V.70, V.34, V.32 bis, V.14 and V.76.
 - The MS of the caller selects SVD when the two sides have V.70, V.76 and V.34 or V.32 bis: V.70, V.76, the faster modulation, V.14 if the two sides have it.
 - The answerer accepts an MS with the SVD mode only if it offered DSVD and the MS has the items that DSVD must have.
 - If not, it sends NAK(3) and goes to V.8 without V.8 bis.
@@ -75,11 +76,12 @@ channel:
 | 6 | The remote's DISC: UA with CloseLogicalChannelAck, closed (`voice_state(false)`) | the same |
 
 If the initiator opens no voice channel in 1 s, a responder with a voice
-path opens it with the same steps (`voice_opens()`), on DLCI 63 (the
-DLCIs of the responder count down, 6.1.1/V.76). For example, a PBX that
-waits for the voice channel of the other side does this. If the open of
-the initiator crosses the open of the responder, the responder gives up
-its own open and accepts the open of the initiator (6.2.2/V.70).
+path opens it with the same steps (`voice_opens()`). It uses DLCI 63,
+because the DLCIs of the responder count down (6.1.1/V.76). For example,
+a PBX that waits for the voice channel of the other side does this. The
+open of the initiator can cross the open of the responder. Then the
+responder gives up its own open and accepts the open of the initiator
+(6.2.2/V.70).
 
 If nobody answers a SABME or the DISC of the voice channel, the modem
 sends it again after about one second of line bits, four times in total.
@@ -90,10 +92,10 @@ described in [V.70](../standards/v70.md), [V.75](../standards/v75.md) and
 [V.76](../standards/v76.md).
 
 The audio header (clause 9/V.75, Table 7) is one octet: bit 1 silence,
-bit 2 a SID frame, bits 3 to 7 a sequence number that counts the
-sent frames modulo 32. If there is a gap of up to 3 in the received numbers, the decoder
-conceals it with its erasure (the frame erasure concealment of G.729) before
-it decodes the frame.
+bit 2 a SID frame, bits 3 to 7 a sequence number that counts the sent
+frames modulo 32. If there is a gap of up to 3 in the received numbers,
+the decoder conceals it before it decodes the frame. It uses its
+erasure, the frame erasure concealment of G.729.
 
 ### Silence
 
@@ -109,17 +111,19 @@ VAD and DTX of G.729 Annex B (`Encoder::set_dtx(true)`):
 | SID (the noise has changed, Annex B's DTX) | The header (silence 1, SID 1), 2 octets: Annex B's 15 bits (MA predictor 1, LSF stages 5 and 4, gain 5) and a 0 bit |
 | None (silence, no change) | Nothing; the sequence number does not count it |
 
-When the receiver gets a frame with the silence bit, it decodes the SID (or, with
-only the silence bit, an untransmitted frame). Then, while no frame
-comes, it makes 10 ms of comfort noise for each 10 ms of the bits of the line
-(`Mux::clock()`, half the time of a frame behind, so that a late frame does not
-occur two times). This continues until a speech frame comes. The OLC still gives g729AnnexA, not
-the `g729AnnexAwSilenceSuppression` of H.245, because V.75 does not list it.
+When the receiver gets a frame with the silence bit, it decodes the SID
+(or, with only the silence bit, an untransmitted frame). Then, while no
+frame comes, it makes 10 ms of comfort noise for each 10 ms of the bits
+of the line (`Mux::clock()`). It stays half the time of a frame behind,
+so that a late frame does not occur two times. This continues until a
+speech frame comes. The OLC still gives g729AnnexA, not the
+`g729AnnexAwSilenceSuppression` of H.245, because V.75 does not list it.
 
 The pump tells the multiplexer (`Mux::clock()`) how many bits it took.
-Each 10 ms of these bits at the transmit rate (288 bits if the rate is not known)
-gives the credit for one voice frame, up to a maximum of 4 saved credits. With a credit and 80 samples
-from `voice_in()`, the next frame to send is a voice frame, before all frames
+Each 10 ms of these bits at the transmit rate gives the credit for one
+voice frame, up to a maximum of 4 saved credits. If the rate is not
+known, 288 bits give one credit. With a credit and 80 samples from
+`voice_in()`, the next frame to send is a voice frame, before all frames
 of the data channel. The decoded audio goes to `voice_out()`.
 
 | Frame | Answer |
@@ -204,17 +208,17 @@ the module of H.245) gives for each message.
 - A voice channel opened later in the call. The initiator opens it one
   time, at the start, or the responder opens it 1 s after the data
   channel.
-- More than one data channel, data channels in UNERM (V.70's synchronous
-  data), V.75's segmentation (6.5/V.75) and break (clause 10/V.75),
-  compression on a data channel (V.76's XID or H.245's
+- More than one data channel, and data channels in UNERM (V.70's
+  synchronous data). V.75's segmentation (6.5/V.75) and break (clause
+  10/V.75). Compression on a data channel (V.76's XID or H.245's
   v76wCompression).
 - The out-of-band control channel (the dsvdControl of H.245) and the
   capability exchange: the modem never sends our TerminalCapabilitySet, and it refuses the
   TerminalCapabilitySet of the remote.
 - V.76's options: SREJ, the 8 and 32 bit FCS, two-octet addresses,
   suspend/resume (Annex A), UIH frames, TEST.
-- DSVD during an analogue telephone call (V.8 bis's MRd, CRd and ESi in
-  the middle of a call, 6.1.3.3/V.70), the return to telephony
-  (EndSessionCommand), leased lines (6.1.4/V.70).
+- DSVD during an analogue telephone call: V.8 bis's MRd, CRd and ESi in
+  the middle of a call (6.1.3.3/V.70). The return to telephony
+  (EndSessionCommand), and leased lines (6.1.4/V.70).
 - V.251's DTE control of V.8 bis (`+A8M`).
 - A modulation limited to V.34 or V.32 bis after the modems select DSVD.

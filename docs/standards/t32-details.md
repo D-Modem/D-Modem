@@ -114,7 +114,9 @@ or ERROR when the remote answers. After EOP, it sends DCN, then gives
 
 - With `+FPP=1` (Class 2 and 2.0), the result codes and the received page go to the DTE in packets (clause 9): the length octet, the DTE's `<ACK>`, the body (254 octets at most) and `<ETB>`, then the DTE's `<ACK>` or `<NAK>` (the body again).
 - A body of 254 octets ends with `<SOH>` when the next packet waits with the same length: after the DTE's `<ACK>`, the next body follows with no length octet (T.32/1995 § 9.2).
-- After the DTE's `<ENQ>` (T.32/1995 § 9.8), the modem ends the body at once (the octets that the DTE did not get yet are not sent), and sends it again after the `<NAK>`.
+- After the DTE's `<ENQ>` (T.32/1995 § 9.8), the modem ends the body at
+  once, and sends it again after the `<NAK>`. The octets that the DTE
+  did not get yet are not sent.
 - After 3 s with no answer, the modem sends the length octet, `<ETB>` or `<SOH>` again.
 - A single `<DC1>`, `<DC3>` or `<CAN>` goes as it is.
 - No packet has a length of 11h, 13h or 18h.

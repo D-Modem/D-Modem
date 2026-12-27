@@ -159,14 +159,14 @@ differences.
 
 You can use it in these ways:
 
-- **`dmodem` receives faxes automatically.** If the CNG tone of the calling
-  machine, or its V.8 CM of a fax call, comes before a modem connection,
-  the call goes to the fax receiver. The receiver writes
-  `<fax-dir>/<date>-<time>-<caller>-<uuid>.tif`. The date and time
-  are `YYYYMMDD-HHMMSS`, and the caller is the digits and `+` of the caller ID
-  (or `unknown`). Then `dmodem_status` is `FAX`. To disable this, set
-  the `fax` param of the profile to `false`. This applies only when the
-  module answers, not with the `o` option.
+- **`dmodem` receives faxes automatically.** The CNG tone of the
+  calling machine, or its V.8 CM of a fax call, can come before a modem
+  connection. Then the call goes to the fax receiver. The receiver
+  writes `<fax-dir>/<date>-<time>-<caller>-<uuid>.tif`. The date and
+  time are `YYYYMMDD-HHMMSS`, and the caller is the digits and `+` of
+  the caller ID (or `unknown`). Then `dmodem_status` is `FAX`. To
+  disable this, set the `fax` param of the profile to `false`. This
+  applies only when the module answers, not with the `o` option.
 - **`dmodem_receive_fax <file> [ident]`** answers as a fax machine and
   receives into the file. If no page comes, it writes no file.
 - **`dmodem_send_fax <file>[&file2...] [ident]`** sends TIFF files on a
@@ -303,9 +303,9 @@ answers the caller and connects the two legs.
 The audio goes through until one leg is on T.38. Then the gateway is
 between the two legs (T.38 clause 6):
 
-- It demodulates the fax of the audio leg (CNG, CED, the V.21 frames,
-  the TCF, the pages on V.27ter, V.29 and V.17, with or without ECM) and
-  sends it as T.38 packets on the T.38 leg.
+- It demodulates the fax of the audio leg and sends it as T.38 packets
+  on the T.38 leg. The fax is CNG, CED, the V.21 frames, the TCF, and
+  the pages on V.27ter, V.29 and V.17, with or without ECM.
 - It modulates the T.38 packets of the T.38 leg and sends them on the
   audio leg.
 
@@ -621,10 +621,10 @@ CMake options for other locations:
   configuration (by default, the directories that `freeswitch.pc` gives).
 
 We tested it with FreeSWITCH 1.11.3 built from source, with sofia-sip
-1.13.19 and the spandsp of the repository of FreeSWITCH (3.1.1, which 1.11
-asks for). `test/build_freeswitch.sh <prefix>` builds that, with the
-modules that the tests must have, into `<prefix>` (as CI does). Then use
-`-DFREESWITCH_PKGCONFIG=<prefix>/lib/pkgconfig` for the build and
+1.13.19. The spandsp was from the repository of FreeSWITCH (3.1.1, which
+1.11 asks for). `test/build_freeswitch.sh <prefix>` builds that, with
+the modules that the tests must have, into `<prefix>` (as CI does). Then
+use `-DFREESWITCH_PKGCONFIG=<prefix>/lib/pkgconfig` for the build and
 `FS_PREFIX=<prefix>` for the test scripts.
 
 The module reads the profiles on each call. It reads `debug` when the module
@@ -675,15 +675,15 @@ module does not limit this data.
 
 How the call stops:
 
-- When the server or program stops its side (closes the socket, or the
-  program stops), the module hangs up when all the data that it sent
-  last is on the line: when nothing is left to send and a minimum of 1 s has passed, or
-  after 30 s at most. Then the modem sends its disconnect on the line:
-  the LAPM DISC and, at V.34 and higher, the cleardown. This takes a
-  maximum of 4 s (usually less than 0.5 s). The remote modem usually
-  hangs up the call after this. Thus, the channel can hang up before
-  `dmodem` returns, and the dialplan then stops. Read `dmodem_status`
-  in an `api_hangup_hook`.
+- The server or program can stop its side: it closes the socket, or the
+  program stops. Then the module hangs up when all the data that it sent
+  last is on the line: when nothing is left to send and a minimum of 1 s
+  has passed, or after 30 s at most. Then the modem sends its disconnect
+  on the line: the LAPM DISC and, at V.34 and higher, the cleardown.
+  This takes a maximum of 4 s (usually less than 0.5 s). The remote
+  modem usually hangs up the call after this. Thus, the channel can hang
+  up before `dmodem` returns, and the dialplan then stops. Read
+  `dmodem_status` in an `api_hangup_hook`.
 - When the remote modem hangs up, the module closes the socket, or hangs
   up the pty (the program gets SIGHUP). If a program continues to run 5 s
   after the SIGHUP, the module stops it with SIGKILL.
@@ -757,19 +757,19 @@ Each call is a separate connection to the server of the profile. Many
 callers at the same time on one `dmodem-login -serve` (or a BBS) socket
 are many connections, each with its own header.
 
-With `handoff` `true` also (`unix` and `header` only), the module
-puts the modem on a pty. It gives the terminal of the pty to the server
-and does not copy bytes to it. The header goes over the connection with
-the descriptor attached (`SCM_RIGHTS`). From then, the server, and
-all that it runs on that terminal (a login session, a shell, pppd), is
-on the line of the modem itself, as on a serial port. The connection
+With `handoff` `true` also (`unix` and `header` only), the module puts
+the modem on a pty. It gives the terminal of the pty to the server and
+does not copy bytes to it. The header goes over the connection with the
+descriptor attached (`SCM_RIGHTS`). From then, the server is on the
+line of the modem itself, as on a serial port. So is all that it runs on
+that terminal, such as a login session, a shell or pppd. The connection
 carries nothing more. It stays open while the session continues. When
 the server closes it, the module waits until the last data from the
-server goes out, then hangs up (`LOCAL`).
-When the remote modem goes, the server sees its end of the line close.
-The server must expect the descriptor (`dmodem-login -serve` and the
-`handoff` listeners of the BBS do). A server that does not expect it
-gets the header and nothing after it.
+server goes out, then hangs up (`LOCAL`). When the remote modem goes,
+the server sees its end of the line close. The server must expect the
+descriptor (`dmodem-login -serve` and the `handoff` listeners of the BBS
+do). A server that does not expect it gets the header and nothing after
+it.
 
 When it returns, `dmodem` sets these channel variables:
 

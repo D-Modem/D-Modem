@@ -187,7 +187,7 @@ values.
   bit from the table at A032h in bit 7 of each character. FA does not
   show how 8-bit data goes through this mode.
 - The link layer does not select AFT yet. AFT is possible only when the
-  AND of AFT P1 is not 0 (`HayesAgreed::aft`), but FA does not show the
+  AND of AFT P1 is not 0 (`HayesAgreed::aft`). But FA does not show the
   step in the call that changes the line from synchronous HDLC to AFT
   (result codes 73, 76 and 79). Thus `Aft` is tested alone.
 

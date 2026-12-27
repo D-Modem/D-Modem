@@ -11,10 +11,10 @@ D-Modem to the Asterisk module through SIP. The two ends send PCM codes
 (G.711 octets as exact values). The two ends use the same start-up
 (8.2.1/V.91).
 
-At the end of V.8, the V.34 pump (`dp_v34.cpp`) gives control to V.91 if
-the CM and the JM have the V.91 bit (b7, `V8_PCM_V91`) set in their PCM
-modem availability octet (`v8_v91()`). The pump offers V.91 only in these
-conditions:
+At the end of V.8, the V.34 pump (`dp_v34.cpp`) can give control to
+V.91 (`v8_v91()`). It does this if the CM and the JM have the V.91 bit
+(b7, `V8_PCM_V91`) set in their PCM modem availability octet. The pump
+offers V.91 only in these conditions:
 
 - `+MS` selects V.90, V.92 or V.91.
 - The line operates at 8000 Hz (the line of a digital network, not an

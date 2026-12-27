@@ -163,7 +163,7 @@ For the full description, refer to [V.ARC](varc.md).
   and compresses the stream (LZ, V.44 or V.42bis, `+VARCZ`).
 - **The lines:** a G.711 or L16 line at 8000 Hz. Or, with `AT&L1`, a
   wideband line at 48000 Hz or more. On a wideband line, call progress
-  and V.8 operate at 8000 Hz on the samples of the line, and V.ARC/DMT,
+  and V.8 operate at 8000 Hz on the samples of the line. V.ARC/DMT,
   V.ARC/QAM or V.ARC/PCM operate at the rate of the line.
 
 
@@ -182,8 +182,9 @@ V.90 is available in the two roles:
 
 - **As the digital modem** (the server side, as on a G.711 VoIP line).
   It also has the quick connect of V.92 for V.92 analogue modems that
-  call it (refer to [V.92](v92-details.md#v92-quick-connect)) and the PCM
-  upstream of V.92 (refer to [PCM upstream](v92-details.md#v92-pcm-upstream)).
+  call it (refer to [V.92](v92-details.md#v92-quick-connect)). It has
+  the PCM upstream of V.92 too (refer to [PCM
+  upstream](v92-details.md#v92-pcm-upstream)).
 - **As the analogue modem**, on an analogue line at 9600 Hz, with id 90
   or 92 (92 is the default). It gets 56000 bit/s down and 33600 up from a
   V.90 digital modem, and V.34 or lower from all other modems, with its
@@ -287,11 +288,11 @@ are almost pure tones and would de-tune them.
 The V.22bis receiver also distinguishes unscrambled ones from S1 by the
 phase step from one symbol to the next, not by its decisions. S1 is two
 points 90 degrees apart. While the carrier phase is near 45 degrees off,
-the two points fall in the same quadrant, where the mean error of the PLL
-is zero. The answerer has only the 100 ms of S1 of the caller in
-which to find it. Over SIP, this problem caused the answerer to identify a
-V.22bis caller (a caller that tried V.34 and V.32bis first) as a V.22
-caller at 1200 bit/s.
+the two points fall in the same quadrant, where the mean error of the
+PLL is zero. The answerer has only the 100 ms of S1 of the caller in
+which to find it. Over SIP, this problem caused the answerer to
+identify a V.22bis caller as a V.22 caller at 1200 bit/s. This was a
+caller that tried V.34 and V.32bis first.
 
 ### Short drops of the line signal
 
@@ -395,7 +396,7 @@ The pumps fill in these items:
 
 - The pump of V.34 fills in the line and the coding at each block while
   it is connected. For a V.90, V.91 or V.92 direction, this is the 8000
-  symbols/s of PCM and no carrier, together with the law of the network
+  symbols/s of PCM and no carrier. It also has the law of the network
   and the DIL of the analogue modem (its digital loss and robbed bits).
 - V.32bis and V.22bis fill in the line and the offsets. V.22bis gives no
   clock offset, because its timing loop is not stable.

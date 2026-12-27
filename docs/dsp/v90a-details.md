@@ -104,11 +104,11 @@ digital modem becomes the call modem.
 
 - **INFO0a** is the INFO0 of V.34 (Table 8/V.90): our symbol rates and
   carriers, with bits 26 and 27 clear.
-- **INFO0d** (Table 7/V.90) is 13 bits longer than INFO0: 58 bits to
-  the end of its CRC, which is at bit 42. It has the phase 2 power of
-  the digital modem, its maximum power and the point where it measures
-  it, the law of the network (bit 39) and if it accepts 3429 baud
-  upstream (bit 40).
+- **INFO0d** (Table 7/V.90) is 13 bits longer than INFO0: 58 bits to the
+  end of its CRC, which is at bit 42. It has the phase 2 power of the
+  digital modem, its maximum power and the point where it measures it.
+  It also has the law of the network (bit 39), and if it accepts 3429
+  baud upstream (bit 40).
 - The receiver looks for frames of the length of INFO0d:
   - while it waits for INFO0 (`info0_rx_len()`);
   - for the INFO0d repeats of the recovery of phase 2;
@@ -134,8 +134,8 @@ bits 37:39 (the 8000 symbols each second of the digital modem).
   it), it selects the rate for which INFO1d gives the most. It uses the
   carrier that INFO1d asks for, if our INFO0a has it.
 - **If INFO1d offers none of them**, we send the INFO1a of V.34
-  (`choose_bauds()`), and the call continues as V.34 with us as its
-  answer modem (9.2.2.1.9/V.90).
+  (`choose_bauds()`). The call continues as V.34 with us as its answer
+  modem (9.2.2.1.9/V.90).
 - **UINFO** (bits 25:31) is the loudest Ucode in the maximum power of
   INFO0d, and a minimum of 67. 0 dBm0 is 3.17 dB below the sine at the
   overload point of µ-law (3.14 dB for A-law). Thus the −12 dBm0 of
@@ -176,22 +176,22 @@ The receiver operates on the line at 16000 Hz, two samples for each
 PCM symbol.
 
 - `V90Rx::line()` takes the 9600 Hz samples of the pump through
-  `V90Interp`: a Blackman-windowed sinc over 128 samples, cut at
-  4800 Hz (the Nyquist frequency of the line), tabulated at 256 phases
-  between two samples and interpolated linearly between those.
+  `V90Interp`. This is a Blackman-windowed sinc over 128 samples, cut at
+  4800 Hz (the Nyquist frequency of the line). It is tabulated at 256
+  phases between two samples, and interpolated linearly between those.
 - On an 8000 Hz line, it takes the samples of the line (from
   `process()`), through the same interpolator at a step of 0.5 sample.
 - The output time of the interpolator moves with the timing loop
   (below).
 
-Why 16000 Hz: the PCM signal fills the band up to 4000 Hz and more
-(the codec of netsim is a raised cosine with a roll-off of 0.15, up to
-4600 Hz). Sampled at 8000 Hz, the band above 4000 Hz folds onto itself.
-Half a symbol away from the instants of the symbols, it cancels near
-4000 Hz. Then a T-spaced equaliser decreases from 90 to 21 dB, and
-nothing brings it back. At 16000 Hz nothing folds, and a T/2 equaliser
-operates correctly with all delays (86 to 88 dB at each phase, offline,
-on a raised cosine line).
+Why 16000 Hz: the PCM signal fills the band up to 4000 Hz and more. The
+codec of netsim is a raised cosine with a roll-off of 0.15, up to 4600
+Hz. Sampled at 8000 Hz, the band above 4000 Hz folds onto itself. Half a
+symbol away from the instants of the symbols, it cancels near 4000 Hz.
+Then a T-spaced equaliser decreases from 90 to 21 dB, and nothing brings
+it back. At 16000 Hz nothing folds, and a T/2 equaliser operates
+correctly with all delays (86 to 88 dB at each phase, offline, on a
+raised cosine line).
 
 ### Search for Sd
 
@@ -205,8 +205,9 @@ repeats each 6 symbols at all phases.
   decreases to about 0.5 (the 6 samples after it against the 6
   before), at all phases.
 - In that dip, the receiver takes the 6 samples whose lag-6 correlation
-  is most negative: −1 on the instants of the symbols, −0.25 at a third
-  of a symbol away, where the reversal spreads.
+  is most negative. The correlation is −1 on the instants of the
+  symbols. It is −0.25 at a third of a symbol away, where the reversal
+  spreads.
 - That gives symbol 0 of S-bar d, which is data frame interval 0, at
   sample `b` (16 kHz). TRN1d starts 48 symbols later.
 
@@ -244,10 +245,10 @@ targets follow it. Ri uses the same targets.
 
 `timing()` runs from the solution of the equaliser.
 
-- **Error signal:** the error of the equaliser times its slope,
-  (a − y)(y(+1) − y(−1)). It uses its output one sample on each side,
-  divided by the recent power of the targets (the codes of the DIL and
-  of the data are up to 64 times the codes of UINFO).
+- **Error signal:** the error of the equaliser times its slope, (a −
+  y)(y(+1) − y(−1)). It uses its output one sample on each side,
+  divided by the recent power of the targets. The codes of the DIL and
+  of the data are up to 64 times the codes of UINFO.
 - **Loop:** it moves the output time of the interpolator with a phase
   term (0.02) and a frequency term (2e−5), which follows the clock of
   the codec.
@@ -263,7 +264,7 @@ targets follow it. Ri uses the same targets.
   noise (refer to [Phase 4](#phase-4-stage-d)).
 - Only then do we send our S, which ends Jd. (We can wait 5 s for it,
   9.3.2.7/V.90. When Jd is in, the code sends S at the latest 4 s into
-  the wait, and retrains if Jd has not come in 4.5 s.) The receiver is
+  the wait. It retrains if Jd has not come in 4.5 s.) The receiver is
   ready about 1.1 s into TRN1d.
 - During the DIL, the loop runs on the frequency only: the levels of
   the DIL are the values that it measures, thus it has no reference.
@@ -318,17 +319,18 @@ of stage D:
   equaliser falls on the other codes that clip. (When Ucode 0 came
   first, at the start of the round, it had a noise of 280.)
 - **Robbed bits:** the receiver identifies an interval as robbed when:
-  - two adjacent Ucodes (2m and 2m + 1, or 2m + 1 and 2m + 2, as the
-    octet of the law sets) come out the same in 7 of 10 of the pairs
-    that the noise can separate; or
+  - two adjacent Ucodes come out the same in 7 of 10 of the pairs that
+    the noise can separate. The pairs are 2m and 2m + 1, or 2m + 1 and
+    2m + 2, as the octet of the law sets; or
   - behind a pad (which moves the codes first), the interval separates
     fewer than 3/4 as many levels as the best interval.
 - **The pad:** the equaliser, trained on UINFO through the pad, removes
   the loss of the pad. But the codes that were requantised lower show in
-  the shape of the levels. Of 0 to 9 dB in 0.5 dB steps, the pad is the
-  one whose levels (re-encoded, scaled as the levels of UINFO) are the
-  best fit to the measured levels. The fit uses the levels at 10 times
-  the noise and more, in the intervals that are not robbed.
+  the shape of the levels. The pad is a value of 0 to 9 dB in 0.5 dB
+  steps. It is the value whose levels are the best fit to the measured
+  levels. The levels are re-encoded, and scaled as the levels of UINFO.
+  The fit uses the levels at 10 times the noise and more, in the
+  intervals that are not robbed.
 - **Distinct levels:** the number of levels that each interval
   separates (3 times the noise apart):
 
@@ -341,9 +343,9 @@ of stage D:
 
 ### Failures
 
-A failure in phase 3 causes a retrain (stage F, below): no Sd-bar, no
-Jd or no Jd' (V.90/1998 § 9.3.2.4, 9.3.2.7), or no DIL. After the last S-bar,
-phase 4 starts.
+A failure in phase 3 causes a retrain (stage F, below). A failure is no
+Sd-bar, no Jd or no Jd' (V.90/1998 § 9.3.2.4, 9.3.2.7), or no DIL. After
+the last S-bar, phase 4 starts.
 
 ### Results on netsim
 
@@ -353,9 +355,9 @@ codes that go to the analogue modem (refer to
 
 - 0, 3 and 6 dB pads (µ-law and A-law) found as 0.0, 3.0 and 6.0 dB,
   on a quiet line or with `NET_FLOOR=100` to 300;
-- one, two and three robbed intervals, alone and behind a 6 dB pad,
-  and with the noise at 100 (where a robbed bit is less important: the
-  robbed interval separates 31 levels, and the other intervals 43).
+- one, two and three robbed intervals, alone and behind a 6 dB pad, and
+  with the noise at 100. There a robbed bit is less important: the
+  robbed interval separates 31 levels, and the other intervals 43.
 
 The equaliser on the quiet line of netsim (mse relative to the power of
 the two points): 77 dB at TRN1d, at all phases of the samples of the
@@ -371,8 +373,8 @@ clock of the network (`NET_PPM`).
 
 The noise of the DIL is 0.4 to 1.0 in all of them. Before the T/2
 receiver, the value was 75 dB at 8000 Hz on the clock and phase of the
-network only (32 to 36 dB with the converter of `dsp_util`, with all
-taps).
+network only. With the converter of `dsp_util` and all taps, it was 32
+to 36 dB.
 
 ### The echo canceller
 
@@ -386,13 +388,13 @@ phase 4, and the upstream data that comes after.
   is silent, until the Sd of the digital modem (`ec_schedule()`). Then
   it does not change.
 - For the PCM receiver, NLMS does not remove sufficient echo in that
-  time: about 33 dB of an echo 10 dB down. This leaves a noise
-  of 12, but a quiet line has 0.5. Thus the canceller keeps the data
-  that it trained on. At the end, it solves the near part by least
-  squares (`V34Echo::ls_solve()`: the normal equations built from their
-  first row, each next row is the row before moved on by a sample,
-  solved by Cholesky). That gives 47 to 51 dB. The canceller keeps this
-  solution when it is better than NLMS.
+  time: about 33 dB of an echo 10 dB down. This leaves a noise of 12,
+  but a quiet line has 0.5. Thus the canceller keeps the data that it
+  trained on. At the end, it solves the near part by least squares
+  (`V34Echo::ls_solve()`). It builds the normal equations from their
+  first row: each next row is the row before moved on by a sample. It
+  solves them by Cholesky. That gives 47 to 51 dB. The canceller keeps
+  this solution when it is better than NLMS.
 - If it removes less than 6 dB (no echo), it stays off.
 
 `DSP_TEST_ECHO` gives a modem its own echo in the tests (refer to
@@ -417,19 +419,20 @@ previous section.
 
 ### The procedure
 
-- **Out:** 70 ms of silence, S (128 T), S-bar (16 T), MD if INFO1a
-  asked for one (we do not), PP, TRN (a minimum of 512 T, 4 points),
-  then Ja (V.90/1998 § 8.3.1, Table 12: the DIL descriptor) until the Sd of
-  the digital modem changes to S-bar d, then silence. If that does not
-  occur in 3 s from the start of Ja (`P3V_JA`), the modem retrains. This is the answerer phase 3 of V.34 at
-  the upstream symbol rate, with Ja instead of J (`ptx` as `P3A_*` has
-  it), and the echo canceller trained on it as in V.34.
-- **In:** the Sd, S-bar d, TRN1d (its two points, with signs from the
-  scrambled ones; the equaliser trains on its first 2040 T) and Jd
-  (Table 13/V.90: the rates that it can send, the constellation sizes)
-  of the digital modem. Then S from us (in 5 s), the Jd' of the digital
-  modem and the DIL that our Ja asked for, and S-bar from us after Jd'
-  (9.3.2.5 to 9.3.2.8/V.90).
+- **Out:** 70 ms of silence, S (128 T), S-bar (16 T), and MD if INFO1a
+  asked for one (we do not). Then PP and TRN (a minimum of 512 T, 4
+  points). Then Ja (V.90/1998 § 8.3.1, Table 12: the DIL descriptor)
+  until the Sd of the digital modem changes to S-bar d. Then silence. If
+  that does not occur in 3 s from the start of Ja (`P3V_JA`), the modem
+  retrains. This is the answerer phase 3 of V.34 at the upstream symbol
+  rate, with Ja instead of J (`ptx` as `P3A_*` has it). The echo
+  canceller trains on it as in V.34.
+- **In:** the Sd, S-bar d, TRN1d and Jd of the digital modem. TRN1d has
+  two points, with signs from the scrambled ones, and the equaliser
+  trains on its first 2040 T. Jd (Table 13/V.90) gives the rates that it
+  can send and the constellation sizes. Then S from us (in 5 s), and
+  the Jd' of the digital modem and the DIL that our Ja asked for. Then
+  S-bar from us after Jd' (9.3.2.5 to 9.3.2.8/V.90).
 
 ### What the PCM receiver needs
 
@@ -439,17 +442,18 @@ analogue loop to our codec. Our codec runs at 9600 Hz (the rate of the
 converter, or the rate of the codec on an ALSA line: 8000 or 9600 Hz)
 on a separate clock. The receiver needs:
 
-- **Timing** locked to the clock of the network. The data pump at
-  9600 Hz gives 6/5 samples for each PCM symbol. Thus it needs a
-  fractionally spaced equaliser at T/2 or finer, a timing estimate (from
-  the drift of the centre of mass of the taps of the equaliser, or from
-  a timing error detector on the two points of TRN1d), and an
-  interpolator. The clock of an ALSA codec is free-running, thus real
-  hardware at 8000 Hz also needs this.
-- **An equaliser** trained on TRN1d (known after its first symbols: the
-  points are ±the level of UINFO, the signs are the scrambled ones),
-  then decision-directed on Jd, which also uses 2 points. Its output is
-  the linear value of the sent codeword, before the decision.
+- **Timing** locked to the clock of the network. The data pump at 9600
+  Hz gives 6/5 samples for each PCM symbol. Thus it needs a
+  fractionally spaced equaliser at T/2 or finer, a timing estimate and
+  an interpolator. The timing estimate comes from the drift of the
+  centre of mass of the taps of the equaliser, or from a timing error
+  detector on the two points of TRN1d. The clock of an ALSA codec is
+  free-running, thus real hardware at 8000 Hz also needs this.
+- **An equaliser** trained on TRN1d, then decision-directed on Jd,
+  which also uses 2 points. TRN1d is known after its first symbols: the
+  points are ±the level of UINFO, and the signs are the scrambled ones.
+  Its output is the linear value of the sent codeword, before the
+  decision.
 - **An echo canceller** for our own upstream signal while the
   downstream comes in (the canceller of V.34, with the reference at
   9600 Hz). In phase 3, the digital modem sends TRN1d while we are
@@ -460,11 +464,11 @@ on a separate clock. The receiver needs:
 
 ### What the DIL is for
 
-The DIL (8.4.1/V.90; the descriptor of Ja, Table 12/V.90, tells what it
-is) is the codes of the digital modem in a pattern that we ask for:
-each Ucode that we name, repeated, in each of the 6 frame positions.
-From the output of the equaliser for each code, position by position,
-the receiver finds:
+The DIL (8.4.1/V.90) is the codes of the digital modem in a pattern
+that we ask for. The descriptor of Ja (Table 12/V.90) tells what it is.
+It is each Ucode that we name, repeated, in each of the 6 frame
+positions. From the output of the equaliser for each code, position by
+position, the receiver finds:
 
 - the level of each Ucode as it arrives (the pads of the network change
   it: a 3 or 6 dB digital loss maps Ucodes onto other Ucodes);
@@ -516,12 +520,12 @@ limit.
    minimum of half the spacing up. Each next point is a minimum of the
    spacing above the last. The spacing is 10 times the noise
    (about one symbol error in 10^6).
-2. K is the maximum that the points can carry, up to 36 (D = 42,
-   56000 bit/s), and only a rate that Jd permits (from 28000 bit/s,
-   K = 15, and higher).
+2. K is the maximum that the points can carry, up to 36 (D = 42, 56000
+   bit/s). It is only a rate that Jd permits, from 28000 bit/s (K = 15)
+   and higher.
 3. Then the design removes the largest point of the interval whose
-   largest point is loudest, again and again, until the power is in the
-   limit and in 3 dB of the power of CPt (8.5.2/V.90).
+   largest point is loudest, again and again. It stops when the power is
+   in the limit and in 3 dB of the power of CPt (8.5.2/V.90).
 4. Intervals with the same points share a constellation.
 
 If there is no CP at 28000 bit/s, the modem retrains, to V.34 (stage F,
@@ -535,8 +539,8 @@ below).
    again (`V34_TX_CP`: a frame that follows the current frame, or E,
    starts at its end).
 2. On Ri-bar: **SCR** (ones, sent as CP is, a frame of 2 bits) after
-   the CPt frame that goes out, while the known part of TRN2d comes in
-   (about 300 ms; 4000 ms maximum, 9.4.2.2/V.90).
+   the CPt frame that goes out. It goes while the known part of TRN2d
+   comes in: about 300 ms, 4000 ms maximum (9.4.2.2/V.90).
 3. Then **CP**.
 4. On MP, when a full CP is out: **CP'** after the CP frame that goes
    out.
@@ -554,9 +558,9 @@ below).
 - **Data frames** from there: each value goes to the nearest level of
   the constellation of its interval (the constellation of CPt). The
   labels give the R of the modulus encoder (interval 0 least
-  significant), the signs are decoded differentially, and all D bits go
-  through the GPC descrambler (5.4/V.90 in the opposite direction,
-  Sr = 0).
+  significant), and the signs are decoded differentially. All D bits go
+  through the GPC descrambler (5.4/V.90 in the opposite direction, Sr =
+  0).
 - **TRN2d:** its first 340 frames are known. A copy of the encoder of
   the digital modem (`V90Enc` on our CPt, with Ucode + 1 as the linear
   values) gives the symbols. These train the equaliser and count its
@@ -650,10 +654,10 @@ Downstream is 5.4/V.90 in the opposite direction, with Sr = 0:
   the state that B1d left.
 - The bits wait in the queue of `V90Rx` (`take()`, 1024 bits) for the
   pump, which gives them to the core (`CoreBits`) one sample at a time.
-- The equaliser and the timing loop follow the decisions, as in
-  phase 4. The level of each point also follows its own decisions
-  (`LEV_MU`, 0.01), because the levels of the DIL, also when scaled by
-  the gain of TRN2d, are slightly incorrect for some codes.
+- The equaliser and the timing loop follow the decisions, as in phase 4.
+  The level of each point also follows its own decisions (`LEV_MU`,
+  0.01). The levels of the DIL are slightly incorrect for some codes,
+  also when scaled by the gain of TRN2d.
 - The rate is the rate of CP: (drn + 20) × 8000 / 6 bit/s.
 
 ### Upstream
@@ -723,8 +727,8 @@ band below it:
   66 dB at TRN1d, where 9600 Hz gives 77; 56000 bit/s, with the points
   of CP 17 apart, where they are 8 at 9600 Hz.
 - **Half a sample off**, the folded part cancels the signal where it
-  falls, near 4000 Hz, and no equaliser brings it back (21 dB maximum,
-  offline with 128 taps): no constellation.
+  falls, near 4000 Hz. No equaliser brings it back (21 dB maximum,
+  offline with 128 taps), so there is no constellation.
 
 A codec whose clock is not the clock of the network drifts through all
 phases, and through the bad phase each 1.25 s at 100 ppm. Thus V.90 at
@@ -766,10 +770,10 @@ Figure 8/V.90:
    error over frames 170 to 339 is the noise for the design of the new
    CP (the measure of phase 3 is not used).
 4. The pump (`v90a_reneg()`) sends S for 128 T and S-bar for 16 T
-   (`V90A_RN_S`, `V90A_RN_SBAR`), then the SCR, CP (designed again),
-   CP', E and B1 of phase 4, and the data at the new rates. The log
-   shows "V.90 renegotiated <up>/<down> (analogue modem)". There is no
-   new CONNECT.
+   (`V90A_RN_S`, `V90A_RN_SBAR`). Then it sends the SCR, CP (designed
+   again), CP', E and B1 of phase 4, and the data at the new rates. The
+   log shows "V.90 renegotiated <up>/<down> (analogue modem)". There is
+   no new CONNECT.
 
 ### Our renegotiation
 
@@ -806,10 +810,10 @@ Retrains are 9.5.2/V.90.
   Jd, Jd', DIL, Ri-bar, TRN2d, MP, MP' or B1d) and a renegotiation that
   times out. `ATO1` (the DTE) and `DSP_V34_RETRAIN=<ms>[a|c]` (a test,
   on the two modems) also start one.
-- **Fallback to V.34:** if there are no constellations or upstream
-  rate to use, or from the third retrain, the INFO1a of phase 2 asks
-  for V.34 (the log shows "V.34 this time"). Thus a line that PCM
-  cannot use connects at V.34. After four retrains, the call ends.
+- **Fallback to V.34:** the INFO1a of phase 2 asks for V.34 if there
+  are no constellations or upstream rate to use, or from the third
+  retrain. The log shows "V.34 this time". Thus a line that PCM cannot
+  use connects at V.34. After four retrains, the call ends.
 - When the modem is in data again after a retrain, the log shows
   "V.90 retrained". There is no new CONNECT.
 
@@ -827,16 +831,16 @@ Retrains are 9.5.2/V.90.
 
 ## V.92 (stage G)
 
-With `+MS=92` (the default; `DSP_V92A=0` gives V.90 only), our INFO0a
-shows V.92 (bit 26, Table 16/V.92; no short phase 2), and the INFO0d of
-the digital modem also shows it (bit 27). The two V.92 bits of INFO0d
+With `+MS=92` (the default), our INFO0a shows V.92 (bit 26, Table
+16/V.92; no short phase 2). The INFO0d of the digital modem also shows
+it (bit 27). `DSP_V92A=0` gives V.90 only. The two V.92 bits of INFO0d
 are in the opposite sequence to INFO0a, and `Info0::parse_d()` takes
 this into account. The log shows "INFO0d V.92: V.92 as the analogue
 modem" (`v92a_on`).
 
-The call is the call of V.90 (PCM down, V.34 up: our INFO1a is the
-INFO1a of V.90), plus the modem-on-hold of V.92 (9.10/V.92; the side of
-the digital modem is in [V.92](v92-details.md#v92-modem-on-hold)).
+The call is the call of V.90: PCM down, V.34 up, and our INFO1a is the
+INFO1a of V.90. It adds the modem-on-hold of V.92 (9.10/V.92). The side
+of the digital modem is in [V.92](v92-details.md#v92-modem-on-hold).
 
 ### Our modem-on-hold request
 
@@ -856,12 +860,12 @@ in a test, starts it:
 MHreq after its tone B:
 
 1. On a V.92 call, the tone A of our retrain holds back its reversal
-   for 1 s (the reversal of a retrain would come before MHreq,
-   about 600 ms after the tone).
+   for 1 s. The reversal of a retrain would come before MHreq, about 600
+   ms after the tone.
 2. We answer MHack (with our T1, `AT+PMHT`) or MHnack.
 3. We go on hold on its silence or tone.
-4. We send ANSam (with the V.21 receiver on the channel of CM, because
-   we were the caller of the call), and answer its CM: phase 1 as the
+4. We send ANSam, with the V.21 receiver on the channel of CM, because
+   we were the caller of the call. We answer its CM: phase 1 as the
    answer modem, then phases 2 to 4.
 
 The digital modem also uses the return procedure of the requester
@@ -908,10 +912,10 @@ automatically:
 1. 70 ms of silence.
 2. Ru for 384 T, Ru-bar for 24 T.
 3. TRN1u for 2040 T (GPA on ones, from zero).
-4. Ja: 24 ones, then the DIL descriptor of Table 20 (the descriptor of
-   V.90, plus the rate mask with all rates from 24000 to 48000 bit/s),
-   scrambled and differentially encoded. It runs until the Sd-bar of
-   the PCM receiver, and ends at a 12-bit boundary.
+4. Ja: 24 ones, then the DIL descriptor of Table 20, scrambled and
+   differentially encoded. This is the descriptor of V.90, plus the rate
+   mask with all rates from 24000 to 48000 bit/s. It runs until the
+   Sd-bar of the PCM receiver, and ends at a 12-bit boundary.
 5. Silence while TRN1d trains the receiver.
 6. Su for 144 T when Jd is in, then Su-bar for 24.5 T (half a symbol
    later from then on).
@@ -939,9 +943,9 @@ automatically:
 ### Fixes this needed
 
 - **The E1u detector of our digital modem:** the fill of CPt to the end
-  of the data frame can be all zeros together with the last bit of the
-  CRC (when that is 0). Thus the detector accepts as E1u only a frame
-  that starts after the end of the last CPt.
+  of the data frame can be all zeros. Together with it, the last bit of
+  the CRC can be 0. Thus the detector accepts as E1u only a frame that
+  starts after the end of the last CPt.
 - **The pulse of Su and Su-bar (issue 265):** Su has a part at
   4000 Hz. After the first Su-bar, our symbols are half a symbol from
   the instants of the codec (9.5.2.1.7/V.92). At these points, the
@@ -971,9 +975,9 @@ automatically:
   `V92_PMAX` is 128.
 - **The Sd-bar detector of the PCM receiver:** after a hold, an echo of
   ours over Sd makes its lag-6 correlation decrease slightly before the
-  reversal (to 0.49, where a reversal goes to −1.4). Thus the detector
-  does not accept a dip that never goes below −0.2 as Sd-bar, and
-  accepts the next one. V.90 had the same dip, but there Sd comes
+  reversal. It goes to 0.49, where a reversal goes to −1.4. Thus the
+  detector does not accept a dip that never goes below −0.2 as Sd-bar,
+  and accepts the next one. V.90 had the same dip, but there Sd comes
   later, after it.
 
 ## V.92 PCM upstream, phase 4 and data mode (stage G3)
@@ -982,12 +986,12 @@ This follows 9.6.2/V.92, after E1u.
 
 ### What we send
 
-- **TRN2u** on 4 points (Table 28: first the magnitude bit, 1/√5 or
-  3/√5 of LU, then the sign bit, differentially encoded; the two bits
-  scrambled), from a cleared scrambler. SUVu, CPu and E2u use the same
-  order. It runs until SUVd is in (or for 12000 T),
-  when TRN2d has shown the noise that the design of CP needs. It ends
-  at a 12-symbol boundary.
+- **TRN2u** on 4 points, from a cleared scrambler (Table 28). First
+  comes the magnitude bit, 1/√5 or 3/√5 of LU, then the sign bit,
+  differentially encoded. The two bits are scrambled. SUVu, CPu and E2u
+  use the same order. It runs until SUVd is in (or for 12000 T), when
+  TRN2d has shown the noise that the design of CP needs. It ends at a
+  12-symbol boundary.
 - **SUVu** (Table 27, `v92_suvu_build()`), again and again, each the
   next sequence of the pump (`v92a_next_seq()`).
   - One **CPu** (Table 23 with type 1: the CP constellations of V.90,
@@ -996,10 +1000,10 @@ This follows 9.6.2/V.92, after E1u.
   - All sent sequences are acknowledged when CPd is in.
   - Each sequence is filled to 12 symbols (24 bits).
 - **E2u** after the current sequence, when a full sequence of ours with
-  the acknowledgement has gone out and SUVd', CPd' or Ed is in (and the
-  CPd is one that we can use: its moduli are sufficient for its bits,
-  its classes are in its points). E2u is one symbol longer if bit 29 of
-  CPd specifies this. Then **B1u** and the data.
+  the acknowledgement has gone out and SUVd', CPd' or Ed is in. The CPd
+  must be one that we can use: its moduli are sufficient for its bits,
+  and its classes are in its points. E2u is one symbol longer if bit 29
+  of CPd specifies this. Then **B1u** and the data.
 
 ### What we receive
 
@@ -1025,9 +1029,9 @@ The data mode is 6.4/V.92, in `V92ATx::data_symbol()`:
    values of CPd, the negative ones mirrored) that keeps the output of
    the precoder smallest. On the 4th symbol of a trellis frame, the
    parity of the point makes the sum of the frame agree with the Y0 of
-   V.34 (the low bit of the encoder state). The trellis codes are the
-   16, 32 or 64 state codes of V.34, one step for each trellis frame of
-   4 symbols.
+   V.34. Y0 is the low bit of the encoder state. The trellis codes are
+   the 16, 32 or 64 state codes of V.34, one step for each trellis frame
+   of 4 symbols.
 4. **Precoder:** x = u + z1 * u + p1 * x (Q0.15 and Q1.14).
 5. **Prefilter:** v = z2 * x + p2 * v.
 6. **Gain:** LU × G × v on the line (8.8.3: G scales v to a mean square
@@ -1055,7 +1059,7 @@ A 1.5 MB transfer took 5 minutes, with no slip in the design (our clock
 is the clock of the network) and no renegotiation.
 
 The E2u detector of our digital modem had the same weakness as its E1u
-detector: the fill of an acknowledged SUVu, with the last 3 bits of its
+detector. The fill of an acknowledged SUVu, with the last 3 bits of its
 CRC at zero, is a frame of zeros. Thus the detector accepts E2u only
 after the end of the last sequence.
 
@@ -1080,14 +1084,14 @@ Calling (9.2.1.1/V.92), when ANSam has continued for 1 s:
 1. **QC1a** on V.21(L) (Table 2: two times ten ones, 0101010101 and the
    frame 0 0 0 P W 0 X Y Z 1). P is 0, because our V.42 always runs its
    detection phase. UQTS is 79 (WXYZ = 1010). Then CM.
-2. The **QCA1d** of the digital modem (on V.21(H), where the JM
-   receiver listens; the QC frame parser accepts the two types, and bits
-   21 and 22 tell which) ends CM immediately.
+2. The **QCA1d** of the digital modem ends CM immediately. It comes on
+   V.21(H), where the JM receiver listens. The QC frame parser accepts
+   the two types, and bits 21 and 22 tell which.
 3. Silence until its **ANSpcm**. (The modem does not look for QTS and
    QTS-bar before it: our PCM receiver finds Sd in phase 3 as before.)
    The 2100 Hz ANSam detector of V.8 is used, for 50 ms.
 4. **TONEq** (980 Hz, the mark of V.21(L)) until ANSpcm ends (a minimum
-   of 50 ms), then 75 ms of silence, and phase 2 as after V.8 for V.90,
+   of 50 ms), then 75 ms of silence. Then phase 2 as after V.8 for V.90,
    with us as the analogue modem.
 
 If no ANSpcm arrives in 2 s, we send CM again and run V.8. A digital
@@ -1121,9 +1125,9 @@ With our digital modem, CONNECT comes:
 | V.8 and short phase 2 | 10.7 s |
 | neither | 12.2 s |
 
-Then the upstream is 37333 bit/s: the samples of the network fall at a
-different phase against the samples of our line, and its prefilter
-design comes out one step lower than the 38666 after V.8.
+Then the upstream is 37333 bit/s. The samples of the network fall at a
+different phase against the samples of our line. Its prefilter design
+comes out one step lower than the 38666 after V.8.
 
 ### Fixes
 
@@ -1156,9 +1160,9 @@ Rate renegotiation is 9.8.2/V.92 (`v92a_reneg()`). It starts:
 - from the digital modem: its Rd and Rd-bar arrive at the PCM receiver
   (the Rd of V.90: + + + − − − of the loudest points); or
 - from us: on the error of the downstream, as for V.90
-  (`v90a_reneg_ours()`; for margin we use a fast parameter exchange
-  instead, below), on the `ATO3` of the DTE, or with `DSP_V90A_RENEG`
-  in a test.
+  (`v90a_reneg_ours()`), on the `ATO3` of the DTE, or with
+  `DSP_V90A_RENEG` in a test. For margin we use a fast parameter
+  exchange instead (below).
 
 Then:
 
@@ -1185,10 +1189,10 @@ This is 9.9.2.2/V.92.
 3. **Ours, from the next data frame:**
    - the 32 frames of RM and the 2 frames of RM' (Tables 25 and 26:
      their Ki go directly into the precoder, trellis coded);
-   - then SUVu frames in the data mode (the scrambler and the sign of
-     the modulus encoder from zero; with a prefilter, also the precoder
-     and prefilter, as the prefilter receiver of the digital modem
-     expects, as in the original library);
+   - then SUVu frames in the data mode. The scrambler and the sign of
+     the modulus encoder start from zero. With a prefilter, the precoder
+     and prefilter also start from zero, as the prefilter receiver of
+     the digital modem expects, as in the original library;
    - a CPus after SUVd (Table 24: the downstream as it is, thus the
      constellations of the PCM receiver stay), acknowledged when CPd is
      in;
@@ -1201,20 +1205,19 @@ The digital modem counts errors in FB1u and B1u:
 
 - with its prefilter, about 100 in the 2688 bits of FB1u,
   about as many as with the original library (154);
-- with its plain precoder, none in the two, because its receiver
-  accepts the restart at B1u in the way that this modem makes it (refer
-  to [V.92 PCM upstream](v92-details.md#v92-pcm-upstream): the trellis
-  paths run to their end and then start again from state 0, the
-  descrambler from zero, and the previous outputs of the precoder stay
-  in the feedback).
+- with its plain precoder, none in the two. Its receiver accepts the
+  restart at B1u in the way that this modem makes it (refer to [V.92 PCM
+  upstream](v92-details.md#v92-pcm-upstream)). The trellis paths run to
+  their end and then start again from state 0, and the descrambler from
+  zero. The previous outputs of the precoder stay in the feedback.
 
 ### Our own fast parameter exchange
 
-This is 9.9.2.1/V.92 (`v92a_fpe(2)`). We start one for margin (the
-error of the downstream less than half the noise for which CP was
-designed, for 20 s, with a faster CP possible; no training, different
-from the renegotiation of V.90 for the same reason), or with
-`DSP_V92A_FPE=<ms>` in a test.
+This is 9.9.2.1/V.92 (`v92a_fpe(2)`). We start one for margin, or with
+`DSP_V92A_FPE=<ms>` in a test. Margin is the error of the downstream at
+less than half the noise for which CP was designed, for 20 s, with a
+faster CP possible. There is no training, different from the
+renegotiation of V.90 for the same reason.
 
 1. RM, RM' and SUVu go out as above, without a wait.
 2. The frames of the PCM receiver stay data until the Rf of the digital
@@ -1252,10 +1255,10 @@ The only available digital modem is our own (`open8`): the closed
 modems in the interop tests are all analogue modems. There are two
 checks against this:
 
-- The phase 3 and 4 signals of the analogue modems, from their calls to
-  `open8` (`smartlink_v90_*`, `agere_v90_*`, `sm56_v90_*` and other tests), are a
-  reference for ours: you can compare S, PP, TRN, Ja and CP side by
-  side.
+- The phase 3 and 4 signals of the analogue modems are a reference for
+  ours. They come from their calls to `open8` (`smartlink_v90_*`,
+  `agere_v90_*`, `sm56_v90_*` and other tests). You can compare S, PP,
+  TRN, Ja and CP side by side.
 - The receiver of the digital modem already reads their signals. Thus
   if it reads ours in the same way, this is a check of what we send.
 

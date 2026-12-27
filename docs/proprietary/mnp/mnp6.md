@@ -409,11 +409,11 @@ it stops the link. States 0, 1, 2 and 12 have no handlers.
 States 14 to 23 (offsets 0x6535 to 0x6606) are a V.29 half duplex mode
 with no MNP. They are not part of MNP 6.
 
-The connect code for a call with no MNP enters state 14 (offset
-0x304F) when the R96 data pump is on line (bit 2 of RAM 0xE648, set at
-offset 0x50E0). Thus, a V.29 call in the normal or direct mode uses
-these states. (An earlier version of this page said that no code
-enters them. That was not correct.)
+The connect code for a call with no MNP enters state 14 (offset 0x304F)
+when the R96 data pump is on line. That is bit 2 of RAM 0xE648, set at
+offset 0x50E0. Thus, a V.29 call in the normal or direct mode uses these
+states. (An earlier version of this page said that no code enters them.
+That was not correct.)
 
 The states use the RTS input from the computer (port 0x18 bit 0), and
 they set the DCD and CTS outputs to the computer. Thus, the computer

@@ -58,11 +58,11 @@ The 64 kbit/s start-up is a design of D-Modem:
 All the data that the far end sends from its ones goes to the link
 layer. The modem removes the flags before the ones.
 
-Other ISDN equipment does not send the ones. For example, an X.75 terminal adapter
-sends flags and then continues immediately with its frames (its
-SABM). When D-Modem sees an item that is not a flag or ones after the
-flags, it gives the data to the link layer from that point, with a flag
-in front for the HDLC framer of the link.
+Other ISDN equipment does not send the ones. For example, an X.75
+terminal adapter sends flags and then continues immediately with its
+frames (its SABM). D-Modem can see an item that is not a flag or ones
+after the flags. Then it gives the data to the link layer from that
+point, with a flag in front for the HDLC framer of the link.
 
 If no flags arrive in S7 seconds, the result is `NO CARRIER`.
 
@@ -492,11 +492,11 @@ The `mod_dmodem` of FreeSWITCH has the same option through the shared bridge
 (`frontend/pbx/dmodem_bridge.c`). There, `auto` operates as `no`, because
 FreeSWITCH does not tell the bearer capability to the module.
 
-**We did not try this on real ISDN hardware.** We expect that chan_dahdi gives the
-octets of a digital call to the application without changes (with its audio mode
-disabled, and no echo canceller or gain), but we must confirm this on a
-card. The module does not accept the restricted digital bearer (56 kbit/s, North America)
-as clear.
+**We did not try this on real ISDN hardware.** We expect that
+chan_dahdi gives the octets of a digital call to the application without
+changes. Its audio mode is then disabled, with no echo canceller or
+gain. We must confirm this on a card. The module does not accept the
+restricted digital bearer (56 kbit/s, North America) as clear.
 
 ## codec_clearmode: CLEARMODE in Asterisk
 
@@ -660,13 +660,13 @@ and its NCCI (network control connection identifier) is `0x00010101`.
   its DATA_B3_CONF comes when the modem has accepted it. The data of the modem
   arrives in DATA_B3_INDs of up to the maxBDataLen of the application, with
   as many outstanding as its maxBDataBlocks (7 at most).
-- **DISCONNECT_REQ:** on a pty or a serial port, the controller discards
-  the data that the modem did not read, and sets DTR off (on the pty of
-  dmodemd, the speed 0) for 500 ms. The modem hangs up. Then the
-  controller sets DTR on and sends `ATH`. On `tcp:`, which has no DTR,
-  the controller sends `+++` between guard times (the guard time of
-  D-Modem is 500 ms), then `ATH`. DISCONNECT_B3_IND and DISCONNECT_IND
-  (reason 0) follow.
+- **DISCONNECT_REQ:** on a pty or a serial port, the controller
+  discards the data that the modem did not read. It sets DTR off for 500
+  ms. On the pty of dmodemd, it sets the speed 0. The modem hangs up.
+  Then the controller sets DTR on and sends `ATH`. On `tcp:`, which has
+  no DTR, the controller sends `+++` between guard times (the guard time
+  of D-Modem is 500 ms), then `ATH`. DISCONNECT_B3_IND and
+  DISCONNECT_IND (reason 0) follow.
 - **The modem's result codes:**
 
   | Modem | DISCONNECT_IND reason |
@@ -742,8 +742,9 @@ modems on a simulated line, with an application of the test. It
 covers:
 
 - the mapping of B protocols to AT commands;
-- calls out over X.75, V.120, frames (sync PPP), V.110 at 9600 bit/s,
-  and a modem call (V.42 over V.90 or V.91), with data in the two directions;
+- calls out over X.75, V.120, frames (sync PPP) and V.110 at 9600
+  bit/s, with data in the two directions. Also a modem call (V.42 over
+  V.90 or V.91);
 - a call in on a clear channel with the number of the caller, and a second
   application that listens and does not get it;
 - hangups from the two ends, a call that nobody answers, a call whose
