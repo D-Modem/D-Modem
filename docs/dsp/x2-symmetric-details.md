@@ -511,7 +511,7 @@ not have the symmetric mode. Such an end continues as a V.34 caller. It
 waits for the phase reversal of tone A, which does not come.
 
 A normal startup takes less than 1 s, and the delay of the line adds to
-this time. The 4 s limit is approximately four times the time of a
+this time. The 4 s limit is about four times the time of a
 startup on a line with a delay of 0.5 s.
 
 ### 10.4 Back to V.34

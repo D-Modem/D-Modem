@@ -103,7 +103,7 @@ A caller retrains on an INFO1a that asks for an item that its INFO0c did not all
 
 ### Probe tones above 3300 Hz
 
-Some analogue modems use the level of the high L1/L2 tones to find if the line is digital. When the tones near 3750 Hz are too low, these modems request V.34 (INFO1a) or decline K56flex (INFO1c). Through a PAP2T, the L1 of the iMac G3's Conexant modem was 18 dB lower at 3750 Hz than at 3300 Hz. For an XP laptop's modem on the same PAP2T, the difference was 14 dB. The G3's modem always chose V.34. `DSP_V34_PROBE_HF_DB=<dB>` increases the tones above 3300 Hz, linearly in dB, to the given value at 3750 Hz. The total level does not change. With 6 dB, the G3's modem chooses V.90 (38666 bit/s on the same line where V.34 gave 33600 bit/s). This is not in the recommendations. The tones of L1 and L2 have the same amplitude (10.1.2.4 and Table 17/V.34), and V.90 uses them without change (8.2.4/V.90). The default is 0. `V34ProbeHf` of pump_test measures our L1 and L2 at the answerer with 12 dB. The 3750 Hz tone is 12 dB higher than the 3300 Hz tone, and the total level is the same as with 0 dB.
+Some analogue modems use the level of the high L1/L2 tones to check if the line is digital. When the tones near 3750 Hz are too low, these modems request V.34 (INFO1a) or decline K56flex (INFO1c). Through a PAP2T, the L1 of the iMac G3's Conexant modem was 18 dB lower at 3750 Hz than at 3300 Hz. For an XP laptop's modem on the same PAP2T, the difference was 14 dB. The G3's modem always chose V.34. `DSP_V34_PROBE_HF_DB=<dB>` increases the tones above 3300 Hz, linearly in dB, to the given value at 3750 Hz. The total level does not change. With 6 dB, the G3's modem chooses V.90 (38666 bit/s on the same line where V.34 gave 33600 bit/s). This is not in the recommendations. The tones of L1 and L2 have the same amplitude (10.1.2.4 and Table 17/V.34), and V.90 uses them without change (8.2.4/V.90). The default is 0. `V34ProbeHf` of pump_test measures our L1 and L2 at the answerer with 12 dB. The 3750 Hz tone is 12 dB higher than the 3300 Hz tone, and the total level is the same as with 0 dB.
 
 ### Recovery of a lost INFO0
 
@@ -146,9 +146,9 @@ After the reversals of phase 2, the caller waits in `P2C_SILENCE` for the L1 of 
 
 A USR 5637 caused the wait for L1 after the recovery of a lost INFO0, on lines with a round trip of 291 ms or more. Recordings of its calls (through an ATA, round trip 325 ms) show what it does:
 
-1. After its last INFO0, the USR sends tone A for approximately 290 ms. It does not reverse tone A.
+1. After its last INFO0, the USR sends tone A for about 290 ms. It does not reverse tone A.
 2. Then it sends L1. It does not wait for our B-bar.
-3. Our tone B is still on the line. Thus the USR stops L2 after approximately 30 ms. It sends tone A for 50 ms, reverses it, and is silent. It waits for our L1.
+3. Our tone B is still on the line. Thus the USR stops L2 after about 30 ms. It sends tone A for 50 ms, reverses it, and is silent. It waits for our L1.
 
 Before, our caller took the start of L1 for the A-bar, sent B-bar and waited in `P2C_SILENCE`. The detector of L1 counts only in that state. Thus it did not see the L1 that had come. The next reversal of the USR gave a round trip of 169 to 176 ms. Then the two modems waited for each other until the retrain after 3 s. With a round trip of 220 ms, the B-bar gets to the USR before its L1, and phase 2 is correct.
 
@@ -164,7 +164,7 @@ Now the caller also takes L1 in `P2C_B`, `P2C_B_40` and `P2C_BBAR_10`, after the
 ## Phases 3 and 4
 
 - **The sequences.** S, S-bar, PP, TRN, J, J', MP and E, as the original library sends them. TRN starts with a cleared scrambler, because the receiver of the original library trains on a copy of it.
-- **S.** The receiver waits for S: 24 symbols in a row that repeat every other symbol, with the mean power of the last two at the trained level or more. The two symbols are measured together, not each one. Before the receiver trains, the Gardner timing loop can stay at a phase between the symbols of S for all of S. Then every other symbol is small. This occurred at approximately one start in three with the S of a USR 5637 through the high pass below. Before, each symbol had to be at the level, so S was not found, and the receiver waited until the remote retrained with tone A. With the USR through an ATA, 10 of 30 calls failed in this way, and none after the change. `pump_test`'s `V34S` tests give the receiver S with every other symbol small, and also signals that are not S.
+- **S.** The receiver waits for S: 24 symbols in a row that repeat every other symbol, with the mean power of the last two at the trained level or more. The two symbols are measured together, not each one. Before the receiver trains, the Gardner timing loop can stay at a phase between the symbols of S for all of S. Then every other symbol is small. This occurred at about one start in three with the S of a USR 5637 through the high pass below. Before, each symbol had to be at the level, so S was not found, and the receiver waited until the remote retrained with tone A. With the USR through an ATA, 10 of 30 calls failed in this way, and none after the change. `pump_test`'s `V34S` tests give the receiver S with every other symbol small, and also signals that are not S.
 - **The equalizer.** The receiver solves it by least squares over 1500 TRN symbols (`LS_LEN` in `dsp/v34_modem.cpp`). LMS is much too slow for the accuracy that 33600 bit/s needs on a band limited line.
 - **The clock offset.** Two solutions in phase 3 and one in phase 4 measure the sample clock offset from the drift of the delay of the equalizer.
 - **Timing.** From then on, the timing is decision directed. The error is calculated against the slope of the equalizer output. This operates for all constellations.

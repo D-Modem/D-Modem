@@ -90,7 +90,7 @@ them without name clashes.
 `CodecLine` puts a windowed sinc resampler in each direction and adds
 noise to the input of the codec, because a real line is never digitally
 silent. The noise is uniform and the same on each run. Its rms is 5 by
-default (approximately -76 dB of full scale). `<NAME>_NOISE` sets a
+default (about -76 dB of full scale). `<NAME>_NOISE` sets a
 different value.
 
 ## The peers' binaries
@@ -544,7 +544,7 @@ default, it calls our V.22bis answerer at 2400. Thus, the test uses
 automode.
 
 **The codec's noise.** The harness adds noise to the input of the codec
-(`SM56_NOISE`, rms 5, approximately -76 dB of full scale). On exact
+(`SM56_NOISE`, rms 5, about -76 dB of full scale). On exact
 zeros, the frequency estimate of the module stays at its initial
 1800 Hz. Its answering automode thinks that this is the AA tone of a
 V.32 caller. Then it stops ANSam in 40 ms for the AC of V.32, and a
@@ -599,7 +599,7 @@ up, with LAPM. To get this result, we had to do these items (refer to
 - the 16-level Js, because its detector cannot accept the 4-level Js,
   and then 16-point TRN, MP and E from it in phase 4;
 - its J of 24 bits (J and a robbed-bit octet), heard in time: it waits
-  only approximately 0.75 s for our second R;
+  only about 0.75 s for our second R;
 - the sign of our codes as its decoder uses them (bit 7 positive).
 
 ## Against the PCTel HSP soft modem
@@ -635,7 +635,7 @@ copy with "V21" ... "V90", "V92", "K56FLEX".
 - The name matches only when the byte after the copy is 0. If not,
   `+MS` does not change the carrier.
 - The harness clears the stack below its frame before each call into
-  the objects (they use approximately 1 KB of it; it clears 8 KB). Thus,
+  the objects (they use about 1 KB of it; it clears 8 KB). Thus,
   the copy ends in 0, as its designers intended.
 - Without the clear, the data on the stack comes from the calls of the
   harness itself. Then a small change in the harness can change the
@@ -772,12 +772,12 @@ Thus, the harness can supply its own (below).
 processor). The harness traps `rdtsc` (`PR_SET_TSC`) and gives the time
 of the line at 1000 MHz. It adds 0.1 µs for each read while the line
 does not move (otherwise a busy wait never ends). The ICH module waits
-approximately 37 µs in that way approximately 80 times for each second
+about 37 µs in that way about 80 times for each second
 of the line, with 370 trapped reads each time. These signals would use
 most of the processor time of the modem. Thus, the `hsfmc97ich41_` of
 the harness moves the counter over the wait immediately, to the value
 that those reads would give. The result is the same (a call trains the
-same, sample for sample), and an HSF call needs approximately a quarter
+same, sample for sample), and an HSF call needs about a quarter
 of the time.
 
 **How to run it.** `ctest -L hsf -j8` runs the tests. Its settings:
@@ -1117,7 +1117,7 @@ prints each access with the address of the instruction.
 A DAA write waits until bit 15 of 0x3c is clear, then writes `reg << 8 |
 value` to 0x38. A read writes `0x2000 | reg << 8`, waits again and gets
 the low byte of 0x3c. The driver polls register 12 (the state of the
-line) approximately 500 times a second.
+line) about 500 times a second.
 
 Off hook, the driver sets bit 0 of register 18, then 5 = 0x01 (the
 hook), 17 = 0x20, 20 = 0x60 and then 0, and 6 = 0xe3. On hook, it
@@ -1283,7 +1283,7 @@ as with the other peers:
   lost INFO0a;
 - V.90 with our INFO0d lost; our renegotiation (after its own to 26400
   upstream, which it starts at each V.90 connect); and the echo of our
-  PCM signal 20 dB down (our echo canceller removes approximately
+  PCM signal 20 dB down (our echo canceller removes about
   31 dB);
 - V.92 with the echo 10 dB down, PCM upstream on A-law lines, and our
   modem-on-hold request (it thinks that our tone B is the tone B of a
@@ -1325,7 +1325,7 @@ as after rings. Then it calls at 300 bit/s.
   `%C2`), it gives its DTE no CONNECT after the retrain. Thus, that test
   runs only with it as the caller.
 - Plain V.34 answers get 33600 at most timings, but 14400 or 7200 at
-  some: approximately one call in ten with `ESS_SYNC=0`, where the ATA
+  some: about one call in ten with `ESS_SYNC=0`, where the ATA
   comes at the time that the scheduler gives it. The `ESS_SYNC` of the
   tests (the default, the 4800 samples of `PIPE_SYNC`) keeps them at a
   timing that gets 33600.
@@ -1353,7 +1353,7 @@ two ways. Our receiver corrects the two (`v92.cpp`,
 - Its precoder rounds its feedback down to the grid unit below: it sends
   x = w - ceil(fb), where fb is the sum of p1 over its previous x. Thus,
   we receive the point minus a fraction of a unit. The decisions are at
-  the edge of their regions. Without the correction, approximately 5 %
+  the edge of their regions. Without the correction, about 5 %
   of the bits of B1u are wrong. We make its x again from our decisions, and thus fb (near a
   unit, on one of the two sides, the side nearer a point: its sum is not
   exactly our sum). The grid mse of the first 48 symbols with this
@@ -1363,7 +1363,7 @@ two ways. Our receiver corrects the two (`v92.cpp`,
 precoder in p1), its points are on our levels. On the 4th symbol of the
 trellis frame, the classes are of 2M (eta = 2K + 2zM + parity). There,
 its precoder can go past M (1 + sum |b|) points (42 for M 36). If the
-CPd has only M points, it sends 0 and not the last point, approximately
+CPd has only M points, it sends 0 and not the last point, about
 half of the time. (The HSF and Smart Link modems stay in them.) Thus,
 the CPd has a minimum of 2M points, as the design without the prefilter
 has. The HSF and Smart Link rates are the same with them.
@@ -1377,7 +1377,7 @@ prefilter or trellis decoding: precoding alone, with the corrections
 above. ESS gets 32000 or 33333 in that way. Its points, which are not on
 the levels of G.711, carry its quantization noise (which the mse of
 TRN2u does not measure). Thus, the margin renegotiates down, each time
-below the last rate (`drn_cap`), to approximately 30666.
+below the last rate (`drn_cap`), to about 30666.
 
 ### What it showed in ours
 
@@ -1671,8 +1671,8 @@ The status:
   slot of a CCD that is taken only for some points. When the CCD is not
   taken, the block also repeats. Before the emulation did this, the
   tables stayed empty: the equaliser trained on TRN2d against a wrong
-  reference (0xe7c8), its taps fell to approximately 1/50, MP did not
-  decode (0xc052), and the Courier retrained approximately 4 s after
+  reference (0xe7c8), its taps fell to about 1/50, MP did not
+  decode (0xc052), and the Courier retrained about 4 s after
   the rates.
 - A hardware Courier 3453B (2.1.1) that calls `dmodemd` through an ATA
   connects in V.90 or retrains in phase 3. The ATA decides which:
@@ -1776,7 +1776,7 @@ and frames of 64 octets (N401), and the TC110 shows
 
 `half_hda` is not the modem of a different vendor. It is the open modem,
 on the modem core as `dmodemd -a` runs it, over an emulation of the
-hardware of an HD-audio soft modem (the laptops of approximately 2005 to
+hardware of an HD-audio soft modem (the laptops of about 2005 to
 2010). No closed driver in the suite operates HD audio. Thus, the driver
 is our own, written to the interface that the `snd-hda-intel` and
 `snd-hda-codec-si3054` drivers of Linux use
@@ -1940,7 +1940,7 @@ first, and only S0=1 answers.
 
 `ctest -L adaptive` runs calls into the open modem, which answers with
 `AT+FAA=1`. That is adaptive answer: a data answer, in which the modem
-finds if the call is a fax or a data call
+checks if the call is a fax or a data call
 ([at_commands.pdf](at_commands.pdf)).
 
 - **Fax senders.** The class 1 fax sender of each modem calls it, with
@@ -2002,7 +2002,7 @@ Special behaviours:
 
   Thus, our LR is 38 octets or less, and it does not include parameter
   0x11. Refer to [MNP 10](proprietary/mnp/mnp10.md#d-modem).
-- The ESS modem retrains approximately 0.2 s after the start of the V.34
+- The ESS modem retrains about 0.2 s after the start of the V.34
   data. If the LR exchange is complete before this retrain, the ESS
   modem waits for a new LR after the retrain. It does not answer our LA.
   Thus, when our caller gets no frame in the data phase, and T404 (3 s

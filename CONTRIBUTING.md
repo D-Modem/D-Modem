@@ -5,8 +5,7 @@ a change, build it and run the quick tests
 (`ctest --test-dir build -L quick`). For more data, refer to
 [docs/building.md](docs/building.md).
 
-Write all technical documentation in ASD-STE100 Simplified Technical
-English. Follow [docs/STYLE.md](docs/STYLE.md).
+Write all technical documentation in Simplified Technical English. Follow [docs/STYLE.md](docs/STYLE.md).
 
 ## The contributor agreement
 
@@ -48,17 +47,20 @@ any other code or text meant for inclusion), you agree that:
 5. Your contribution is provided "as is", without warranties or
    conditions of any kind.
 
-Please add this line to each commit you contribute (`git commit -s`
-does it):
+Add this line to each commit (`git commit -s` adds it):
 
     Signed-off-by: Your Name <your@email>
 
-It says that you agree to the above for that commit.  A contribution
-without it cannot be merged.
+The line tells that you agree to the terms above for that commit. We cannot
+merge a contribution without it.
 
-A check on each pull request looks for that line, with the commit
-author's email, on every commit.  If it's missing, `git rebase --signoff
-main` (or `git commit --amend -s` for the last commit) adds it; then
-force-push.  Pull requests from the D-Modem Authors themselves (the
-repository's owner and the D-Modem organization's members) are not
-checked.
+A check on each pull request looks for this line on each commit. The email
+in the line must be the email of the commit author. If the line is not
+there, add it:
+
+1. Run `git rebase --signoff main`. For only the last commit, run
+   `git commit --amend -s`.
+2. Force-push the branch.
+
+The check does not look at pull requests from the D-Modem Authors (the
+owner of the repository and the members of the D-Modem organization).

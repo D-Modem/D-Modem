@@ -360,7 +360,7 @@ Its RM comes without RM' (as with our exchange, the receiver finds SUVu by the t
 
 ### An exchange that does not end
 
-An exchange takes approximately 0.5 s. If it does not end in data in 3 s, the call retrains.
+An exchange takes about 0.5 s. If it does not end in data in 3 s, the call retrains.
 
 The receiver takes E2u only from a frame of all zeros. With bit errors upstream (for example, in the timing slip of the original library), the receiver can miss E2u. Before this limit, the exchange then waited for the 25 s limit of a renegotiation. In that time no data passed, the link layer got no answer to 5 polls, and it released the call.
 

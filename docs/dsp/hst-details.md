@@ -240,7 +240,7 @@ start-up:
   the expected point is more than 10 times the measured noise power
   (minimum 1.0). Some points of the higher rates are near the 4800 bit/s
   points. Without the distance test, the caller can find the change
-  approximately 13 symbols late, and then it selects 4800 bit/s.
+  about 13 symbols late, and then it selects 4800 bit/s.
 
 Then the two sides send `CONNECT` with the forward rate in one direction
 and 300 in the other direction. The link layer (V.42 by default) runs

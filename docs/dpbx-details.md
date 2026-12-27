@@ -156,7 +156,7 @@ commands `STATS`, `RETRAIN`, `RENEG`, `RATE` and `NOISE` (refer to
 a socket and opens calls. On the far end of each call is a calling
 modem or a fax machine of libdmodem. The test sends one frame, then
 waits for the frame of the worker. Thus the calls go faster than real
-time: the six tests take approximately 7 seconds.
+time: the six tests take about 7 seconds.
 
 | Test | It checks |
 | --- | --- |

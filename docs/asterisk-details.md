@@ -657,8 +657,8 @@ modem sets CTS off, and the module stops reading from the server. The
 socket or pty then stops the writes of the server. When the buffer is
 half empty (2048 bytes), the modem sets CTS on again. The USRobotics
 Courier firmware uses the same percentages for its 16 KB buffer. At
-1200 bit/s, 4096 bytes are approximately 30 s of data. At 33600 bit/s,
-they are approximately 1 s.
+1200 bit/s, 4096 bytes are about 30 s of data. At 33600 bit/s,
+they are about 1 s.
 V.42 (LAPM) can also hold up to 1920 bytes in its window (15 frames of
 128 bytes), as in a physical modem.
 
@@ -673,10 +673,10 @@ effect when the modem buffer is empty. Without this:
 - `mode = tcp`: the module gives a small TCP window and asks for small
   segments (536 bytes). This makes the send buffer of the server
   smaller, but not small. In a test with the server on the same Linux
-  host, the buffer held approximately 130 KB (approximately 3 MB
+  host, the buffer held about 130 KB (about 3 MB
   without the small segments).
 - `mode = unix`: the send buffer of the server is the system default (on
-  Linux, approximately 200 KB).
+  Linux, about 200 KB).
 
 With handoff, the server writes directly to the pty of the modem. The
 module does not limit this data.
@@ -925,7 +925,7 @@ voice mode (`AT+FCLASS=8`, `ATD`) to the extensions of the dialplan in
 |---|---|---|
 | 7002 | busy | `BUSY` |
 | 7003 | rings, never answers | `NO ANSWER` after S7 (6 s) |
-| 7001 | rings 2 s, answers, sends the digit 7, hangs up approximately 4 s later | `OK` on the answer, then `<DLE>7` ... `<DLE>~`, `OK` to `AT+VTS=1,2`, and only `<DLE>l` at the hang-up (no `NO CARRIER`) |
+| 7001 | rings 2 s, answers, sends the digit 7, hangs up about 4 s later | `OK` on the answer, then `<DLE>7` ... `<DLE>~`, `OK` to `AT+VTS=1,2`, and only `<DLE>l` at the hang-up (no `NO CARRIER`) |
 
 Then with `S7=15` and early media (183 Session Progress):
 
