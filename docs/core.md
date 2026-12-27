@@ -42,7 +42,7 @@ The code is in `core/`. For the full technical description, refer to
   answering, to connecting, to online. When you type `+++`, you go back to
   command mode, and the modem does not hang up. `ATO` puts you online again.
 - **Finds the difference between fax calls and data calls.** With `AT+FAA=1`, the modem answers.
-  Then it finds if the caller is a fax machine or a modem, and it
+  Then it checks if the caller is a fax machine or a modem, and it
   continues in the correct mode.
 - **Records call statistics.** After a call, `ATI11` (or `ATI6`, or
   `AT&V1` in the layout of Rockwell) shows what occurred: the speed, the signal quality, the number of

@@ -31,7 +31,7 @@ Status:
   digital modem.
 - The server starts V.8bis with CRe, as the Rockwell server of a recorded
   K56flex call does. `DSP_K56_MRE=1` makes it send MRe, as before.
-- The server sends its CRe at approximately -20.6 dBm0 (the two tones of
+- The server sends its CRe at about -20.6 dBm0 (the two tones of
   segment 1 together) and its segment 2 at -17.5 dBm0. For a test,
   `DSP_K56_MRE_DB=<dB>` changes the level of the two segments by that
   number of dB (-12 to +12). Use it when a caller does not answer the

@@ -15,7 +15,7 @@ Each source file names its licence on an `SPDX-License-Identifier` line.
 
 Asterisk is under the GPL version 2 only, and its `LICENSE` says the GPL
 applies to every module loaded into it. The AGPL-3.0 and the GPL-2.0-only
-can't be combined in one work, so D-Modem's modem is not shipped as an
+cannot be combined in one work, so D-Modem's modem is not shipped as an
 Asterisk module:
 
 - **dmodem-ari** (`frontend/ari/`) is how D-Modem serves Asterisk calls. It is a

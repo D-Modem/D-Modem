@@ -259,7 +259,7 @@ fixture does it (`cmake/test_logs.cmake`):
 
 Settings:
 
-- `DMODEM_TEST_KEEP_PASSED=1` keeps all logs (approximately 100 MB for a
+- `DMODEM_TEST_KEEP_PASSED=1` keeps all logs (about 100 MB for a
   full run).
 - The 20 latest runs are kept (`-DDMODEM_TEST_LOG_KEEP=<n>`).
 - `-DDMODEM_TEST_LOG_ROOT=<dir>` puts them in a different location.
@@ -546,7 +546,7 @@ netsim has the samples in blocks:
   netsim takes it from the line before the codec of A would clip it.
 
 The `NET_ECHO` delay must be more than the time by which the modem at A
-sends ahead of what it has received (approximately 20 ms for the HSF
+sends ahead of what it has received (about 20 ms for the HSF
 modem). If not, netsim tells how many samples went without their echo.
 A canceller cannot learn an echo with gaps in it.
 
@@ -602,7 +602,7 @@ are in seconds of the line. With `NET_SYNC=1`, the times of
 
 The frequency offset and the phase jitter operate on the linear samples
 of the line, before the G.711 law of the network. They make that
-direction approximately 8 ms later (63 samples), because the filter that
+direction about 8 ms later (63 samples), because the filter that
 makes the analytic signal has this delay. The far echo of a modem goes
 through the two directions. Thus, its offset is the sum of the two
 offsets, and it is zero only when the two offsets are opposite.

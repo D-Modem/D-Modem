@@ -75,7 +75,7 @@ At the start, `dsp_kernels.cpp` selects the best set that the CPU has:
 
 | Target | How the program finds the vector unit |
 |---|---|
-| x86 | `CPUID` (`__get_cpuid()`, which first finds out if the CPU has `CPUID`: an early i486 does not). On Windows, also `IsProcessorFeaturePresent()` (`PF_XMMI_INSTRUCTIONS_AVAILABLE`, `PF_XMMI64_INSTRUCTIONS_AVAILABLE`), which tells if the system saves the SSE registers. The program finds this function at run time, because Windows 95 does not have it. |
+| x86 | `CPUID` (`__get_cpuid()`, which first checks if the CPU has `CPUID`: an early i486 does not). On Windows, also `IsProcessorFeaturePresent()` (`PF_XMMI_INSTRUCTIONS_AVAILABLE`, `PF_XMMI64_INSTRUCTIONS_AVAILABLE`), which tells if the system saves the SSE registers. The program finds this function at run time, because Windows 95 does not have it. |
 | PowerPC, Mac OS X | `sysctlbyname("hw.vectorunit")` |
 | PowerPC, Linux | `getauxval(AT_HWCAP)` and `PPC_FEATURE_HAS_ALTIVEC` |
 | PowerPC, the classic Mac OS | Not examined: the `base` set |

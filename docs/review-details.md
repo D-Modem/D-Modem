@@ -349,7 +349,7 @@ At that time, the name of the daemon was still slmodemd.
 - **`dsp/test/half_agere.cpp`, `half_sm56.cpp`, `half_pctel.cpp`,
   `half_hsf.cpp`, `half_spandsp.cpp`**: the output of the modem went to the
   non-blocking pty with a single `write()`, and the data that the pty refused (it
-  accepts approximately 20 KB before the driver reads) was lost.
+  accepts about 20 KB before the driver reads) was lost.
   `agere_v44_agere_calls` lost a block of 4646 octets in the middle of
   the 60000 of Agere one time in some full runs, when the driver was late to
   read on a loaded machine. In the other direction, the SM56 and HSF harnesses

@@ -191,7 +191,7 @@ profile of the module also.
 The `tv` and `full` screens do not send the full screen again for each
 update. `tv` keeps a copy of the screen of the caller, cell by cell. For
 each update, it sends only the cells that changed. The first screen is
-approximately 4.8 KB. Each update after it is approximately 140 bytes.
+about 4.8 KB. Each update after it is about 140 bytes.
 `full` sends only the values that changed.
 
 `-charset` sets the box characters of `tv`: `cp437` (the default, for a
@@ -220,7 +220,7 @@ same.
 | P | Set the highest rate (2400 to 56000 bit/s). The modem renegotiates to the highest rate of the modulation that is not more than this rate. |
 | Z | Add noise to the line. Select the level (off, or -60 to -20 dBm0), then the direction: to the modem of the caller, to D-Modem, or both. |
 | M | Select a modulation for the next call from this caller: V.92, V.90, V.34, V.32bis, V.22bis, V.22, V.23, V.21, Bell 212A or Bell 103. Hang up and call again. |
-| T | Downstream test. The program sends approximately 8 s of random text. Then it shows the rate. |
+| T | Downstream test. The program sends about 8 s of random text. Then it shows the rate. |
 | U | Upstream test. Send data to the line. The test ends after 3 s with no data. Then it shows the rate. |
 | L | Send the full screen again (`tv` and `full`). Ctrl+L also does this. |
 | Q | End the call. |

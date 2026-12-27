@@ -231,8 +231,8 @@ the HCF modem to D-Modem (`+MS=K56`). These are the results:
 Thus, the HCF modem does not detect our MRe, or its Windows 98 driver
 (V.8 bis/2000 § 9.5.2.165.100) does not enable V.8 bis on the call. A possible cause is
 the level at the modem. The CM of the modem arrives at -21.8 dBm0. If the
-modem transmits at approximately -11 dBm, the loss in each direction is
-approximately 10 dB. Then each tone of MRe arrives at approximately
+modem transmits at about -11 dBm, the loss in each direction is
+about 10 dB. Then each tone of MRe arrives at about
 -34 dBm. This is an estimate.
 
 **The next test.** `DSP_K56_MRE_DB=<dB>` (-12 to +12) makes the MRe of

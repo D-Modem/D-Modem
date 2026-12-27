@@ -192,7 +192,7 @@ The handshake has the shape of a V.8 bis transaction: a capabilities list
 | Carrier of the answerer | 2400 Hz |
 | Pulse | Root raised cosine, roll-off 0.5 |
 | Length of the pulse | 5 symbols on each side of its centre. The pulse is multiplied by a raised cosine taper over its last 2 symbols on each side |
-| Level | Amplitude 0.25 of full scale at the centre of a symbol (approximately -15 dBFS RMS) |
+| Level | Amplitude 0.25 of full scale at the centre of a symbol (about -15 dBFS RMS) |
 | Sample rate | The rate of the line of the modem. On a G.711 call it is 8000 Hz |
 
 The transmitter shall make each sample as follows:

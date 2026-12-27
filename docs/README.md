@@ -19,7 +19,7 @@ give more information:
 
 This folder tells how each part operates.
 
-Each page uses ASD-STE100 Simplified Technical English ([STYLE.md](STYLE.md)). It tells what the part does, how
+Each page uses Simplified Technical English ([STYLE.md](STYLE.md)). It tells what the part does, how
 to use it, and its current status. Each page has a link to a **technical
 details** page next to it (with the name `<page>-details.md`). That page has the full
 technical description: the names in the code, the clause numbers of the standards,
