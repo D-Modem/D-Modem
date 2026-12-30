@@ -175,6 +175,26 @@ decisions on it for 0.9 s more before it looks for Jd. This is why TRN1d
 is 1 s long. A TRN1d of 300 ms is sufficient only for the original
 library.
 
+A USRobotics Sportster 56K (5630, firmware 11.6.11) trains on TRN2d for
+more than 1 s. We tested it as a real modem on an FXS port of Asterisk
+and DAHDI. It sends CPt frames until approximately 1.4 s after our
+Ri-bar. Then it sends its CP.
+
+- With a TRN2d of 2160 symbols (the minimum of 9.4.1.2/V.90 is 2040),
+  our MP started before its CP. It sent no CP. It sent tone A 1.2 s
+  after our Ri-bar, and the call retrained to V.34. The time from Ri-bar
+  to tone A did not change when we sent Ri-bar after a later CPt.
+- With a TRN2d of 4000 or 6000 symbols, it connected at 44000 bit/s, with
+  errors.
+- With a TRN2d of 8000 symbols or more, it connected at 45333 bit/s, with
+  no errors.
+
+Thus TRN2d now continues until the CP comes, or for a maximum of 14400
+symbols (1.8 s). MP then starts in the 2000 ms of 9.4.1.3/V.90
+(`V34Pump::fs_trn_end()`). The Smart Link library, the HSF modem and the
+Agere modem send CP after this maximum. They send it at the same symbol as
+before, and they connect at the same speeds.
+
 ### Over SIP
 
 Through Asterisk and DModem (`frontend/asterisk/test/sip.sh AT+MS=90`, with

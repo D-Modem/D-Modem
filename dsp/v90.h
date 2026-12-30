@@ -190,8 +190,9 @@ enum pcm_fmode { PCM_TRN, PCM_SEQ, PCM_ED, PCM_B1, PCM_DATA, PCM_SIL };
  *     bool fs_silence()                a silence after Ed
  *     void fs_data(unsigned char *b, s16 n)    the data bits
  *
- * and may have fs_seq_frame() (a frame of the sequence went out),
- * fs_to_ed() and fs_ed_end() */
+ * and may have fs_trn_end(frames) (TRN2d ends after these frames),
+ * fs_seq_frame() (a frame of the sequence went out), fs_to_ed() and
+ * fs_ed_end() */
 template <class H>
 struct PcmFrames {
 	enum pcm_fmode fmode;
@@ -209,7 +210,10 @@ struct PcmFrames {
 		static_cast<H*>(ctx)->PcmFrames::pcm_frame(t, b, last);
 	}
 
-	/* the defaults, for a host without its own (see above) */
+	/* the defaults, for a host without its own (see above); TRN2d of
+	   2160 symbols */
+	bool fs_trn_end(s32 frames) { return frames >= 360; }
+	/* (see fs_trn_end()) */
 	void fs_seq_frame() {}
 	/* (see fs_seq_frame()) */
 	void fs_to_ed() {}
@@ -234,8 +238,8 @@ struct PcmFrames {
 		switch (fmode) {
 		case PCM_TRN:
 			std::fill_n(b, D, 1);
-			/* TRN2d: 2160 symbols */
-			if (fcount >= 360) {
+			/* TRN2d: as long as the host says (fs_trn_end()) */
+			if (h.fs_trn_end(fcount)) {
 				fmode = PCM_SEQ;
 				h.fs_seq_next(1);
 			}
