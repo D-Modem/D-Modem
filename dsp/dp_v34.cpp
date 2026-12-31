@@ -1167,6 +1167,7 @@ struct V34Pump : PumpBase<V34Pump, v34_state>, PcmFrames<V34Pump>,
 	const char *tag() const { return "v34"; }
 	void fs_reinit(V90Tx *t);
 	const V90Cp *fs_data_cp();
+	bool fs_trn_end(s32 frames);
 	void fs_seq_next(s16 first);
 	bool fs_acked();
 	bool fs_silence();
@@ -4758,6 +4759,21 @@ const V90Cp *V34Pump::fs_data_cp()
 	return &cp;
 }
 
+/* TRN2d (8.6.5 and 9.4.1.2-3/V.90): a minimum of 2040T, and MP in the
+   2000 ms after its start.  The analogue modem trains on TRN2d and sends
+   CP when it is ready.  Some modems need much more than the minimum: a
+   USRobotics Sportster sends CP 1.4 s after the start of TRN2d, and
+   retrains when MP starts after 2160T.  Thus TRN2d continues until the
+   CP comes, or for a maximum of 14400T (1.8 s).  A renegotiation
+   (9.6.1.2.2/V.90: TRN2d is optional, a maximum of 2000 ms) uses the same
+   rule, because its start clears ev_cp. */
+bool V34Pump::fs_trn_end(s32 frames)
+{
+	if (frames < 340)
+		return false;
+	return prx.ev_cp || frames >= 2400;
+}
+
 /* MP, again until CP's acknowledgement (or E) */
 void V34Pump::fs_seq_next(s16)
 {
@@ -8253,6 +8269,11 @@ s16 V34Pump::handshake()
 			timeout = total + ms2samples(5500, srate) + 3 * rtd;
 		}
 		if (prx.ev_cp && !up_n) {
+			/* a CP during TRN2d (fs_trn_end()) comes before our
+			   first MP: make the MP now, as the data mode uses
+			   its rate and precoder */
+			if (!seq_len)
+				v90_make_mp(1);
 			cp.parse(prx.cpraw,
 				     v90_cp_length(prx.cpraw, 129));
 			if (v90_data_setup()) {
