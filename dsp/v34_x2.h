@@ -53,6 +53,7 @@ struct V34X2 {
 	s16 x2_mark;            /* its 7 bits: the carrier (bit 0), its
 				   symbol rate (bits 4 to 6) */
 	s16 x2_jm_sign;         /* V.8: our JM's carrier, + or - */
+	s16 x2_jm_turn;         /* and turned over after each JM */
 	X2Train x2t;
 	s32 x2_t0;              /* when the state began (total) */
 	s16 x2_quiet;           /* the client went quiet after its J */
