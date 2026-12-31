@@ -9,9 +9,26 @@ server) and `dsp/v34_x2.h` (its part of the V.34 pump).
 
 ## Phase 1: V.8
 
-The JM of the server is the JM of V.34, but the server turns over the
-sign of the carrier after each complete JM. The CM of the client is the
-CM of V.34.
+The JM of the server is the JM of V.34, with two changes:
+
+- The PSTN access octet has b7 set (`8d`: the answer DCE is on a
+  digital network). The JM of the I-modem has this octet, also when
+  the CM has no V.90 octet.
+- The server turns over the sign of the carrier after each complete JM.
+
+The CM of the client is the CM of V.34.
+
+The Courier finds the server from each of these two signals.
+In a courier-emu call from the Courier to the I-modem, the JM had `8d`
+and no turnover of the carrier, and the Courier sent its marker. In the
+Courier calls to D-Modem, the JM had the turnover without `8d`, and the
+Courier sent its marker. A USRobotics Sportster 56K (firmware 11.6.11)
+with V.90 off sent its marker in only 1 call of 5 without `8d`
+([issue 383](https://github.com/D-Modem/D-Modem/issues/383)). Thus,
+D-Modem sends the two signals.
+
+For tests, `DSP_X2_JM_DIGITAL=0` removes b7, and `DSP_X2_JM_TURN=0`
+stops the turnover of the carrier.
 
 ## Phase 2
 

@@ -1668,6 +1668,13 @@ void V34V8<P>::v8_make_msg(BitQ *q)
 			if (r >= 0)
 				c |= r & V8_ACCESS_CALL_CELL;
 		}
+		/* x2's server: b7 (the answer DCE on a digital network)
+		   also without V.90, as in the I-modem's JM (8d).  (Test:
+		   DSP_X2_JM_DIGITAL=0 leaves it out) */
+		if (!self.caller && self.x2 &&
+		    (c & 0x1F) == V8_CAT_ACCESS &&
+		    env_on("DSP_X2_JM_DIGITAL"))
+			c |= V8_ACCESS_DIGITAL;
 		/* (not the sync octet) */
 		if (i)
 			put(c);
@@ -8507,7 +8514,8 @@ f32 V34Pump::pump_tx_sample()
 				v8tx.pos = 0;
 				/* x2's server: its JM's carrier turned over
 				   after each message */
-				if (x2 && state == V8A_JM && !pcm)
+				if (x2 && x2_jm_turn && state == V8A_JM &&
+				    !pcm)
 					x2_jm_sign = static_cast<s16>(
 						-x2_jm_sign);
 			}
@@ -8956,6 +8964,8 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	x2c = id == DP_X2 && caller_;
 	x2c_on = x2_rx = 0;
 	x2_jm_sign = 1;
+	/* (test: DSP_X2_JM_TURN=0, the JM's carrier not turned over) */
+	x2_jm_turn = env_on("DSP_X2_JM_TURN");
 	if (id == DP_X2)
 		id = DP_V90;
 	/* a V.90 digital modem needs the 8000 Hz G.711 network */

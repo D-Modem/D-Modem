@@ -2171,3 +2171,43 @@ TEST(V34, ToneReversalDelay)
 		EXPECT_NEAR(answerer[0], 40, 1) << srate << " answerer";
 	}
 }
+
+/* x2's server (DP_X2, the answerer) and a V.34 caller on a G.711 line,
+   with DSP_X2_JM_DIGITAL set to digital: the pumps' log (DSP_DEBUG=2),
+   the result in *r */
+static std::string x2_server_call(const char *digital, LoopbackResult *r)
+{
+	LoopbackConfig c = line(DP_X2, 40, 25, 8000);
+	c.caller_dp = DP_V34;
+	c.ulaw = true;
+	std::string log;
+	*r = v61_logged(c, { { "DSP_X2_JM_DIGITAL", digital } }, &log);
+	return log;
+}
+
+/* x2's server: its JM's PSTN access octet has b7 (the answer DCE on a
+   digital network) without V.90, as the I-modem's (8d); a Sportster
+   with V.90 off sends its x2 marker in 1 call of 5 without it.  A
+   V.34 caller sends no marker and connects as for V.34.
+   DSP_X2_JM_DIGITAL=0: the octet without b7 (0d) */
+TEST(X2Server, JmMarksDigitalNetwork)
+{
+	for (const char *digital : { "1", "0" }) {
+		LoopbackResult r;
+		std::string log = x2_server_call(digital, &r);
+		bool on = *digital == '1';
+		/* the JM's last octet, the PSTN access octet */
+		size_t at = log.find("V.8 JM received");
+		ASSERT_NE(at, std::string::npos) << digital;
+		std::string jm = log.substr(at, log.find('\n', at) - at);
+		EXPECT_NE(jm.find(on ? " 8d" : " 0d"), std::string::npos)
+			<< jm;
+		EXPECT_EQ(jm.find(on ? " 0d" : " 8d"), std::string::npos)
+			<< jm;
+		EXPECT_NE(log.find("x2: no marker, V.34 (L2)"),
+			  std::string::npos) << digital;
+		EXPECT_FALSE(r.dp_failed) << digital;
+		EXPECT_TRUE(r.side[0].connected) << digital;
+		EXPECT_TRUE(r.side[1].connected) << digital;
+	}
+}
