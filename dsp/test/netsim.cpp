@@ -102,19 +102,22 @@ using namespace dsp;
 static int alaw;
 static int l16;         /* the law is l16: no G.711 on the line */
 
-/* NET_DROP=<at s>:<ms>: the line goes silent both ways for a while (a
-   hit) */
+/* NET_DROP=<at s>:<ms>[:a|b]: the line goes silent for a while (a hit),
+   both ways, or only toward modem A (or B), as a lost packet does */
 struct Drop {
 	f32 drop_at = -1, drop_ms = 0;
+	char drop_to = 0;       /* 'a' or 'b': toward that modem only */
 
-	/* NET_DROP's value e: the drop's start and length */
+	/* NET_DROP's value e: the drop's start, length and direction */
 	void drop_init(const char *e)
 	{
-		sscanf(e, "%f:%f", &drop_at, &drop_ms);
+		sscanf(e, "%f:%f:%c", &drop_at, &drop_ms, &drop_to);
 	}
-	/* silent at t */
-	bool drop_on(f32 t) const
+	/* silent at t, in the direction toward A (to_a) or toward B */
+	bool drop_on(f32 t, int to_a) const
 	{
+		if ((drop_to == 'a' && !to_a) || (drop_to == 'b' && to_a))
+			return false;
 		return drop_at >= 0 && t >= drop_at &&
 			t < drop_at + drop_ms / 1000;
 	}
@@ -1161,7 +1164,7 @@ int Net::run(struct dir *d, int a_out, int a_in)
 			t_sync = d->t0 < 0 ? -1e9 : (f64)(d->nin - d->t0) /
 				d->rate_in;
 		}
-		if (drop_on(t))
+		if (drop_on(t, a_in))
 			ibuf[i] = 0;
 		/* NET_MOH: A cut off, both ways, while it answers */
 		if (moh_mode && a_in)

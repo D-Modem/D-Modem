@@ -671,6 +671,36 @@ INSTANTIATE_TEST_SUITE_P(Loopback, V34Hole, testing::Values(20, 30, 40, 50),
 				 return std::to_string(i.param) + "ms";
 			 });
 
+/* the length of the silence, in ms */
+class V34TrainingHole : public testing::TestWithParam<int> {};
+
+/* V.34 phase 4, a short silence at the answerer's input (lost packets)
+   in the caller's TRN: the receiver holds its stage through it and the
+   call connects without a retrain, at 10.3 s as with no silence.
+   Before, the receiver went back to waiting for S, which the caller
+   does not send again.  The call retrained again and again and did not
+   connect in 20 s (issue 386: a WebTV box's CPt over SIP) */
+TEST_P(V34TrainingHole, NoRetrain)
+{
+	LoopbackConfig c = line(34, 40, 20, 8000);
+	c.hole_s = 8;
+	c.hole_ms = GetParam();
+	LoopbackResult r = loopback_run(c);
+	const LoopbackSide &a = r.side[1];
+
+	EXPECT_FALSE(r.dp_failed);
+	ASSERT_TRUE(a.connected) << a.text("answerer");
+	EXPECT_LT(a.connect_s, 12) << a.text("answerer");
+	EXPECT_TRUE(r.side[0].ok()) << r.side[0].text("caller");
+	EXPECT_TRUE(a.ok()) << a.text("answerer");
+}
+
+INSTANTIATE_TEST_SUITE_P(Loopback, V34TrainingHole,
+			 testing::Values(30, 40, 50),
+			 [](const testing::TestParamInfo<int> &i) {
+				 return std::to_string(i.param) + "ms";
+			 });
+
 /* a data pump and the length of a silence (ms) */
 struct HoleCase {
 	int dp;

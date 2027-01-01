@@ -527,6 +527,13 @@ std::vector<Call> calls()
 	      "DIL: pad 0.0 dB.*robbed none.*phase 3 done.*"
 	      "B1d: 0 bit errors in 48 frames of 42 bits",
 	      "EXPECT_B=V.90 connect 56000/" });
+	/* a lost packet (40 ms of silence toward the digital modem) in
+	   phase 4: its receiver holds through it, no retrain (issue 386) */
+	add("open", "open_v90a_phase4_drop", "open", "open8", "ATX3;AT+MS=90",
+	    { "NET=9600:8000:ulaw", "NET_DROP=11.3:40:b",
+	      "EXPECT_B=(?s)signal back at symbol [0-9]+ after a drop"
+	      ".*V.90 connect 56000/",
+	      "REJECT_B=retrain [0-9]" });
 	add("open", "open_v90a_answers", "open8", "open", "ATX3;AT+MS=90",
 	    { "NET=8000:9600:ulaw",
 	      "EXPECT_A=(?s)INFO1a: V.90, upstream 3429 baud, UINFO 79.*"
@@ -2032,6 +2039,18 @@ std::vector<Call> calls()
 	      "EXPECT_B=(?s)far echo at.*echo canceller took [23][0-9]\\.[0-9] "
 	      "dB away\n.*V.92 connect 5[0-9]{4}/[23][0-9]{4}",
 	      "PROTO_B=ATX3;AT+MS=92" });
+	/* a lost packet (40 ms of silence toward us) in phase 4, in the CPt
+	   of the HSF modem: our receiver holds through it, and the call
+	   connects with no retrain.  Before, it waited for an S that did not
+	   come, and the HSF modem retrained with tone A (issue 386: a WebTV
+	   box over SIP) */
+	add("hsf", "hsf_v90_phase4_drop", "hsf", "open8", "ATX3;AT+MS=V90",
+	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
+	      "NET_DROP=21:40:b",
+	      "EXPECT_B=(?s)CPt at symbol.*signal back at symbol [0-9]+ "
+	      "after a drop.*V.90 connect 5[0-9]{4}/",
+	      "REJECT_B=retrain [0-9]",
+	      "PROTO_B=ATX3;AT+MS=90" });
 	add("hsf", "hsf_v90_echo", "hsf", "open8", "ATX3;AT+MS=V90",
 	    { "NET_LOOP=0.45", "NET=8000:8000:ulaw", "DSP_G711=ulaw",
 	      "NET_ECHO=-20:50", "STREAM=10",
