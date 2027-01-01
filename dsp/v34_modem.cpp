@@ -30,6 +30,7 @@
 
 #include "dm_types.h"
 #include "bits.h"
+#include "drop_hold.h"
 #include "v34.h"
 #include "cplx_vec.h"
 #include "x2.h"
@@ -485,6 +486,9 @@ void V34Rx::set_stage(enum v34_rxstage s)
 	stage = s;
 	n = 0;
 	ls_n = 0;
+	drop_syms = 0;
+	s_after_drop = 0;
+	qam.drop_hold = 0;
 	if (fr)
 		fr->drop();     /* no frame across a new signal */
 }
@@ -1184,7 +1188,7 @@ void V34Rx::symbol()
 	case V34_RX_TRN:
 		/* V.90: S straight after TRN (scrambled TRN repeats
 		   every other symbol only by chance) */
-		if (s_in_trn && s_score < 0.05f) {
+		if ((s_in_trn || s_after_drop) && s_score < 0.05f) {
 			if (++s_count >= 24) {
 				ev_s = 1;
 				DSP_DBG("v34 rx: S in TRN at symbol %" PRId32
@@ -1526,6 +1530,48 @@ cplx V34Rx::nl_target(cplx d) const
 			  p->nl_gain);
 }
 
+/* the signal is gone: back to waiting for S */
+void V34Rx::signal_lost()
+{
+	DSP_DBG("v34 rx%d: signal lost at symbol %" PRId32 "\n", tap, sym);
+	set_stage(V34_RX_IDLE);
+	s_count = 0;
+}
+
+/* TRN (phases 3 and 4, also CPt, CP and MP): the signal went off.  Over
+   VoIP this can be a lost packet (20 to 60 ms of silence) in the middle
+   of the remote's TRN, CPt or CP, which go on after it.  The stage
+   holds for DROP_MAX_MS, with no adaptation, and no symbols go to
+   symbol(): the silence's decisions are not the remote's points.  A
+   frame across the drop is dropped */
+void V34Rx::drop_start()
+{
+	DSP_DBG("v34 rx%d: signal drop at symbol %" PRId32 "\n", tap, sym);
+	drop_syms = 1;
+	qam.drop_hold = 1;
+	s_count = 0;
+	if (fr)
+		fr->drop();
+}
+
+/* a symbol in a drop (drop_start()): on_, the signal is back.  A drop
+   longer than DROP_MAX_MS is the end of the signal (signal_lost()) */
+void V34Rx::drop_run(s16 on_)
+{
+	if (on_) {
+		DSP_DBG("v34 rx%d: signal back at symbol %" PRId32
+			" after a drop of %d symbols\n", tap, sym, drop_syms);
+		drop_syms = 0;
+		qam.drop_hold = 0;
+		/* the end of the remote's TRN may have been in the drop:
+		   its S comes straight after it */
+		s_after_drop = 1;
+		return;
+	}
+	if (++drop_syms > v34_symbol_rate(baud) * DROP_MAX_MS / 1000)
+		signal_lost();
+}
+
 /* a line sample at 9600 Hz: signal detection (its loss in training
    goes back to waiting for S), and a symbol when one is complete */
 void V34Rx::sample(f32 x)
@@ -1540,12 +1586,13 @@ void V34Rx::sample(f32 x)
 		qam.t_next += t_freq;
 	on_ = qam.power > 300.0f * 300.0f / 2 &&
 		(!ref_power || qam.power > 0.25f * ref_power);
-	if (on && !on_ && stage != V34_RX_IDLE && stage != V34_RX_DATA) {
-		DSP_DBG("v34 rx%d: signal lost at symbol %" PRId32 "\n",
-			tap, sym);
-		set_stage(V34_RX_IDLE);
-		s_count = 0;
-	}
+	if (on && !on_ && stage == V34_RX_TRN && !hdx)
+		drop_start();
+	else if (on && !on_ && stage != V34_RX_IDLE &&
+		 stage != V34_RX_DATA)
+		signal_lost();
+	else if (drop_syms)
+		drop_run(on_);
 	on = on_;
 	/* in data mode every symbol goes to the decoder, also in a
 	   silence: the remote's framing (4D symbols, mapping frames,

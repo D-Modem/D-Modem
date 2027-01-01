@@ -724,6 +724,11 @@ struct V34Rx {
 	f32 s_score, sbar_score;
 	s16 s_count;
 	s16 on;                 /* signal present */
+	s16 drop_syms;          /* TRN: symbols since the signal went in a
+				   short drop (a lost packet), 0 if none */
+	s16 s_after_drop;       /* TRN: a drop went by, so S may follow
+				   directly (the drop can hide the end of
+				   the remote's TRN) */
 	f32 mse;
 	f32 sig;              /* data mode: the points' power, in the
 				   units of mse (its SNR: sig / mse) */
@@ -833,6 +838,9 @@ struct V34Rx {
 	}
 	void start_data(const V34Params *p, CoreBits link, V34Aux aux = {});
 	void sample(f32 x);
+	void signal_lost();
+	void drop_start();
+	void drop_run(s16 on_);
 };
 
 

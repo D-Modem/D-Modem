@@ -320,6 +320,7 @@ reference.
 | V.61 | `dp_v61.cpp` | `LevelDropHold` of `QamRxCore`, in data. A control segment in the drop does not change the kind of the next frame |
 | V.17, V.29, V.27ter (fax and 4-wire leased lines) | `fax_modems.cpp` | `LevelDropHold` of `FaxRx`, in data |
 | V.34, V.90, V.92 | `v34_modem.cpp` | The symbols of the drop go to the decoder, and `level_ok()` stops the adaptation |
+| V.34, V.90, V.92 in TRN (phases 3 and 4) | `v34_modem.cpp` | `V34Rx::drop_start()`: the stage stays for 60 ms after the signal detector goes OFF. No symbols go to the receiver, and `QamRx` holds |
 
 During the hold, `QamRx` (`drop_hold`) does not change the AGC, the
 timing, the carrier PLL or the equalizer. The pump does not add the

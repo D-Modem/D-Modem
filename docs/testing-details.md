@@ -407,6 +407,15 @@ number of jobs (`-j`) does not change a result.
 
 The test programs are in `build/dsp/test/`.
 
+### Drops and slips
+
+- `NET_DROP=<s>:<ms>[:a|b]` makes the line silent at `<s>` seconds for
+  `<ms>` milliseconds, as a lost packet does. The drop is in the two
+  directions, or only toward modem A (`a`) or modem B (`b`).
+- `NET_SLIP=<s>:<samples>[:a|b]` puts in that many samples of silence
+  toward modem A (or B), or leaves out samples (a negative count), once.
+  A SIP jitter buffer that starts again does this.
+
 ### interop_call
 
 The calls go through `interop_call.cpp`. The `interop_call` program
