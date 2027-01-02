@@ -120,6 +120,36 @@ TEST(V34B1, NoneLinkFirst)
 	EXPECT_EQ(zeros, 200u);
 }
 
+/* with precoding, symbols that no transmitter sends: each point that the
+   receiver gives to its shell demapper is in the constellation */
+TEST(V34Data, PrecodedNoiseInConstellation)
+{
+	for (s16 n = 2; n <= 12; n++) {
+		V34Params p;
+		ASSERT_EQ(p.init(V34_BAUD_3200, n, 1), 0) << "n " << n;
+		p.precode = 1;
+		V34DataRx rx;
+		rx.init(&p);
+		Bits out;
+		rx.link.hput = bits_put;
+		rx.link.hctx = &out;
+		u32 sr = 0, seed = 1;
+		/* -1 to 1, the same in each run */
+		auto noise = [&seed]() {
+			seed = seed * 1664525u + 1013904223u;
+			return static_cast<f32>(seed >> 8) / 8388608.0f - 1;
+		};
+		for (s32 i = 0; i < 4000; i++) {
+			f32 re = 40 * p.g * noise(), im = 40 * p.g * noise();
+			rx.symbol(cplx_make(re, im), &sr, SCR_GPA);
+			for (s16 v : rx.e)
+				ASSERT_LT(v & 511, p.M << p.q)
+					<< "n " << n << " symbol " << i;
+		}
+		EXPECT_GT(out.b.size(), 1000u) << "n " << n;
+	}
+}
+
 namespace {
 
 /* the link's bits taken so far, as the encoder's frames asked */

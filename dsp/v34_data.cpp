@@ -1037,6 +1037,10 @@ void V34DataRx::point(s32 pt, u32 *scr, s16 tap)
 	}
 	if (x >= -45 && x <= 45 && y >= -45 && y <= 45)
 		e_ = lookup[(x + 45) / 2][(y + 45) / 2];
+	/* (after an error u(n) can be out of the constellation: the shell
+	   demapper's tables end at its last ring) */
+	if (e_ >= 0 && (e_ & 511) >= p.M << p.q)
+		e_ &= ~511;
 	e[pos++] = e_ < 0 ? 0 : e_;
 	if (pos == 8) {
 		decode_frame(scr, tap);
