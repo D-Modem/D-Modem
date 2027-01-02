@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <csignal>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -1071,6 +1072,33 @@ TEST(Capi, RcapiServer)
 		fm.take();
 	}
 	EXPECT_FALSE(s.controller().busy());
+}
+
+/* an application that closes its connection with many requests not
+   answered: the server goes on and answers the next application */
+TEST(Capi, RcapiServerClientGone)
+{
+	int sv[2];
+	ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+	dmd::set_nonblocking(sv[0]);
+	dmd::set_nonblocking(sv[1]);
+	FakeModem fm{ sv[1] };
+	signal(SIGPIPE, SIG_DFL);
+	Server s(sv[0]);
+	int port = s.listen("127.0.0.1", 0);
+	ASSERT_GT(port, 0);
+	{
+		Client c(port);
+		s.step(10);
+		for (int k = 0; k < 50; k++)
+			c.rcapi(RCAPI_GET_MANUFACTURER_REQ, 1);
+	}
+	for (int k = 0; k < 10; k++)
+		s.step(10);
+	Client d(port);
+	d.rcapi(RCAPI_GET_MANUFACTURER_REQ, 1);
+	EXPECT_GE(await(s, fm, d).size(), 8u + 1 + 7);
+	close(sv[1]);
 }
 
 /* the server on a pty (as on dmodemd's): it has DTR.  The setup has

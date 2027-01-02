@@ -138,10 +138,11 @@ bool Receiver::packet(u32 ssrc, u16 seq, u32 ts, u32 arrival)
 		return false;
 	u32 transit = arrival - ts;
 	if (have_transit_) {
-		s32 d = static_cast<s32>(transit - transit_);
-		if (d < 0)
-			d = -d;
-		jitter_ += static_cast<u32>(d) - ((jitter_ + 8) >> 4);
+		/* (unsigned: the far end's timestamps can make it 2^31) */
+		u32 d = transit - transit_;
+		if (d >> 31)
+			d = 0u - d;
+		jitter_ += d - ((jitter_ + 8) >> 4);
 	}
 	transit_ = transit;
 	have_transit_ = true;

@@ -344,6 +344,25 @@ TEST(V150, SessionHangup)
 	EXPECT_EQ(p.g2.why(), "the far end cleared down");
 }
 
+/* BREAKs without end on TC3 from a far end that acknowledges nothing:
+   few BREAKACKs wait, and the session goes on */
+TEST(V150, SessionBreaks)
+{
+	Session s(false, 101, 2);
+	Packets out;
+	s.start(0);
+	for (u16 seq = 0; seq < 1000; seq++) {
+		const u8 p[] = { 0, 101, static_cast<u8>(0xC0 | seq >> 8),
+				 static_cast<u8>(seq), 0, 0, MSG_BREAK, 0, 0 };
+		ASSERT_TRUE(s.packet_in(p, sizeof(p), seq));
+		s.poll(seq, &out);
+		out.clear();
+	}
+	EXPECT_GT(s.waiting(), 0u);
+	EXPECT_LE(s.waiting(), Session::CTL_Q_MAX);
+	EXPECT_NE(s.phase(), Session::OVER);
+}
+
 /* a far end that is not D-TCX and whose modem compresses: cleared down;
    a D-TCX one: up */
 TEST(V150, SessionCompression)

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -58,10 +59,13 @@ std::vector<u8> struct64(const char *s)
 
 } // namespace
 
-/* see rcapi_server.h */
+/* see rcapi_server.h (SIGPIPE ignored: a write to an application that is
+   gone must not end the process; its connection closes at the next
+   read) */
 Server::Server(int modem_fd, const std::string &init_extra)
 	: modem_fd_(modem_fd), ctrl_(*this, init_extra)
 {
+	signal(SIGPIPE, SIG_IGN);
 }
 
 /* (the connections, the socket and the modem closed) */
