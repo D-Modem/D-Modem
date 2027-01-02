@@ -391,7 +391,7 @@ struct V92Up : PcmFrames<V92Up> {
 	f64 pf_qslope(f64 v) const;
 	s16 pf_points(s16 gap, s16 lc, s16 *pts);
 	s16 pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
-		   f64 *mseg);
+		   f64 *mseg, s16 stop = 0);
 	s16 pf_rate(s16 drn);
 	s16 pf_design(const char *fix);
 	s16 pf_cpd(V92Cpd *c, s16 drn);
