@@ -2202,29 +2202,37 @@ TEST(V34, ToneReversalDelay)
 	}
 }
 
-/* x2's server (DP_X2, the answerer) and a V.34 caller on a G.711 line,
-   with DSP_X2_JM_DIGITAL set to digital: the pumps' log (DSP_DEBUG=2),
-   the result in *r */
-static std::string x2_server_call(const char *digital, LoopbackResult *r)
+/* x2's server (DP_X2, the answerer) on a G.711 line, the caller
+   caller_dp (DP_X2: D-Modem's x2 client), with the test settings env:
+   the pumps' log (DSP_DEBUG=2), the result in *r */
+static std::string x2_server_call(
+	int caller_dp,
+	std::initializer_list<std::pair<const char *, const char *>> env,
+	LoopbackResult *r)
 {
 	LoopbackConfig c = line(DP_X2, 40, 25, 8000);
-	c.caller_dp = DP_V34;
+	c.caller_dp = caller_dp;
 	c.ulaw = true;
+	/* (PCM down: the network's codes, not a band limited line) */
+	c.flat = caller_dp == DP_X2;
 	std::string log;
-	*r = v61_logged(c, { { "DSP_X2_JM_DIGITAL", digital } }, &log);
+	*r = v61_logged(c, env, &log);
 	return log;
 }
 
 /* x2's server: its JM's PSTN access octet has b7 (the answer DCE on a
    digital network) without V.90, as the I-modem's (8d); a Sportster
-   with V.90 off sends its x2 marker in 1 call of 5 without it.  A
-   V.34 caller sends no marker and connects as for V.34.
-   DSP_X2_JM_DIGITAL=0: the octet without b7 (0d) */
+   with V.90 off sends its x2 marker in 1 call of 5 without it.
+   DSP_X2_JM_DIGITAL=0: the octet without b7 (0d).  A V.34 caller (its
+   INFO0 without the mark of an x2 client) gets L1 and L2 as in V.34,
+   and connects at 3429 baud, not at the 2400 baud of a probe into our
+   silence */
 TEST(X2Server, JmMarksDigitalNetwork)
 {
 	for (const char *digital : { "1", "0" }) {
 		LoopbackResult r;
-		std::string log = x2_server_call(digital, &r);
+		std::string log = x2_server_call(
+			DP_V34, { { "DSP_X2_JM_DIGITAL", digital } }, &r);
 		bool on = *digital == '1';
 		/* the JM's last octet, the PSTN access octet */
 		size_t at = log.find("V.8 JM received");
@@ -2234,10 +2242,37 @@ TEST(X2Server, JmMarksDigitalNetwork)
 			<< jm;
 		EXPECT_EQ(jm.find(on ? " 0d" : " 8d"), std::string::npos)
 			<< jm;
-		EXPECT_NE(log.find("x2: no marker, V.34 (L2)"),
+		EXPECT_NE(log.find("INFO0 has no x2 mark"), std::string::npos)
+			<< digital;
+		EXPECT_NE(log.find("symbol rates 3429/3429"),
 			  std::string::npos) << digital;
 		EXPECT_FALSE(r.dp_failed) << digital;
 		EXPECT_TRUE(r.side[0].connected) << digital;
 		EXPECT_TRUE(r.side[1].connected) << digital;
+		EXPECT_GE(r.side[0].rx_rate, 26400) << digital;
+	}
+}
+
+/* x2's server and D-Modem's x2 client: the marker in the wait after
+   our L1, and (DSP_X2_MARKER_MS=20, a wait shorter than the client's
+   answer) during our L2 after it: x2 both times */
+TEST(X2Server, MarkerInTheWaitOrLate)
+{
+	for (const char *wait : { "800", "20" }) {
+		LoopbackResult r;
+		std::string log = x2_server_call(
+			DP_X2, { { "DSP_X2_MARKER_MS", wait }, { "DSP_X2S", "0" } },
+			&r);
+		bool late = wait[0] == '2';
+		EXPECT_NE(log.find(late ? "x2: no marker, V.34 (L2)" :
+				   "ms after our L1"), std::string::npos)
+			<< wait;
+		if (late)
+			EXPECT_NE(log.find("after our wait of 20 ms"),
+				  std::string::npos) << wait;
+		EXPECT_NE(log.find("x2 connect"), std::string::npos) << wait;
+		EXPECT_FALSE(r.dp_failed) << wait;
+		EXPECT_TRUE(r.side[0].connected) << wait;
+		EXPECT_TRUE(r.side[1].connected) << wait;
 	}
 }
