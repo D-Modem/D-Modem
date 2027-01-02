@@ -37,6 +37,13 @@ static const unsigned char v34_sync_pattern[16] = {
 	0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0
 };
 
+/* the bit of it that the data signal starts at, 2J - 2, for J data frames
+   in a superframe (0 for V.FC, which has none and does not use it) */
+static s16 sync_start(s16 J)
+{
+	return J > 0 ? static_cast<s16>(2 * J - 2) : 0;
+}
+
 /* 2D subset labels by ((x - 1) & 6) / 2 + 2 * ((y - 1) & 6) */
 static constexpr unsigned char v34_subset[16] = {
 	0, 7, 4, 3, 5, 2, 1, 6, 4, 3, 0, 7, 1, 6, 5, 2
@@ -542,7 +549,7 @@ void V34DataTx::init(const V34Params *p_)
 {
 	reinit(*this);
 	p = *p_;
-	pat = 2 * p_->J - 2;
+	pat = sync_start(p_->J);
 	v0 = v34_sync_pattern[pat];
 	pos = 8;
 	/* V.FC: its first frame is a short one */
@@ -1012,7 +1019,7 @@ void V34DataRx::viterbi_init()
 	   270 degrees sees the code sequence of another start state */
 	vit.init(-1);
 	half = 0;
-	pat = 2 * p.J - 2;
+	pat = sync_start(p.J);
 	v0 = v34_sync_pattern[pat];
 }
 
