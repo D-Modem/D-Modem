@@ -560,6 +560,14 @@ bool sockaddr_of(const std::string &addr, s32 port, int family,
  *    SDP
  */
 
+/* the most that we read of an SDP: its media lines, a line's formats
+   (RTP has 128 payload types) and all its attributes.  Each format is
+   compared with each attribute, so a large SDP with no limit could stop
+   the SIP thread */
+const size_t SDP_MAX_MEDIA = 64;
+const size_t SDP_MAX_FMTS = 128;
+const size_t SDP_MAX_ATTRS = 1024;
+
 /* an SDP's media line */
 struct SdpMedia {
 	std::string type;               /* audio, image */
@@ -585,11 +593,12 @@ struct Sdp {
 	std::vector<SdpMedia> media;
 };
 
-/* the SDP of body (n octets) into s; false if it has no media line */
+/* the SDP of body (n octets) into s, without the formats and attributes
+   past the limits; false if it has no media line or too many */
 bool sdp_parse(const char *body, size_t n, Sdp *s)
 {
 	std::string text(body, n), session_addr;
-	size_t at = 0;
+	size_t at = 0, nattrs = 0;
 
 	*s = Sdp();
 	while (at < text.size()) {
@@ -630,8 +639,11 @@ bool sdp_parse(const char *body, size_t n, Sdp *s)
 			}
 			if (w.size() < 3 ||
 			    !dcore::parse_long(w[1].substr(0, w[1].find('/')),
-					       port))
+					       port) ||
+			    s->media.size() >= SDP_MAX_MEDIA)
 				return false;
+			if (w.size() > 3 + SDP_MAX_FMTS)
+				w.resize(3 + SDP_MAX_FMTS);
 			m.type = w[0];
 			m.port = static_cast<s32>(port);
 			m.proto = w[2];
@@ -641,6 +653,8 @@ bool sdp_parse(const char *body, size_t n, Sdp *s)
 			break;
 		}
 		case 'a': {
+			if (++nattrs > SDP_MAX_ATTRS)
+				break;
 			size_t colon = v.find(':');
 			auto a = std::make_pair(v.substr(0, colon),
 				colon == std::string::npos ? std::string() :

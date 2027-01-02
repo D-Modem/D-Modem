@@ -872,7 +872,10 @@ void V32Pump::rx_word_bit(s16 bit)
 		rx_b1 = reneg ? V32_RN_B1_SYMS : V32_B1_SYMS;
 		ev_e = 1;
 		rxp = RX_DATA;
-		vit.init(rx_rate->points, rx_rate->nbits);
+		/* (an uncoded rate has half the points that the decoder
+		   reads, and no use for it) */
+		if (!v32_uncoded(rx_rate))
+			vit.init(rx_rate->points, rx_rate->nbits);
 		lost_mse = lost_limit(rx_rate);
 		lost_syms = 0;
 		/* trained: slow timing loop, its jitter hurts the dense

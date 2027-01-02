@@ -1966,3 +1966,27 @@ TEST(T44, Mode4LossyJbig2)
 		}
 	EXPECT_EQ(cells_off, 0u);
 }
+
+/* stripes of a line that each have a background of FAX_MAX_PELS in a few
+   octets: the page ends where its work is used up */
+TEST(T44, MostWork)
+{
+	T43Image img;
+	img.type = T43_GREY;
+	img.bits[0] = 1;
+	img.width = 8192;
+	img.height = FAX_MAX_PELS / 8192;
+	img.pix.assign((size_t)img.width * img.height, 1);
+	Bytes layer;
+	t43_encode(img, T43Options(), &layer);
+	const u32 stripes = 12;
+	Bytes o = sop(1, T44_MASK_JBIG, T44_IMAGE_T43, 200, 64);
+	for (u32 i = 0; i < stripes; i++) {
+		sost(&o, 0x01, white, black, 0, 0, 0, 0, 1, 0);
+		o.insert(o.end(), layer.begin(), layer.end());
+	}
+	o.insert(o.end(), {0xff, 0xd9, 0xff, 0xd9});
+	T44Image d;
+	EXPECT_EQ(t44_decode(o.data(), o.size(), 4800, &d), 1);
+	EXPECT_EQ(d.height, 5u);
+}

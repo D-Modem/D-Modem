@@ -697,6 +697,23 @@ sends a file without ECM. The `T38Pair.SendsFiles` of `t38_test` sends
 files over T.38 with bursts of lost packets (the receiver asks for the
 frames again).
 
+### Limits on the data of a page
+
+A remote machine or a file can give sizes that are not correct. The
+decoders have these limits, thus a small quantity of data cannot use all
+the memory or stop the modem:
+
+| Data | Limit |
+|------|-------|
+| The pels of one colour or grey page (T.42, T.43) | 32 Mi (`FAX_MAX_PELS`) |
+| The pels of all the planes of one JBIG image | 576 Mi (`JBIG_MAX_PLANE_PELS`) |
+| The pels that one JBIG2 page makes, all regions and patterns together | 16 times the largest JBIG2 image |
+| The pels that one T.44 page makes, all layers together | 512 Mi (`PAGE_WORK`) |
+| The rows of one TIFF page | 65536 (`TIFF_MAX_ROWS`) |
+| The data of all the strips of one TIFF page | The length of the file |
+
+The decoder keeps the rows that it made before the limit.
+
 ### Without ECM
 
 The receiver answers each post-page command (MPS, EOM, EOP) with MCF or

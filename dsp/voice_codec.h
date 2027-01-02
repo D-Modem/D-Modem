@@ -46,6 +46,8 @@
 #ifndef DSP_VOICE_CODEC_H
 #define DSP_VOICE_CODEC_H
 
+#include <algorithm>
+
 #include "dm_types.h"
 #include "g711.h"
 
@@ -430,6 +432,10 @@ struct G726 {
    magnitude's factor (Q14) and is 5 at least.  Its signal is 14 bits,
    ours 16. */
 struct Zyxel {
+	/* the limits of d and a: more than a 14 bit signal takes them to */
+	static constexpr s32 STEP_MAX = 32767;
+	static constexpr s32 SIGNAL_MAX = 1 << 18;
+
 	s16 bits = 4;
 	s32 a = 0;
 	s32 d = 5;
@@ -462,8 +468,10 @@ struct Zyxel {
 		if (d & 1)
 			a++;
 		d = (d * factor(bits, static_cast<s16>(m)) + 0x2000) >> 14;
-		if (d < 5)
-			d = 5;
+		/* (the largest magnitude again and again: d grows, and a
+		   with it, past what 14 bits can need) */
+		d = std::clamp(d, 5, STEP_MAX);
+		a = std::clamp(a, -SIGNAL_MAX, SIGNAL_MAX);
 		s32 y = a * 4;
 		return static_cast<s16>(y > 32767 ? 32767 :
 					y < -32768 ? -32768 : y);

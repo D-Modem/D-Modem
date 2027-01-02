@@ -108,6 +108,17 @@ TEST(Rtcp, Jitter)
 	EXPECT_EQ(rx.jitter(), 5u);
 }
 
+/* the transit time changed by 2^31, the most there is: counted as that,
+   with no signed overflow (the far end chooses its timestamps) */
+TEST(Rtcp, JitterLargestChange)
+{
+	rtcp::Receiver rx;
+
+	feed(&rx, 3, 0, 2);
+	rx.packet(3, 2, 1000u + 160u * 2 + 0x80000000u, 5000u + 160u * 2);
+	EXPECT_EQ(rx.jitter(), 0x80000000u / 16);
+}
+
 /* an SR with a report block, then SDES with the CNAME: a valid
    compound packet */
 TEST(Rtcp, SenderReport)

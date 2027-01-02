@@ -507,7 +507,10 @@ void Session::control(const std::vector<u8> &m, u64 now)
 		over("the far end cleared down");
 		return;
 	case MSG_BREAK:
-		ctl({ MSG_BREAKACK });
+		/* (no answer while many wait: a far end that acknowledges
+		   nothing must not fill our memory) */
+		if (ctl_q_.size() < CTL_Q_MAX)
+			ctl({ MSG_BREAKACK });
 		return;
 	default:
 		/* (JM_INFO, XID_XCHG, MR_EVENT, PROF_XCHG, START_JM: as

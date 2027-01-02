@@ -99,12 +99,16 @@ enum {
 	V44_DFLT_P1 = 1024,             /* V.44's defaults (Table 10/V.44);
 					   P3's is 3 x P1 */
 	V44_DFLT_P2 = 255,
-	XID_MAX = 90 + HAYES_SETS_LEN,  /* our longest XID frame (V.42bis
-					   and V.44 both offered, and the
-					   Hayes sets) */
+	XID_MNPI_MAX = 64,      /* MNP's parameters in our XID (-K1) */
+	XID_MAX = 90 + HAYES_SETS_LEN + 18 + 8 + XID_MNPI_MAX + 12,
+				/* our longest XID frame: V.42bis and V.44
+				   both offered, the Hayes sets, zstd's, MNP's
+				   parameters with their header, HST's set */
 };
 
-static_assert(XID_MAX <= 4 + LAPM_MAX_INFO, "an XID fits a frame slot");
+static_assert(XID_MAX <= s32{LAPM_XID_ROOM}, "an XID fits a frame slot");
+static_assert(4 + LAPM_MAX_INFO <= LAPM_XID_ROOM,
+	      "a U frame with user data fits a frame slot");
 
 
 /*
@@ -741,7 +745,8 @@ s16 Lapm::tx_xid(u8 addr)
 		*p++ = 4;
 		memcpy(p, "MNPI", 4);
 		p += 4;
-		p += link_->mnp().upgrade_params(p, 120, !response);
+		p += link_->mnp().upgrade_params(p, XID_MNPI_MAX,
+						 !response);
 		*pl = static_cast<u8>(p - pl - 1);
 	}
 	if (c.hst && state_ == IDLE && !was_up_) {

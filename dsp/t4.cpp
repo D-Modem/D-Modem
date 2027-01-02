@@ -512,6 +512,21 @@ void T4Page::encode_mh(T4Bits *out, s16 min_bits, s16 align, s16 rtc) const
  *    the MR and MMR encoders
  */
 
+/* b1 (T.4 4.2.1.1): the index into ref (its nref changes, the row
+   above) of the first change right of a0 to the colour opposite colour
+   (even ones are changes to black); nref or more if none.  from: the
+   index that the code before in this row gave, 0 for the first.  a0
+   never goes back, so the search goes on from there: from the left edge
+   for each code, a row would take the square of its changes. */
+static s16 b1_index(const s16 *ref, s16 nref, s16 from, s16 a0, s16 colour)
+{
+	/* (the colour can have changed: one before can be the one) */
+	s16 i = from > 0 ? from - 1 : 0;
+	while (i < nref && (ref[i] <= a0 || (i & 1) != colour))
+		i++;
+	return i;
+}
+
 /* a mode code (Table 4): M_PASS, M_HORIZ or M_V0 + d */
 void T4Bits::put_mode(s16 mode)
 {
@@ -523,7 +538,7 @@ void T4Bits::put_mode(s16 mode)
    twice, as row_changes() gives them */
 void T4Bits::put_2d(s16 width, const s16 *ref, s16 nref, const s16 *ch, s16 n)
 {
-	s16 a0 = -1, colour = 0, i, j = 0, a1, a2, b1, b2;
+	s16 a0 = -1, colour = 0, i = 0, j = 0, a1, a2, b1, b2;
 
 	while (a0 < width) {
 		/* a1: the next change on this row right of a0; a2 the one
@@ -534,9 +549,7 @@ void T4Bits::put_2d(s16 width, const s16 *ref, s16 nref, const s16 *ch, s16 n)
 		a2 = j + 1 < n ? ch[j + 1] : width;
 		/* b1: the first change on the row above right of a0 to the
 		   colour opposite a0's; b2 the one after it */
-		for (i = 0; i < nref; i++)
-			if (ref[i] > a0 && (i & 1) == colour)
-				break;
+		i = b1_index(ref, nref, i, a0, colour);
 		b1 = i < nref ? ref[i] : width;
 		b2 = i + 1 < nref ? ref[i + 1] : width;
 		if (b2 < a1) {
@@ -822,14 +835,12 @@ s16 T4Reader::decode_1d(s16 width, s16 *ch)
    (ref[nref], ref[nref + 1] are the width) */
 s16 T4Reader::decode_2d(s16 width, const s16 *ref, s16 nref, s16 *ch)
 {
-	s16 a0 = -1, colour = 0, n = 0, b1, b2, i, mode;
+	s16 a0 = -1, colour = 0, n = 0, b1, b2, i = 0, mode;
 
 	while (a0 < width) {
 		/* b1: the first change on the row above right of a0 to the
 		   colour opposite a0's (even ones are changes to black) */
-		for (i = 0; i < nref; i++)
-			if (ref[i] > a0 && (i & 1) == colour)
-				break;
+		i = b1_index(ref, nref, i, a0, colour);
 		b1 = i < nref ? ref[i] : width;
 		b2 = i + 1 < nref ? ref[i + 1] : width;
 		mode = code(&mode_tree);

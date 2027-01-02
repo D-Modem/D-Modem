@@ -22,6 +22,7 @@
 
 #include "jbig.h"
 #include "jpeg.h"
+#include "t4.h"
 #include "t43.h"
 
 namespace dsp {
@@ -147,6 +148,15 @@ s16 T43Image::comps() const
 	}
 }
 
+/* the bit-planes of all the components */
+s16 T43Image::planes() const
+{
+	s16 n = 0;
+	for (s16 c = 0; c < comps(); c++)
+		n += comp_bits(*this, c);
+	return n;
+}
+
 /* the header, the planes in one BIE, the end */
 void t43_encode(const T43Image &img, const T43Options &opt, std::vector<unsigned char> *out)
 {
@@ -265,11 +275,13 @@ s16 t43_decode(const unsigned char *data, size_t len, u32 max_rows, T43Image *im
 	if (pal && img->palette.empty())
 		return -1;
 
-	s16 comps = img->comps(), planes = 0;
-	for (s16 c = 0; c < comps; c++)
-		planes += comp_bits(*img, c);
+	const s16 comps = img->comps(), planes = img->planes();
 	JbigImage j;
 	size_t bie = 0;
+	/* (the width is in the BIE's header) */
+	if (len - pos < 8)
+		return -1;
+	max_rows = std::min(max_rows, FAX_MAX_PELS / std::max<u32>(1, get32(data + pos + 4)));
 	s16 r = jbig_decode_image(data + pos, len - pos, max_rows, planes, &j, &bie);
 	if (r < 0)
 		return -1;

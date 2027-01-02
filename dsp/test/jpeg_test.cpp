@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "jpeg.h"
+#include "t4.h"
 
 using namespace dsp;
 
@@ -688,4 +689,33 @@ TEST(Jpeg, DefaultLab)
 	T42Colour u;
 	u.illuminant = 0x12345678;
 	EXPECT_FALSE(t42_to_default_lab(u, g, 3, lab, 1));
+}
+
+/* an image that tells of more pels than A3 at 400 dpi has (2 octets
+   code a block of 64 and more): the lines up to FAX_MAX_PELS */
+TEST(Jpeg, MostPels)
+{
+	const u32 w = 16384, most = FAX_MAX_PELS / w;
+	JpegImage img, d;
+	img.width = w;
+	img.height = 8;
+	img.comps = 1;
+	img.pix.assign((size_t)w * 8, 128);
+	std::vector<unsigned char> j;
+	jpeg_encode(img, JpegOptions(), &j);
+	size_t sof = 0, sos = 0;
+	for (size_t i = 0; i + 1 < j.size() && !sos; i++)
+		if (j[i] == 0xff && j[i + 1] == 0xc0)
+			sof = i;
+		else if (j[i] == 0xff && j[i + 1] == 0xda)
+			sos = i;
+	ASSERT_TRUE(sof && sos);
+	j[sof + 5] = j[sof + 6] = 0xff;             /* 65535 lines */
+	j.resize(sos + 2 + ((size_t)j[sos + 2] << 8 | j[sos + 3]));
+	/* blocks of the same grey: 00 (no difference), 1010 (the end) */
+	for (u32 i = 0; i < (most / 8 + 4) * (w / 8) / 4; i++)
+		j.insert(j.end(), {0x28, 0xa2, 0x8a});
+	ASSERT_GE(jpeg_decode(j.data(), j.size(), 65535, &d), 0);
+	EXPECT_EQ(d.height, most);
+	EXPECT_EQ(d.pix[d.pix.size() - 1], 128);
 }

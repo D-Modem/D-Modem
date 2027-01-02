@@ -172,8 +172,15 @@ struct TiffOut {
 };
 
 
+/* the pels of an image in colour or grey that we decode at most: A3 at
+   400 dpi (4864 by 6622) is less.  A few octets can tell of more, and
+   each pel takes up to 15 octets of memory */
+#define FAX_MAX_PELS    (32u << 20)
+
 /* the pages TiffIn reads from one file at most */
 #define TIFF_MAX_PAGES 1024
+/* ... and the rows of a page that we read at most (A4 at 400 dpi is 4700) */
+#define TIFF_MAX_ROWS   65536
 
 /* the pages of a TIFF file, read one at a time */
 struct TiffIn {

@@ -33,6 +33,7 @@
 #include <algorithm>
 
 #include "jpeg.h"
+#include "t4.h"
 
 namespace dsp {
 
@@ -1034,9 +1035,9 @@ s16 jpeg_decode(const unsigned char *data, size_t len, u32 max_rows, JpegImage *
 			}
 			if (!y) {
 				y_open = true;
-				y = max_rows;
+				y = max_rows;   /* (or less, below) */
 			}
-			y = std::min(y, max_rows);
+			y = std::min({y, max_rows, FAX_MAX_PELS / x});
 			for (int c = 0; c < nf; c++)
 				comps[c].pw = (x + 8 * hmax - 1) / (8 * hmax) * comps[c].h * 8;
 			frame = true;

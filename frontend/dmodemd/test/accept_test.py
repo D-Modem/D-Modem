@@ -13,7 +13,8 @@
 # SIP_ACCEPT_FROM=any: an INVITE from the other host rings.
 # Anonymous (SIP_LOGIN=anonymous, -L): an INVITE from any host rings, as
 # before; with SIP_ACCEPT_FROM=127.0.0.1, an INVITE from the other host
-# gets 403.
+# gets 403.  A large SDP: too many media lines are refused (488), many
+# formats and attributes are not.
 #
 # Exit 77 (skipped) if the machine has no other address to send from.
 #
@@ -258,6 +259,51 @@ def anonymous():
     print("anonymous: all hosts taken; SIP_ACCEPT_FROM limits them",
           flush=True)
 
+# the first final or ringing status code (0 if none came) of an INVITE
+# with the SDP lines media, over TCP: an SDP this large is too long for UDP
+def invite_tcp(media):
+    with socket.create_connection(("127.0.0.1", DM_PORT), 3) as s:
+        host, port = s.getsockname()
+        body = ("v=0\r\no=far 1 1 IN IP4 %s\r\ns=-\r\nc=IN IP4 %s\r\n"
+                "t=0 0\r\n%s" % (host, host, media))
+        s.sendall((
+            "INVITE sip:dm@127.0.0.1:%d SIP/2.0\r\n"
+            "Via: SIP/2.0/TCP %s:%d;branch=z9hG4bK%d\r\n"
+            "Max-Forwards: 70\r\nFrom: <sip:far@%s:%d>;tag=far1\r\n"
+            "To: <sip:dm@127.0.0.1:%d>\r\nCall-ID: big%d@%s\r\n"
+            "CSeq: 1 INVITE\r\nContact: <sip:far@%s:%d;transport=tcp>\r\n"
+            "Content-Type: application/sdp\r\nContent-Length: %d\r\n\r\n%s" % (
+                DM_PORT, host, port, random.randrange(10**9), host, port,
+                DM_PORT, random.randrange(10**9), host, host, port,
+                len(body), body)).encode())
+        d = b""
+        try:
+            while True:
+                r = s.recv(65535)
+                if not r:
+                    return 0
+                d += r
+                for c in re.findall(rb"SIP/2\.0 (\d+) ", d):
+                    if int(c) >= 180:
+                        return int(c)
+        except socket.timeout:
+            return 0
+
+# an SDP with more media lines than dmodemd reads is refused; one with
+# many formats and attributes rings
+def large_sdp():
+    def check():
+        c = invite_tcp("m=audio 40000 RTP/AVP 0\r\n" * 65)
+        if c != 488:
+            fail("an INVITE with 65 media lines: %d, not 488" % c)
+        c = invite_tcp("m=audio 40000 RTP/AVP 0" + " 9" * 12000 + "\r\n" +
+                       "a=rtpmap:9 \r\n" * 2500)
+        if c != 180:
+            fail("an INVITE with a large SDP: %d, not 180" % c)
+    run("anonymous", None, check)
+    print("a large SDP taken; one with 65 media lines refused", flush=True)
+
 registered()
 accept_list()
 anonymous()
+large_sdp()

@@ -9,6 +9,7 @@
  */
 
 #include <math.h>
+#include <stdlib.h>
 
 #include <vector>
 
@@ -263,4 +264,28 @@ TEST(VoiceCodec, Zyxel)
 	EXPECT_TRUE(runs_at(135, 9600));
 	EXPECT_FALSE(runs_at(135, 11025));
 	EXPECT_EQ(format(135)->bps, 3);
+}
+
+/* ZyXEL's largest magnitude again and again: the step and the signal
+   stay in their limits, and the decoder comes back to silence */
+TEST(VoiceCodec, ZyxelLargestSteps)
+{
+	for (s16 bits = 2; bits <= 4; bits++)
+		for (s16 sign = 0; sign < 2; sign++) {
+			Zyxel z;
+			z.bits = bits;
+			const u8 top = static_cast<u8>(1 << (bits - 1));
+			const u8 code = static_cast<u8>((sign ? top : 0) | (top - 1));
+			for (int i = 0; i < 2000; i++) {
+				const s16 y = z.decode(code);
+				if (i > 100) {
+					ASSERT_EQ(y, sign ? -32768 : 32767) << bits << " " << i;
+				}
+			}
+			for (int i = 0; i < 100000; i++)
+				z.decode(static_cast<u8>(i & 1 ? top : 0));
+			/* (the leak's rounding holds 682 of 8192) */
+			EXPECT_LT(std::abs(z.a), 700) << bits;
+			EXPECT_EQ(z.d, 5) << bits;
+		}
 }

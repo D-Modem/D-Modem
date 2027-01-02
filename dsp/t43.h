@@ -43,6 +43,8 @@ struct T43Image {
 
 	/* the samples of a pel */
 	s16 comps() const;
+	/* the bit-planes of all of them */
+	s16 planes() const;
 };
 
 /* how an image is coded */

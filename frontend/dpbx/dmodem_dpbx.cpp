@@ -85,6 +85,8 @@ bool read_conf(const char *path)
 
 	if (!in)
 		return false;
+	/* (there from the start: the calls' threads only read conf) */
+	conf[section];
 	while (std::getline(in, line)) {
 		std::string l;
 		for (size_t i = 0; i < line.size(); i++) {

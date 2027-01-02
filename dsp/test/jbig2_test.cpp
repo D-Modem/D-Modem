@@ -1455,3 +1455,24 @@ TEST(Jbig2, ConformanceStreams)
 		EXPECT_EQ(again, in) << n;
 	}
 }
+
+/* the pages count against the decoder's budget, in one call and in the
+   next ones */
+TEST(Jbig2, PagesBudget)
+{
+	/* page information: 1000 by 500 pels */
+	auto page = [](unsigned char n) {
+		return Bytes{0, 0, 0, n, 0x30, 0, n, 0, 0, 0, 19,
+			     0, 0, 0x03, 0xe8, 0, 0, 0x01, 0xf4,
+			     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	};
+	Jbig2Decoder d;
+	d.budget = 1200000;
+	Bytes two = page(1);
+	const Bytes b = page(2), c = page(3);
+	two.insert(two.end(), b.begin(), b.end());
+	EXPECT_EQ(d.decode(two.data(), two.size()), 0);
+	EXPECT_EQ(d.decode(c.data(), c.size()), -1);
+	EXPECT_EQ(d.pages.size(), 2u);
+	EXPECT_EQ(d.budget, 200000);
+}

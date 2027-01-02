@@ -615,7 +615,9 @@ void HstPump::rx_change()
 	model = hist[first - 1].before;
 	model.at_rate(rate);
 	rx_idx = 0;
-	vit.init(hst_rates[rate].points, hst_rates[rate].nbits);
+	/* (4800 has no trellis code: 4 points, the decoder reads 8) */
+	if (hst_rates[rate].nbits > 2)
+		vit.init(hst_rates[rate].points, hst_rates[rate].nbits);
 	vit.last_y12 = model.tenc.diff;
 	vit_fed = static_cast<s32>(rx_syms - first);
 	/* replay what came since through the trained model, the Viterbi

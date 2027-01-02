@@ -315,10 +315,14 @@ public:
 	const std::string &why() const { return why_; }
 	/* the SPRT end (tests) */
 	const Sprt &sprt() const { return sprt_; }
+	/* the control messages that wait for room on TC2 (tests) */
+	size_t waiting() const { return ctl_q_.size(); }
 
 	/* octets held from the far end before read() stops taking SPRT's
 	   payloads (so its window fills: the flow control) */
 	static constexpr size_t RX_HOLD = 1024;
+	/* the control messages that wait before a BREAK gets no BREAKACK */
+	static constexpr size_t CTL_Q_MAX = 16;
 
 private:
 	void relay_on(u64 now);

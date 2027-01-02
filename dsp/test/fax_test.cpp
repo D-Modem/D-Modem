@@ -737,6 +737,126 @@ TEST(T4, TiffIfdCycle)
 	EXPECT_EQ(pages, 1);
 }
 
+/* a one page TIFF file by hand: its octets */
+struct TinyTiff {
+	std::vector<unsigned char> b = { 'I', 'I', 42, 0, 0, 0, 0, 0 };
+	/* a tag: its number, type (3 SHORT, 4 LONG), count and value */
+	struct Tag {
+		unsigned tag, type;
+		unsigned long count, value;
+	};
+
+	/* n octets of v, little endian, at the end */
+	void put(unsigned long v, int n)
+	{
+		for (int i = 0; i < n; i++)
+			b.push_back((unsigned char)(v >> (8 * i)));
+	}
+	/* the page's tags, then the file to path */
+	void write(const std::string &path, const std::vector<Tag> &tags)
+	{
+		for (int i = 0; i < 4; i++)
+			b[4 + i] = (unsigned char)(b.size() >> (8 * i));
+		put(tags.size(), 2);
+		for (const Tag &t : tags) {
+			put(t.tag, 2);
+			put(t.type, 2);
+			put(t.count, 4);
+			put(t.value, 4);
+		}
+		put(0, 4);
+		FILE *f = fopen(path.c_str(), "wb");
+		ASSERT_NE(f, nullptr);
+		ASSERT_EQ(fwrite(b.data(), 1, b.size(), f), b.size());
+		fclose(f);
+	}
+};
+
+/* 2000 strips that are all the same 64 octets (a row of MMR a bit) and
+   4 billion rows: the page ends where the strips are longer than the
+   file */
+TEST(T4, TiffSameStripAgain)
+{
+	const std::string doc = fax_file("strips.tif");
+	const unsigned strips = 2000, octets = 64;
+	TinyTiff t;
+	TiffIn in;
+	T4Page p;
+	t.b.insert(t.b.end(), octets, 0xff);
+	const unsigned long off = t.b.size();
+	for (unsigned i = 0; i < strips; i++)
+		t.put(8, 4);
+	const unsigned long len = t.b.size();
+	for (unsigned i = 0; i < strips; i++)
+		t.put(octets, 4);
+	t.write(doc, { { 256, 4, 1, 1728 }, { 257, 4, 1, 0xffffffff },
+		       { 259, 3, 1, 4 }, { 273, 4, strips, off },
+		       { 278, 4, 1, 0xffffffff }, { 279, 4, strips, len } });
+	ASSERT_EQ(in.open(doc.c_str()), 0);
+	ASSERT_EQ(in.read_page(&p), 1);
+	EXPECT_GE(p.rows, 8 * (s32)octets);
+	EXPECT_LE(p.rows, TIFF_MAX_ROWS);
+	p.release();
+	in.close();
+
+	/* a strip table that the file does not have */
+	TinyTiff u;
+	u.b.insert(u.b.end(), octets, 0xff);
+	u.write(doc, { { 256, 4, 1, 1728 }, { 257, 4, 1, 0xffffffff },
+		       { 259, 3, 1, 4 }, { 273, 4, 0xffffffff, 8 },
+		       { 278, 4, 1, 1 }, { 279, 4, 0xffffffff, 8 } });
+	ASSERT_EQ(in.open(doc.c_str()), 0);
+	ASSERT_EQ(in.read_page(&p), 1);
+	EXPECT_LE(p.rows, (s32)u.b.size());
+	p.release();
+	in.close();
+}
+
+/* a grey page in strips of 3 rows, white as 0, the last strip cut short:
+   each row from its strip, what is not there white; and one of 20000
+   rows that has no strips in it */
+TEST(T4, TiffGreyStrips)
+{
+	const std::string doc = fax_file("grey.tif");
+	const unsigned w = T4_WIDTH, rows = 7, rps = 3;
+	TinyTiff t;
+	TiffIn in;
+	T4Page p;
+	for (unsigned y = 0; y < rows; y++)
+		t.b.insert(t.b.end(), w, (unsigned char)(10 * (y + 1)));
+	const unsigned long off = t.b.size();
+	for (unsigned i = 0; i < 3; i++)
+		t.put(8 + i * rps * w, 4);
+	const unsigned long len = t.b.size();
+	t.put(rps * w, 4);
+	t.put(rps * w, 4);
+	t.put(w / 2, 4);
+	t.write(doc, { { 256, 4, 1, w }, { 257, 4, 1, rows },
+		       { 258, 3, 1, 8 }, { 273, 4, 3, off },
+		       { 278, 4, 1, rps }, { 279, 4, 3, len } });
+	ASSERT_EQ(in.open(doc.c_str()), 0);
+	ASSERT_EQ(in.read_page(&p), 1);
+	ASSERT_EQ(p.rows, (s32)rows);
+	ASSERT_EQ(p.pix.size(), (size_t)w * rows);
+	for (unsigned y = 0; y < rows; y++) {
+		const int v = 255 - 10 * ((int)y + 1);
+		EXPECT_EQ(p.pix[(size_t)y * w], v) << y;
+		EXPECT_EQ(p.pix[(size_t)y * w + w - 1], y == 6 ? 255 : v) << y;
+	}
+	p.release();
+	in.close();
+
+	TinyTiff u;
+	u.write(doc, { { 256, 4, 1, 10000 }, { 257, 4, 1, 20000 },
+		       { 258, 3, 1, 8 }, { 262, 3, 1, 2 }, { 273, 4, 1, 8 },
+		       { 277, 3, 1, 3 }, { 279, 4, 1, 1 } });
+	ASSERT_EQ(in.open(doc.c_str()), 0);
+	ASSERT_EQ(in.read_page(&p), 1);
+	EXPECT_EQ(p.pix[p.pix.size() - 1], 255);
+	p.release();
+	in.close();
+}
+
 /*
  *    two T.30 machines back to back
  *

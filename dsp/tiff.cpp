@@ -363,32 +363,32 @@ s16 TiffIn::read_pix(T4Page *p, u64 so_e, u64 sc_e, u64 nstrips, u64 width, u64 
 	if (!rps || rps > rows)
 		rps = rows;
 	size_t stride = static_cast<size_t>(width) * spp;
-	std::vector<unsigned char> src(stride * rows, 255);
-	u64 y = 0;
-	for (u64 s = 0; s < nstrips && y < rows; s++) {
-		u64 off = tag_value(so_e, s), n = tag_value(sc_e, s);
-		if (off >= len)
-			break;
-		if (off + n > len)
-			n = len - off;
-		u64 want = std::min(rps, rows - y);
-		size_t got = static_cast<size_t>(std::min<u64>(n, want * stride));
-		memcpy(src.data() + y * stride, data.data() + off, got);
-		y += want;
-	}
-	if (photo == 0)                         /* white is zero */
-		for (unsigned char &c : src)
-			c = static_cast<unsigned char>(255 - c);
+	nstrips = std::min<u64>(nstrips, (rows + rps - 1) / rps);
 	f64 ratio = xres > 0 && yres > 0 ? xres / yres : 1;
 	u64 h = static_cast<u64>(rows * static_cast<f64>(T4_WIDTH) / width * ratio + 0.5);
 	h = std::max<u64>(1, std::min<u64>(h, 8000));
 	std::vector<unsigned char> dst(static_cast<size_t>(T4_WIDTH) * h * spp);
+	/* each row straight from its strip in the file: a copy of all the
+	   strips first would take what the tags tell, not what the file has.
+	   The octets that the file does not have are white. */
+	std::vector<unsigned char> row(stride);
 	for (u64 dy = 0; dy < h; dy++) {
 		u64 sy = std::min(rows - 1, dy * rows / h);
-		for (u64 dx = 0; dx < T4_WIDTH; dx++) {
-			u64 sx = dx * width / T4_WIDTH;
-			memcpy(&dst[(dy * T4_WIDTH + dx) * spp], &src[sy * stride + sx * spp], spp);
-		}
+		u64 s = sy / rps, at = sy % rps * stride;
+		u64 off = s < nstrips ? tag_value(so_e, s) : len;
+		u64 n = s < nstrips ? tag_value(sc_e, s) : 0;
+		size_t got = 0;
+		if (at < n && off + at < len)
+			got = static_cast<size_t>(std::min<u64>(
+				{stride, n - at, len - off - at}));
+		memcpy(row.data(), data.data() + (got ? off + at : 0), got);
+		if (photo == 0)                 /* white is zero */
+			for (size_t i = 0; i < got; i++)
+				row[i] = static_cast<unsigned char>(255 - row[i]);
+		memset(row.data() + got, 255, stride - got);
+		for (u64 dx = 0; dx < T4_WIDTH; dx++)
+			memcpy(&dst[(dy * T4_WIDTH + dx) * spp],
+			       &row[dx * width / T4_WIDTH * spp], spp);
 	}
 	p->init(T4_WIDTH, 1);
 	p->set_pix(dst.data(), static_cast<s16>(spp), T4_WIDTH, static_cast<u32>(h));
@@ -448,6 +448,9 @@ s16 TiffIn::read_page(T4Page *p)
 	if (!width || width > 10000 || bps != 1 || !so_e || !sc_e ||
 	    (comp != 1 && comp != 2 && comp != 3 && comp != 4))
 		return -1;
+	/* (no length: all the rows that the strips have) */
+	if (!rows || rows > TIFF_MAX_ROWS)
+		rows = TIFF_MAX_ROWS;
 	if (!rps || rps > rows)
 		rps = rows;
 	if (unit == 3)
@@ -458,14 +461,19 @@ s16 TiffIn::read_page(T4Page *p)
 
 	src.init(static_cast<s16>(width), fine);
 	stride = T4_STRIDE(width);
-	for (s = 0; s < nstrips; s++) {
+	/* the strips of a file are not longer together than the file: tags
+	   that give the same octets again and again end here */
+	u64 left = len;
+	nstrips = std::min<u64>(nstrips, len);
+	for (s = 0; s < nstrips && static_cast<u64>(src.rows) < rows; s++) {
 		u64 off = tag_value(so_e, s);
-		u64 len_ = tag_value(sc_e, s);
-		u64 want = rows - src.rows < rps ? rows - src.rows : rps;
+		u64 len_ = std::min<u64>(tag_value(sc_e, s), left);
+		u64 want = std::min(rps, rows - src.rows);
 		if (off >= len)
 			break;
 		if (off + len_ > len)
 			len_ = len - off;
+		left -= len_;
 		if (comp == 1) {
 			for (k = 0; k < want && (k + 1) * stride <= len_; k++)
 				src.add_row(data.data() + off + k * stride);
