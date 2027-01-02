@@ -127,6 +127,19 @@ enum {
 #define V92_PF_W        64
 #define V92_PF_B        32
 #define V92_PF_FIT      3584    /* TRN2u symbols for the channel */
+#define V92_PF_PACE     80      /* samples from one part of the design
+				   to the next (10 ms) */
+#define V92_PF_RATES    2       /* the rates one part tries at most */
+
+/* the parts of the prefilter design, in their order; then its end */
+enum v92_pfj {
+	V92_PFJ_IDLE,   /* no design in parts */
+	V92_PFJ_FIT,    /* the channel (at once: TRN2u moves on) */
+	V92_PFJ_FILTER, /* the prefilter and the precoder */
+	V92_PFJ_RATES,  /* V92_PF_RATES rates, from the top */
+	V92_PFJ_YES,    /* the end: our CPd has the prefilter */
+	V92_PFJ_NO,     /* the end: no prefilter */
+};
 #define V92_SLIP_MIN    0.001   /* the analogue modem's timing slip (in
 				   samples) a new prefilter design is for */
 
@@ -353,6 +366,16 @@ struct V92Up : PcmFrames<V92Up> {
 	s32 pf_new_at;          /* (that symbol, once known) */
 	s16 slips;
 	s16 slip_ok;            /* DSP_V92_SLIP=0: no design for the slip */
+	/* the prefilter design in parts (issue 388): one part each
+	   V92_PF_PACE samples, and SUVd until CPd is ready, so that no
+	   audio frame has all of the design (DSP_V92_PF_PARTS=0: in one
+	   piece, as before) */
+	s16 pf_parts;
+	s16 pfj;                /* the next part (V92_PFJ_), or the end */
+	s16 pfj_fix;            /* the rate asked for, -1 none */
+	s16 pfj_drn;            /* the next rate to try */
+	s32 pfj_at;             /* the sample of the last part */
+	f64 pfj_e2, pfj_q2;  /* the fit's error and G.711's part of it */
 
 	/* the start after INFO1a; fclock and fbase as in V90Tx */
 	void init(s16 alaw_, const V92Info1a *ia_, const s32 *fclock,
@@ -379,6 +402,9 @@ struct V92Up : PcmFrames<V92Up> {
 	bool fs_silence();
 	void fs_data(unsigned char *b, s16 n);
 	void design();
+	s16 design_fix();
+	bool design_due() const;
+	bool design_ready();
 	void fit_sections(V92Cpd *c) const;
 	s16 precoder_fit(f64 gamma, f64 *bg, f64 *fg, f64 *e2);
 	s16 ch_fit(f64 *e2, f64 *q2);
@@ -391,9 +417,11 @@ struct V92Up : PcmFrames<V92Up> {
 	f64 pf_qslope(f64 v) const;
 	s16 pf_points(s16 gap, s16 lc, s16 *pts);
 	s16 pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
-		   f64 *mseg);
+		   f64 *mseg, s16 stop = 0);
 	s16 pf_rate(s16 drn);
-	s16 pf_design(const char *fix);
+	s16 pf_part();
+	s16 pf_found(s16 drn);
+	s16 pf_design(s16 fix);
 	s16 pf_cpd(V92Cpd *c, s16 drn);
 	void pf_margin();
 	void pf_reset(s32 r);

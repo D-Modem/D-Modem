@@ -12,19 +12,19 @@
       0 A: OK\r\n
       0 B< ATA\r
       0 A< ATD\r
-  10300 B: \r\n
-  10300 B: CONNECT 41333\r\n
-  10300 until B 'CONNECT': yes
-  10340 A: \r\n
-  10340 A: CONNECT 56000\r\n
-  10340 until A 'CONNECT': yes
-  10400 A: \r\n
-  10400 A: NO CARRIER\r\n
-  10400 B: \r\n
-  10400 B: NO CARRIER\r\n
-  10400 until B 'NO CARRIER': yes
-  10900 B< AT+FCLASS?\r
-  10900 B: \r\n
-  10900 B: 6\r\n
-  10900 B: \r\n
-  10900 B: OK\r\n
+  10320 B: \r\n
+  10320 B: CONNECT 41333\r\n
+  10320 until B 'CONNECT': yes
+  10360 A: \r\n
+  10360 A: CONNECT 56000\r\n
+  10360 until A 'CONNECT': yes
+  10420 A: \r\n
+  10420 A: NO CARRIER\r\n
+  10420 B: \r\n
+  10420 B: NO CARRIER\r\n
+  10420 until B 'NO CARRIER': yes
+  10920 B< AT+FCLASS?\r
+  10920 B: \r\n
+  10920 B: 6\r\n
+  10920 B: \r\n
+  10920 B: OK\r\n

@@ -49,6 +49,8 @@
 #include "bits.h"
 #include "env.h"
 #include "dsp.h"
+#include "simd.h"
+#include "lsq.h"
 #include "v92.h"
 
 namespace dsp {
@@ -2050,6 +2052,68 @@ void V92Up::fit_sections(V92Cpd *c) const
 	}
 }
 
+/**
+ * The rate that a test asks for: DSP_V92_UP_DRN, or rn_drn (used up
+ * here).
+ *
+ * @return  the rate (drn), or -1 when no rate is asked for
+ */
+s16 V92Up::design_fix()
+{
+	if (rn_drn) {
+		const s16 d = rn_drn;
+		rn_drn = 0;
+		return d;
+	}
+	const char *e = env("DSP_V92_UP_DRN");
+	return e ? static_cast<s16>(atoi(e)) : -1;
+}
+
+/**
+ * Whether design() must make our CPd before it goes: there is none
+ * yet, a renegotiation wants a new one, or the design in parts is not
+ * over (its last part writes cpd.drn before design() takes it).
+ *
+ * @return  true when a design is due
+ */
+bool V92Up::design_due() const
+{
+	return !cpd.drn || cpd_new || pfj != V92_PFJ_IDLE;
+}
+
+/**
+ * Whether our CPd can go: true when no design is due, or when it is
+ * ready.  A design with the prefilter goes in parts (issue 388): the
+ * first call makes the fit of the channel, and each next call makes
+ * one more part when V92_PF_PACE samples went by.  Until then, the
+ * caller sends SUVd.
+ *
+ * @return  true when design() can make CPd now
+ */
+bool V92Up::design_ready()
+{
+	if (fpe || !pf_parts || !design_due())
+		return true;
+	if (pfj == V92_PFJ_IDLE) {
+		if (rx != V92R_TRN2 || sym - e2u_sym <= V92_PF_FIT + 32)
+			return true;
+		pfj_fix = design_fix();
+		pfj = V92_PFJ_FIT;
+	} else if (pfj >= V92_PFJ_YES) {
+		return true;
+	} else if (rx != V92R_TRN2) {
+		/* (TRN2u is over, a renegotiation for one: no prefilter,
+		   as the design in one piece would not have one now) */
+		pfj = V92_PFJ_NO;
+		return true;
+	} else if (n - pfj_at < V92_PF_PACE) {
+		return false;
+	}
+	pfj_at = n;
+	pf_part();
+	return pfj >= V92_PFJ_YES;
+}
+
 /* our CPd, in cpd, from TRN2u: with the prefilter when pf_design() has
    one; otherwise the fastest rate of up_mask whose points the mse (of
    the precoder's fit, or TRN1u's without precoding) allows with the
@@ -2064,22 +2128,26 @@ void V92Up::design()
 	f64 bgs[NG][V92_EQ_B], fgs[NG][V92_EQ_F], e2s[NG], sbs[NG];
 	s16 ng = 0, drn, M = 8, i, j, lc = 0, best = -1;
 	f64 msa = 0;
-	const char *fix = env("DSP_V92_UP_DRN");
-	char fixb[16];
-
-	if (rn_drn) {
-		snprintf(fixb, sizeof(fixb), "%d", rn_drn);
-		fix = fixb;
-		rn_drn = 0;
-	}
+	s16 fix;
 	s16 pre = env_on("DSP_V92_PRECODE");
 	f64 margin;
 
 	trellis_on = !plain && env_on("DSP_V92_TRELLIS");
-	/* the prefilter, if it works out (DSP_V92_PREFILTER=0: not) */
-	if (rx == V92R_TRN2 && sym - e2u_sym > V92_PF_FIT + 32 &&
-	    pf_design(fix))
-		return;
+	if (pfj == V92_PFJ_IDLE) {
+		/* the prefilter, if it works out (DSP_V92_PREFILTER=0:
+		   not) */
+		fix = design_fix();
+		if (rx == V92R_TRN2 && sym - e2u_sym > V92_PF_FIT + 32 &&
+		    pf_design(fix))
+			return;
+	} else {
+		/* the design in parts is over (design_ready()) */
+		const bool yes = pfj == V92_PFJ_YES;
+		fix = pfj_fix;
+		pfj = V92_PFJ_IDLE;
+		if (yes)
+			return;
+	}
 
 	/* the precoders to choose from: our feedback taps, shrunk or not
 	   (the more, the fewer points the analogue modem needs, but the
@@ -2102,12 +2170,12 @@ void V92Up::design()
 	margin = env("DSP_V92_MARGIN") ? env_double("DSP_V92_MARGIN") :
 		pre && trellis_on ? V92_MARGIN_CODED : V92_MARGIN;
 	margin_used = margin;
-	for (drn = fix ? 19 : V92_DRN_MAX; drn >= 1 && best < 0; drn--) {
+	for (drn = fix >= 0 ? 19 : V92_DRN_MAX; drn >= 1 && best < 0; drn--) {
 		s16 K = 2 * (drn + 17), k, g;
 		f64 ms3 = 0, ms0 = 0;
 		if (up_mask && !((up_mask >> (drn - 1)) & 1))
 			continue;
-		if (drn_cap > 0 && drn > drn_cap && !fix)
+		if (drn_cap > 0 && drn > drn_cap && fix < 0)
 			continue;
 		M = static_cast<s16>(ceil(pow(2.0, K / 12.0) - 1e-9));
 		if (pre) {
@@ -2140,7 +2208,7 @@ void V92Up::design()
 			l += l & 1;
 			if (l > V92_LC_MAX)
 				continue;
-			if (fix ? drn != atoi(fix) : msa * e2 * margin > 1)
+			if (fix >= 0 ? drn != fix : msa * e2 * margin > 1)
 				continue;
 			if (best < 0 || (pre && e2 < e2s[best])) {
 				best = g;
@@ -2243,16 +2311,32 @@ s16 V92Up::ch_fit(f64 *e2, f64 *q2)
 
 	std::fill_n(A, Av.size(), 0);
 	zero(v);
+	/* the first row of A, and v: all of the samples */
 	for (sn = s0; sn <= s1; sn++) {
 		f64 r = at(buf, eqL + sn);
 		for (j = 0; j < V92_CH; j++)
 			phi[j] = dring[(sn + V92_CH_PRE - j) & (V92_DR - 1)];
-		for (i = 0; i < V92_CH; i++) {
-			for (j = 0; j < V92_CH; j++)
-				A[i * V92_CH + j] += phi[i] * phi[j];
+		for (j = 0; j < V92_CH; j++)
+			A[j] += phi[0] * phi[j];
+		for (i = 0; i < V92_CH; i++)
 			v[i] += phi[i] * r;
-		}
 	}
+	/* the other rows: A[i + 1][j + 1] is A[i][j] one sample earlier,
+	   thus A[i][j] with the term before s0 and without the term at
+	   s1.  The upper triangle, then its mirror */
+	auto x = [this](s32 t) {
+		return static_cast<f64>(
+			dring[(t + V92_CH_PRE) & (V92_DR - 1)]);
+	};
+	for (i = 0; i + 1 < V92_CH; i++) {
+		const f64 a0 = x(s0 - 1 - i), a1 = x(s1 - i);
+		for (j = i; j + 1 < V92_CH; j++)
+			A[(i + 1) * V92_CH + j + 1] = A[i * V92_CH + j] +
+				a0 * x(s0 - 1 - j) - a1 * x(s1 - j);
+	}
+	for (i = 1; i < V92_CH; i++)
+		for (j = 0; j < i; j++)
+			A[i * V92_CH + j] = A[j * V92_CH + i];
 	for (i = 0; i < V92_CH; i++)
 		A[i * V92_CH + i] *= 1 + 1e-6;
 	if (solve(A, v, ch, V92_CH))
@@ -2284,52 +2368,82 @@ s16 V92Up::ch_fit(f64 *e2, f64 *q2)
 	return 0;
 }
 
-/* the prefilter for ch: w, the delay d, the precoder's taps; *resid the
-   interference left (against the main tap's power) */
+/**
+ * Add or subtract the outer product of row k of H (H(k, i) = ch[k - i],
+ * 0 outside the channel) to or from A (V92_PF_W x V92_PF_W).
+ *
+ * @param A    the matrix
+ * @param ch   the channel
+ * @param k    the row of H
+ * @param add  true: add, false: subtract
+ */
+static void pf_outer(f64 *A, const f64 *ch, s16 k, bool add)
+{
+	const s16 i0 = k - V92_CH + 1 > 0 ? k - V92_CH + 1 : 0,
+		  i1 = k < V92_PF_W - 1 ? k : V92_PF_W - 1;
+	for (s16 i = i0; i <= i1; i++) {
+		const f64 hi = ch[k - i];
+		f64 *a = A + i * V92_PF_W;
+		if (add)
+			for (s16 j = i0; j <= i1; j++)
+				a[j] += hi * ch[k - j];
+		else
+			for (s16 j = i0; j <= i1; j++)
+				a[j] -= hi * ch[k - j];
+	}
+}
+
+/**
+ * The prefilter for ch: w, the delay d and the precoder's taps.  For
+ * each delay, the least squares fit makes ch * w a response with its
+ * main tap at the delay, the precoder's taps after it (free), and as
+ * little as can be elsewhere.
+ *
+ * @param n0     the weight of |w|^2 (the noise), against the channel's
+ *               power
+ * @param resid  the interference left (against the main tap's power)
+ * @param dfix   the delay to use; -1: the best of 0 to 40
+ * @return       0, or -1 when no delay has a prefilter
+ */
 s16 V92Up::pf_filter(f64 n0, f64 *resid, s16 dfix)
 {
 	enum { K = V92_CH + V92_PF_W - 1 };
 	/* (as in train) */
-	std::vector<f64> Gv(V92_PF_W * V92_PF_W), Av(V92_PF_W * V92_PF_W);
-	f64 *G = Gv.data(), *A = Av.data();
+	std::vector<f64> Av(V92_PF_W * V92_PF_W), Lv(V92_PF_W * V92_PF_W);
+	f64 *A = Av.data(), *L = Lv.data();
 	f64 w[V92_PF_W], rhs[V92_PF_W], c[K], best = -1, hh = 0;
 	s16 i, j, k, d;
+	const s16 d0 = dfix < 0 ? 0 : dfix, d1 = dfix < 0 ? 40 : dfix;
 
 	for (j = 0; j < V92_CH; j++)
 		hh += ch[j] * ch[j];
-	/* H(k, i) = ch[k - i]: G = H'H, Toeplitz */
+	/* A = H'H (Toeplitz) less the rows of the main tap and of the
+	   precoder's taps, which are free */
 	for (i = 0; i < V92_PF_W; i++)
 		for (j = 0; j < V92_PF_W; j++) {
 			f64 t = 0;
 			s16 l = abs(i - j);
 			for (k = 0; k + l < V92_CH; k++)
 				t += ch[k] * ch[k + l];
-			G[i * V92_PF_W + j] = t;
+			A[i * V92_PF_W + j] = t;
 		}
-	for (d = dfix < 0 ? 0 : dfix; d <= (dfix < 0 ? 40 : dfix); d++) {
+	for (k = d0 + V92_CH_PRE; k <= d0 + V92_CH_PRE + V92_PF_B; k++)
+		pf_outer(A, ch, k, false);
+	for (d = d0; d <= d1; d++) {
 		s16 kd = d + V92_CH_PRE;
 		f64 J = 0, ww = 0, r = 0;
 		if (kd + V92_PF_B >= K)
 			break;
-		std::copy_n(G, Av.size(), A);
-		/* the main tap and the precoder's are free */
-		for (k = kd; k <= kd + V92_PF_B; k++)
-			for (i = 0; i < V92_PF_W; i++) {
-				f64 hi_ = k - i >= 0 && k - i < V92_CH ?
-					ch[k - i] : 0;
-				if (hi_ == 0)
-					continue;
-				for (j = 0; j < V92_PF_W; j++)
-					if (k - j >= 0 && k - j < V92_CH)
-						A[i * V92_PF_W + j] -=
-							hi_ * ch[k - j];
-			}
-		for (i = 0; i < V92_PF_W; i++) {
-			A[i * V92_PF_W + i] += n0 * hh;
-			rhs[i] = kd - i >= 0 && kd - i < V92_CH ? ch[kd - i] : 0;
+		/* the next delay: the free rows move on by one */
+		if (d > d0) {
+			pf_outer(A, ch, kd - 1, true);
+			pf_outer(A, ch, kd + V92_PF_B, false);
 		}
-		if (solve(A, rhs, w, V92_PF_W))
-			continue;
+		for (i = 0; i < V92_PF_W; i++)
+			rhs[i] = kd - i >= 0 && kd - i < V92_CH ? ch[kd - i] : 0;
+		/* (A is symmetric and, with the noise's weight on its
+		   diagonal, positive definite) */
+		lsq_solve(A, rhs, V92_PF_W, 0, n0 * hh, L, w);
 		for (i = 0; i < V92_PF_W; i++)
 			r += (kd - i >= 0 && kd - i < V92_CH ? ch[kd - i] : 0) *
 				w[i];
@@ -2427,17 +2541,79 @@ f32 V92Up::pf_point(const V92Cpd *c, s16 eta) const
 			  -static_cast<f32>(c->pts[0][-eta - 1]);
 }
 
-/* nsym symbols of the design (modulus M, the points) through ch and
-   G.711: the transmitter's power (E (w * x)^2, 1 the most), the grid
-   mse; the symbol errors */
-s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
-		  f64 *mseg)
+/**
+ * FIR filter, four outputs at a time: y[n] = sum of h[k] x[n - k],
+ * k = 0 .. nt - 1, for n0 <= n < n1.  Each sum adds its terms in the
+ * order of k, as a loop of one output at a time does, thus the result
+ * is bit-exact with that loop.
+ *
+ * @param h   the taps
+ * @param nt  the number of taps
+ * @param x   the input; x[n0 - nt + 1] to x[n1 - 1] must be valid
+ * @param y   the output
+ * @param n0  the first output
+ * @param n1  one after the last output
+ */
+static void fir_f64(const f64 *h, s16 nt, const f64 *x, f64 *y, s32 n0,
+		    s32 n1)
 {
-	enum { NS = 4096 };
+	s32 n = n0;
+	for (; n + 4 <= n1; n += 4) {
+		vec2d a = vec2d_splat(0), b = a;
+		for (s16 k = 0; k < nt; k++) {
+			const vec2d hk = vec2d_splat(h[k]);
+			a = a + hk * vec2d_load(x + n - k);
+			b = b + hk * vec2d_load(x + n + 2 - k);
+		}
+		vec2d_store(y + n, a);
+		vec2d_store(y + n + 2, b);
+	}
+	for (; n < n1; n++) {
+		f64 t = 0;
+		for (s16 k = 0; k < nt; k++)
+			t += h[k] * x[n - k];
+		y[n] = t;
+	}
+}
+
+/* the next Gaussian sample of the simulation's generator rnd, of rms
+   sg (Box-Muller, one of each pair) */
+static f64 pf_gauss(u32 *rnd, f64 sg)
+{
+	f64 u1, u2;
+	*rnd = *rnd * 1103515245 + 12345;
+	u1 = ((*rnd >> 8) + 1.0) / 16777217.0;
+	*rnd = *rnd * 1103515245 + 12345;
+	u2 = ((*rnd >> 8) + 1.0) / 16777217.0;
+	return sg * sqrt(-2 * log(u1)) * cos(2 * M_PI * u2);
+}
+
+/**
+ * Simulate nsym symbols of the design through ch and G.711.
+ *
+ * @param M     the modulus
+ * @param pts   the lc positive points
+ * @param lc    the number of positive points
+ * @param nsym  the number of symbols (4096 at most)
+ * @param pw    the power of the transmitter, E (w * x)^2 (1 the most).
+ *              Without mseg, the simulation stops when the power is
+ *              already more than 1: *pw is then more than 1, but not
+ *              the full value
+ * @param mseg  the mse on the grid; nullptr: only the power (the
+ *              channel and the receiver are not simulated)
+ * @param stop  stop at this number of symbol errors (0: never)
+ * @return      the symbol errors (0 without mseg)
+ */
+s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
+		  f64 *mseg, s16 stop)
+{
+	/* (the buffers have zeros before symbol 0, so that the filters
+	   need no test at the start; each zero term adds nothing) */
+	enum { NS = 4096, PAD = V92_CH + V92_PF_W };
 	/* (as in train) */
-	std::vector<f64> xsv(NS), tsv(NS);
+	std::vector<f64> xsv(PAD + NS), tsv(PAD + NS + PAD), rv(NS);
 	std::vector<s16> wantv(NS);
-	f64 *xs = xsv.data(), *ts = tsv.data();
+	f64 *xs = xsv.data() + PAD, *ts = tsv.data() + PAD, *rs = rv.data();
 	s16 *want = wantv.data();
 	V92Cpd c;
 	u32 rnd = 12345;
@@ -2449,67 +2625,65 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
 	c.lc[0] = lc;
 	for (k = 0; k < lc; k++)
 		c.pts[0][k] = pts[k];
-	for (n = 0; n < nsym; n++) {
-		f64 fb = 0, bestv = 0;
-		s16 K, par = 0, best = 0, found = 0, eta;
-		for (k = 0; k < V92_PF_B && n - 1 - k >= 0; k++)
-			fb += pf_b[k] * xs[n - 1 - k];
-		rnd = rnd * 1103515245 + 12345;
-		K = static_cast<s16>((rnd >> 8) % static_cast<u32>(M));
-		rnd = rnd * 1103515245 + 12345;
-		par = (rnd >> 16) & 1;
-		/* the class's point nearest the feedback: the least output */
-		for (eta = -lc; eta < lc; eta++) {
-			s16 in = n % 4 == 3 ?
-				((eta - 2 * K - par) % (2 * M) == 0) :
-				((eta - K) % M == 0);
-			f64 v = pf_point(&c, eta) - fb;
-			if (in && (!found || fabs(v) < fabs(bestv))) {
-				best = eta;
-				bestv = v;
-				found = 1;
+	/* the precoder and the prefilter, in blocks of 64 symbols: the
+	   power can stop it early */
+	for (s16 n0 = 0; n0 < nsym; n0 += 64) {
+		const s16 n1 = n0 + 64 < nsym ? n0 + 64 : nsym;
+		for (n = n0; n < n1; n++) {
+			f64 fb = 0, bestv = 0;
+			s16 K, par, best = 0, found = 0, eta, step;
+			for (k = 0; k < V92_PF_B; k++)
+				fb += pf_b[k] * xs[n - 1 - k];
+			rnd = rnd * 1103515245 + 12345;
+			K = static_cast<s16>((rnd >> 8) % static_cast<u32>(M));
+			rnd = rnd * 1103515245 + 12345;
+			par = (rnd >> 16) & 1;
+			/* the class's point nearest the feedback (the least
+			   output): the class's points are M apart (2M, the
+			   class 2K + par, on the trellis frame's 4th
+			   symbol), from the first at -lc or above, in
+			   ascending order */
+			s16 cls = n % 4 == 3 ? 2 * K + par : K;
+			step = n % 4 == 3 ? 2 * M : M;
+			for (eta = -lc + (cls + lc) % step; eta < lc;
+			     eta += step) {
+				f64 v = pf_point(&c, eta) - fb;
+				if (!found || fabs(v) < fabs(bestv)) {
+					best = eta;
+					bestv = v;
+					found = 1;
+				}
 			}
+			xs[n] = bestv;
+			want[n] = best;
 		}
-		xs[n] = bestv;
-		want[n] = best;
-	}
-	for (n = 0; n < nsym; n++) {
-		f64 t = 0;
-		for (k = 0; k < V92_PF_W && n - k >= 0; k++)
-			t += pf_w[k] * xs[n - k];
-		ts[n] = t;
-		p += t * t;
+		fir_f64(pf_w, V92_PF_W, xs, ts, n0, n1);
+		for (n = n0; n < n1; n++)
+			p += ts[n] * ts[n];
+		/* (p only grows: more than 1 now is more than 1 at the
+		   end) */
+		if (!mseg && p / nsym > 1)
+			break;
 	}
 	*pw = p / nsym;
+	if (!mseg)
+		return 0;
+	/* the channel: the sample of symbol n at its delay pf_d */
+	fir_f64(ch, V92_CH, ts + pf_d + V92_CH_PRE, rs, 64, nsym - 64);
 	*mseg = 0;
 	for (n = 64; n < nsym - 64; n++) {
-		s32 m = n + pf_d;
-		f64 r = 0, a, lev;
-		s16 j, lo = 0, hi = 127;
+		f64 r = rs[n], a, lev;
+		s16 lo = 0, hi = 127;
 		s32 eta;
 		f32 u;
-		for (j = -V92_CH_PRE; j <= V92_CH_POST; j++)
-			if (m - j >= 0 && m - j < nsym)
-				r += ch[j + V92_CH_PRE] * ts[m - j];
-		if (pf_noise > 0) {
-			f64 u1, u2;
-			rnd = rnd * 1103515245 + 12345;
-			u1 = ((rnd >> 8) + 1.0) / 16777217.0;
-			rnd = rnd * 1103515245 + 12345;
-			u2 = ((rnd >> 8) + 1.0) / 16777217.0;
-			r += pf_noise * sqrt(-2 * log(u1)) * cos(2 * M_PI * u2);
-		}
+		if (pf_noise > 0)
+			r += pf_gauss(&rnd, pf_noise);
 		/* our echo (Gaussian here) comes in before the codec and is
 		   taken away after it: what is left of it is the codec's
 		   quantization of the sum */
 		f64 ec = 0;
 		if (pf_echo > 0) {
-			f64 u1, u2;
-			rnd = rnd * 1103515245 + 12345;
-			u1 = ((rnd >> 8) + 1.0) / 16777217.0;
-			rnd = rnd * 1103515245 + 12345;
-			u2 = ((rnd >> 8) + 1.0) / 16777217.0;
-			ec = pf_echo * sqrt(-2 * log(u1)) * cos(2 * M_PI * u2);
+			ec = pf_gauss(&rnd, pf_echo);
 			r += ec;
 		}
 		/* G.711: the nearest level */
@@ -2525,15 +2699,8 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
 		if (lo > 0 && a - pf_lev[lo - 1] < lev - a)
 			lev = pf_lev[lo - 1];
 		/* (with what the canceller leaves of it) */
-		if (pf_echo_res > 0) {
-			f64 u1, u2;
-			rnd = rnd * 1103515245 + 12345;
-			u1 = ((rnd >> 8) + 1.0) / 16777217.0;
-			rnd = rnd * 1103515245 + 12345;
-			u2 = ((rnd >> 8) + 1.0) / 16777217.0;
-			ec -= pf_echo_res * sqrt(-2 * log(u1)) *
-				cos(2 * M_PI * u2);
-		}
+		if (pf_echo_res > 0)
+			ec -= pf_gauss(&rnd, pf_echo_res);
 		u = pf_grid(&c, static_cast<f32>(((r < 0 ? -lev : lev) - ec) /
 						   pf_cd));
 		eta = static_cast<s32>(floorf(u / 2));
@@ -2546,6 +2713,8 @@ s16 V92Up::pf_sim(s16 M, const s16 *pts, s16 lc, s16 nsym, f64 *pw,
 		if (n % 4 == 3 ? (eta - want[n]) % (2 * M) != 0 :
 		    (eta - want[n]) % M != 0)
 			errs++;
+		if (stop && errs >= stop)
+			break;
 	}
 	*mseg /= cnt;
 	return errs;
@@ -2575,19 +2744,21 @@ s16 V92Up::pf_rate(s16 drn)
 	/* the widest gap within the power */
 	if (!pf_points(lo, lc, pts))
 		return 0;
-	pf_sim(M, pts, lc, 1000, &pw, &mg);
+	/* (the bisection needs only the power) */
+	pf_sim(M, pts, lc, 1000, &pw, nullptr);
 	if (pw > 1)
 		return 0;
 	while (hi - lo > 8) {
 		s16 m = (lo + hi) / 2;
 		if (pf_points(m, lc, pts) &&
-		    (pf_sim(M, pts, lc, 1000, &pw, &mg), pw <= 1))
+		    (pf_sim(M, pts, lc, 1000, &pw, nullptr), pw <= 1))
 			lo = m;
 		else
 			hi = m;
 	}
 	pf_points(lo, lc, pts);
-	errs = pf_sim(M, pts, lc, 4000, &pw, &mg);
+	/* (3 errors refuse the rate: no need to go on) */
+	errs = pf_sim(M, pts, lc, 4000, &pw, &mg, 3);
 	DSP_TRACE("v92: prefilter %" PRId32 " bit/s: gap %d, %d points, power "
 		  "%.2f, %d errors, grid mse %.4f\n",
 		  (drn + 17) * INT32_C(8000) / 6, lo, 2 * lc, pw, errs, mg);
@@ -2936,55 +3107,85 @@ s16 V92Up::pf_quant()
 	return 0;
 }
 
-/* the design with the prefilter; 0 if there is none (the receiver's feed
-   forward taps then) */
-s16 V92Up::pf_design(const char *fix)
+/**
+ * The next part of the design with the prefilter (pfj): the fit of the
+ * channel, then the prefilter and the precoder, then V92_PF_RATES rates
+ * at most, from the top, until one has its points.
+ *
+ * @return  the next part, or the end (V92_PFJ_YES or V92_PFJ_NO)
+ */
+s16 V92Up::pf_part()
 {
-	f64 e2, q2, hh = 0, resid, sb = 0;
-	s16 i, j, drn;
+	f64 hh = 0, resid, sb = 0;
+	s16 i, j, tried;
 
-	pf = 0;
-	if (!pf_ok || ia.lmax < V92_PF_W ||
-	    ia.ltot < 8 + V92_PF_B + V92_PF_W)
-		return 0;
-	for (i = 0; i < 128; i++)
-		pf_lev[i] = static_cast<s16>(v90_ucode_linear(alaw, i));
-	for (i = 1; i < 128; i++)
-		for (j = i; j > 0 && pf_lev[j] < pf_lev[j - 1]; j--) {
-			s16 t = pf_lev[j];
-			pf_lev[j] = pf_lev[j - 1];
-			pf_lev[j - 1] = t;
-		}
-	if (ch_fit(&e2, &q2))
-		return 0;
 	for (j = 0; j < V92_CH; j++)
 		hh += ch[j] * ch[j];
-	/* the noise beyond G.711's, and the channel estimate's own error
-	   (as much again per tap as the fit's error over its symbols) */
-	pf_noise = sqrt((e2 > q2 ? e2 - q2 : 0) +
-			q2 * V92_CH / (V92_PF_FIT - V92_CH));
-	if (pf_filter(1e-3 + pf_noise * pf_noise / hh, &resid))
-		return 0;
-	if (pf_quant())
-		return 0;
-	for (j = 0; j < V92_PF_B; j++)
-		sb += fabs(pf_b[j]);
-	DSP_DBG("v92: channel: SNR %.1f dB (G.711's alone %.1f dB, noise "
-		"%.1f rms, our echo %.0f rms); prefilter delay %d, interference %.1f dB, "
-		"sum |b| %.2f, G %.6f\n", 10 * log10(hh / e2),
-		10 * log10(hh / q2), pf_noise, pf_echo, pf_d,
-		10 * log10(resid), sb,
-		pf_g);
-	for (drn = fix ? 19 : V92_DRN_MAX; drn >= 1; drn--) {
-		if (up_mask && !((up_mask >> (drn - 1)) & 1))
-			continue;
-		if (fix && drn != atoi(fix))
-			continue;
-		if (pf_rate(drn))
-			break;
+	switch (pfj) {
+	case V92_PFJ_FIT:
+		pf = 0;
+		if (!pf_ok || ia.lmax < V92_PF_W ||
+		    ia.ltot < 8 + V92_PF_B + V92_PF_W)
+			return pfj = V92_PFJ_NO;
+		for (i = 0; i < 128; i++)
+			pf_lev[i] = static_cast<s16>(v90_ucode_linear(alaw, i));
+		for (i = 1; i < 128; i++)
+			for (j = i; j > 0 && pf_lev[j] < pf_lev[j - 1]; j--) {
+				s16 t = pf_lev[j];
+				pf_lev[j] = pf_lev[j - 1];
+				pf_lev[j - 1] = t;
+			}
+		if (ch_fit(&pfj_e2, &pfj_q2))
+			return pfj = V92_PFJ_NO;
+		/* the noise beyond G.711's, and the channel estimate's own
+		   error (as much again per tap as the fit's error over its
+		   symbols) */
+		pf_noise = sqrt((pfj_e2 > pfj_q2 ? pfj_e2 - pfj_q2 : 0) +
+				pfj_q2 * V92_CH / (V92_PF_FIT - V92_CH));
+		return pfj = V92_PFJ_FILTER;
+	case V92_PFJ_FILTER:
+		if (pf_filter(1e-3 + pf_noise * pf_noise / hh, &resid) ||
+		    pf_quant())
+			return pfj = V92_PFJ_NO;
+		for (j = 0; j < V92_PF_B; j++)
+			sb += fabs(pf_b[j]);
+		DSP_DBG("v92: channel: SNR %.1f dB (G.711's alone %.1f dB, "
+			"noise %.1f rms, our echo %.0f rms); prefilter delay "
+			"%d, interference %.1f dB, sum |b| %.2f, G %.6f\n",
+			10 * log10(hh / pfj_e2), 10 * log10(hh / pfj_q2),
+			pf_noise, pf_echo, pf_d, 10 * log10(resid), sb, pf_g);
+		pfj_drn = pfj_fix >= 0 ? 19 : V92_DRN_MAX;
+		return pfj = V92_PFJ_RATES;
+	case V92_PFJ_RATES:
+		for (tried = 0; tried < V92_PF_RATES && pfj_drn >= 1;
+		     pfj_drn--) {
+			const s16 d = pfj_drn;
+			if (up_mask && !((up_mask >> (d - 1)) & 1))
+				continue;
+			if (pfj_fix >= 0 && d != pfj_fix)
+				continue;
+			tried++;
+			if (pf_rate(d))
+				return pfj = pf_found(d);
+		}
+		if (pfj_drn < 1)
+			return pfj = V92_PFJ_NO;
+		return pfj;
+	default:
+		return pfj;
 	}
-	if (drn < 1 || pf_cpd(&cpd, drn) < 0)
-		return 0;
+}
+
+/**
+ * The end of the design with the prefilter: CPd for the rate it found.
+ *
+ * @param drn  the rate, which pf_rate() accepted
+ * @return     V92_PFJ_YES, or V92_PFJ_NO when the points do not fit
+ */
+s16 V92Up::pf_found(s16 drn)
+{
+	if (pf_cpd(&cpd, drn) < 0)
+		return V92_PFJ_NO;
 	pf = 1;
 	margin_used = pf_mseg[drn] > 0 ? 1 / pf_mseg[drn] : 1e3;
 	DSP_DBG("v92: CPd: %" PRId32 " bit/s, M %d, %d points (gap %d, to "
@@ -2993,7 +3194,25 @@ s16 V92Up::pf_design(const char *fix)
 		cpd.M[0], 2 * cpd.lc[0], pf_gap[drn],
 		cpd.pts[0][cpd.lc[0] - 1], cpd.g, V92_PF_W, V92_PF_B,
 		16 << cpd.trellis);
-	return 1;
+	return V92_PFJ_YES;
+}
+
+/**
+ * The design with the prefilter, all of its parts at once.
+ *
+ * @param fix  the rate asked for (drn), -1 none
+ * @return     1 when our CPd has the prefilter, 0 when there is none
+ *             (the receiver's feed forward taps then)
+ */
+s16 V92Up::pf_design(s16 fix)
+{
+	pfj_fix = fix;
+	pfj = V92_PFJ_FIT;
+	while (pfj < V92_PFJ_YES)
+		pf_part();
+	const s16 yes = pfj == V92_PFJ_YES;
+	pfj = V92_PFJ_IDLE;
+	return yes;
 }
 
 /* the next sequence to send into seq, in whole frames of D bits: CPd
@@ -3008,7 +3227,7 @@ void V92Up::make_seq(s16 cpd_, s16 ack)
 		cpd_sent++;
 		cpd_at = 0;
 	} else if (cpd_) {
-		if (!cpd.drn || cpd_new)
+		if (design_due())
 			design();
 		cpd_new = 0;
 		cpd.ack = ack;
@@ -3056,7 +3275,9 @@ void V92Up::fs_seq_next(s16 first)
 		 /* the prefilter's design wants more of TRN2u (and SUVu
 		    and CPu, which come in its modulation) */
 		 (cpd_sent || !pf_ok || rx != V92R_TRN2 ||
-		  sym - e2u_sym > V92_PF_FIT + 32))
+		  sym - e2u_sym > V92_PF_FIT + 32) &&
+		 /* (and its design in parts is ready) */
+		 design_ready())
 		make_seq(1, got_cpu);
 	else
 		/* with a silent period asked for: SUVd' (no CP before
@@ -3334,6 +3555,7 @@ void V92Up::init(s16 alaw_, const V92Info1a *ia_, const s32 *fclock,
 	ta_g.init(2400, 64, 8000);
 	pf_ok = env_on("DSP_V92_PREFILTER");
 	slip_ok = env_on("DSP_V92_SLIP");
+	pf_parts = env_on("DSP_V92_PF_PARTS");
 	/* test: DSP_V92_LOSE_E2U=1, the E2u of the first fast parameter
 	   exchange of the process is not seen (not again after the
 	   retrain that follows) */
