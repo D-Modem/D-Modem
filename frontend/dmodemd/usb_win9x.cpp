@@ -804,6 +804,13 @@ int LIBUSB_CALL libusb_clear_halt(libusb_device_handle *h,
 				      sizeof(v), nullptr, 0, nullptr);
 }
 
+/* see libusb.h: the Windows 9x driver has no IOCTL for a port reset, thus
+   a device that stops must be connected again */
+int LIBUSB_CALL libusb_reset_device(libusb_device_handle *)
+{
+	return LIBUSB_ERROR_NOT_SUPPORTED;
+}
+
 /* see libusb.h */
 int LIBUSB_CALL libusb_control_transfer(libusb_device_handle *h,
 	uint8_t request_type, uint8_t request, uint16_t value,

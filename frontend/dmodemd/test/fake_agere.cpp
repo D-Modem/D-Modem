@@ -45,6 +45,19 @@
  *    table, as an earlier driver left them.
  *    The OH LED (at 0x30000008: GPIO 4, lit while set, as on the Hiro
  *    H50113) is said on stderr as it goes on and off.
+ *    FAKE_AGERE_IN_EPROTO=1: each IN packet fails (LIBUSB_TRANSFER_ERROR,
+ *    no octets), as on the Intel xHCI host of issue 347, while the OUT
+ *    packets complete.
+ *    FAKE_AGERE_HOST_UFRAMES=<hex>: the microframes that the host serves,
+ *    as bits of command 0x0c's fourth word. If that word has none of
+ *    these bits, each IN packet fails as with FAKE_AGERE_IN_EPROTO (issue
+ *    347: a host that served even microframes, with 0x2aaa from 0x0c).
+ *    Command 0x0c's first three words must be Windows'; its fourth word
+ *    is any.
+ *    FAKE_AGERE_HANG_WORDS=<hex>,<hex>...: the fourth words of command
+ *    0x0c after which the device answers no command (a timeout) until a
+ *    USB reset (issue 347: 0xffff). FAKE_AGERE_RESET_FAILS=1: a USB reset
+ *    does not bring it back.
  *    FAKE_AGERE_LOG=1: the commands on stderr.
  *
  */
@@ -103,6 +116,14 @@ struct Fake {
 	   after a call, as the first device's (no ring in 0x0c4); until when;
 	   0x0c4's ring halves (alternating each read while it rings) */
 	bool sticks = false;
+	/* (FAKE_AGERE_IN_EPROTO) each IN packet fails; (FAKE_AGERE_START4)
+	   command 0x0c's fourth word */
+	bool in_eproto = false;
+	uint16_t uframes = START[3], host_uframes = 0;
+	/* (FAKE_AGERE_HANG_WORDS) the words that stop it, and stopped;
+	   (FAKE_AGERE_RESET_FAILS) a reset does not bring it back */
+	std::vector<uint16_t> hang_words;
+	bool hung = false, reset_fails = false;
 	unsigned long long stuck_until = 0;
 	unsigned ac = 0;
 	unsigned since = 0;             /* the samples come since a slot */
@@ -155,7 +176,7 @@ bool table_as_rom()
 /* the ARM's memory and the codec after reset: the ROM's function table
    (a bulk patch's entries in it with FAKE_AGERE_PATCHED), the PLL locked,
    the clock's divider, the USB speed, the codec ready */
-void reset()
+void power_on()
 {
 	fake.mem.clear();
 	fake.codec.clear();
@@ -339,6 +360,11 @@ bool slot()
 	}
 	r->iso_packet_desc[i].actual_length = 4 + 2 * (k ? k : 2);
 	r->iso_packet_desc[i].status = LIBUSB_TRANSFER_COMPLETED;
+	if (fake.in_eproto || fake.hung ||
+	    (fake.host_uframes && !(fake.uframes & fake.host_uframes))) {
+		r->iso_packet_desc[i].actual_length = 0;
+		r->iso_packet_desc[i].status = LIBUSB_TRANSFER_ERROR;
+	}
 	if (fake.next[r] == r->num_iso_packets) {
 		fake.in_q.pop_front();
 		fake.next.erase(r);
@@ -564,11 +590,17 @@ int command_out(uint8_t cmd, uint16_t index, uint16_t value,
 			return LIBUSB_ERROR_PIPE;
 		}
 		for (int i = 0; i < 4; i++)
-			if ((data[2 * i] | data[2 * i + 1] << 8) != START[i]) {
+			if (i < 3 && (data[2 * i] | data[2 * i + 1] << 8) != START[i]) {
 				fprintf(stderr, "fake Agere: command 0x0c's data "
 					"not Windows' driver's\n");
 				return LIBUSB_ERROR_PIPE;
 			}
+		fake.uframes = (uint16_t)(data[6] | data[7] << 8);
+		for (uint16_t w : fake.hang_words)
+			if (w == fake.uframes)
+				fake.hung = true;
+		if (fake.log)
+			fprintf(stderr, "fake Agere: microframes %04x\n", fake.uframes);
 		fake.streaming = true;
 		fake.tx.assign(TX_LEAD, 0);
 		fake.in.clear();
@@ -598,6 +630,18 @@ struct Agere final : fake_usb::Device {
 			fake.rom = (uint16_t)strtoul(r, nullptr, 16);
 		fake.polaris = getenv("FAKE_AGERE_POLARIS") != nullptr;
 		fake.sticks = getenv("FAKE_AGERE_RING_STICKS") != nullptr;
+		fake.in_eproto = getenv("FAKE_AGERE_IN_EPROTO") != nullptr;
+		fake.reset_fails = getenv("FAKE_AGERE_RESET_FAILS") != nullptr;
+		if (const char *w = getenv("FAKE_AGERE_HANG_WORDS"))
+			for (const char *p = w; *p;) {
+				char *end;
+				fake.hang_words.push_back((uint16_t)strtoul(p, &end, 16));
+				if (end == p)
+					break;
+				p = *end == ',' ? end + 1 : end;
+			}
+		if (const char *w = getenv("FAKE_AGERE_HOST_UFRAMES"))
+			fake.host_uframes = (uint16_t)strtoul(w, nullptr, 16);
 		if (const char *e = getenv("FAKE_AGERE_DRIFT"))
 			fake.drift = strtol(e, nullptr, 10);
 		fake.full = getenv("FAKE_AGERE_FULL") != nullptr;
@@ -648,7 +692,7 @@ struct Agere final : fake_usb::Device {
 			fake.cap = fake.play = fake.ctl = -1;
 			return LIBUSB_ERROR_IO;
 		}
-		reset();
+		power_on();
 		switch_to(1, true);
 		fake.open = true;
 		return 0;
@@ -704,6 +748,8 @@ struct Agere final : fake_usb::Device {
 
 		if (fake.gone)
 			return LIBUSB_ERROR_NO_DEVICE;
+		if (fake.hung)
+			return LIBUSB_ERROR_TIMEOUT;
 		if ((type & LIBUSB_REQUEST_TYPE_VENDOR) != LIBUSB_REQUEST_TYPE_VENDOR ||
 		    (type & 0x1f) != LIBUSB_RECIPIENT_DEVICE)
 			r = LIBUSB_ERROR_PIPE;
@@ -717,13 +763,31 @@ struct Agere final : fake_usb::Device {
 		return r;
 	}
 
+	/* a USB reset: a stopped device answers again, its stream stopped,
+	   its memory and codec as at power-on (not with
+	   FAKE_AGERE_RESET_FAILS) */
+	int reset() override
+	{
+		if (fake.log)
+			fprintf(stderr, "fake Agere: USB reset\n");
+		if (fake.gone)
+			return LIBUSB_ERROR_NO_DEVICE;
+		if (!fake.reset_fails) {
+			fake.hung = false;
+			fake.streaming = false;
+			power_on();
+		}
+		return 0;
+	}
+
 	/* t queued at its endpoint (isochronous ones only, in alternate
-	   setting 1), done in run() */
+	   setting 1 or 3, which the fake paces the same), done in run() */
 	int submit(libusb_transfer *t) override
 	{
 		if (fake.gone)
 			return LIBUSB_ERROR_NO_DEVICE;
-		if (t->type != LIBUSB_TRANSFER_TYPE_ISOCHRONOUS || fake.alt != 1)
+		if (t->type != LIBUSB_TRANSFER_TYPE_ISOCHRONOUS ||
+		    (fake.alt != 1 && fake.alt != 3))
 			return LIBUSB_ERROR_NOT_FOUND;
 		if (t->endpoint == EP_IN)
 			fake.in_q.push_back(t);
