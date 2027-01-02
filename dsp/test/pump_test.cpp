@@ -2267,9 +2267,10 @@ TEST(X2Server, MarkerInTheWaitOrLate)
 		EXPECT_NE(log.find(late ? "x2: no marker, V.34 (L2)" :
 				   "ms after our L1"), std::string::npos)
 			<< wait;
-		if (late)
+		if (late) {
 			EXPECT_NE(log.find("after our wait of 20 ms"),
 				  std::string::npos) << wait;
+		}
 		EXPECT_NE(log.find("x2 connect"), std::string::npos) << wait;
 		EXPECT_FALSE(r.dp_failed) << wait;
 		EXPECT_TRUE(r.side[0].connected) << wait;
