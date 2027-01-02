@@ -98,7 +98,7 @@ s16 Jbig2Bitmap::init(s32 w_, s32 h_, unsigned char v)
 		w = h = 0;
 		return -1;
 	}
-	if (v)
+	if (v && !px.empty())
 		memset(px.data(), 1, px.size());
 	w = w_;
 	h = h_;
@@ -2543,13 +2543,17 @@ static Jbig2Page *page_of(std::vector<Jbig2Page> &pages, u32 number)
 	return nullptr;
 }
 
-/* make a page of unknown height at least rows pels high */
-static s16 page_grow(Jbig2Page *pg, PageState *ps, s64 rows)
+/* make a page of unknown height at least rows pels high.  The new pels
+   count against *budget. */
+static s16 page_grow(Jbig2Page *pg, PageState *ps, s64 rows, s64 *budget)
 {
 	Jbig2Bitmap &b = pg->bitmap;
 	if (!ps->unknown_height || rows <= b.h)
 		return 0;
 	if (rows * b.w > JBIG2_MAX_PELS)
+		return -1;
+	*budget -= (rows - b.h) * b.w;
+	if (*budget < 0)
 		return -1;
 	if (!resize_zeroed(b.px, (size_t)rows * b.w))
 		return -1;
@@ -2609,10 +2613,11 @@ static void colour_draw(Jbig2Page *pg, const Jbig2Bitmap &bm,
 
 /* the end of decoding a region segment: keep its bitmap as an auxiliary
    buffer (intermediate), or draw it on its page (with its colour rc if
-   it is coloured) */
+   it is coloured).  What the page grows by counts against *budget. */
 static s16 region_done(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		       Segment &s, const RegionInfo &ri, Jbig2Bitmap *bm,
-		       s16 intermediate, const RegionColour *rc = nullptr)
+		       s16 intermediate, s64 *budget,
+		       const RegionColour *rc = nullptr)
 {
 	Jbig2Page *pg;
 	if (intermediate) {
@@ -2622,7 +2627,13 @@ static s16 region_done(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	pg = page_of(pages, s.page);
 	if (!pg)
 		return -1;
-	if (page_grow(pg, &st->page_state[s.page], (s64)ri.y + bm->h) < 0)
+	if (page_grow(pg, &st->page_state[s.page], (s64)ri.y + bm->h,
+		      budget) < 0)
+		return -1;
+	/* (the page's first colours: 4 octets a pel) */
+	if (rc && pg->colour.empty())
+		*budget -= 4 * (s64)pg->bitmap.px.size();
+	if (*budget < 0)
 		return -1;
 	if (rc)
 		colour_draw(pg, *bm, ri, *rc);
@@ -3072,7 +3083,7 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		if (!pg)
 			return -1;
 		rc.inst = &inst;
-		r = region_done(st, pages, s, ri, &bm, 0,
+		r = region_done(st, pages, s, ri, &bm, 0, budget,
 				ri.colext ? &rc : nullptr);
 		for (auto &i : inst) {
 			i.x += ri.x;
@@ -3082,13 +3093,19 @@ static s16 seg_text(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		return r;
 	}
 	/* (an intermediate region keeps no colour) */
-	return region_done(st, pages, s, ri, &bm, 1);
+	return region_done(st, pages, s, ri, &bm, 1, budget);
 }
 
-/* decode a pattern dictionary segment (7.4.4) */
-static s16 seg_pattern(Segment &s, const unsigned char *d, size_t len)
+/* decode a pattern dictionary segment (7.4.4).  Its pels count against
+   *budget. */
+static s16 seg_pattern(Segment &s, const unsigned char *d, size_t len,
+		       s64 *budget)
 {
 	if (len < 7)
+		return -1;
+	*budget -= ((s64)std::min<u32>(be32(d + 3), MAX_SYMBOLS) + 1) *
+		(d[1] * d[2] + 1);
+	if (*budget < 0)
 		return -1;
 	tape_range(7, len);
 	return pattern_decode(d + 7, len - 7, d[0] & 1, (d[0] >> 1) & 3,
@@ -3130,7 +3147,7 @@ static s16 seg_halftone(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	if (s.type != SEG_HALFTONE_INTERMEDIATE && (pg = page_of(pages, s.page)))
 		pg->text_only = 0;
 	return region_done(st, pages, s, ri, &bm,
-			   s.type == SEG_HALFTONE_INTERMEDIATE);
+			   s.type == SEG_HALFTONE_INTERMEDIATE, budget);
 }
 
 /* decode a generic region segment (7.4.6); rows is the row count of a
@@ -3203,7 +3220,7 @@ static s16 seg_generic(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	if (s.type != SEG_GENERIC_INTERMEDIATE && pg)
 		pg->text_only = 0;
 	return region_done(st, pages, s, ri, &bm,
-			   s.type == SEG_GENERIC_INTERMEDIATE,
+			   s.type == SEG_GENERIC_INTERMEDIATE, budget,
 			   ri.colext ? &rc : nullptr);
 }
 
@@ -3261,12 +3278,14 @@ static s16 seg_refine(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		return -1;
 	if (s.type != SEG_REFINE_INTERMEDIATE)
 		pg->text_only = 0;
-	return region_done(st, pages, s, ri, &bm, s.type == SEG_REFINE_INTERMEDIATE);
+	return region_done(st, pages, s, ri, &bm,
+			   s.type == SEG_REFINE_INTERMEDIATE, budget);
 }
 
-/* decode a page information segment (7.4.8) */
+/* decode a page information segment (7.4.8).  The page's pels count
+   against *budget. */
 static s16 seg_page(Jbig2State *st, std::vector<Jbig2Page> &pages,
-		    Segment &s, const unsigned char *d, size_t len)
+		    Segment &s, const unsigned char *d, size_t len, s64 *budget)
 {
 	Jbig2Page pg;
 	PageState ps;
@@ -3288,11 +3307,11 @@ static s16 seg_page(Jbig2State *st, std::vector<Jbig2Page> &pages,
 		if (!(striping & 0x8000))
 			return -1;
 	}
-	if (w > 0x7fffffff || h > 0x7fffffff ||
+	if (pages.size() >= 1024 || w > 0x7fffffff || h > 0x7fffffff ||
+	    (s64)w * h > *budget ||
 	    pg.bitmap.init((s32)w, (s32)h, (unsigned char)ps.default_pixel) < 0)
 		return -1;
-	if (pages.size() >= 1024)
-		return -1;
+	*budget -= (s64)w * h;
 	pages.push_back(std::move(pg));
 	st->page_state[s.page] = ps;
 	return 0;
@@ -3313,7 +3332,7 @@ static s16 seg_decode(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	case SEG_TEXT_LOSSLESS:
 		return seg_text(st, pages, s, d, len, budget);
 	case SEG_PATTERN_DICT:
-		return seg_pattern(s, d, len);
+		return seg_pattern(s, d, len, budget);
 	case SEG_HALFTONE_INTERMEDIATE:
 	case SEG_HALFTONE:
 	case SEG_HALFTONE_LOSSLESS:
@@ -3327,7 +3346,7 @@ static s16 seg_decode(Jbig2State *st, std::vector<Jbig2Page> &pages,
 	case SEG_REFINE_LOSSLESS:
 		return seg_refine(st, pages, s, d, len, budget);
 	case SEG_PAGE_INFO:
-		return seg_page(st, pages, s, d, len);
+		return seg_page(st, pages, s, d, len, budget);
 	case SEG_END_OF_PAGE:
 		pg = page_of(pages, s.page);
 		if (!pg)
@@ -3348,7 +3367,7 @@ static s16 seg_decode(Jbig2State *st, std::vector<Jbig2Page> &pages,
 			return -1;
 		ps = &st->page_state[s.page];
 		ps->end_row = (s32)std::min<u32>(be32(d), 0x7ffffffe);
-		return page_grow(pg, ps, (s64)ps->end_row + 1);
+		return page_grow(pg, ps, (s64)ps->end_row + 1, budget);
 	case SEG_END_OF_FILE:
 		st->eof = 1;
 		return 0;
@@ -3463,7 +3482,6 @@ s16 Jbig2Decoder::decode(const unsigned char *data, size_t len)
 {
 	size_t p = 0;
 	s16 random = 0;
-	s64 budget = 16 * (s64)JBIG2_MAX_PELS;
 	std::vector<std::pair<Segment, u32>> heads;
 
 	if (len >= 9 && !memcmp(data, file_id, 8)) {

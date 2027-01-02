@@ -1407,6 +1407,8 @@ s16 jbig_decode_image(const unsigned char *data, size_t len, u32 max_rows, s16 m
 	if (xd == 0 || xd > 8192 || l0 == 0 || data[17] != 0 || outer < 0)
 		return -1;
 
+	max_rows = (u32)std::min<u64>(max_rows, JBIG_MAX_PLANE_PELS / ((u64)xd * planes));
+
 	/* a private DP table follows the header (DPLAST 0), or is the one
 	   of an earlier BIE (DPLAST 1: not kept here, so used only when DP
 	   is not) */

@@ -103,6 +103,11 @@ namespace {
 #define ID_OMSI         11      /* ... the illuminant (9.2.2.2) */
 #define ID_EOH          255
 #define MAX_WIDTH       4864    /* A3 at 400 pels an inch */
+/* the work that the layers of a page can take, in pels of a bi-level
+   layer or of a component of an image layer: as 7 image layers of 4864 by
+   4800.  Each layer of each stripe can tell of a full page
+   in a few octets */
+#define PAGE_WORK       ((s64)512 << 20)
 #define MAX_LAYER       28      /* the layers a type of stripe of 4
 				   octets can tell */
 #define SOP_MASK_CODER  12      /* the octet of the SOP's mask coder
@@ -871,15 +876,27 @@ void t43_ycc_to_lab(const T43Image &t, unsigned char *lab)
 	ycc_to_lab(ycc.data(), lab, n);
 }
 
+/* the work of an image of w by h pels taken from *work; false when that
+   is used up */
+bool work_take(s64 *work, u32 w, u32 h, s16 planes)
+{
+	*work -= (s64)w * h * planes;
+	return *work >= 0;
+}
+
 /* a JPEG (ff d8) or T.43 BCIE (ff a8) layer at d into l, its samples
-   in YCC (ycc) or CIELAB; *used its octets.  false when it is neither */
-bool image_in(const unsigned char *d, size_t len, u32 max_rows, bool ycc, Layer *l, size_t *used)
+   in YCC (ycc) or CIELAB; only its first show rows (the stripe's) go to
+   l; *used its octets, *work the page's work left.  false when it is
+   neither, or is too much work */
+bool image_in(const unsigned char *d, size_t len, u32 max_rows, u32 show, bool ycc, Layer *l,
+	      size_t *used, s64 *work)
 {
 	if (len >= 2 && d[0] == 0xff && d[1] == M_SOI) {
 		JpegImage j;
 		s16 r = jpeg_decode(d, len, max_rows, &j, used);
-		if (r < 0 || !j.width)
+		if (r < 0 || !j.width || !work_take(work, j.width, j.height, 3))
 			return false;
+		j.height = std::min(j.height, show);
 		l->w = j.width;
 		l->h = j.height;
 		l->dpi = j.dpi;
@@ -923,8 +940,10 @@ bool image_in(const unsigned char *d, size_t len, u32 max_rows, bool ycc, Layer 
 	if (len >= 2 && d[0] == 0xff && d[1] == T43_MAGIC) {
 		T43Image t;
 		s16 r = t43_decode(d, len, max_rows, &t, used);
-		if (r < 0 || !t.width)
+		if (r < 0 || !t.width ||
+		    !work_take(work, t.width, t.height, std::max<s16>(3, t.planes())))
 			return false;
+		t.height = std::min(t.height, show);
 		l->w = t.width;
 		l->h = t.height;
 		l->dpi = t.dpi;
@@ -961,13 +980,20 @@ const unsigned char *layer_at(const Layer &l, u32 x, u32 y, const u32 *off, s16 
 /* a bi-level layer coded with the coder of Table 1 bit `bit` (MH, MR,
    MMR or JBIG), w by at most h pels (JBIG: the BIE's own width), to
    bits (a pel an octet, 0 or 1); *bw its width, *bh the rows decoded.
-   -1 when the coder is not known or the data is none, 1 when it ended
-   early, else 0 */
+   *work the page's work left.  -1 when the coder is not known or the
+   data is none (or too much work), 1 when it ended early, else 0 */
 s16 mask_in(const unsigned char *d, size_t len, s16 bit, u32 w, u32 h, std::vector<unsigned char> *bits,
-	    u32 *bw, u32 *bh)
+	    u32 *bw, u32 *bh, s64 *work)
 {
 	if (bit != BIT_JBIG && (w == 0 || w > MAX_WIDTH))
 		return -1;
+	if (h == 0) {
+		/* (T4Page::decode() takes 0 as no limit) */
+		*bw = w;
+		*bh = 0;
+		bits->clear();
+		return 0;
+	}
 	T4Page mp;
 	mp.init((s16)(w ? w : 1), 1);
 	s16 r = 0;
@@ -987,6 +1013,10 @@ s16 mask_in(const unsigned char *d, size_t len, s16 bit, u32 w, u32 h, std::vect
 	}
 	*bw = (u32)mp.width;
 	*bh = std::min((u32)mp.rows, h);
+	if (!work_take(work, *bw, *bh, 1)) {
+		mp.release();
+		return -1;
+	}
 	bits->assign((size_t)*bw * *bh, 0);
 	s16 stride = T4_STRIDE(mp.width);
 	for (u32 y = 0; y < *bh; y++)
@@ -1330,17 +1360,22 @@ void cval_lab(const T45Values &v, size_t i, s16 cli, const std::vector<unsigned 
 }
 
 /* a JBIG2 (T.88) mask: the shared data streams first, then len octets
-   at d, to l's pels (w by at most h) and its symbol instances.  -1 when
-   it is none, 1 when it ended early, else 0 */
-s16 jbig2_mask_in(const unsigned char *d, size_t len, const Shared &sh, u32 w, u32 h, SlcLayer *l)
+   at d, to l's pels (w by at most h) and its symbol instances; *work
+   the page's work left.  -1 when it is none (or too much work), 1 when
+   it ended early, else 0 */
+s16 jbig2_mask_in(const unsigned char *d, size_t len, const Shared &sh, u32 w, u32 h, SlcLayer *l,
+		  s64 *work)
 {
 	Jbig2Decoder jd;
+	const s64 budget = std::min<s64>(*work, 4 * (s64)JBIG2_MAX_PELS);
+	jd.budget = budget;
 	for (u32 sid : sh.use) {
 		auto it = sh.store->items.find(sid);
 		if (it != sh.store->items.end())
 			jd.decode(it->second.data.data(), it->second.data.size());
 	}
 	const s16 r = jd.decode(d, len);
+	*work -= budget - std::max<s64>(0, jd.budget);
 	if (jd.pages.empty() || w == 0 || w > MAX_WIDTH)
 		return -1;
 	const Jbig2Page &pg = jd.pages[0];
@@ -1359,12 +1394,14 @@ s16 jbig2_mask_in(const unsigned char *d, size_t len, const Shared &sh, u32 w, u
    a JBIG2 mask of text only, its symbols as many as the colour values)
    the colour tags of B.5.2, each symbol drawn in its colour in the
    mask's area; else the values in raster order, w by h pels at res.
-   false when it is none */
+   *work the page's work left.  false when it is none (or too much
+   work) */
 bool t45_layer_in(const unsigned char *d, size_t len, const SlcLayer *mask, u32 w, u32 h, s16 res,
-		  SlcLayer *l)
+		  SlcLayer *l, s64 *work)
 {
 	T45Values v;
-	if (t45_decode(d, len, &v, nullptr, (size_t)MAX_WIDTH * 65536) < 0 || v.ncomp < 1)
+	const size_t most = std::max<size_t>((size_t)w * h, mask ? mask->instances.size() : 0);
+	if (!work_take(work, w, h, 3) || t45_decode(d, len, &v, nullptr, most) < 0 || v.ncomp < 1)
 		return false;
 	const s16 cli = l->cli >= 0 ? l->cli : l->bit == BIT_T45_YCC ? CLI_YCC8 : CLI_LAB8;
 	const size_t n = v.count();
@@ -1382,13 +1419,13 @@ bool t45_layer_in(const unsigned char *d, size_t len, const SlcLayer *mask, u32 
 		for (size_t i = 0; i < n; i++) {
 			const Jbig2Instance &s = mask->instances[i];
 			cval_lab(v, i, cli, l->palette, lab);
-			for (s32 y = 0; y < s.bm->h; y++)
-				for (s32 x = 0; x < s.bm->w; x++) {
-					const s64 px = (s64)s.x + x, py = (s64)s.y + y;
-					if (!s.bm->at(x, y) || px < 0 || py < 0 || px >= img.w || py >= img.h)
-						continue;
-					memcpy(&img.lab[((size_t)py * img.w + px) * 3], lab, 3);
-				}
+			/* (only the part of the symbol on the page) */
+			const s64 x0 = std::max<s64>(0, s.x), x1 = std::min<s64>(img.w, (s64)s.x + s.bm->w);
+			const s64 y0 = std::max<s64>(0, s.y), y1 = std::min<s64>(img.h, (s64)s.y + s.bm->h);
+			for (s64 y = y0; y < y1; y++)
+				for (s64 x = x0; x < x1; x++)
+					if (s.bm->at((s32)(x - s.x), (s32)(y - s.y)))
+						memcpy(&img.lab[((size_t)y * img.w + x) * 3], lab, 3);
 		}
 		l->off[0] = mask->off[0];
 		l->off[1] = mask->off[1];
@@ -1502,6 +1539,7 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 		shared.store = doc;
 	bool in_stripe = false, first = true, part = false;
 	u32 sh = 0;
+	s64 work = PAGE_WORK;
 	*early = true;
 	/* the stripe so far drawn */
 	auto finish = [&]() {
@@ -1618,12 +1656,12 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 			if (l.image && (l.bit == BIT_T45_LAB || l.bit == BIT_T45_YCC)) {
 				/* T.45: colour tags, or a raster of values */
 				const SlcLayer *m = number >= 3 && ls[number - 1].there ? &ls[number - 1] : nullptr;
-				if (!t45_layer_in(data + pos, dl, m, width, sh, res, &l))
+				if (!t45_layer_in(data + pos, dl, m, width, sh, res, &l, &work))
 					break;
 			} else if (l.image) {
 				size_t used = 0;
 				const bool ycc = l.bit == BIT_JPEG_YCC || l.bit == BIT_T43_YCC;
-				if (!image_in(data + pos, dl, max_rows, ycc, &l.img, &used))
+				if (!image_in(data + pos, dl, max_rows, sh, ycc, &l.img, &used, &work))
 					break;
 				if (l.res > 0)
 					l.img.dpi = l.res;      /* (the SLC's) */
@@ -1631,9 +1669,10 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 			} else if (l.bit == BIT_JBIG2) {
 				s16 r = l.res > 0 && l.res <= res ? l.res : res;
 				u32 mw = number == 2 ? width : l.w;
-				u32 h = number == 2 ? sh : l.h;
+				/* (no more than the stripe shows) */
+				u32 h = number == 2 ? sh : std::min(l.h, sh);
 				u32 pw = (u32)((u64)mw * r / res), ph = (u32)(((u64)h * r + res - 1) / res);
-				s16 m = jbig2_mask_in(data + pos, dl, shared, pw, ph, &l);
+				s16 m = jbig2_mask_in(data + pos, dl, shared, pw, ph, &l, &work);
 				if (m < 0)
 					break;
 				part |= m > 0 && number == 2;
@@ -1642,9 +1681,11 @@ void decode_slc(const unsigned char *data, size_t len, size_t pos, u32 width, s1
 				   resolution */
 				s16 r = l.res > 0 && l.res <= res ? l.res : res;
 				u32 mw = number == 2 ? width : l.w;
-				u32 h = number == 2 ? sh : l.h;
+				/* (no more than the stripe shows) */
+				u32 h = number == 2 ? sh : std::min(l.h, sh);
 				u32 pw = (u32)((u64)mw * r / res), ph = (u32)(((u64)h * r + res - 1) / res);
-				s16 m = mask_in(data + pos, dl, (s16)l.bit, pw, ph, &l.bits, &l.bw, &l.bh);
+				s16 m = mask_in(data + pos, dl, (s16)l.bit, pw, ph, &l.bits, &l.bw,
+					&l.bh, &work);
 				if (m < 0)
 					break;
 				part |= m > 0 && number == 2;
@@ -1675,6 +1716,7 @@ void decode_mode1(const unsigned char *data, size_t len, size_t pos, u32 width, 
 	const bool ycc = (image_coders & IMAGE_YCC) && !(image_coders & IMAGE_LAB);
 	const s16 bit = mask_coders & T44_MASK_JBIG ? BIT_JBIG : mask_coders & T44_MASK_MMR ? BIT_MMR :
 		mask_coders & T44_MASK_MR ? BIT_MR : mask_coders & T44_MASK_MH ? BIT_MH : -1;
+	s64 work = PAGE_WORK;
 	*early = true;
 	while (*rows < max_rows) {
 		while (pos < len && data[pos] != 0xff)
@@ -1729,7 +1771,7 @@ void decode_mode1(const unsigned char *data, size_t len, size_t pos, u32 width, 
 				part = true;
 			}
 			u32 bw, bh;
-			s16 m = mask_in(data + pos, ml, bit, width, sh, &mask, &bw, &bh);
+			s16 m = mask_in(data + pos, ml, bit, width, sh, &mask, &bw, &bh, &work);
 			if (m < 0 || bw != width)
 				break;
 			mask.resize((size_t)width * sh, 0);
@@ -1740,13 +1782,13 @@ void decode_mode1(const unsigned char *data, size_t len, size_t pos, u32 width, 
 		Layer bg, fg;
 		size_t used = 0;
 		if (type & 0x01) {
-			if (!image_in(data + pos, len - pos, max_rows, ycc, &bg, &used))
+			if (!image_in(data + pos, len - pos, max_rows, sh, ycc, &bg, &used, &work))
 				break;
 			pos += used;
 			part |= bg.early;
 		}
 		if (type & 0x04) {
-			if (!image_in(data + pos, len - pos, max_rows, ycc, &fg, &used))
+			if (!image_in(data + pos, len - pos, max_rows, sh, ycc, &fg, &used, &work))
 				break;
 			pos += used;
 			part |= fg.early;

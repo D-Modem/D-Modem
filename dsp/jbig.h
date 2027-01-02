@@ -70,6 +70,12 @@ struct QmDec {
 #define JBIG_MAX_LAYERS 31
 #define JBIG_MAX_PELS   (UINT64_C(64) << 20)
 
+/* ... and the pels of all the planes of an image (of any BIE) at its
+   highest resolution: more lines than that are not decoded.  A few
+   octets can code a blank image of any size, and a pel takes 6 ns (17
+   ns with differential layers).  4864 by 4800 in 24 planes is less */
+#define JBIG_MAX_PLANE_PELS     (UINT64_C(576) << 20)
+
 /* T.82 Table 17, the resolution reduction: bit 7 - (i & 7) of byte
    i >> 3 is the low resolution pixel for index i */
 extern const unsigned char jbig_rr_table[512];

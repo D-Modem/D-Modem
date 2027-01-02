@@ -99,6 +99,11 @@ public:
 	   decoded so far stay in pages. */
 	s16 decode(const unsigned char *data, size_t len);
 	std::vector<Jbig2Page> pages;
+	/* the pels that the next segments can still make (their bitmaps,
+	   the pages and what the symbols draw): a limit to the memory and
+	   the time that a few octets can take.  decode() returns -1 when it
+	   is used up */
+	s64 budget = 16 * (s64)JBIG2_MAX_PELS;
 
 private:
 	std::unique_ptr<Jbig2State> st;

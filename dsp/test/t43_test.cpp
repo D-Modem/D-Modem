@@ -18,6 +18,7 @@
 
 #include "jbig.h"
 #include "jpeg.h"
+#include "t4.h"
 #include "t43.h"
 
 using namespace dsp;
@@ -299,4 +300,20 @@ TEST(T43, JbigPlanes)
 			EXPECT_EQ(jbig_decode_image(bie.data(), bie.size(), 1000, 3, &out, nullptr), -1);
 		}
 	}
+}
+
+/* an image of more pels than A3 at 400 dpi has: the lines up to
+   FAX_MAX_PELS */
+TEST(T43, MostPels)
+{
+	T43Image img, out;
+	img.type = T43_GREY;
+	img.bits[0] = 1;
+	img.width = 8192;
+	img.height = FAX_MAX_PELS / 8192 + 8;
+	img.pix.assign((size_t)img.width * img.height, 1);
+	std::vector<unsigned char> d;
+	t43_encode(img, T43Options(), &d);
+	ASSERT_GE(t43_decode(d.data(), d.size(), 10000, &out), 0);
+	EXPECT_EQ(out.height, FAX_MAX_PELS / 8192);
 }
