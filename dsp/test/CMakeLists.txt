@@ -89,10 +89,15 @@ dmodem_gtest(pcm_cp_test LABELS quick)
 dmodem_test_exe(v92a_su_test v92a_su_test.cpp)
 target_link_libraries(v92a_su_test PRIVATE dmodem_loopback dmodem_dsp)
 dmodem_gtest(v92a_su_test LABELS quick)
-# the prefilter design of the V.92 digital modem on simulated lines: its
-# CPU time and the fingerprints of its results (issue 388)
+# the prefilter design of the V.92 digital modem on simulated lines
+# (issue 388): its CPU time and the fingerprints of its results
+# (v92_pf_bench), and the design in parts against the design in one
+# piece (v92_pf_test)
 dmodem_test_exe(v92_pf_bench v92_pf_bench.cpp)
 target_link_libraries(v92_pf_bench PRIVATE dmodem_loopback dmodem_dsp)
+dmodem_test_exe(v92_pf_test v92_pf_test.cpp)
+target_link_libraries(v92_pf_test PRIVATE dmodem_loopback dmodem_dsp)
+dmodem_gtest(v92_pf_test LABELS quick)
 # V.34 after V.8 agreed V.90: the digital modem's renegotiation is V.34's
 dmodem_test_exe(v34_reneg_test v34_reneg_test.cpp)
 target_link_libraries(v34_reneg_test PRIVATE dmodem_loopback dmodem_dsp)

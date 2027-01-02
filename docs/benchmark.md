@@ -130,3 +130,21 @@ callgrind_annotate callgrind.out.<pid> | head -40
 ```
 
 To see the hot spots of the handshake alone, add `-p`. Then the call writes the profile of its handshake to a file that ends in `.1`. To get the hot spots of the data mode, subtract each function's cost in the `.1` file from its cost in a profile of the whole call (a run without `-p`).
+
+## The benchmark of the V.92 prefilter design
+
+`v92_pf_bench` measures only the prefilter design of the V.92 digital
+modem (issue 388). It does not make a call. It makes TRN2u on simulated
+lines (low pass, high pass and noise) and runs the design on each line.
+
+```sh
+build/dsp/test/v92_pf_bench            # the fixed lines, A-law
+build/dsp/test/v92_pf_bench -u -x 200  # µ-law, and 200 random lines
+```
+
+The columns are: the time of the channel fit, of the prefilter and of
+all of the design, the number of parts and the time of the longest part,
+the rate, the delay, the fingerprint of the result and the fingerprint
+of the CPd alone. To compare two builds, compare the last column. If
+the CPd fingerprint of each line is the same, the analogue modem gets
+the same CPd.

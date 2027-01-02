@@ -140,6 +140,7 @@ INFO1d tells that the channel can carry PCM upstream (bit 70). An analogue modem
 | `DSP_V92_MARGIN=<x>` | overrides the design margin (8 with precoding and trellis decoding, else 40) |
 | `DSP_V92_PREFILTER=0` | no prefilter (only the precoder) |
 | `DSP_V92_SLIP=0` | no fast parameter exchange for the timing slip of the analogue modem |
+| `DSP_V92_PF_PARTS=0` | makes the design of the prefilter in one piece, not in parts |
 | `DSP_V92_RENEG=<ms>[:<drn>]` | our own renegotiation at that time into data mode (to that rate), one time |
 | `DSP_V92_FPE=<ms>[:<drn>]` | our own fast parameter exchange at that time into data mode (to that rate), one time |
 | `DSP_V92_LOSE_E2U=1` | test: the receiver does not see the E2u of a fast parameter exchange, one time |
@@ -236,6 +237,27 @@ The design uses the last 3584 symbols of TRN2u (`V92_PF_FIT`):
 1. **The channel** `ch` (24 taps before the main tap, 40 after it) is fitted by least squares from the TRN2u decisions to the received samples. The noise is also fitted: the error of the fit minus the quantisation of the codec, plus the estimation error of the fit.
 2. **The prefilter** w (64 taps; z2 in Q0.15 with 4G in Q0.16) makes ch * w monic at a delay d, searched up to 40. It is fitted by least squares over the taps before d. The **precoder** (32 taps, p1 in Q1.14) takes the taps after d.
 3. **For each rate**, the design selects the most widely spaced G.711 levels that keep the output power of the prefilter in 1: M (1 + sum |b|) + 2 of them, an even number. Then it simulates 4000 symbols of random data through ch, the noise and the codec. The fastest rate with 2 errors or fewer is the result.
+
+#### The design in parts (issue 388)
+
+The design runs in the audio callback of the host. If the design takes more time than one audio frame, the PCM signal to the analogue modem stops for a short time. The analogue modem then gets a frame with a bad CRC and sends tone A. The modems then retrain without PCM upstream.
+
+Thus, the design is in parts, with a maximum of one part each 80 samples (10 ms, `V92_PF_PACE`):
+
+1. The fit of the channel. This part starts when CPd is ready to go, because TRN2u continues and the ring of decisions moves on.
+2. The prefilter and the precoder (`pf_quant()`).
+3. A maximum of 2 rates (`V92_PF_RATES`) for each part, from the fastest rate down, until a rate has its points.
+
+Until the last part is complete, the digital modem sends SUVd in place of CPd (`design_ready()` in `fs_seq_next()`). The result is the same as the result of the design in one piece (`v92_pf_test`). On a clean line, CPd starts approximately 25 ms later. On a line where only the slowest rates are possible, CPd starts approximately 90 ms later. `DSP_V92_PF_PARTS=0` makes the design in one piece.
+
+The design also uses less CPU time than before:
+
+- `ch_fit()` adds all of the samples only for the first row of its matrix. Each other element is the element before it on the diagonal, one sample earlier.
+- `pf_filter()` changes two rows of the matrix from one delay to the next. It solves with Cholesky (`lsq.h`), because the matrix is symmetric and positive definite.
+- `pf_sim()` examines only the points of the class of the symbol, not all of the points. Its two FIR filters calculate four outputs at a time (`vec2d`), with each sum in the same order.
+- The bisection of `pf_rate()` simulates only the power. It stops when the power is more than 1. The last simulation stops at the third error, because three errors refuse the rate.
+
+`v92_pf_bench` measures the time of the design on simulated lines (`dsp/test/v92_pf_line.h`). On an x86-64 computer, the design took 10 to 41 ms before these changes. Now it takes 2.4 to 6.2 ms, and the longest part takes 1.8 ms or less. A Raspberry Pi 5 is approximately 4 times slower. The CPd is the same as before on all of the 209 lines of `v92_pf_bench -x 200`.
 
 The receiver takes the sample at the delay through 9 taps, minus the
 part of the symbols before B1u that the channel still has. The taps use
