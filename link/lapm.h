@@ -26,6 +26,8 @@ namespace dlink {
 enum {
 	LAPM_MAX_WIN = 15,      /* the largest window we offer */
 	LAPM_MAX_INFO = 128,    /* the largest information field */
+	LAPM_XID_ROOM = 256,    /* a control frame's octets: our XID with
+				   all that it can offer (XID_MAX) */
 	LAPM_DFLT_WIN = 15,     /* the defaults of V.42 */
 	LAPM_DFLT_INFO = 128,
 };
@@ -82,10 +84,15 @@ private:
 		   no zstd (the third XID) */
 		ZSTD_RETRY_V8 = 2,
 	};
-	struct Slot {
+	/* a frame and its N octets */
+	template <s16 N>
+	struct SlotOf {
 		Frame frame;
-		u8 buf[4 + LAPM_MAX_INFO];
+		u8 buf[N];
 	};
+	using Slot = SlotOf<4 + LAPM_MAX_INFO>;
+	/* (a control frame can be our XID) */
+	using CtrlSlot = SlotOf<LAPM_XID_ROOM>;
 
 	void reset();
 	void connect();
@@ -176,7 +183,7 @@ private:
 	/* received characters the DTE has not taken */
 	DteBacklog<LAPM_MAX_INFO> backlog_;
 	Slot info_buf_[INFO_FRAMES];
-	Slot ctrl_buf_[CTRL_FRAMES];
+	CtrlSlot ctrl_buf_[CTRL_FRAMES];
 };
 
 } // namespace dlink

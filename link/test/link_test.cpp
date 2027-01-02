@@ -691,7 +691,8 @@ struct Dte : Owner {
 	/* the rest of to_send */
 	s16 read_chars(uint8_t *buf, s16 n) override {
 		int k = (int)std::min((size_t)n, to_send.size() - pos);
-		memcpy(buf, to_send.data() + pos, k);
+		if (k)
+			memcpy(buf, to_send.data() + pos, k);
 		pos += k;
 		return k;
 	}
@@ -4384,6 +4385,47 @@ TEST(Link, Mnp10Upgrade)
 	}
 }
 
+/* an XID with all that we can offer (V.42bis, V.44, zstd, the Hayes
+   sets, MNP's parameters and HST's) is longer than an information frame:
+   it goes out whole, and the frames after it bring the link up */
+TEST(Link, LapmLongestXid)
+{
+	Config c = m10_config(true);
+	c.ec = c.mnp10_upgrade = true;
+	c.comp = c.comp42 = 3;
+	c.v44 = c.zstd = true;
+	c.zstd_dict = ZSTD_DICT_ID;
+	c.hayes = 138;
+	c.hst = 0xfc;
+	M10Dte d("caller");
+	d.mods = 0xffffffff;
+	Link l;
+	l.init(&d, true, c);
+	l.start(true, false);
+	std::vector<std::vector<uint8_t>> out = exchange(l, {}, 400);
+	/* (unanswered, it goes again: the slots after the first one) */
+	CHECK(out.size() > 2 && out[0].size() > 4 + LAPM_MAX_INFO,
+	      "the caller's XID: %zu octets, %zu times",
+	      out.empty() ? 0 : out[0].size(), out.size());
+	for (const auto &f : out)
+		CHECK(f == out[0], "the same XID again");
+
+	rnd_state = 777;
+	Config a = c;
+	a.hst = 0;
+	M10Pair p(c, a);
+	for (M10Dte *e : { &p.dc, &p.da })
+		e->mods = d.mods;
+	p.start();
+	p.run(4);
+	CHECK(p.dc.up && p.da.up, "up");
+	p.dc.to_send = text(3000);
+	p.da.to_send = text(2000);
+	p.run(10);
+	CHECK(p.da.got == p.dc.to_send && p.dc.got == p.da.to_send,
+	      "data both ways (%zu, %zu)", p.da.got.size(), p.dc.got.size());
+}
+
 /* our first LR (the caller's) with cfg, the pump on mod at rate */
 static std::vector<uint8_t> m10_first_lr(const Config &cfg, u32 mods,
 					 Mod mod = Mod::V32B,
@@ -4632,7 +4674,8 @@ struct SyncDte : Owner {
 	/* the rest of to_send */
 	s16 read_chars(uint8_t *buf, s16 n) override {
 		int k = (int)std::min((size_t)n, to_send.size() - pos);
-		memcpy(buf, to_send.data() + pos, k);
+		if (k)
+			memcpy(buf, to_send.data() + pos, k);
 		pos += k;
 		return k;
 	}
