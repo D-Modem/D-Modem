@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -232,6 +233,64 @@ TEST(VwbParts, Fft)
 	for (s32 n = 0; n < 64; n++)
 		EXPECT_NEAR(std::abs(y[static_cast<size_t>(n)] / 64.0f -
 				     x[static_cast<size_t>(n)]), 0, 1e-4);
+}
+
+/* the FFT against the plain radix-2 FFT, one butterfly at a time (as
+   it was before the stages did two at once): the same bits, each way,
+   at each size */
+TEST(VwbParts, FftSameBits)
+{
+	for (s32 n = 2; n <= 4096; n *= 2) {
+		dsp::VwbFft f;
+		f.init(n);
+		std::vector<dsp::cf> tw(static_cast<size_t>(n / 2));
+		for (s32 k = 0; k < n / 2; k++)
+			tw[static_cast<size_t>(k)] = std::polar(1.0f,
+				-6.283185307179586f * static_cast<f32>(k) /
+				static_cast<f32>(n));
+		for (bool inv : { false, true }) {
+			std::vector<dsp::cf> x(static_cast<size_t>(n)), y;
+			for (s32 i = 0; i < n; i++)
+				x[static_cast<size_t>(i)] = dsp::cf(
+					std::sin(0.37f * i * i),
+					std::cos(1.3f * i));
+			y = x;
+			if (inv)
+				f.inverse(y.data());
+			else
+				f.forward(y.data());
+			/* the reference: bit reversal, then each stage */
+			for (s32 i = 0, j = 0; i < n; i++) {
+				if (j > i)
+					std::swap(x[static_cast<size_t>(i)],
+						  x[static_cast<size_t>(j)]);
+				s32 m = n >> 1;
+				for (; m >= 1 && (j & m); m >>= 1)
+					j ^= m;
+				j |= m;
+			}
+			for (s32 len = 2; len <= n; len <<= 1)
+				for (s32 i = 0; i < n; i += len)
+					for (s32 j = 0; j < len / 2; j++) {
+						dsp::cf w = tw[static_cast<size_t>(
+							j * (n / len))];
+						f32 wr = w.real(), wi = inv ?
+							-w.imag() : w.imag();
+						dsp::cf &a = x[static_cast<size_t>(
+							i + j)];
+						dsp::cf &u = x[static_cast<size_t>(
+							i + j + len / 2)];
+						dsp::cf b(u.real() * wr - u.imag() * wi,
+							  u.real() * wi + u.imag() * wr);
+						dsp::cf a0 = a;
+						a = a0 + b;
+						u = a0 - b;
+					}
+			EXPECT_EQ(std::memcmp(x.data(), y.data(),
+					      x.size() * sizeof(dsp::cf)), 0)
+				<< n << (inv ? " inverse" : " forward");
+		}
+	}
 }
 
 /* each loading's points: unit power, every pattern sliced back, the

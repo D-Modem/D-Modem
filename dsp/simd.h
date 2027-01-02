@@ -204,6 +204,20 @@ static inline vec4 vec4_swap2(vec4 v)
 #endif
 }
 
+/* the parts of two complex values v, each part twice: *re gets v0, v0,
+   v2 and v2, *im gets v1, v1, v3 and v3 */
+static inline void vec4_dup2(vec4 v, vec4 *re, vec4 *im)
+{
+#ifdef DMODEM_SIMD_SHUFFLE
+	*re = __builtin_shufflevector(v, v, 0, 0, 2, 2);
+	*im = __builtin_shufflevector(v, v, 1, 1, 3, 3);
+#else
+	vec4 r = { v[0], v[0], v[2], v[2] }, i = { v[1], v[1], v[3], v[3] };
+	*re = r;
+	*im = i;
+#endif
+}
+
 #elif defined(DMODEM_SIMD_SSE)
 
 /* four f32 in one SSE register */
@@ -261,6 +275,14 @@ static inline vec4 vec4_swap2(vec4 v)
 	return { _mm_shuffle_ps(v.v, v.v, _MM_SHUFFLE(2, 3, 0, 1)) };
 }
 
+/* the parts of two complex values v, each part twice: *re gets v0, v0,
+   v2 and v2, *im gets v1, v1, v3 and v3 */
+static inline void vec4_dup2(vec4 v, vec4 *re, vec4 *im)
+{
+	re->v = _mm_shuffle_ps(v.v, v.v, _MM_SHUFFLE(2, 2, 0, 0));
+	im->v = _mm_shuffle_ps(v.v, v.v, _MM_SHUFFLE(3, 3, 1, 1));
+}
+
 #else
 
 /* four f32 in an array */
@@ -302,6 +324,16 @@ static inline vec4 vec4_swap2(vec4 v)
 {
 	vec4 r = { { v.v[1], v.v[0], v.v[3], v.v[2] } };
 	return r;
+}
+
+/* the parts of two complex values v, each part twice: *re gets v0, v0,
+   v2 and v2, *im gets v1, v1, v3 and v3 */
+static inline void vec4_dup2(vec4 v, vec4 *re, vec4 *im)
+{
+	vec4 r = { { v.v[0], v.v[0], v.v[2], v.v[2] } };
+	vec4 i = { { v.v[1], v.v[1], v.v[3], v.v[3] } };
+	*re = r;
+	*im = i;
 }
 
 #endif
