@@ -60,11 +60,12 @@ TEST(V92Pf, PartsSameAsOnePiece)
 			s16 before = s->pfj_drn;
 			s->pf_part();
 			parts++;
-			/* (a part of rates goes down V92_PF_RATES at most,
-			   and 1 more for the rate it refuses last) */
-			if (parts > 2)
+			/* (a part of rates goes down V92_PF_RATES rates at
+			   most) */
+			if (parts > 2) {
 				EXPECT_LE(before - s->pfj_drn, V92_PF_RATES)
 					<< l.name;
+			}
 		}
 		EXPECT_EQ(s->pfj, V92_PFJ_YES) << l.name;
 		EXPECT_EQ(s->pf, 1) << l.name;
@@ -106,8 +107,9 @@ TEST(V92Pf, ReadyPaced)
 	while (!s->design_ready()) {
 		ASSERT_LT(++calls, 1000);
 		if (s->pfj != last) {
-			if (last_n >= 0)
+			if (last_n >= 0) {
 				EXPECT_GE(s->n - last_n, V92_PF_PACE);
+			}
 			last = s->pfj;
 			last_n = s->n;
 		}
