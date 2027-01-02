@@ -34,12 +34,33 @@ stops the turnover of the carrier.
 
 - The INFO0a of the server has bits 23 and 24 set (as power reduction 1
   with a symbol rate difference of 6, and CME 1).
+- The INFO0c of an x2 client has power reduction (bit 20) set and CME
+  (bit 24) clear. The Courier and the Sportster send this INFO0c. If the
+  INFO0 of the caller does not have this mark, the server sends L1 and
+  L2 as for V.34.
 - After the L1 of the server (sent at the level of L2, 160 ms) and
   silence, the client sends no L1, L2 or INFO1c. It sends a 7 bit marker
   in an INFO frame (35 bits to the end of its CRC). Bit 0 is the carrier
   (1: high). Bits 4 to 6 are the symbol rate of the client (as in V.34).
   The Courier sent `4d`: 3200 baud, high carrier.
-- If no marker comes in 800 ms, the server continues as for V.34.
+- If no marker comes in 800 ms, the server sends L2 as for V.34. It
+  continues to look for the marker through L2, tone A and the silence
+  before the L1 of the caller. If the marker comes, the call goes to
+  x2 phase 3.
+- For tests, `DSP_X2_MARKER_MS=<ms>` sets the wait for the marker.
+
+A V.34 caller probes the signal after L1. With the silence of the
+server there, the probe of the caller finds no signal, and its INFO1c
+permits only 2400 baud. Thus the server does not wait for a marker from
+a caller without the mark of an x2 client.
+
+The I-modem waits much longer than 800 ms for the marker. Its wait
+counter (`031a` in Ie030002) has a limit of 48000. In
+[issue 383](https://github.com/D-Modem/D-Modem/issues/383), the
+Sportster had the two JM signals in 10 calls. It got to x2 in 6 calls.
+The other 4 calls connected at V.34 2400 baud, or failed. This agrees
+with a Sportster that was in x2 mode and sent its marker after the
+wait of the server.
 
 ## Phase 3
 

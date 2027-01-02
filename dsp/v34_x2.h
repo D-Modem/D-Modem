@@ -44,6 +44,10 @@
 /* the data's first frame by that count: after the start's 680 in the
    data levels */
 #define X2_START_FR     680
+/* phase 2: the wait for the client's marker after our L1, ms.  After
+   it, L2 as for V.34, and the marker is still taken during L2
+   (x2_late) */
+#define X2_MARKER_MS    800
 
 /* the x2 part of the pump */
 template <class P>
@@ -54,6 +58,9 @@ struct V34X2 {
 				   symbol rate (bits 4 to 6) */
 	s16 x2_jm_sign;         /* V.8: our JM's carrier, + or - */
 	s16 x2_jm_turn;         /* and turned over after each JM */
+	s16 x2_late;            /* no marker in the wait: still taken
+				   during our L2 */
+	s32 x2_mark_ms;         /* the wait (X2_MARKER_MS) */
 	X2Train x2t;
 	s32 x2_t0;              /* when the state began (total) */
 	s16 x2_quiet;           /* the client went quiet after its J */
@@ -92,6 +99,9 @@ struct V34X2 {
 				   data (-1 none) */
 	s16 x2c_rn_n;           /* the rate it asks for */
 
+	bool x2_client() const;
+	bool x2_mark_wanted() const;
+	s16 x2_mark_late(s32 c);
 	s16 x2_start();
 	s16 x2_step(s32 c);
 	s16 x2_sample();
@@ -103,6 +113,52 @@ struct V34X2 {
 	s16 x2c_reneg(s32 c);
 	s16 x2c_step(s32 c);
 };
+
+/* whether the caller's INFO0 has the mark of an x2 client (the INFO0c
+   of the Courier and of the Sportster): power reduction (bit 20) set
+   and CME (bit 24) clear */
+template <class P>
+bool V34X2<P>::x2_client() const
+{
+	const P &self = static_cast<const P &>(*this);
+	return self.rinfo0.power_red && !self.rinfo0.cme;
+}
+
+/* whether the next INFO frame is the client's 7 bit marker: in our
+   wait after L1, and after it (x2_late) in our L2 and tone A, until
+   the caller's L1 */
+template <class P>
+bool V34X2<P>::x2_mark_wanted() const
+{
+	const P &self = static_cast<const P &>(*this);
+	if (self.state == P2A_X2MARK)
+		return true;
+	if (!x2_late || self.l1_start)
+		return false;
+	switch (self.state) {
+	case P2A_L2:
+	case P2A_A_50:
+	case P2A_ABAR_10:
+	case P2A_SILENCE:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/* the client's marker after our wait, c samples into the state: x2
+   after all (its phase 3) */
+template <class P>
+s16 V34X2<P>::x2_mark_late(s32 c)
+{
+	P &self = static_cast<P &>(*this);
+	DSP_DBG("v34: x2: the marker after our wait of %" PRId32 " ms (state "
+		"%d, %" PRId32 " ms into it)\n", x2_mark_ms, self.state,
+		c * 1000 / self.srate);
+	x2 = 1;
+	x2_late = 0;
+	return x2_start();
+}
 
 /* the client's marker: its V.34 transmitter at the symbol rate and on
    the carrier it says (GPA, as an answerer's), our PCM silent until its
@@ -308,11 +364,14 @@ s16 V34X2<P>::x2_step(s32 c)
 		/* the client's marker after our L1 (it has neither L1 nor
 		   INFO1c); a V.34 caller waits for L2 instead */
 		if (self.ev_info1) {
+			DSP_DBG("v34: x2: the marker %" PRId32 " ms after our "
+				"L1\n", c * 1000 / self.srate);
 			if (x2_start())
 				return DPSTAT_ERROR;
-		} else if (c >= ms2samples(800, self.srate)) {
+		} else if (c >= ms2samples(x2_mark_ms, self.srate)) {
 			DSP_DBG("v34: x2: no marker, V.34 (L2)\n");
 			x2 = 0;
+			x2_late = 1;
 			self.txm = TXM_PROBE;
 			self.set_state(P2A_L2);
 		}

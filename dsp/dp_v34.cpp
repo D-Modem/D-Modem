@@ -1544,7 +1544,7 @@ s16 V34Pump::info_expected()
 		return info0_rx_len();
 	if (hdx_on)
 		return 31 + 16;         /* INFOh */
-	if (state == P2A_X2MARK)
+	if (x2_mark_wanted())
 		return 19 + 16;         /* x2's marker, 7 bits */
 	return caller ? 50 + 16 : 89 + 16;
 }
@@ -2790,7 +2790,7 @@ void V34Cc<P>::info_frame(CcRx *r)
 				"preemph %d, max rate %d, md %d\n",
 				rinfo1a.power_red, rinfo1a.add_power_red,
 				rinfo1a.preemph, rinfo1a.max_rate, rinfo1a.md);
-		} else if (self.state == P2A_X2MARK) {
+		} else if (self.x2_mark_wanted()) {
 			/* x2's marker: the carrier, two symbol rates */
 			self.x2_mark = 0;
 			for (s16 i = 0; i < 7; i++)
@@ -6825,6 +6825,9 @@ s16 V34Pump::handshake()
 		/* (it may have started a state) */
 		c = count;
 	}
+	/* x2: the client's marker after our wait (x2_late) */
+	if (x2_late && ev_info1 && x2_mark_wanted())
+		return x2_mark_late(c) ? DPSTAT_ERROR : DPSTAT_OK;
 
 	switch (state) {
 	/* V.8, both sides */
@@ -7046,7 +7049,15 @@ s16 V34Pump::handshake()
 		break;
 	case P2A_L1:
 		/* x2: L1 at L2's level, then silence for the client's
-		   marker */
+		   marker; only for a caller whose INFO0 has the mark of
+		   an x2 client (x2_client()).  Another V.34 caller gets
+		   L1 and L2 as V.34 has them: in the silence its probing
+		   finds no signal, and it asks for 2400 baud alone */
+		if (x2 && !pcm && !x2_client()) {
+			DSP_DBG("v34: x2: the caller's INFO0 has no x2 mark, "
+				"V.34\n");
+			x2 = 0;
+		}
 		if (x2 && !pcm)
 			probe_gain = 1;
 		if (c >= ms2samples(160, srate) && x2 && !pcm) {
@@ -7079,6 +7090,9 @@ s16 V34Pump::handshake()
 		}
 		break;
 	case P2A_SILENCE:
+		/* (x2: no marker after the caller's L1) */
+		if (l1_start)
+			x2_late = 0;
 		if (l1_start && total - l1_start >=
 		    ms2samples(465, srate)) {
 			set_state(P2A_A2);
@@ -8987,6 +9001,9 @@ s16 V34Pump::start(struct modem *m, enum DP_ID id, s16 caller_, s32 srate_, s32 
 	x2_jm_sign = 1;
 	/* (test: DSP_X2_JM_TURN=0, the JM's carrier not turned over) */
 	x2_jm_turn = env_on("DSP_X2_JM_TURN");
+	x2_late = 0;
+	/* (test: DSP_X2_MARKER_MS=<ms>, the wait for the marker) */
+	x2_mark_ms = env_int("DSP_X2_MARKER_MS", X2_MARKER_MS);
 	if (id == DP_X2)
 		id = DP_V90;
 	/* a V.90 digital modem needs the 8000 Hz G.711 network */
