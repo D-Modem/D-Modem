@@ -29,6 +29,7 @@ a result. The table shows each cause and what the project does about it.
 |---|---|---|
 | Fused multiply-add (FMA) | The compiler can calculate `a * b + c` with one rounding operation on a CPU that has FMA (arm64, new x86-64). | All builds use `-ffp-contract=off` (top-level `CMakeLists.txt`). |
 | The mathematics library | `sin()`, `log()`, `sqrt()` and the `float` functions (`sinf()`) can round differently in each C library. | `dsp_sinf()`, `dsp_cosf()` and `dsp_atan2()` in `dsp/dsp.h` give the same result with all libraries. The pumps use them where a result must be the same on all systems. |
+| NEON on 32-bit ARM | The NEON unit of an ARMv7 CPU changes very small `f32` values (denormals) to zero. The VFP unit and all other vector units keep them. | Only the `vec4` loops use NEON ([simd-details.md](simd-details.md)). The pumps do not keep denormals in these sums: the `base` and `neon` sets give the same `dmodem_bench` fingerprints. |
 | x87 arithmetic | A 32-bit x86 build without SSE2 calculates in the 80 bit registers of the x87 unit. A result can have more precision than its type before the CPU stores it. | See [x87 builds](#x87-builds). |
 
 ## x87 builds

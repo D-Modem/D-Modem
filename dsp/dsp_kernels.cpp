@@ -38,6 +38,22 @@
 #elif defined(__linux__)
 #include <sys/auxv.h>
 #endif
+#elif defined(__arm__)
+#define DSPK_ARM 1
+#if defined(__linux__) && \
+	(!defined(__ANDROID_API__) || __ANDROID_API__ >= 18)
+#define DSPK_ARM_AUXV 1
+#include <sys/auxv.h>
+/* (the bit of NEON in AT_HWCAP: glibc's name, the kernel's name, or the
+   value of the kernel's ABI) */
+#if defined(HWCAP_ARM_NEON)
+#define DSPK_HWCAP_NEON HWCAP_ARM_NEON
+#elif defined(HWCAP_NEON)
+#define DSPK_HWCAP_NEON HWCAP_NEON
+#else
+#define DSPK_HWCAP_NEON (1UL << 12)
+#endif
+#endif
 #endif
 
 namespace dsp {
@@ -48,6 +64,9 @@ namespace kern_sse2 { extern const DspKernels table; }
 #endif
 #ifdef DSPK_PPC
 namespace kern_altivec { extern const DspKernels table; }
+#endif
+#ifdef DSPK_ARM
+namespace kern_neon { extern const DspKernels table; }
 #endif
 
 const DspKernels *dsp_kernels_active = &kern_base::table;
@@ -61,6 +80,9 @@ static const DspKernels *const SETS[] = {
 #endif
 #ifdef DSPK_PPC
 	&kern_altivec::table,
+#endif
+#ifdef DSPK_ARM
+	&kern_neon::table,
 #endif
 };
 static const s32 NSETS = static_cast<s32>(sizeof(SETS) / sizeof(SETS[0]));
@@ -112,6 +134,14 @@ static s32 best_set()
 	vec = (getauxval(AT_HWCAP) & PPC_FEATURE_HAS_ALTIVEC) != 0;
 #endif
 	return vec ? 1 : 0;
+#elif defined(DSPK_ARM)
+	/* (Linux and Android give the CPU's features in AT_HWCAP; other
+	   systems: the base set) */
+#ifdef DSPK_ARM_AUXV
+	return (getauxval(AT_HWCAP) & DSPK_HWCAP_NEON) ? 1 : 0;
+#else
+	return 0;
+#endif
 #else
 	return 0;
 #endif

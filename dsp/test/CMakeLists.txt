@@ -19,14 +19,10 @@ set(S ${DMODEM_DSP_DIR})
 set(_dsp ${DMODEM_DSP_SRCS})
 # (dsp_util.cpp's loops: dsp_kernels.h's sets, with it in each list)
 set(_kern ${S}/dsp_kernels.cpp ${S}/dsp_kernels_sse.cpp
-	${S}/dsp_kernels_sse2.cpp ${S}/dsp_kernels_altivec.cpp)
-# (and -maltivec for its AltiVec set with GCC on 32-bit PowerPC, as in
-# dsp/CMakeLists.txt: a source's properties are those of its directory)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
-   CMAKE_SYSTEM_PROCESSOR MATCHES "^(powerpc|ppc)$")
-	set_source_files_properties(${S}/dsp_kernels_altivec.cpp
-		PROPERTIES COMPILE_OPTIONS "-maltivec;-mabi=altivec")
-endif()
+	${S}/dsp_kernels_sse2.cpp ${S}/dsp_kernels_altivec.cpp
+	${S}/dsp_kernels_neon.cpp)
+# (and the options of their vector units, as in dsp/CMakeLists.txt)
+dmodem_kernel_flags(${S})
 set(_fax ${S}/fax_modems.cpp ${S}/qam.cpp ${S}/qam_tables.cpp ${S}/dsp_util.cpp ${_kern}
 	${S}/dp_fsk.cpp)
 

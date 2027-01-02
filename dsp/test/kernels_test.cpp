@@ -26,7 +26,8 @@ using namespace dsp;
 #ifdef DMODEM_KERNEL_DISPATCH
 
 /* the names of all the sets, the base set first */
-static const char *const NAMES[] = { "base", "sse", "sse2", "altivec" };
+static const char *const NAMES[] = { "base", "sse", "sse2", "altivec",
+					   "neon" };
 
 /* returns a uniform value in -1 .. 1 (a fixed sequence) */
 static f32 uniform(unsigned *st)

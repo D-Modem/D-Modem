@@ -15,6 +15,10 @@
  *       compiler uses the vector unit of the target (SSE, SSE2, NEON,
  *       AltiVec, VSX ...) when the target has one.  When the target has
  *       none (i486, PowerPC G3), the compiler uses the FPU.
+ *       GCC on 32-bit ARM with NEON: vec4 on the NEON intrinsics
+ *       (DMODEM_SIMD_NEON), because GCC does not make NEON code from
+ *       vectors of floats without -funsafe-math-optimizations.  vec2d
+ *       stays on the vector extension (NEON has no f64 on 32-bit ARM).
  *    2. Microsoft's compiler on x86 and x64: the SSE and SSE2
  *       intrinsics.  DMODEM_SIMD_INTRIN selects this form with GCC and
  *       Clang too (on x86), to test it.
@@ -23,7 +27,8 @@
  *       (DMODEM_VEC4_SCALAR, the old name, also selects it.)
  *
  *    DMODEM_SIMD_FORM is the name of the form that the build uses
- *    ("vector", "intrin" or "scalar"), for the logs and the benchmark.
+ *    ("vector", "neon", "intrin" or "scalar"), for the logs and the
+ *    benchmark.
  */
 
 #ifndef DSP_SIMD_H
@@ -54,7 +59,17 @@
 #define DMODEM_SIMD_ARRAY 1
 #endif
 
-#if defined(DMODEM_SIMD_GNU)
+/* (GCC, 32-bit ARM with NEON: Clang makes NEON code from the vector
+   extension, GCC does not) */
+#if defined(DMODEM_SIMD_GNU) && !defined(__clang__) && defined(__arm__) && \
+	defined(__ARM_NEON)
+#define DMODEM_SIMD_NEON 1
+#include <arm_neon.h>
+#endif
+
+#if defined(DMODEM_SIMD_NEON)
+#define DMODEM_SIMD_FORM "neon"
+#elif defined(DMODEM_SIMD_GNU)
 #define DMODEM_SIMD_FORM "vector"
 #elif defined(DMODEM_SIMD_SSE)
 #define DMODEM_SIMD_FORM "intrin"
@@ -133,7 +148,62 @@ static inline V varr_splat(T x)
  *    vec4: four f32
  */
 
-#if defined(DMODEM_SIMD_GNU)
+#if defined(DMODEM_SIMD_NEON)
+
+/* four f32 in one NEON register */
+struct vec4 {
+	float32x4_t v;
+};
+
+/* returns the sum of a and b, element by element */
+static inline vec4 operator+(vec4 a, vec4 b) { return { vaddq_f32(a.v, b.v) }; }
+
+/* returns the difference of a and b, element by element */
+static inline vec4 operator-(vec4 a, vec4 b) { return { vsubq_f32(a.v, b.v) }; }
+
+/* returns the product of a and b, element by element */
+static inline vec4 operator*(vec4 a, vec4 b) { return { vmulq_f32(a.v, b.v) }; }
+
+/* returns the four floats at p (p needs no alignment) */
+static inline vec4 vec4_load(const f32 *p) { return { vld1q_f32(p) }; }
+
+/* returns a vector with x in each element */
+static inline vec4 vec4_splat(f32 x) { return { vdupq_n_f32(x) }; }
+
+/* returns element i of v (i need not be a constant) */
+static inline f32 vec4_get(vec4 v, int i)
+{
+	f32 e[4];
+	vst1q_f32(e, v.v);
+	return e[i];
+}
+
+/* stores v to the four floats at p */
+static inline void vec4_store(f32 *p, vec4 v) { vst1q_f32(p, v.v); }
+
+/* returns p[0], p[-1], p[-2] and p[-3] */
+static inline vec4 vec4_load_rev(const f32 *p)
+{
+	/* (p[-2], p[-3], p[0], p[-1], then the halves changed over) */
+	const float32x4_t r = vrev64q_f32(vld1q_f32(p - 3));
+	return { vcombine_f32(vget_high_f32(r), vget_low_f32(r)) };
+}
+
+/* the eight floats at p, dealt in two: *even gets p[0], p[2], p[4] and
+   p[6], *odd gets p[1], p[3], p[5] and p[7] (the real and the imaginary
+   parts of four complex values) */
+static inline void vec4_load2(const f32 *p, vec4 *even, vec4 *odd)
+{
+	const float32x4x2_t t = vld2q_f32(p);
+	even->v = t.val[0];
+	odd->v = t.val[1];
+}
+
+/* returns v1, v0, v3 and v2 (the parts of two complex values changed
+   over) */
+static inline vec4 vec4_swap2(vec4 v) { return { vrev64q_f32(v.v) }; }
+
+#elif defined(DMODEM_SIMD_GNU)
 
 typedef f32 vec4 __attribute__((vector_size(16)));
 

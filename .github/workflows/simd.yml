@@ -1,6 +1,6 @@
 # SIMD: the sets of instructions of the pumps' loops (dsp/dsp_kernels.h)
 # on the CPUs that select them at run time.  CI's other jobs build for
-# one set (x86-64 and SSE2, arm64 and NEON, MSVC's SSE2); these two jobs
+# one set (x86-64 and SSE2, arm64 and NEON, MSVC's SSE2); these jobs
 # build the targets that have more than one set, and run the tests on
 # emulated CPUs (qemu-user):
 #
@@ -12,6 +12,12 @@
 # powerpc: a 32-bit PowerPC Linux build for the G3 (-mcpu=750, GCC's
 # cross compiler; dsp_kernels_altivec.cpp with -maltivec).  kernels_test
 # on a G3 (the FPU) and on a G4 (AltiVec, -cpu 7400).
+#
+# armhf: a 32-bit ARM Linux build for Debian's armhf (ARMv7, VFPv3-D16,
+# no NEON; GCC's cross compiler; dsp_kernels_neon.cpp with -mfpu=neon).
+# kernels_test on a CPU without NEON (-cpu cortex-r5f) and on a
+# Cortex-A8 (NEON).  Then a short V.34 call with each set, whose
+# fingerprints must be the same.
 #
 # A pull request runs the jobs only when it changes the pumps, the
 # headers or the build; a push to main runs them always.
@@ -104,3 +110,45 @@ jobs:
         run: |
           qemu-ppc -cpu 750 -L /usr/powerpc-linux-gnu build/dsp/test/kernels_test
           qemu-ppc -cpu 7400 -L /usr/powerpc-linux-gnu build/dsp/test/kernels_test
+
+  armhf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QEMU_LD_PREFIX: /usr/arm-linux-gnueabihf
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Packages
+        uses: D-Modem/.github/actions/apt@main
+        with:
+          packages: cmake ninja-build g++-arm-linux-gnueabihf qemu-user
+
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DDMODEM_WERROR=ON \
+            -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
+            -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc \
+            -DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++ \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="qemu-arm;-L;/usr/arm-linux-gnueabihf" \
+            -DDMODEM_DMODEMD=OFF -DDMODEM_ASTERISK=OFF \
+            -DDMODEM_FREESWITCH=OFF -DDMODEM_ARI=OFF
+
+      - name: Build
+        run: cmake --build build --target kernels_test dmodem_bench
+
+      - name: Sets against the base set
+        run: |
+          qemu-arm -cpu cortex-r5f build/dsp/test/kernels_test
+          qemu-arm -cpu cortex-a8 build/dsp/test/kernels_test
+
+      # (the VFP and NEON calculate in f32 each: the same fingerprints)
+      - name: A call with each set
+        run: |
+          for s in base neon; do
+            DMODEM_SIMD=$s qemu-arm -cpu cortex-a8 \
+              build/dsp/test/dmodem_bench -s 20 v34 v32bis | tee bench-$s.txt
+          done
+          diff <(awk 'NR > 1 && $1 != "total" { print $1, $NF }' bench-base.txt) \
+               <(awk 'NR > 1 && $1 != "total" { print $1, $NF }' bench-neon.txt)

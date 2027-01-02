@@ -10,6 +10,7 @@ the overview, refer to
 |---|---|---|---|
 | Vector extension | GCC or Clang (`__GNUC__`, `__clang__`) | `__attribute__((vector_size(16)))` of `f32` and of `f64` | `"vector"` |
 | Intrinsics | Microsoft's compiler with `_M_X64`, or with `_M_IX86_FP` 2 or more (`/arch:SSE2`) | `struct { __m128 v; }` and `struct { __m128d v; }` | `"intrin"` |
+| NEON intrinsics | GCC (not Clang) with `__arm__` and `__ARM_NEON` (32-bit ARM with NEON). Only `vec4`: `vec2d` stays on the vector extension. | `struct { float32x4_t v; }` and the vector extension of `f64` | `"neon"` |
 | Arrays | All other compilers and targets | `varr<f32, 4>` and `varr<f64, 2>` (one template) | `"scalar"` |
 
 Two macros select a form for a test:
@@ -38,6 +39,14 @@ is true only when the AltiVec unit uses its IEEE mode (the Java mode: the
 NJ bit of the VSCR is 0). In the other mode, the unit changes very small
 values (denormals) to zero.
 
+GCC on 32-bit ARM does not use NEON for a vector of `f32`, because
+NEON changes denormals to zero. GCC uses NEON only with
+`-funsafe-math-optimizations`, which also lets GCC change the order of
+the sums. Thus the `neon` form uses the NEON intrinsics for `vec4`
+(`vaddq_f32()`, `vmulq_f32()`). Clang uses NEON for the vector extension,
+thus Clang keeps the `vector` form. NEON on 32-bit ARM has no `f64`
+operations, thus `vec2d` uses the VFP in each form.
+
 A build for the G3 and the G4 together uses the FPU in this form. The
 `altivec` set of `dsp_kernels.h` gives the G4 its AltiVec unit at run
 time (see below).
@@ -56,13 +65,16 @@ operations.
 | `dsp/dsp_kernels.cpp` | The `base` set, and the selection at the start |
 | `dsp/dsp_kernels_sse.cpp`, `dsp_kernels_sse2.cpp` | The x86 sets: the same code, compiled for SSE or SSE2 (`#pragma clang attribute` or `#pragma GCC target`) |
 | `dsp/dsp_kernels_altivec.cpp` | The PowerPC set: the same code, compiled for AltiVec (Clang: the pragma; GCC: `-maltivec` from `dsp/CMakeLists.txt`) |
+| `dsp/dsp_kernels_neon.cpp` | The 32-bit ARM set: the same code, compiled with `-mfpu=neon` (`dmodem_kernel_flags()` in `dsp/CMakeLists.txt`) |
 | `dsp/dsp_kernels_table.h` | The table of one set |
 
 ### One set or more
 
 A build has more than one set (`DMODEM_KERNEL_DISPATCH`) when GCC or Clang
-compiles for 32-bit x86 without SSE2, or for 32-bit PowerPC without
-AltiVec. Then `DSPK(name)` calls through the table of the set in use.
+compiles for 32-bit x86 without SSE2, for 32-bit PowerPC without
+AltiVec, or for 32-bit ARM with a hardware FPU and without NEON (for
+example, Debian `armhf`: ARMv7 and VFPv3-D16). A build for software
+floating point (`__SOFTFP__`, Debian `armel`) has one set. Then `DSPK(name)` calls through the table of the set in use.
 
 All other builds have one set. Then `DSPK(name)` calls the inline function
 direct, and the compiler can put it into the loop that calls it.
@@ -79,6 +91,8 @@ At the start, `dsp_kernels.cpp` selects the best set that the CPU has:
 | PowerPC, Mac OS X | `sysctlbyname("hw.vectorunit")` |
 | PowerPC, Linux | `getauxval(AT_HWCAP)` and `PPC_FEATURE_HAS_ALTIVEC` |
 | PowerPC, the classic Mac OS | Not examined: the `base` set |
+| 32-bit ARM, Linux and Android (API 18 and later) | `getauxval(AT_HWCAP)` and the NEON bit (`HWCAP_ARM_NEON`, `HWCAP_NEON`, or bit 12) |
+| 32-bit ARM, other systems | Not examined: the `base` set |
 
 `DMODEM_SIMD=<name>` selects a lower set. A set that the CPU does not
 have is not selected. `dmodem_bench` writes the name of the set to
@@ -102,9 +116,14 @@ CPUs (qemu-user). We ran the same tests:
 | `-m32 -march=i486` | The host (x86-64) | `sse2` | Pass |
 | PowerPC, `-mcpu=750` | G3 (`-cpu 750`) | `base` (FPU) | Pass, bit for bit |
 | PowerPC, `-mcpu=750` | G4 (`-cpu 7400`) | `altivec` | Pass, bit for bit |
+| `armhf` (ARMv7, VFPv3-D16) | Cortex-R5F (`-cpu cortex-r5f`, no NEON) | `base` (VFP) | Pass |
+| `armhf` (ARMv7, VFPv3-D16) | Cortex-A8 (`-cpu cortex-a8`) | `neon` | Pass, bit for bit |
+| `armhf` (ARMv7, VFPv3-D16) | Cortex-A15 (`-cpu cortex-a15`) | `neon` | Pass, bit for bit |
 
 On the emulated G4, `dmodem_bench -s 15 v34 v32bis` gave the same
-fingerprints with `base` and `altivec`.
+fingerprints with `base` and `altivec`. On the emulated Cortex-A8,
+`dmodem_bench -s 15` (all 12 cases) gave the same fingerprints with
+`base` and `neon`.
 
 ## Rules for code that uses the types
 
