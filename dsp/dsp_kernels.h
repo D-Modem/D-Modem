@@ -19,12 +19,17 @@
  *        (Pentium 4 and later)
  *      32-bit PowerPC without AltiVec: "base" (the FPU, G3) and
  *        "altivec" (G4, G5)
+ *      32-bit ARM with a hardware FPU and without NEON (Debian's armhf,
+ *        Raspberry Pi OS): "base" (the VFP) and "neon" (Cortex-A8 and
+ *        later; vec4 on NEON, vec2d on the VFP)
  *
  *    dsp_kernels.cpp then examines the CPU (and, on Windows, the system)
  *    once at the start and selects the best set.  The environment
  *    variable DMODEM_SIMD=<name> selects a lower set (for tests).
  *    (DSPK_ALTIVEC_FILE: dsp_kernels_altivec.cpp, which GCC compiles with
- *    -maltivec, is part of a build without AltiVec.)
+ *    -maltivec, is part of a build without AltiVec.  DSPK_NEON_FILE:
+ *    dsp_kernels_neon.cpp, compiled with -mfpu=neon, is part of a build
+ *    without NEON.)
  *    DMODEM_KERNEL_DISPATCH=1 (a compiler definition) also builds all
  *    the sets of the target where one is sufficient, to test the
  *    selection.
@@ -45,7 +50,9 @@
 	((defined(__i386__) && !defined(__SSE2__)) || \
 	 ((defined(__powerpc__) || defined(__ppc__)) && \
 	  !defined(__powerpc64__) && !defined(__ppc64__) && \
-	  (!defined(__ALTIVEC__) || defined(DSPK_ALTIVEC_FILE))))
+	  (!defined(__ALTIVEC__) || defined(DSPK_ALTIVEC_FILE))) || \
+	 (defined(__arm__) && !defined(__SOFTFP__) && \
+	  (!defined(__ARM_NEON) || defined(DSPK_NEON_FILE))))
 #define DMODEM_KERNEL_DISPATCH 1
 #endif
 #if defined(DMODEM_KERNEL_DISPATCH) && !DMODEM_KERNEL_DISPATCH
