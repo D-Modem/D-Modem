@@ -1262,6 +1262,17 @@ TEST(Varc, LdpcCode)
 		} else {
 			EXPECT_FALSE(read) << k;
 		}
+		/* the same decode in steps of some rows (as ScRx does it
+		   over the samples): the same word */
+		LdpcDecoder dec;
+		dec.start(sure);
+		s32 steps = 0;
+		while (!dec.step(3))
+			steps++;
+		EXPECT_LE(steps, LDPC_ROWS * 40 / 3 + 1) << k;
+		EXPECT_TRUE(dec.done()) << k;
+		EXPECT_EQ(dec.read(), read) << k;
+		EXPECT_TRUE(dec.word() == got) << k;
 	}
 }
 

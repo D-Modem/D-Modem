@@ -58,6 +58,33 @@ bool ldpc_holds(const std::vector<u8> &word);
    every check. */
 bool ldpc_decode(const std::vector<f32> &sure, std::vector<u8> *word);
 
+/* The decoder of ldpc_decode() in steps, so that a receiver can spread
+   a long decode over many calls (issue 388: one decode that does not
+   meet its checks takes more time than an audio frame on a small CPU).
+   One step is one row of squares of the check matrix; a turn is
+   LDPC_ROWS steps.  The result is bit-exact with ldpc_decode(). */
+class LdpcDecoder {
+public:
+	/* Start on sure (as ldpc_decode()). */
+	void start(const std::vector<f32> &sure);
+	/* Up to n steps more: true when the decode is over (the word meets
+	   every check, or all of the turns are done). */
+	bool step(s32 n);
+	/* The decode is over. */
+	bool done() const { return done_; }
+	/* The word met every check. */
+	bool read() const { return read_; }
+	/* The word (LDPC_LENGTH bits, one a value). */
+	const std::vector<u8> &word() const { return word_; }
+
+private:
+	std::vector<f32> total_, q_;
+	std::vector<std::vector<f32>> told_;
+	std::vector<u8> word_;
+	s32 turn_ = 0, row_ = 0;
+	bool done_ = false, read_ = false;
+};
+
 /* the symbols of a shell mapper's frame, and of a block (one codeword
    at four bits a symbol), and the frames of a block */
 const s32 CELLS_FRAME = 8;
@@ -90,6 +117,13 @@ public:
 	   every check. */
 	bool decode(const std::vector<std::complex<f64>> &heard,
 		    f64 noise, BitWriter *w) const;
+	/* decode() in its parts: how sure the receiver is of each bit of
+	   the codeword (for LdpcDecoder), and the bits of the block from
+	   the decoded word (the code's data, then the cells) to w. */
+	std::vector<f32> sure(const std::vector<std::complex<f64>> &heard,
+			      f64 noise) const;
+	void unmap(const std::vector<std::complex<f64>> &heard,
+		   const std::vector<u8> &word, BitWriter *w) const;
 	/* The rings of the frame of number n. */
 	std::array<s32, CELLS_FRAME> rings_for(u64 n) const;
 	/* The number of the frame of rings r (rings_for() in reverse). */
