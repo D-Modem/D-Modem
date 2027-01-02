@@ -35,6 +35,14 @@ namespace varc {
 const f64 SC_BUILT = 48000;
 const f64 SC_BAUD = 16000;
 const s32 SC_SPS = 3;
+/* the decode of the low-density code (issue 388): the steps (rows of
+   LdpcDecoder) at once when the block arrives (5 turns), the samples
+   from one step to the next after that (a decode of all of its turns
+   then ends in the time of one block), and the blocks whose decode
+   can wait at most */
+const s32 SC_LDPC_NOW = 5 * LDPC_ROWS;
+const s32 SC_LDPC_PACE = 24;
+const size_t SC_LDPC_QUEUE = 2;
 /* the symbols of a sync word, of a group, the groups of a superframe */
 const s32 SC_SYNC = 128;
 const s32 SC_GROUP = 248;
@@ -236,6 +244,9 @@ private:
 	void sync_check();
 	void data(cd z);
 	void finish_block();
+	void decode_more();
+	void decoded(const std::vector<cd> &heard, const CellGrid &grid,
+		     const LdpcDecoder &dec, Arrived *a);
 	void propose();
 	void lose();
 	const CellGrid *cells_for(const Table &t);
@@ -294,7 +305,18 @@ private:
 	/* the symbols of the block being read, for the low-density code or
 	   the trellis code, and their grids */
 	std::vector<cd> heard_block_;
-	std::unique_ptr<CellGrid> cells_;
+	std::shared_ptr<const CellGrid> cells_;
+	/* the blocks of the low-density code whose decode goes on over the
+	   samples that follow (issue 388): one step of it each
+	   SC_LDPC_PACE samples, in the order of the blocks; each has an
+	   Arrived that waits in arrived_ */
+	struct Decoding {
+		std::vector<cd> heard;
+		std::shared_ptr<const CellGrid> grid;
+		LdpcDecoder dec;
+	};
+	std::deque<Decoding> decoding_;
+	s32 decode_wait_ = 0;
 	u16 cells_frame_ = 0;
 	std::unique_ptr<TrellisGrid> trellis_;
 	u16 trellis_frame_ = 0;

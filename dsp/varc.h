@@ -332,6 +332,9 @@ private:
 
 struct Arrived {
 	bool lost = false;
+	/* its decode is not over yet: a receiver's take() gives nothing
+	   before it (see ScRx) */
+	bool waiting = false;
 	std::vector<u8> line, erased;   /* erased: empty if none known */
 	Layout layout;
 };

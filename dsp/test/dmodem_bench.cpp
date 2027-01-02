@@ -219,11 +219,27 @@ struct BenchResult {
 	f64 cpu_s = 0;               /* CPU time of the thread */
 	f64 hs_s = 0, hs_cpu = 0;    /* line time and CPU time to
 					   online (the handshake) */
+	f64 max_cpu = 0, max_s = 0;  /* the slowest frame: its CPU time
+					   and its line time */
 	unsigned tx_rate = 0, rx_rate = 0;
 	long rx_a = 0, rx_b = 0;        /* bytes that each side received */
 	uint64_t fp = 0;                /* the fingerprint */
 	bool ok = false;
 	std::string note;
+
+	/**
+	 * Keep the slowest frame.
+	 *
+	 * @param cpu    the CPU time of one side's frame, in seconds
+	 * @param frame  the frame's number (20 ms each)
+	 */
+	void frame(f64 cpu, int frame)
+	{
+		if (cpu > max_cpu) {
+			max_cpu = cpu;
+			max_s = frame / 50.0;
+		}
+	}
 };
 
 /* FNV-1a, 64 bit: add n bytes at p to the hash h; return the new hash */
@@ -404,8 +420,12 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 	for (int i = 0; i < frames; i++) {
 		struct dmodem_status s1, s2;
 		if (bc.net == BNET_LINEAR) {
+			f64 c0 = cpu_now();
 			dmodem_process(a, lb.data(), oa.data(), fr);
+			f64 c1 = cpu_now();
 			dmodem_process(b, la.data(), ob.data(), fr);
+			r.frame(c1 - c0, i);
+			r.frame(cpu_now() - c1, i);
 			la = oa;
 			lb = ob;
 			if (noise.rms > 0)
@@ -416,8 +436,12 @@ static BenchResult run_data(const BenchCase &bc, int seconds)
 			h = fnv(h, oa.data(), oa.size() * sizeof(short));
 			h = fnv(h, ob.data(), ob.size() * sizeof(short));
 		} else {
+			f64 c0 = cpu_now();
 			dmodem_process_g711(a, gb, goa, FRAME);
+			f64 c1 = cpu_now();
 			dmodem_process_g711(b, ga, gob, FRAME);
+			r.frame(c1 - c0, i);
+			r.frame(cpu_now() - c1, i);
 			memcpy(ga, goa, sizeof(ga));
 			memcpy(gb, gob, sizeof(gb));
 			/* (the noise of the analogue lines at the two ends,
@@ -529,8 +553,12 @@ static BenchResult run_fax(const BenchCase &bc, int seconds)
 
 	t0 = cpu_now();
 	for (i = 0; i < seconds * 50; i++) {
+		f64 c0 = cpu_now();
 		dmodem_fax_process_g711(snd, ba, oa, FRAME);
+		f64 c1 = cpu_now();
 		dmodem_fax_process_g711(rcv, ab, ob, FRAME);
+		r.frame(c1 - c0, i);
+		r.frame(cpu_now() - c1, i);
 		memcpy(ab, oa, sizeof(ab));
 		memcpy(ba, ob, sizeof(ba));
 		h = fnv(h, oa, sizeof(oa));
@@ -627,9 +655,10 @@ int main(int argc, char **argv)
 	/* (the vector set on stderr: the table on stdout stays as it
 	   was) */
 	fprintf(stderr, "dmodem_bench: vector set %s\n", dsp::dsp_kernels_name());
-	printf("%-14s %7s %8s %8s %9s %5s %6s %6s %13s %9s %9s  %-16s\n",
-	       "case", "line_s", "cpu_s", "x_real", "ms_per_s", "hs_s",
-	       "hs_ms", "dat_ms", "rate", "rx_a", "rx_b", "fingerprint");
+	printf("%-14s %7s %8s %8s %9s %5s %6s %6s %6s %6s %13s %9s %9s  "
+	       "%-16s\n", "case", "line_s", "cpu_s", "x_real", "ms_per_s",
+	       "hs_s", "hs_ms", "dat_ms", "max_ms", "max_s", "rate", "rx_a",
+	       "rx_b", "fingerprint");
 	for (const BenchCase *bc : run) {
 		BenchResult best;
 		int s = seconds > 0 ? seconds : bc->seconds;
@@ -650,12 +679,13 @@ int main(int argc, char **argv)
 		f64 hs_ms = best.hs_s > 0 ? best.hs_cpu * 1000 / best.hs_s : 0;
 		f64 dat_ms = !bc->fax && ds > 0 ?
 			(best.cpu_s - best.hs_cpu) * 1000 / ds : 0;
-		printf("%-14s %7.1f %8.3f %8.1f %9.2f %5.1f %6.2f %6.2f %13s %9ld "
-		       "%9ld  %016llx%s%s\n", bc->name.c_str(), best.line_s,
-		       best.cpu_s,
+		printf("%-14s %7.1f %8.3f %8.1f %9.2f %5.1f %6.2f %6.2f %6.2f "
+		       "%6.1f %13s %9ld %9ld  %016llx%s%s\n",
+		       bc->name.c_str(), best.line_s, best.cpu_s,
 		       best.cpu_s > 0 ? best.line_s / best.cpu_s : 0,
 		       best.line_s > 0 ? best.cpu_s * 1000 / best.line_s : 0,
-		       best.hs_s, hs_ms, dat_ms, rate, best.rx_a, best.rx_b,
+		       best.hs_s, hs_ms, dat_ms, best.max_cpu * 1000,
+		       best.max_s, rate, best.rx_a, best.rx_b,
 		       (unsigned long long)best.fp,
 		       best.note.empty() ? "" : "  ", best.note.c_str());
 		fflush(stdout);

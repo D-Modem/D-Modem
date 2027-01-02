@@ -220,7 +220,8 @@ public:
 	bool wants() const;
 
 private:
-	std::vector<f64> table_;
+	/* the taps of each phase (sinc_table() in varc_pace.cpp) */
+	std::shared_ptr<const std::vector<f64>> table_;
 	s32 half_ = 0;
 	Window past_;
 	f64 step_ = 1, at_ = 0;
@@ -277,7 +278,8 @@ public:
 	f64 offset() const { return rate_; }
 
 private:
-	std::vector<f64> table_;
+	/* the taps of each phase (sinc_table() in varc_pace.cpp) */
+	std::shared_ptr<const std::vector<f64>> table_;
 	Window past_;
 	/* left_: the error of the last measure that the loop left */
 	f64 at_ = 0, rate_ = 0, slew_ = 0, left_ = 0;

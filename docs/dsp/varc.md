@@ -270,6 +270,19 @@ The larger costs now are these:
   is a literal. The match search skips a candidate that differs at the
   length of the best match so far.
 
+The receiver decodes a block of the low-density code in steps, not in
+one frame (issue 388). When the block arrives, the receiver does five
+turns of the decoder at once. Most blocks meet their checks in these
+turns. If a block does not, the receiver does one step (the rows of one
+turn) every 24 samples. Thus, a full decode ends before the next block
+arrives. The link layer gets a block only when its decode is complete.
+If more than two decodes wait, the receiver completes the oldest at once.
+
+The loop on the far clock and the resampler share their tables of
+taps. The first loop calculates the table, and each loop after it uses
+the same table. The FFT (`VwbFft`) does two butterflies at a time. The
+results are the same, bit for bit.
+
 The core tells the pump how many characters of the DTE wait
 (`MDMPRM_DTE_WAITING`). The pump then takes the bits of all of them in
 one call. A core that does not know returns -1, and the pump takes one
@@ -330,6 +343,7 @@ character at a time.
   noise 4.5 dB above the limit.
 - `Varc.LdpcCode` checks the check matrix (three squares in each data
   column, no loop of four), the codewords, and the decoder through noise.
+  It also decodes each word in steps, and the word must be the same.
   `Varc.LdpcCells` checks the shell mapper of the grid, the power and a
   block through the grid and back. `Varc.QamLdpcReceiver` sends
   V.ARC/QAM at 48000 Hz through noise 50 dB down. The receiver must ask

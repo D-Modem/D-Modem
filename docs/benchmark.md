@@ -92,6 +92,7 @@ The program writes one line for each case and a total line:
 | `ms_per_s` | The CPU time, in milliseconds, for each second of line time. |
 | `hs_s` | The line time of the handshake, in seconds: from the dial to the time that the two modems are online. |
 | `hs_ms`, `dat_ms` | The CPU time, in milliseconds, for each second of the handshake and of the data mode. |
+| `max_ms`, `max_s` | The CPU time, in milliseconds, of the slowest frame of 20 ms of one modem, and the line time of that frame, in seconds. Refer to [The slowest frame](#the-slowest-frame). |
 | `rate` | The transmit and receive rates of the caller, in bit/s. |
 | `rx_a`, `rx_b` | The bytes that the caller and the answerer received. For a fax, `rx_b` is the number of pages that the receiver received. |
 | `fingerprint` | The hash of the samples and of the received data. |
@@ -130,6 +131,36 @@ callgrind_annotate callgrind.out.<pid> | head -40
 ```
 
 To see the hot spots of the handshake alone, add `-p`. Then the call writes the profile of its handshake to a file that ends in `.1`. To get the hot spots of the data mode, subtract each function's cost in the `.1` file from its cost in a profile of the whole call (a run without `-p`).
+
+## The slowest frame
+
+The audio callback gives the modem one frame of 20 ms. If the modem
+uses more than 20 ms of CPU time for one frame, the sound card or the
+network loses samples (issue 388). A slow CPU, for example a Raspberry
+Pi, is about four times slower than the build machine. Thus, keep
+`max_ms` below 5 ms.
+
+Usually the slowest frame is at the start of a call. A calculation that
+occurs one time, for example the fit of an echo canceller, then uses all
+of its CPU time in one frame. Divide such a calculation into parts, and
+do one part in each frame. If `max_s` shows a time in the data mode,
+find the frame with Callgrind.
+
+This table gives `max_ms` on the build machine before and after the
+changes for issue 388. The output of each case is bit-exact, but for
+`varc_qam48`:
+
+| Case | Before | After | The change |
+|---|---|---|---|
+| `v90` | 4.0 ms | 1.4 ms | The V.34 echo canceller adds the sums of its least squares fit as the samples arrive. |
+| `v92` | 2.7 ms | 1.8 ms | The same. |
+| `varc_dmt48` | 4.3 ms | 2.2 ms | The FFT does two butterflies at a time. The clock loops share one table. |
+| `varc_pcm48` | 4.6 ms | 2.5 ms | The same. |
+| `varc_qam48` | 10.8 ms | 4.4 ms | The receiver decodes the low-density code in steps over the samples. |
+
+The fax cases have a slowest frame of about 33 ms at the end of a page.
+The T.30 engine codes and decodes a full page (JBIG and T.4) in one
+frame.
 
 ## The benchmark of the V.92 prefilter design
 

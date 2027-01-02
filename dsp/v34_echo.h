@@ -81,10 +81,15 @@ struct V34Echo {
 	/* ls: the near part solved by least squares at the end of the
 	   training (V.90's analogue modem: its PCM receiver wants more of
 	   the echo away than NLMS takes in the time) on what it stored of
-	   it: our samples (EC_NEAR_LEN - 1 before its first too), the line */
+	   it: our samples (EC_NEAR_LEN - 1 before its first too) */
 	s16 ls;
-	std::vector<f32> ls_tx, ls_rx;
+	std::vector<f32> ls_tx;
 	s32 ls_n;
+	/* the first row of the normal equations, their right side and the
+	   line's power, added up as each sample is stored: ls_solve() then
+	   has no pass over the samples in the one frame that it runs in */
+	std::vector<f64> ls_r, ls_p;
+	f64 ls_yy;
 
 	void init();
 	/* on, from nothing, for a training (ls_: store it for ls_solve()) */
@@ -101,6 +106,7 @@ struct V34Echo {
 	/* the least squares solution in place of NLMS's when it leaves
 	   less: the dB it takes away, or 0 (none stored, or a far part) */
 	f32 ls_solve();
+	void ls_store(f32 tx, f32 rx);
 	void ls_free();         /* what was stored */
 };
 

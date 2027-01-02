@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "bits.h"
+#include "simd.h"
 #include "vwb.h"
 
 namespace dsp {
@@ -87,24 +88,32 @@ s32 gray_index(u32 g)
 void VwbFft::init(s32 n)
 {
 	n_ = n;
-	tw_.resize(static_cast<size_t>(n / 2));
-	for (s32 k = 0; k < n / 2; k++)
-		tw_[static_cast<size_t>(k)] = std::polar(1.0f,
+	/* the twiddles of the last stage, then the same twiddles again for
+	   each stage before it (every second one of the stage after) */
+	const size_t last = static_cast<size_t>(n / 2);
+	tw_.assign(n > 1 ? static_cast<size_t>(n - 1) : 0, cf(0, 0));
+	for (size_t k = 0; k < last; k++)
+		tw_[last - 1 + k] = std::polar(1.0f,
 			-TWO_PI * static_cast<f32>(k) / static_cast<f32>(n));
+	for (size_t half = last / 2; half >= 1; half /= 2)
+		for (size_t j = 0; j < half; j++)
+			tw_[half - 1 + j] = tw_[2 * half - 1 + 2 * j];
 	rev_.resize(static_cast<size_t>(n));
 	s32 bits = 0;
 	while ((1 << bits) < n)
 		bits++;
-	for (s32 i = 0; i < n; i++) {
-		s32 r = 0;
-		for (s32 b = 0; b < bits; b++)
-			if (i & (1 << b))
-				r |= 1 << (bits - 1 - b);
-		rev_[static_cast<size_t>(i)] = r;
-	}
+	/* the reversal of i from that of i / 2 */
+	if (n > 0)
+		rev_[0] = 0;
+	for (s32 i = 1; i < n; i++)
+		rev_[static_cast<size_t>(i)] =
+			(rev_[static_cast<size_t>(i >> 1)] >> 1) |
+			((i & 1) << (bits - 1));
 }
 
-/* in place, decimation in time; inv: the conjugate twiddles */
+/* in place, decimation in time; inv: the conjugate twiddles.  The
+   stages after the first do two butterflies at once: the same
+   operations on each, thus the same result bit for bit */
 void VwbFft::run(cf *x, bool inv) const
 {
 	for (s32 i = 0; i < n_; i++) {
@@ -112,16 +121,41 @@ void VwbFft::run(cf *x, bool inv) const
 		if (r > i)
 			std::swap(x[i], x[r]);
 	}
-	for (s32 len = 2; len <= n_; len <<= 1) {
-		s32 half = len / 2, step = n_ / len;
+	/* the first stage: one twiddle, one butterfly at a time (the
+	   product written out: std::complex's operator* checks for NaN) */
+	if (n_ >= 2) {
+		const f32 wr = tw_[0].real();
+		const f32 wi = inv ? -tw_[0].imag() : tw_[0].imag();
+		for (s32 i = 0; i < n_; i += 2) {
+			const cf a = x[i], u = x[i + 1];
+			const cf b(u.real() * wr - u.imag() * wi,
+				   u.real() * wi + u.imag() * wr);
+			x[i] = a + b;
+			x[i + 1] = a - b;
+		}
+	}
+	/* the signs of the imaginary parts of a product, for two values */
+	static const f32 SIGN[4] = { -1.0f, 1.0f, -1.0f, 1.0f };
+	const vec4 sign = vec4_load(SIGN);
+	f32 *xf = reinterpret_cast<f32 *>(x);
+	for (s32 len = 4; len <= n_; len <<= 1) {
+		const s32 half = len / 2;
+		const f32 *w = reinterpret_cast<const f32 *>(
+			tw_.data() + (half - 1));
 		for (s32 i = 0; i < n_; i += len)
-			for (s32 j = 0; j < half; j++) {
-				cf w = tw_[static_cast<size_t>(j * step)];
-				if (inv)
-					w = std::conj(w);
-				cf a = x[i + j], b = x[i + j + half] * w;
-				x[i + j] = a + b;
-				x[i + j + half] = a - b;
+			for (s32 j = 0; j < half; j += 2) {
+				/* b = u w: u.re w.re - u.im w.im, then
+				   u.im w.re + u.re w.im */
+				vec4 wr, wi;
+				vec4_dup2(vec4_load(w + 2 * j), &wr, &wi);
+				wi = wi * sign;
+				f32 *pa = xf + 2 * (i + j);
+				f32 *pu = pa + 2 * half;
+				const vec4 a = vec4_load(pa), u = vec4_load(pu);
+				const vec4 t = u * wr, v = vec4_swap2(u) * wi;
+				const vec4 b = inv ? t - v : t + v;
+				vec4_store(pa, a + b);
+				vec4_store(pu, a - b);
 			}
 	}
 }

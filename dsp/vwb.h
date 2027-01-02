@@ -70,6 +70,8 @@ private:
 	void run(cf *x, bool inv) const;
 
 	s32 n_ = 0;
+	/* the twiddles of each stage in turn, len / 2 of the stage of len
+	   points from half - 1 on: e^{-2 pi i j / len} */
 	std::vector<cf> tw_;
 	std::vector<s32> rev_;
 };

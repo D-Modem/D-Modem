@@ -3421,7 +3421,35 @@ f32 V34Echo::roll_decide(s32 srate)
 void V34Echo::ls_free()
 {
 	free_buffer(ls_tx);
-	free_buffer(ls_rx);
+	free_buffer(ls_r);
+	free_buffer(ls_p);
+	ls_yy = 0;
+}
+
+/**
+ * Store one sample of the training for ls_solve(), and add it to the
+ * sums of its normal equations, in the order of the samples (as a pass
+ * over all of them at the end does, thus bit-exact with it).
+ *
+ * @param tx  our sample
+ * @param rx  the line's sample with it
+ */
+void V34Echo::ls_store(f32 tx, f32 rx)
+{
+	const s16 L = EC_NEAR_LEN, T = EC_NEAR_LEN - 1;
+	if (ls_tx.empty() || ls_r.empty() || ls_p.empty() || ls_n >= EC_LS_MAX)
+		return;
+	ls_tx[T + ls_n] = tx;
+	/* t[T + n] is our sample with the line's y[n] */
+	const f32 *t = ls_tx.data() + T + ls_n;
+	const f64 x = tx, y = rx;
+	f64 *r = ls_r.data(), *p = ls_p.data();
+	for (s16 j = 0; j < L; j++) {
+		r[j] += x * t[-j];
+		p[j] += y * t[-j];
+	}
+	ls_yy += y * y;
+	ls_n++;
 }
 
 /* see V34Echo: the normal equations of the near part over the n stored
@@ -3433,30 +3461,25 @@ f32 V34Echo::ls_solve()
 	std::vector<f64> R_, ch_;
 	f64 *R, *ch, p[EC_NEAR_LEN], w[EC_NEAR_LEN];
 	f64 ryy = 0, rest;
-	const f32 *t = ls_tx.data(), *y = ls_rx.data();
-	s32 n, N = ls_n;
+	const f32 *t = ls_tx.data();
+	s32 N = ls_n;
 	s16 i, j;
 	f32 gain = 0;
 
-	if (ls_tx.empty() || ls_rx.empty() || N < 4 * L || far_on)
+	if (ls_tx.empty() || ls_r.empty() || ls_p.empty() || N < 4 * L ||
+	    far_on)
 		goto out;
 	if (!alloc_zeroed(R_, static_cast<size_t>(L) * L) ||
 	    !alloc_zeroed(ch_, static_cast<size_t>(L) * L))
 		goto out;
 	R = R_.data();
 	ch = ch_.data();
-	/* t[T + n] is our sample with the line's y[n] */
+	/* the first row and the right side: summed by ls_store() */
 	for (j = 0; j < L; j++) {
-		f64 r = 0, q = 0;
-		for (n = 0; n < N; n++) {
-			r += static_cast<f64>(t[T + n]) * t[T + n - j];
-			q += static_cast<f64>(y[n]) * t[T + n - j];
-		}
-		R[j] = r;
-		p[j] = q;
+		R[j] = ls_r[static_cast<size_t>(j)];
+		p[j] = ls_p[static_cast<size_t>(j)];
 	}
-	for (n = 0; n < N; n++)
-		ryy += static_cast<f64>(y[n]) * y[n];
+	ryy = ls_yy;
 	for (i = 0; i < L - 1; i++)
 		for (j = i; j < L - 1; j++)
 			R[(i + 1) * L + j + 1] =
@@ -3664,19 +3687,18 @@ f32 V34Echo::run(f32 tx, f32 rx)
 	}
 	/* stored for ls_solve() while it trains */
 	if (ls && mu > 0) {
-		if (ls_tx.empty() && ls_rx.empty() && !ls_n) {
-			if (alloc_zeroed(ls_tx, EC_LS_MAX + EC_NEAR_LEN))
-				alloc_zeroed(ls_rx, EC_LS_MAX);
+		if (ls_tx.empty() && !ls_n) {
+			if (alloc_zeroed(ls_tx, EC_LS_MAX + EC_NEAR_LEN) &&
+			    alloc_zeroed(ls_r, EC_NEAR_LEN))
+				alloc_zeroed(ls_p, EC_NEAR_LEN);
+			ls_yy = 0;
 			if (!ls_tx.empty())
 				for (i = 0; i < EC_NEAR_LEN - 1; i++)
 					ls_tx[i] = hist[(ec_at(pos) +
 							 EC_NEAR_LEN - 1 - i) &
 							mask];
 		}
-		if (!ls_tx.empty() && !ls_rx.empty() && ls_n < EC_LS_MAX) {
-			ls_tx[EC_NEAR_LEN - 1 + ls_n] = tx;
-			ls_rx[ls_n++] = rx;
-		}
+		ls_store(tx, rx);
 	}
 	/* normalized by the energy in the taps; not on our own silence */
 	if (mu > 0 && en > 1e4f * (EC_NEAR_LEN + EC_FAR_LEN)) {

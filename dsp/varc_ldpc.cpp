@@ -167,48 +167,67 @@ bool ldpc_holds(const std::vector<u8> &word)
 /* See varc_ldpc.h. */
 bool ldpc_decode(const std::vector<f32> &sure, std::vector<u8> *word)
 {
-	/* layered min-sum: each check of a row in turn tells each of its
-	   bits the least sure of the others */
-	std::vector<f32> total(sure.begin(), sure.end());
-	std::vector<std::vector<f32>> told(LDPC_ROWS);
+	LdpcDecoder d;
+	d.start(sure);
+	d.step(LDPC_ROWS * TURNS);
+	*word = d.word();
+	return d.read();
+}
+
+/* See varc_ldpc.h. */
+void LdpcDecoder::start(const std::vector<f32> &sure)
+{
+	total_.assign(sure.begin(), sure.end());
+	told_.assign(LDPC_ROWS, std::vector<f32>());
 	for (s32 r = 0; r < LDPC_ROWS; r++)
-		told[r].assign(MATRIX[r].size() * LDPC_SIDE, 0.0f);
-	std::vector<f32> q(LDPC_COLUMNS);
-	word->assign(LDPC_LENGTH, 0);
-	for (s32 turn = 0; turn < TURNS; turn++) {
-		for (s32 r = 0; r < LDPC_ROWS; r++) {
-			const std::vector<LdpcSquare> &row = MATRIX[r];
-			size_t width = row.size();
-			for (s32 z = 0; z < LDPC_SIDE; z++) {
-				f32 *t = &told[r][static_cast<size_t>(z) * width];
-				f32 least = FLT_MAX, next = FLT_MAX;
-				size_t where = 0;
-				bool odd = false;
-				for (size_t e = 0; e < width; e++) {
-					q[e] = total[bit_of(row[e], z)] - t[e];
-					f32 m = std::fabs(q[e]);
-					if (m < least) {
-						next = least;
-						least = m;
-						where = e;
-					} else if (m < next) {
-						next = m;
-					}
-					odd ^= q[e] < 0;
+		told_[r].assign(MATRIX[r].size() * LDPC_SIDE, 0.0f);
+	q_.assign(LDPC_COLUMNS, 0.0f);
+	word_.assign(LDPC_LENGTH, 0);
+	turn_ = row_ = 0;
+	done_ = read_ = false;
+}
+
+/* See varc_ldpc.h: layered min-sum, each check of a row in turn tells
+   each of its bits the least sure of the others */
+bool LdpcDecoder::step(s32 n)
+{
+	for (; n > 0 && !done_; n--) {
+		const s32 r = row_;
+		const std::vector<LdpcSquare> &row = MATRIX[r];
+		size_t width = row.size();
+		for (s32 z = 0; z < LDPC_SIDE; z++) {
+			f32 *t = &told_[r][static_cast<size_t>(z) * width];
+			f32 least = FLT_MAX, next = FLT_MAX;
+			size_t where = 0;
+			bool odd = false;
+			for (size_t e = 0; e < width; e++) {
+				q_[e] = total_[bit_of(row[e], z)] - t[e];
+				f32 m = std::fabs(q_[e]);
+				if (m < least) {
+					next = least;
+					least = m;
+					where = e;
+				} else if (m < next) {
+					next = m;
 				}
-				for (size_t e = 0; e < width; e++) {
-					f32 m = SCALE * (e == where ? next : least);
-					t[e] = odd ^ (q[e] < 0) ? -m : m;
-					total[bit_of(row[e], z)] = q[e] + t[e];
-				}
+				odd ^= q_[e] < 0;
+			}
+			for (size_t e = 0; e < width; e++) {
+				f32 m = SCALE * (e == where ? next : least);
+				t[e] = odd ^ (q_[e] < 0) ? -m : m;
+				total_[bit_of(row[e], z)] = q_[e] + t[e];
 			}
 		}
+		if (++row_ < LDPC_ROWS)
+			continue;
+		/* the end of a turn: the word, and its checks */
+		row_ = 0;
 		for (s32 i = 0; i < LDPC_LENGTH; i++)
-			(*word)[i] = total[i] < 0;
-		if (ldpc_holds(*word))
-			return true;
+			word_[i] = total_[i] < 0;
+		read_ = ldpc_holds(word_);
+		done_ = read_ || ++turn_ >= TURNS;
 	}
-	return false;
+	return done_;
 }
 
 /* See varc_ldpc.h. */
@@ -426,16 +445,31 @@ s32 CellGrid::rank_at(s32 a, s32 b) const
 bool CellGrid::decode(const std::vector<cd> &heard, f64 noise,
 		      BitWriter *w) const
 {
+	std::vector<u8> word;
+	bool read = ldpc_decode(sure(heard, noise), &word);
+	unmap(heard, word, w);
+	return read;
+}
+
+/* See varc_ldpc.h. */
+std::vector<f32> CellGrid::sure(const std::vector<cd> &heard,
+				f64 noise) const
+{
 	/* a step between points is twice the scale */
 	f64 sharp = 4 * scale_ * scale_ / std::max(noise, 1e-30);
-	std::vector<f32> sure(LDPC_LENGTH);
+	std::vector<f32> s(LDPC_LENGTH);
 	for (s32 i = 0; i < CELLS_BLOCK; i++) {
 		const cd &z = heard[static_cast<size_t>(i)];
-		axis_sure((z.real() / scale_ - 1) / 2, sharp, &sure[4 * i]);
-		axis_sure((z.imag() / scale_ - 1) / 2, sharp, &sure[4 * i + 2]);
+		axis_sure((z.real() / scale_ - 1) / 2, sharp, &s[4 * i]);
+		axis_sure((z.imag() / scale_ - 1) / 2, sharp, &s[4 * i + 2]);
 	}
-	std::vector<u8> word;
-	bool read = ldpc_decode(sure, &word);
+	return s;
+}
+
+/* See varc_ldpc.h. */
+void CellGrid::unmap(const std::vector<cd> &heard,
+		     const std::vector<u8> &word, BitWriter *w) const
+{
 	for (s32 i = 0; i < LDPC_DATA; i++)
 		w->put(word[static_cast<size_t>(i)], 1);
 	u32 mask = (1u << inner_bits_) - 1;
@@ -486,7 +520,6 @@ bool CellGrid::decode(const std::vector<cd> &heard, f64 noise,
 			w->put(tiles[static_cast<size_t>(i)], 2 * fine_);
 		}
 	}
-	return read;
 }
 
 } // namespace varc

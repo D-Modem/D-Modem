@@ -501,6 +501,7 @@ cd ScRx::at(s64 i) const
 void ScRx::feed(f64 x)
 {
 	cd y;
+	decode_more();
 	/* the pulse is the same each side of its middle: each tap but
 	   the first and the middle serves two samples.  Two sums at once
 	   (dot_real() and the others): the processor need not wait for
@@ -839,17 +840,28 @@ void ScRx::finish_block()
 		   layer is told that each octet is unknown */
 		f64 noise = noise_ > 0 ? noise_ :
 			1 / std::max(measured_, 1e-12);
-		bool read = cells->decode(heard_block_, noise, &w);
+		Decoding d;
+		d.heard.swap(heard_block_);
 		heard_block_.clear();
 		if (!shape_.layout(t, &a.layout))
 			return;
-		a.line = w.finish(static_cast<size_t>(a.layout.room));
-		if (!read) {
-			a.erased.assign(a.line.size(), 1);
-			ldpc_unread++;
+		d.grid = cells_;
+		d.dec.start(cells->sure(d.heard, noise));
+		/* most blocks meet their checks in a few turns: at once,
+		   when no block waits before this one */
+		if (decoding_.empty() && d.dec.step(SC_LDPC_NOW)) {
+			decoded(d.heard, *d.grid, d.dec, &a);
+			arrived_.push_back(std::move(a));
+			return;
 		}
-		ldpc_blocks++;
+		a.waiting = true;
 		arrived_.push_back(std::move(a));
+		decoding_.push_back(std::move(d));
+		/* (the decodes fall behind the line: the oldest at once) */
+		if (decoding_.size() > SC_LDPC_QUEUE) {
+			decoding_.front().dec.step(LDPC_ROWS * 1000);
+			decode_more();
+		}
 		return;
 	}
 	if (const TrellisGrid *grid = trellis_for(t)) {
@@ -883,6 +895,54 @@ void ScRx::finish_block()
 		return;
 	a.line = w.finish(static_cast<size_t>(a.layout.room));
 	arrived_.push_back(std::move(a));
+}
+
+/**
+ * The bits of a block of the low-density code, once its decode is over,
+ * into its Arrived.
+ *
+ * @param heard  the block's symbols
+ * @param grid   its grid
+ * @param dec    its decode (over)
+ * @param a      its Arrived, with its layout
+ */
+void ScRx::decoded(const std::vector<cd> &heard, const CellGrid &grid,
+		   const LdpcDecoder &dec, Arrived *a)
+{
+	BitWriter w;
+	grid.unmap(heard, dec.word(), &w);
+	a->line = w.finish(static_cast<size_t>(a->layout.room));
+	if (!dec.read()) {
+		a->erased.assign(a->line.size(), 1);
+		ldpc_unread++;
+	}
+	ldpc_blocks++;
+	a->waiting = false;
+}
+
+/**
+ * One step of the oldest decode each SC_LDPC_PACE samples; a decode
+ * that is over goes to the first Arrived that waits.  Called for each
+ * sample, also when the receiver is not in step.
+ */
+void ScRx::decode_more()
+{
+	if (decoding_.empty())
+		return;
+	Decoding &d = decoding_.front();
+	if (!d.dec.done()) {
+		if (++decode_wait_ < SC_LDPC_PACE)
+			return;
+		decode_wait_ = 0;
+		if (!d.dec.step(1))
+			return;
+	}
+	for (Arrived &a : arrived_)
+		if (a.waiting) {
+			decoded(d.heard, *d.grid, d.dec, &a);
+			break;
+		}
+	decoding_.pop_front();
 }
 
 /* back to hunting */
@@ -1059,7 +1119,7 @@ void ScRx::propose()
 /* See varc_sc.h. */
 bool ScRx::take(Arrived *a)
 {
-	if (arrived_.empty())
+	if (arrived_.empty() || arrived_.front().waiting)
 		return false;
 	*a = std::move(arrived_.front());
 	arrived_.pop_front();

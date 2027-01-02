@@ -11,6 +11,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <mutex>
+#include <tuple>
 
 #include "dsp_kernels.h"
 
@@ -34,6 +37,44 @@ static f64 i0(f64 x)
 			break;
 	}
 	return sum;
+}
+
+/* The taps of a Kaiser windowed sinc, for a point between two samples:
+   tap j of phase ph (0 to phases) weighs the sample j - (half - 1) on
+   from the one at or before the point, ph / phases of a sample before
+   the point.  cutoff is the band against the rate of the samples, beta
+   the window's.  The table is the same read from each end (phase
+   phases - ph, tap 2 half - 1 - j is at minus the same distance), thus
+   only its first half is calculated.  All that ask for the same table
+   share one (issue 388: each one takes some milliseconds). */
+static std::shared_ptr<const std::vector<f64>> sinc_table(s32 half,
+		s32 phases, f64 cutoff, f64 beta)
+{
+	static std::mutex lock;
+	static std::map<std::tuple<s32, s32, f64, f64>,
+			std::weak_ptr<const std::vector<f64>>> made;
+	std::lock_guard<std::mutex> hold(lock);
+	auto &slot = made[std::make_tuple(half, phases, cutoff, beta)];
+	if (auto have = slot.lock())
+		return have;
+	const s32 taps = 2 * half;
+	const size_t all = static_cast<size_t>((phases + 1) * taps);
+	auto t = std::make_shared<std::vector<f64>>(all, 0.0);
+	f64 norm = i0(beta);
+	for (size_t k = 0; k < (all + 1) / 2; k++) {
+		s32 ph = static_cast<s32>(k / static_cast<size_t>(taps));
+		s32 j = static_cast<s32>(k % static_cast<size_t>(taps));
+		f64 frac = static_cast<f64>(ph) / phases;
+		f64 x = j - (half - 1.0) - frac;
+		f64 sinc = std::fabs(x) < 1e-12 ? 1 :
+			std::sin(M_PI * cutoff * x) / (M_PI * cutoff * x);
+		f64 r = x / half;
+		f64 w = std::fabs(r) >= 1 ? 0 :
+			i0(beta * std::sqrt(1 - r * r)) / norm;
+		(*t)[k] = (*t)[all - 1 - k] = cutoff * sinc * w;
+	}
+	slot = t;
+	return t;
 }
 
 /* See varc_pace.h. */
@@ -169,23 +210,7 @@ Resampler::Resampler(f64 from, f64 to)
 	f64 cutoff = std::min(to / from, 1.0);
 	half_ = static_cast<s32>(std::ceil(REACH / cutoff));
 	s32 taps = 2 * half_;
-	f64 norm = i0(BETA);
-	table_.assign(static_cast<size_t>((PHASES + 1) * taps), 0.0);
-	for (s32 ph = 0; ph <= PHASES; ph++) {
-		f64 frac = static_cast<f64>(ph) / PHASES;
-		for (s32 j = 0; j < taps; j++) {
-			/* tap j is the input j - (half - 1) samples on from
-			   the one at or before the point */
-			f64 x = j - (half_ - 1.0) - frac;
-			f64 sinc = std::fabs(x) < 1e-12 ? 1 :
-				std::sin(M_PI * cutoff * x) / (M_PI * cutoff * x);
-			f64 r = x / half_;
-			f64 w = std::fabs(r) >= 1 ? 0 :
-				i0(BETA * std::sqrt(1 - r * r)) / norm;
-			table_[static_cast<size_t>(ph * taps + j)] =
-				cutoff * sinc * w;
-		}
-	}
+	table_ = sinc_table(half_, PHASES, cutoff, BETA);
 	past_.assign(static_cast<size_t>(taps), 0.0);
 	step_ = from / to;
 	at_ = half_ - 1;
@@ -205,8 +230,8 @@ void Resampler::feed(f64 x, std::vector<f64> *out)
 		f64 part = place - ph;
 		size_t first = static_cast<size_t>(whole) + 1 -
 			static_cast<size_t>(half_);
-		const f64 *low = &table_[static_cast<size_t>(ph * taps)];
-		const f64 *high = &table_[static_cast<size_t>((ph + 1) * taps)];
+		const f64 *low = table_->data() + ph * taps;
+		const f64 *high = low + taps;
 		out->push_back(lerp_dot(past_.data() + first, low, high,
 					taps, part));
 		at_ += step_;
@@ -298,23 +323,8 @@ static const f64 CLOCK_KP_SMOOTH = 0.15, CLOCK_KI_SMOOTH = 0.005625;
 Clocked::Clocked(std::unique_ptr<Receiver> inner)
 	: ReceiverWrap(std::move(inner))
 {
-	/* phase ph, tap j: the line j - (CLOCK_HALF - 1) samples on from
-	   the one at or before the point */
 	const s32 taps = 2 * CLOCK_HALF;
-	f64 norm = i0(CLOCK_BETA);
-	table_.assign(static_cast<size_t>((CLOCK_PHASES + 1) * taps), 0.0);
-	for (s32 ph = 0; ph <= CLOCK_PHASES; ph++) {
-		f64 frac = static_cast<f64>(ph) / CLOCK_PHASES;
-		for (s32 j = 0; j < taps; j++) {
-			f64 x = j - (CLOCK_HALF - 1.0) - frac;
-			f64 sinc = std::fabs(x) < 1e-12 ? 1 :
-				std::sin(M_PI * x) / (M_PI * x);
-			f64 r = x / CLOCK_HALF;
-			f64 w = std::fabs(r) >= 1 ? 0 :
-				i0(CLOCK_BETA * std::sqrt(1 - r * r)) / norm;
-			table_[static_cast<size_t>(ph * taps + j)] = sinc * w;
-		}
-	}
+	table_ = sinc_table(CLOCK_HALF, CLOCK_PHASES, 1.0, CLOCK_BETA);
 	past_.assign(static_cast<size_t>(taps), 0.0);
 	at_ = CLOCK_HALF - 1;
 	inner_->steer(false);
@@ -339,7 +349,7 @@ void Clocked::feed(f64 x)
 				  CLOCK_PHASES - 1);
 		f64 part = place - ph;
 		size_t first = static_cast<size_t>(whole) + 1 - CLOCK_HALF;
-		const f64 *a = &table_[static_cast<size_t>(ph * taps)];
+		const f64 *a = table_->data() + ph * taps;
 		const f64 *b = a + taps;
 		inner_->feed(lerp_dot(past_.data() + first, a, b, taps,
 				      part));
