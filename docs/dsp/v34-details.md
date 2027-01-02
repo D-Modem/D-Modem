@@ -317,7 +317,7 @@ it removed. When it counted them, the Su of the remote modem made a
 canceller that had removed 35 dB look like a canceller of 3 dB, and the
 canceller disabled itself.
 
-**Measurement of the result.** At the end of the training, the canceller measures how much echo it removed. If this is less than 6 dB, the canceller is bypassed, because it can only add noise. (This occurs if there is no echo to cancel, as on a 4-wire network, or if the remote modem did not stay silent.) `DSP_EC=0` always bypasses it (for tests). As the analogue modem of V.90, it also solves the near part by least squares on the stored training (`ls_solve()`). It keeps that solution when it removes more echo than NLMS did.
+**Measurement of the result.** At the end of the training, the canceller measures how much echo it removed. If this is less than 6 dB, the canceller is bypassed, because it can only add noise. (This occurs if there is no echo to cancel, as on a 4-wire network, or if the remote modem did not stay silent.) `DSP_EC=0` always bypasses it (for tests). As the analogue modem of V.90, it also solves the near part by least squares on the stored training (`ls_solve()`). It keeps that solution when it removes more echo than NLMS did. `ls_store()` adds the sums of the normal equations as each sample arrives, thus `ls_solve()` only solves them (issue 388). The result is the same, bit for bit.
 
 **Retrains.** After a retrain, it trains again from the start.
 
